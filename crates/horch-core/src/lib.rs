@@ -38,6 +38,10 @@ pub fn mint_uuid() -> String {
 #[cfg(all(test, unix))]
 pub(crate) mod test_support;
 
+#[cfg(all(test, unix))]
+#[path = "../../horch-marketplace/tests/support/fixture_git.rs"]
+mod fixture_git;
+
 #[cfg(test)]
 mod testkit;
 

@@ -578,8 +578,11 @@ mod tests {
     #[test]
     fn a_courier_that_cannot_start_is_an_error() {
         use horch_core::runtime::{MapEnv, RuntimeContext};
-        let gone =
-            RuntimeContext::from_env(&MapEnv::new("/").with_exe("/nonexistent/horch")).unwrap();
+        let gone = RuntimeContext::from_env(&MapEnv {
+            exe: Some("/nonexistent/horch".into()),
+            ..MapEnv::new("/")
+        })
+        .unwrap();
         let err = start_courier(&gone, "w1").unwrap_err();
         assert!(
             format!("{err:#}").contains("starting the mail courier"),
@@ -595,11 +598,10 @@ mod tests {
         use super::testkit::{assert_couriers_are_reaped, courier_that_ends_at_once};
         use horch_core::runtime::{MapEnv, RuntimeContext};
         let tmp = tempfile::tempdir().unwrap();
-        let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with("HORCH_STATE_DIR", tmp.path().to_str().unwrap())
-                .with_exe(courier_that_ends_at_once(tmp.path())),
-        )
+        let ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some(courier_that_ends_at_once(tmp.path())),
+            ..MapEnv::new("/").with("HORCH_STATE_DIR", tmp.path().to_str().unwrap())
+        })
         .unwrap();
         start_courier(&ctx, "w1").unwrap();
         start_courier(&ctx, "w1").unwrap();

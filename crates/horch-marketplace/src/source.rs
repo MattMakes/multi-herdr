@@ -215,9 +215,7 @@ mod tests {
 
     fn tree_of(entries: &[(&str, &str, &str)]) -> (tempfile::TempDir, GitRunner, String) {
         let tmp = tempfile::tempdir().unwrap();
-        let config = tmp.path().join("gitconfig");
-        fs::write(&config, "").unwrap();
-        let git = GitRunner::new("git").with_env("GIT_CONFIG_GLOBAL", &config);
+        let git = GitRunner::new(crate::fixture_git::fixture_git(tmp.path()));
         let repo = tmp.path().join("repo");
         fs::create_dir(&repo).unwrap();
         git.run(&repo, &["init", "--quiet"]).unwrap();

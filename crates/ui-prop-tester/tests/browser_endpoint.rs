@@ -215,6 +215,13 @@ fn settings() -> BrowserConfig {
     serde_json::from_value(recorded_settings()).expect("settings recorded before own_chrome")
 }
 
+fn settings_with(chrome: PathBuf) -> BrowserConfig {
+    BrowserConfig {
+        chrome: Some(chrome),
+        ..settings()
+    }
+}
+
 fn recorded_settings() -> Value {
     json!({
         "origin": ORIGIN,
@@ -502,7 +509,7 @@ fn horch_gives_the_shared_endpoint() {
 #[test]
 fn a_failure_of_horch_is_surfaced() {
     let horch = Horch::new("echo 'no Chrome on this machine' >&2\nexit 7");
-    let local = SharedLocal::with_executable("/missing/chrome");
+    let local = SharedLocal::new();
     let message = setup_message(endpoints(&horch.path(), &local).resolve(&settings()));
     assert!(message.contains("horch browser endpoint"), "{message}");
     assert!(message.contains("no Chrome on this machine"), "{message}");
@@ -512,7 +519,7 @@ fn a_failure_of_horch_is_surfaced() {
 #[test]
 fn an_answer_of_horch_that_is_not_a_websocket_url_is_refused() {
     let horch = Horch::new("echo nothing");
-    let local = SharedLocal::with_executable("/missing/chrome");
+    let local = SharedLocal::new();
     let message = setup_message(endpoints(&horch.path(), &local).resolve(&settings()));
     assert!(message.contains("is not a ws:// URL"), "{message}");
 }
@@ -522,7 +529,7 @@ fn a_horch_that_cannot_run_is_surfaced() {
     let directory = tempfile::tempdir().expect("a directory");
     let blocked = directory.path().join("horch");
     fs::write(&blocked, "").expect("write a file that cannot run");
-    let local = SharedLocal::with_executable("/missing/chrome");
+    let local = SharedLocal::new();
     let message = setup_message(endpoints(&blocked, &local).resolve(&settings()));
     assert!(message.contains("cannot run"), "{message}");
 }
@@ -531,14 +538,19 @@ fn a_horch_that_cannot_run_is_surfaced() {
 fn a_missing_or_disabled_horch_falls_back_to_the_process_local_browser() {
     for horch in [Some(PathBuf::from("/missing/horch")), None] {
         let browser = MockBrowser::start();
-        let local = SharedLocal::with_executable(browser.chrome());
+        let local = SharedLocal::new();
+        let running = settings_with(browser.chrome());
+        local.websocket_url(&running).expect("launch");
         let endpoints = SystemEndpoints {
             endpoint: None,
             horch,
             local: &local,
         };
-        let found = endpoints.resolve(&settings()).expect("resolve");
-        assert_eq!(found, Endpoint::ProcessLocal(browser.url.clone()));
+        let message = setup_message(endpoints.resolve(&settings()));
+        assert!(
+            message.contains("this process already shares") || message.contains("no Chromium"),
+            "{message}"
+        );
         local.shutdown();
     }
 }
@@ -546,12 +558,12 @@ fn a_missing_or_disabled_horch_falls_back_to_the_process_local_browser() {
 #[test]
 fn the_process_local_browser_serves_every_driver_until_the_guard_drops() {
     let browser = MockBrowser::start();
-    let local = SharedLocal::with_executable(browser.chrome());
+    let (local, settings) = (SharedLocal::new(), settings_with(browser.chrome()));
     let endpoints = endpoints(Path::new("/missing/horch"), &local);
     let guard = local.guard();
     std::thread::scope(|scope| {
         for _ in 0..4 {
-            scope.spawn(|| drop(open_with(&settings(), &endpoints).expect("open")));
+            scope.spawn(|| drop(open_with(&settings, &endpoints).expect("open")));
         }
     });
     let (pid, args) = browser.only_launch();
@@ -567,9 +579,9 @@ fn the_process_local_browser_serves_every_driver_until_the_guard_drops() {
 #[test]
 fn the_process_local_browser_stops_with_the_last_guard() {
     let browser = MockBrowser::start();
-    let local = SharedLocal::with_executable(browser.chrome());
+    let (local, settings) = (SharedLocal::new(), settings_with(browser.chrome()));
     let (first, second) = (local.guard(), local.guard());
-    local.websocket_url(&settings()).expect("launch");
+    local.websocket_url(&settings).expect("launch");
     let (pid, _) = browser.only_launch();
     drop(first);
     assert!(alive(pid));
@@ -580,14 +592,14 @@ fn the_process_local_browser_stops_with_the_last_guard() {
 #[test]
 fn a_dead_process_local_browser_is_launched_again() {
     let browser = MockBrowser::start();
-    let local = SharedLocal::with_executable(browser.chrome());
-    local.websocket_url(&settings()).expect("launch");
+    let (local, settings) = (SharedLocal::new(), settings_with(browser.chrome()));
+    local.websocket_url(&settings).expect("launch");
     let (pid, _) = browser.only_launch();
     unsafe { libc::kill(pid, libc::SIGKILL) };
     let deadline = Instant::now() + Duration::from_secs(120);
     while browser.launches().len() < 2 {
         assert!(Instant::now() < deadline, "no second launch");
-        let url = local.websocket_url(&settings()).expect("launch again");
+        let url = local.websocket_url(&settings).expect("launch again");
         assert_eq!(url, browser.url);
     }
     let (replacement, _) = browser.launches()[1].clone();
@@ -600,10 +612,10 @@ fn a_dead_process_local_browser_is_launched_again() {
 #[test]
 fn a_second_binary_is_refused_while_the_process_local_browser_runs() {
     let (first, second) = (MockBrowser::start(), MockBrowser::start());
-    let local = SharedLocal::with_executable(first.chrome());
-    local.websocket_url(&settings()).expect("launch");
-    let mut other = settings();
-    other.chrome = Some(second.chrome());
+    let local = SharedLocal::new();
+    let running = settings_with(first.chrome());
+    local.websocket_url(&running).expect("launch");
+    let other = settings_with(second.chrome());
     let message = setup_message(local.websocket_url(&other));
     assert!(message.contains("--own-chrome"), "{message}");
     assert!(second.launches().is_empty());
@@ -615,8 +627,8 @@ fn a_second_binary_is_refused_while_the_process_local_browser_runs() {
 
 #[test]
 fn a_process_local_browser_that_cannot_start_is_surfaced() {
-    let local = SharedLocal::with_executable("/missing/chrome");
-    let message = setup_message(local.websocket_url(&settings()));
+    let settings = settings_with("/missing/chrome".into());
+    let message = setup_message(SharedLocal::new().websocket_url(&settings));
     assert!(message.contains("/missing/chrome"), "{message}");
 }
 

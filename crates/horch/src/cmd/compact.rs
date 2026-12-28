@@ -1362,12 +1362,15 @@ mod tests {
         }
 
         fn plan_pane(&mut self) {
-            self.w.roster.insert_for_test(Teammate {
-                name: "codex-plan".into(),
-                agent: HarnessKind::Codex,
-                permission_mode: Some(PermissionMode::Plan),
-                ..Default::default()
-            });
+            crate::test_support::insert_teammate(
+                &mut self.w.roster,
+                Teammate {
+                    name: "codex-plan".into(),
+                    agent: HarnessKind::Codex,
+                    permission_mode: Some(PermissionMode::Plan),
+                    ..Default::default()
+                },
+            );
             self.w
                 .worker("r-1", "codex-plan-1", "codex", "codex-plan", None);
             std::fs::write(self.mailbox.dir().join("codex-plan-1.id"), "p1").unwrap();

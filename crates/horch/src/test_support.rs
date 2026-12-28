@@ -3,6 +3,11 @@ use std::path::Path;
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::workspace::PaneHost;
 
+#[path = "../../horch-core/tests/common/insert_teammate.rs"]
+mod insert_teammate;
+
+pub(crate) use insert_teammate::insert_teammate;
+
 pub(crate) fn herdr_at(bin: &Path) -> PaneHost {
     let env = MapEnv::new("/").with("HORCH_HERDR_BIN", &bin.to_string_lossy());
     PaneHost::of(&RuntimeContext::from_env(&env).unwrap())

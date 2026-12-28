@@ -160,7 +160,8 @@ impl World {
             t.land_check = check.map(Into::into);
             t.check_none = check.is_none();
         });
-        let wt = finish::worktree_new(&mut self.store, &self.tools.git, &w, "feat").unwrap();
+        let wt =
+            finish::worktree_new_in(&mut self.store, &self.tools.git, &w, "feat", None).unwrap();
         let path = PathBuf::from(&wt.path);
         commit(&path, file, "work\n");
         (w, path)
@@ -325,7 +326,7 @@ fn finish_refuses_a_review_task_and_a_task_without_its_worktree() {
         e.to_string(),
         "T-1 has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish"
     );
-    finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     commit(&PathBuf::from(w.worktree().path), "feature.txt", "x\n");
     w.finish(&id);
     let run = w.run.clone();
@@ -645,7 +646,7 @@ fn fu_a15_a_feature_with_check_none_still_needs_a_worktree() {
 fn fu_a15_a_report_with_a_committed_worktree_lands_as_usual() {
     let mut w = World::new(&[StepName::Check, StepName::Land], false);
     let id = w.claimed("opus", report);
-    let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     let head = commit(Path::new(&wt.path), "report.md", "findings\n");
     let r = w.finish(&id);
     assert!(r.complete, "{r:?}");

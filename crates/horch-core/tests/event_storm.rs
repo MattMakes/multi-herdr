@@ -126,7 +126,7 @@ fn worktree_of_a_claimed_task(ledger: &mut Ledger, git: &Git) -> WorktreeRow {
             Ok(id)
         })
         .unwrap();
-    finish::worktree_new(&mut ledger.store, git, &worker, "feat").unwrap()
+    finish::worktree_new_in(&mut ledger.store, git, &worker, "feat", None).unwrap()
 }
 
 #[test]

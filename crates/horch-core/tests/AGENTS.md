@@ -14,7 +14,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - `skill_graph/`: the skill graph tests, 1 file per area. `mod.rs` holds the fixture and the shared helpers, `golden.rs` the loader of the golden query set
 - `fixtures/`: inputs per area (`harness`, `telemetry`, `roster`, `usage`, and others). `skill_search/` holds the benchmark titles (`tickets.tsv`) and the start-together queries (`start_together.tsv`), each row marked as a tuning row or as `holdout` (a `holdout` row reports a number and never guides a change), the golden query set (`golden.tsv`) and the frozen top 5 of the old search for each golden query (`before.tsv`). `before.tsv` is for the before-and-after report only: no test compares the current ranking with it. `parallel_map/` holds 3 sanitized past maps (`persona-skill-graph`, `bm25`, `parallel-map`), each with its tickets and the frozen parallelism report (`report.txt`). The report has no bless: read the new text first, then write it by hand
 - `fixtures/workflow_coverage/`: the 3 exception lists of `workflow_coverage.rs`, which keeps each workflow, teammate and skill covered. 1 line is `<name>: <reason>`, and a line that is no longer an exception fails
-- `common/`: shared test helpers
+- `common/`: shared test helpers. The unit tests of `crates/horch` also include `common/insert_teammate.rs`
 
 ## Local Contracts
 
@@ -30,7 +30,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - A test that a row in `docs/specs/mutation-tests.md` or under `docs/specs/mutation-tests/` names counts only after the mutation of that row made it fail. Apply the mutation by hand, see the test fail at an assertion, and revert it. Never commit a mutation. This also holds for such tests inside `src/` and in the other crates. New rows go in a new file `docs/specs/mutation-tests/<area>.md` with its own ID prefix (rule 8 of the spec)
 - A test sets each value it checks to something other than the default of the reading side. A table test that the spec calls complete uses an exhaustive struct pattern (no `..`), so a new field fails to compile until it has a row
 - A test names every file under `fixtures/`. `scripts/deadcode/dead_lint.py check` fails on a file that no test names, in a folder where the tests name most files. Delete a fixture with the last test that reads it
-- A helper in `src/` that only tests call does not stay a plain `pub` item: the same check fails on it. Put it behind `#[cfg(test)]` when unit tests use it. When a test in this folder needs it, add an entry with the reason to `scripts/deadcode/keep.json`
+- A helper in `src/` that only tests call does not stay a plain `pub` item: the same check fails on it. Delete it, and let the test call what the product calls, or put the helper in `common/`. Put it behind `#[cfg(test)]` only when unit tests have no other way
 - A test that times an executable runs it once first ([ADR 0011](../../../docs/adr/0011-tests-run-every-new-executable-once-before-timing-it.md))
 
 ## Work Guidance

@@ -9,7 +9,9 @@ use horch_core::execution::plan::{
     finish_plan, needs_gate, plan_launch, GateInputs, MintedIds, PlanError, PlanInputs,
 };
 use horch_core::execution::service::{ExecutionService, SpawnError};
-use horch_core::execution::store::{from_execution, to_execution, ExecutionStore, ABANDONED_AFTER};
+use horch_core::execution::store::{
+    from_execution, to_execution, ExecutionStore, ABANDONED_AFTER, STATE_DB,
+};
 use horch_core::execution::{
     ExecutionKind, ExecutionPlan, ExecutionStatus, FailureKind, LaunchStage, SessionMode,
     SpawnRequest, TilingMode,
@@ -204,9 +206,7 @@ fn row(result: Result<ExecutionPlan, PlanError>) -> Row {
             SessionMode::Resume(id) => format!("resume:{id}"),
         },
         mode: Some(routing.mode),
-        skills: p
-            .skills
-            .activated_ids()
+        skills: crate::common::activated_ids(&p.skills)
             .into_iter()
             .map(str::to_owned)
             .collect(),
@@ -604,7 +604,7 @@ fn invalid_selection_is_refused_before_spawn_side_effects() {
     let mut roster = roster();
     let mut t = roster.require("opus").unwrap().clone();
     t.skills = vec!["missing-bundle".into()];
-    roster.insert_for_test(t);
+    crate::common::insert_teammate(&mut roster, t);
     let skills = bundled_skills();
     let view = view("all-ok");
     let ids = ids();
@@ -644,7 +644,7 @@ fn operator_only(name: &str, ops: &Path) -> Roster {
         dir: ops.to_string_lossy().into_owned(),
         names: vec!["mine".into()],
     });
-    roster.insert_for_test(t);
+    crate::common::insert_teammate(&mut roster, t);
     roster
 }
 
@@ -687,7 +687,7 @@ fn skl_12_spawn_plan_rejects_an_operator_only_teammate_the_launch_rejects() {
     assert!(e.to_string().contains("cannot load skills here"), "{e}");
 
     let plan = plan_skills_of(&roster, "sonnet", harness_support).unwrap();
-    assert_eq!(plan.skills.activated_ids(), ["mine"]);
+    assert_eq!(crate::common::activated_ids(&plan.skills), ["mine"]);
 }
 
 #[cfg(windows)]
@@ -753,18 +753,20 @@ fn world(faults: Option<&str>) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let mut env = MapEnv::new(&project)
-        .with(
-            "HORCH_STATE_DIR",
-            &tmp.path().join("state").to_string_lossy(),
-        )
-        .with(
-            "HORCH_LEDGER_DB",
-            &tmp.path().join("ledger.sqlite3").to_string_lossy(),
-        )
-        .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
-        .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
-        .with_exe("/opt/horch/bin/horch");
+    let mut env = MapEnv {
+        exe: Some("/opt/horch/bin/horch".into()),
+        ..MapEnv::new(&project)
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with(
+                "HORCH_LEDGER_DB",
+                &tmp.path().join("ledger.sqlite3").to_string_lossy(),
+            )
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
+    };
     if let Some(f) = faults {
         env = env.with("HORCH_FAULT", f);
     }
@@ -1331,7 +1333,7 @@ fn arc_18_worker_startup_order() {
 
 fn store_with(record: LedgerRecordV1) -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/p");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     store
         .update(|records| {
             records.push(record);
@@ -1571,7 +1573,7 @@ fn a_teammate_file_on_fable_is_still_refused_without_the_flag() {
     t.name = "fable-worker".into();
     t.model = Some("fable".into());
     t.effort = Some("medium".into());
-    r.insert_for_test(t);
+    crate::common::insert_teammate(&mut r, t);
     let skills = bundled_skills();
     let ids = ids();
     let v = view("all-ok");

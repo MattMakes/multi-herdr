@@ -80,7 +80,7 @@ fn filter_error(param: &str) -> String {
 }
 
 fn series(events: &[Event], q: &SeriesQuery) -> Value {
-    let table = Table::from_events(events);
+    let table = crate::common::stored(events);
     serde_json::to_value(query_series(&table, q, now()).unwrap()).unwrap()
 }
 
@@ -363,7 +363,7 @@ fn minutes() -> HashMap<String, f64> {
 }
 
 fn breakdown(events: &[Event], q: &BreakdownQuery) -> Value {
-    let table = Table::from_events(events);
+    let table = crate::common::stored(events);
     let got = query_breakdown(&table, &done(), &minutes(), q, now()).unwrap();
     serde_json::to_value(got).unwrap()
 }
@@ -553,7 +553,7 @@ fn a_session_ends_at_now_or_at_its_best_known_end() {
 
 #[test]
 fn session_durations_use_the_last_event_of_each_record() {
-    let table = Table::from_events(&[
+    let table = crate::common::stored(&[
         event("2026-12-01T10:30:00Z", "r1", None),
         event("2026-12-01T10:15:00Z", "r1", None),
         event("2026-12-01T17:00:00Z", "other", None),

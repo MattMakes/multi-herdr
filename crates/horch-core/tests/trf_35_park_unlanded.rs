@@ -20,7 +20,7 @@ fn parked_world() -> (World, Run, String, PathBuf) {
         panic!("T-1 is not claimed");
     };
     assert_eq!(c.task.short(), "T-1");
-    let wt = finish::worktree_new(&mut w.store, &w.git, &worker, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.git, &worker, "feat", None).unwrap();
     let path = PathBuf::from(&wt.path);
     commit(&path, "f.txt", "work\n");
     (w, run, worker, path)

@@ -275,9 +275,13 @@ impl Harness {
     }
 
     pub fn stored_ledger(&self, slug: &str) -> Result<String, String> {
-        horch_core::execution::store::ExecutionStore::for_project(&self.state, slug)
-            .stored_json()
-            .map_err(|e| format!("{e:#}"))
+        horch_core::execution::store::ExecutionStore::in_db(
+            &self.state,
+            &self.state.join(horch_core::execution::store::STATE_DB),
+            slug,
+        )
+        .stored_json()
+        .map_err(|e| format!("{e:#}"))
     }
 
     pub fn run(&self, args: &[&str]) -> Output {

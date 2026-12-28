@@ -2,7 +2,7 @@
 
 use std::process::Output;
 
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_e2e::harness::{fixtures, Harness};
 use serde_json::Value;
@@ -151,9 +151,13 @@ fn hc_a_controller_in_a_run_spawns_a_report_role_with_a_brief() {
         .find(|w| w["persona"] == "intake-smoke")
         .unwrap_or_else(|| panic!("the role has no worker row: {}", text(&o)));
     assert_eq!(row["run_id"], ctl_row["run_id"], "{row}");
-    let records = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .read()
-        .unwrap();
+    let records = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .read()
+    .unwrap();
     let record = records.iter().find(|r| r.role == "intake-smoke-1").unwrap();
     let role_brief = mailbox.recorded_brief(record).unwrap();
     assert_eq!(role_brief.controller.as_deref(), Some("ctl-1"));

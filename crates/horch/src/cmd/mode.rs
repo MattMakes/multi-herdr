@@ -527,18 +527,24 @@ mod tests {
     impl Fleet {
         fn new() -> Fleet {
             let mut w = World::new();
-            w.roster.insert_for_test(Teammate {
-                name: "codex-plan".into(),
-                agent: HarnessKind::Codex,
-                permission_mode: Some(PermissionMode::Plan),
-                ..Default::default()
-            });
-            w.roster.insert_for_test(Teammate {
-                name: "codex-auto".into(),
-                agent: HarnessKind::Codex,
-                permission_mode: Some(PermissionMode::Auto),
-                ..Default::default()
-            });
+            crate::test_support::insert_teammate(
+                &mut w.roster,
+                Teammate {
+                    name: "codex-plan".into(),
+                    agent: HarnessKind::Codex,
+                    permission_mode: Some(PermissionMode::Plan),
+                    ..Default::default()
+                },
+            );
+            crate::test_support::insert_teammate(
+                &mut w.roster,
+                Teammate {
+                    name: "codex-auto".into(),
+                    agent: HarnessKind::Codex,
+                    permission_mode: Some(PermissionMode::Auto),
+                    ..Default::default()
+                },
+            );
             let mailbox = Mailbox::under(w.tmp.path().join("mail"), "w1");
             std::fs::create_dir_all(mailbox.dir()).unwrap();
             Fleet { w, mailbox }

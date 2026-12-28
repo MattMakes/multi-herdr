@@ -759,6 +759,7 @@ fn with_persona(mut teammate: Teammate, roster: &Roster) -> Teammate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::store::STATE_DB;
     use crate::execution::SessionMode;
     use crate::harness::launch::{agent_command, Session};
     use crate::messaging::brief::SCHEMA;
@@ -990,12 +991,12 @@ mod tests {
         }
         brief.set_overrides(BinOverrides::from_env(&env));
 
-        let mut ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let mut ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..MapEnv::new("/")
                 .with("PATH", "/usr/bin")
-                .with("ANTHROPIC_API_KEY", "must-not-leak"),
-        )
+                .with("ANTHROPIC_API_KEY", "must-not-leak")
+        })
         .unwrap();
         ctx.apply_overrides(&brief.overrides());
         let path = ctx.prepend_own_dir_to_path();
@@ -1311,8 +1312,11 @@ mod tests {
             let state = tmp.path().join("state");
             let project = tmp.path().join("missing");
             let project_text = project.to_string_lossy().into_owned();
-            let ledger =
-                crate::execution::store::ExecutionStore::for_project(&state, &project_text);
+            let ledger = crate::execution::store::ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project_text,
+            );
             ledger
                 .start(crate::execution::legacy::Record {
                     record_id: "r1".into(),
@@ -1336,7 +1340,7 @@ mod tests {
             worker.startup_failed(&brief, &format!("{e:#}")).unwrap();
             worker.agent_exited(&brief, None).unwrap();
 
-            let r = ExecutionStore::for_project(&state, &project_text)
+            let r = ExecutionStore::in_db(&state, &state.join(STATE_DB), &project_text)
                 .get("r1")
                 .unwrap();
             let h = r.history.last().unwrap();
@@ -1500,14 +1504,16 @@ mod tests {
                 let tmp = tempfile::tempdir().unwrap();
                 let project = tmp.path().join("project");
                 std::fs::create_dir_all(&project).unwrap();
-                let env = MapEnv::new(tmp.path())
-                    .with(
-                        "HORCH_STATE_DIR",
-                        &tmp.path().join("own-state").to_string_lossy(),
-                    )
-                    .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
-                    .with("HORCH_HERDR_BIN", "/nonexistent/herdr")
-                    .with_exe("/opt/horch/bin/horch");
+                let env = MapEnv {
+                    exe: Some("/opt/horch/bin/horch".into()),
+                    ..MapEnv::new(tmp.path())
+                        .with(
+                            "HORCH_STATE_DIR",
+                            &tmp.path().join("own-state").to_string_lossy(),
+                        )
+                        .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
+                        .with("HORCH_HERDR_BIN", "/nonexistent/herdr")
+                };
                 WorkerPane { tmp, project, env }
             }
 
@@ -1701,17 +1707,21 @@ mod tests {
             let project = pane.project.to_string_lossy().into_owned();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let exited = |report_to: ReportTarget, record_id: &str| {
-                crate::execution::store::ExecutionStore::for_project(&state, &project)
-                    .start(crate::execution::legacy::Record {
-                        record_id: record_id.into(),
-                        agent: "claude".into(),
-                        tier: "sonnet".into(),
-                        model: "sonnet".into(),
-                        role: "sonnet-1".into(),
-                        task: "t".into(),
-                        ..Default::default()
-                    })
-                    .unwrap();
+                crate::execution::store::ExecutionStore::in_db(
+                    &state,
+                    &state.join(crate::execution::store::STATE_DB),
+                    &project,
+                )
+                .start(crate::execution::legacy::Record {
+                    record_id: record_id.into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
+                })
+                .unwrap();
                 let mut brief = pane.brief();
                 brief.record_id = record_id.into();
                 brief.report_to = report_to;
@@ -1830,9 +1840,13 @@ mod tests {
             let pane = WorkerPane::new();
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
-            crate::execution::store::ExecutionStore::for_project(&state, &project)
-                .start(session_r1())
-                .unwrap();
+            crate::execution::store::ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project,
+            )
+            .start(session_r1())
+            .unwrap();
             let db = pane.path("ledger.sqlite3");
             let id = ledger_worker(&db, status);
             let mut brief = pane.brief();
@@ -1859,7 +1873,7 @@ mod tests {
             LedgerExit {
                 told: told_orchestrator(&state),
                 message_events,
-                record: ExecutionStore::for_project(&state, &project)
+                record: ExecutionStore::in_db(&state, &state.join(STATE_DB), &project)
                     .get("r1")
                     .unwrap(),
             }

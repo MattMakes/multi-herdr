@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use horch_core::compaction::policy::{handoff_path, EVENT_REQUESTED};
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::messaging::mail::Mail;
 use horch_core::messaging::mailbox::Mailbox;
 
@@ -70,7 +70,11 @@ impl World {
             "created_at": ago(600), "updated_at": ago(60),
             "project": project, "workspace_id": WORKSPACE
         }]);
-        let store = ExecutionStore::for_project(self.path("state"), project.to_str().unwrap());
+        let store = ExecutionStore::in_db(
+            &self.path("state"),
+            &self.path("state").join(STATE_DB),
+            project.to_str().unwrap(),
+        );
         store
             .update(|records| {
                 *records = serde_json::from_value(record)?;

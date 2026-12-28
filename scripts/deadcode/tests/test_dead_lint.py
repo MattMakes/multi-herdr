@@ -112,6 +112,104 @@ class RustRules(unittest.TestCase):
         )
 
 
+A = "crates/core/src/a.rs"
+B = "crates/core/src/b.rs"
+MAIN = "crates/cli/src/main.rs"
+
+
+def rust(a, b="", main="", test=""):
+    return {**CORE, A: a, B: b, MAIN: main, "crates/core/tests/it.rs": test}
+
+
+class SharedNames(unittest.TestCase):
+    def test_an_associated_function_is_compared_with_its_type(self):
+        files = rust(
+            "pub struct App;\nimpl App {\n    pub fn new() -> App { App }\n    pub fn load() -> App { App }\n}\n",
+            main="fn main() { core::a::App::load(); Vec::<u8>::new(); String::new(); }\n",
+            test="fn t() { core::a::App::new(); }\n",
+        )
+        self.assertEqual(found(files), [("rust-test-only", A, "new")])
+
+    def test_a_field_or_a_variable_is_not_a_use_of_a_method(self):
+        files = rust(
+            "pub struct Log { written: u64 }\nimpl Log {\n    pub fn written(&self) -> u64 { self.written }\n}\n",
+            main="fn main() { let written = 1; show(written); let l: core::a::Log = make(); l.written; }\n",
+            test="fn t(l: core::a::Log) { l.written(); }\n",
+        )
+        self.assertEqual(found(files), [("rust-test-only", A, "written")])
+
+    def test_a_method_call_with_another_number_of_arguments_is_not_a_use(self):
+        timing = "pub struct Timing;\nimpl Timing {\n    pub fn phase(&self, name: &str) -> u64 { 0 }\n}\n"
+        call = "fn main() { let t: core::a::Timing = make(); row.phase(%s); }\n"
+        self.assertEqual(found(rust(timing, main=call % "")), [("rust-unused", A, "phase")])
+        self.assertEqual(found(rust(timing, main=call % '"read"')), [])
+        self.assertEqual(found(rust(timing, main=call % "|a, b| a")), [])
+
+    def test_a_free_function_is_compared_with_its_module(self):
+        files = rust(
+            "pub fn scan() {}\nfn run() { let mut scan = Scanner; scan.run(); }\n",
+            "fn scan() {}\nfn run() { scan(); }\n",
+            test="fn t() { core::a::scan(); }\n",
+        )
+        self.assertEqual(found(files), [("rust-test-only", A, "scan")])
+
+    def test_an_import_of_the_name_from_another_module_is_not_a_use(self):
+        files = rust("pub fn scan() {}\n", "pub fn scan() {}\n", main="use core::b::{other, scan};\nfn main() { scan(); }\n")
+        self.assertEqual(found(files), [("rust-unused", A, "scan")])
+
+    def test_each_way_to_reach_an_item_is_a_use(self):
+        app = "pub struct App;\nimpl App {\n    pub fn open(&self) {}\n    pub fn new() -> App { App }\n}\npub fn scan() {}\npub const LIMIT: u8 = 1;\n"
+        inside = "impl App {\n    fn f() { Self::new().open(); scan(); LIMIT; }\n}\n"
+        ways = {
+            "Self and the own file": rust(app + inside),
+            "a renamed type and a path as a value": rust(
+                app, main="use core::a::{App as Shell, LIMIT};\nfn main() { Shell::new(); map(Shell::open); map(core::a::scan); }\n"
+            ),
+            "a glob import": rust(app, main="use core::a::*;\nfn main() { App::new().open(); scan(); LIMIT; }\n"),
+            "a macro of the workspace": rust(
+                app, main="macro_rules! call { ($f:ident) => { x.$f() } }\nfn main() { call!(open); call!(new); call!(scan); call!(LIMIT); call!(App); }\n"
+            ),
+            "a format string and an attribute": rust(
+                app, main='use core::a::App;\n#[arg(default = App::new, f = core::a::scan)]\nfn main() { print!("{LIMIT}"); a.open(); }\n'
+            ),
+        }
+        for way, files in ways.items():
+            with self.subTest(way):
+                self.assertEqual(found(files), [])
+
+
+class ReachedItems(unittest.TestCase):
+    HOST = "pub struct Host;\nimpl Host {\n    pub fn report(&self, p: &str) { self.app.report(p) }\n}\npub fn host() -> Host { Host }\n"
+    APP = "pub struct App;\nimpl App {\n    pub fn report(&self, p: &str) {}\n}\npub fn app() -> App { App }\n"
+    USED = "use core::{a::host, b::app};\nfn main() { host(); app(); }\n"
+
+    def test_a_method_that_only_an_unused_method_calls_is_unused(self):
+        self.assertEqual(
+            found(rust(self.HOST, self.APP, main=self.USED)),
+            [("rust-unused", A, "report"), ("rust-unused", B, "report")],
+        )
+
+    def test_a_caller_of_the_outer_method_keeps_both(self):
+        self.assertEqual(found(rust(self.HOST, self.APP, main=self.USED + 'fn f() { host().report("x"); }\n')), [])
+
+    def test_2_items_that_only_call_each_other_are_unused(self):
+        files = rust("pub fn ping() { crate::b::pong() }\n", "pub fn pong() { crate::a::ping() }\n")
+        self.assertEqual(found(files), [("rust-unused", A, "ping"), ("rust-unused", B, "pong")])
+
+    def test_a_helper_that_a_used_item_of_a_test_crate_calls_is_not_reported(self):
+        files = {
+            "crates/horch-e2e/src/lib.rs": "pub fn harness() { helper(); core::a::seam(); }\npub fn helper() {}\n",
+            "crates/horch-e2e/tests/it.rs": "#[test]\nfn t() { horch_e2e::harness(); }\n",
+        }
+        self.assertEqual(found({**rust("pub fn seam() {}\n"), **files}), [("rust-unused", A, "seam")])
+
+    def test_an_item_that_only_a_kept_item_calls_is_not_reported(self):
+        files = rust("pub fn seam() { crate::b::inner() }\n", "pub fn inner() {}\n", test="fn t() { core::a::seam(); }\n")
+        keep = [{"rule": "rust-test-only", "path": A, "name": "seam", "reason": "why"}]
+        self.assertEqual([f.name for f in dead_lint.all_findings(files)], ["seam", "inner"])
+        self.assertEqual([f.name for f in dead_lint.all_findings(files, keep)], ["seam"])
+
+
 class ScriptRules(unittest.TestCase):
     def test_a_python_name_that_appears_once_is_unused(self):
         src = "LIMIT = 3\nSPARE = 4\n\n\ndef used():\n    return LIMIT\n\n\ndef lonely():\n    return used()\n"

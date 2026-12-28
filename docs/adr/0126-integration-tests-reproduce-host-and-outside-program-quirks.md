@@ -16,7 +16,8 @@ instead of relying on the machine it runs on. The shared helpers live in
 - `build_opencode_db` feeds the SQL fixture to `sqlite3` on stdin. The SQL
   starts with `--`, which `sqlite3` reads as an option when it is an
   argument.
-- `assert_decoy_untouched` (D20 item 5) runs test `child` of the same test
+- `assert_decoy_untouched` (D20 item 5), in
+  `crates/horch-marketplace/tests/support/child.rs` for 4 crates, runs test `child` of the same test
   binary in a new process with `GIT_DIR` and `GIT_WORK_TREE` aimed at a
   decoy repository. It asserts that the child passed and the decoy did not
   change. The child process gets the variables, not the test process: the

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use horch_core::digest::Digest;
 use horch_core::execution::legacy::{HistoryEntry, LedgerRecordV1};
 use horch_core::execution::legacy::{Record, KIND_WORKER, STATUS_DONE, STATUS_WORKING};
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::execution::{ExecutionStatus, FailureKind, LaunchStage};
 use horch_core::ids::SkillId;
 use horch_core::roster::Phase;
@@ -19,7 +19,7 @@ fn oracle_ledger(name: &str) -> PathBuf {
 }
 
 fn fixture_store(tmp: &Path, name: &str) -> ExecutionStore {
-    let store = ExecutionStore::for_project(tmp, &format!("/oracle/{name}"));
+    let store = ExecutionStore::in_db(tmp, &tmp.join(STATE_DB), &format!("/oracle/{name}"));
     std::fs::copy(oracle_ledger(&format!("{name}.json")), store.path()).unwrap();
     store
 }
@@ -37,7 +37,7 @@ fn import(store: &ExecutionStore) -> Vec<LedgerRecordV1> {
 
 fn ledger() -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
-    let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
+    let l = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/Users/a/proj");
     (tmp, l)
 }
 
@@ -60,7 +60,11 @@ fn arc_17_legacy_ledgers_load_and_resume() {
         let Some(worker) = records.iter().find(|r| r.kind == KIND_WORKER) else {
             continue;
         };
-        let ledger = ExecutionStore::for_project(tmp.path(), &format!("/oracle/{name}"));
+        let ledger = ExecutionStore::in_db(
+            tmp.path(),
+            &tmp.path().join(STATE_DB),
+            &format!("/oracle/{name}"),
+        );
         ledger
             .resume(
                 &worker.record_id,
@@ -311,7 +315,7 @@ fn store_dirlock_excludes_concurrent_writers() {
         .map(|w| {
             let root = root.clone();
             std::thread::spawn(move || {
-                let store = ExecutionStore::for_project(&root, "/p");
+                let store = ExecutionStore::in_db(&root, &root.join(STATE_DB), "/p");
                 for n in 0..50 {
                     store
                         .update(|records| {
@@ -329,7 +333,9 @@ fn store_dirlock_excludes_concurrent_writers() {
     for w in writers {
         w.join().unwrap();
     }
-    let records = ExecutionStore::for_project(&root, "/p").read().unwrap();
+    let records = ExecutionStore::in_db(&root, &root.join(STATE_DB), "/p")
+        .read()
+        .unwrap();
     assert_eq!(records.len(), 100);
     for w in 0..2 {
         for n in 0..50 {
@@ -413,7 +419,7 @@ fn tel_08_insert_fills_plan_project_and_workspace() {
 #[test]
 fn reads_a_ledger_written_by_the_bash_version() {
     let tmp = tempfile::tempdir().unwrap();
-    let l = ExecutionStore::for_project(tmp.path(), "/p");
+    let l = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     std::fs::create_dir_all(tmp.path()).unwrap();
     std::fs::write(
         l.path(),

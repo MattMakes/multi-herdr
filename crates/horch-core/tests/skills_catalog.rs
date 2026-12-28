@@ -211,7 +211,7 @@ fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
     let mut roster = Roster::load_layered(home, None, Some(dir.to_str().unwrap())).unwrap();
     let who = t.name.clone();
-    roster.insert_for_test(t);
+    crate::common::insert_teammate(&mut roster, t);
     roster
         .check()
         .into_iter()

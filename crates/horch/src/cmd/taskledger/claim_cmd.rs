@@ -1013,6 +1013,13 @@ mod tests {
         (store, worker)
     }
 
+    fn activates_the_build_check(plan: &ExecutionPlan) -> bool {
+        let activated = &plan.skills.activated;
+        activated
+            .iter()
+            .any(|s| s.id.as_str() == "godot-build-verify")
+    }
+
     #[test]
     fn the_bundle_holds_a_ticket_skill_that_the_persona_lacks() {
         let dir = tempfile::tempdir().unwrap();
@@ -1026,9 +1033,9 @@ mod tests {
         )
         .unwrap();
         let mut plan = sonnet_plan(&skills);
-        assert!(!plan.skills.activated_ids().contains(&"godot-build-verify"));
+        assert!(!activates_the_build_check(&plan));
         super::add_ticket_skills(&store, &worker, &skills, &mut plan).unwrap();
-        assert!(plan.skills.activated_ids().contains(&"godot-build-verify"));
+        assert!(activates_the_build_check(&plan));
         assert_eq!(plan.execution.skills, plan.skills.activated);
         let bundle = Bundle::install(&dir.path().join("state"), &plan.launch.teammate)
             .unwrap()

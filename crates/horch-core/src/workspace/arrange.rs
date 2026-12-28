@@ -1207,7 +1207,10 @@ esac"#;
         assert!(crate::test_support::write_warmed(&exe, &script, &["warm"])
             .status
             .success());
-        let env = crate::runtime::MapEnv::new(dir.path()).with_exe(exe);
+        let env = crate::runtime::MapEnv {
+            exe: Some(exe),
+            ..crate::runtime::MapEnv::new(dir.path())
+        };
         settle_after_close(&RuntimeContext::from_env(&env).unwrap(), "w1");
 
         let deadline = Instant::now() + Duration::from_secs(10);

@@ -1021,11 +1021,6 @@ pub struct ExecutionStore {
 }
 
 impl ExecutionStore {
-    pub fn for_project(state_root: impl AsRef<Path>, project: &str) -> Self {
-        let state_root = state_root.as_ref();
-        Self::in_db(state_root, &state_root.join(STATE_DB), project)
-    }
-
     pub fn in_db(state_root: &Path, db: &Path, project: &str) -> Self {
         let slug = slug(project);
         Self {
@@ -1884,9 +1879,12 @@ mod trf_44_tests {
         let project = tmp.path().join("repo");
         std::fs::create_dir_all(&project).unwrap();
         let db = tmp.path().join("ledger.sqlite3");
-        let ledger =
-            ExecutionStore::for_project(tmp.path().join("state"), project.to_str().unwrap())
-                .with_task_ledger(&db, &project);
+        let ledger = ExecutionStore::in_db(
+            &tmp.path().join("state"),
+            &tmp.path().join("state").join(STATE_DB),
+            project.to_str().unwrap(),
+        )
+        .with_task_ledger(&db, &project);
         Fixture {
             _tmp: tmp,
             project,
@@ -2270,7 +2268,7 @@ mod trf_45_tests {
     fn trf_45_every_session_write_goes_to_the_table_and_no_json_file() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = ExecutionStore::for_project(&state, "/repo");
+        let ledger = ExecutionStore::in_db(&state, &state.join(STATE_DB), "/repo");
         let store = ledger.clone();
         add(&ledger, "r-1");
         store.set_skills("r-1", Vec::new()).unwrap();
@@ -2309,7 +2307,7 @@ mod trf_45_tests {
 
     fn store_with(ids: &[&str]) -> (tempfile::TempDir, ExecutionStore) {
         let tmp = tempfile::tempdir().unwrap();
-        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/repo");
         for id in ids {
             store
                 .update(|records| {
@@ -2514,7 +2512,7 @@ mod trf_45_tests {
     #[test]
     fn trf_45_an_old_json_ledger_is_read_and_never_written() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/repo");
         let old = LedgerRecordV1 {
             record_id: "old-1".into(),
             role: "opus-1".into(),
@@ -2797,7 +2795,7 @@ mod trf_45_tests {
 
     fn recover(records: Vec<LedgerRecordV1>) -> (Vec<String>, Vec<ExecutionStatus>) {
         let tmp = tempfile::tempdir().unwrap();
-        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/repo");
         for r in records {
             store
                 .update(|records| {
@@ -2820,7 +2818,7 @@ mod trf_45_tests {
     #[test]
     fn recovery_takes_no_write_lock_for_a_record_that_only_an_old_file_has() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/repo");
         store.update(|_| Ok(())).unwrap();
         let old = planned("p-old", None, crate::clock::now() - ABANDONED_AFTER * 12);
         let json = ExecutionStore::render_json(&[old]).unwrap();

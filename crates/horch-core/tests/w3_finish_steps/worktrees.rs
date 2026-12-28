@@ -11,14 +11,14 @@ use super::{git, worker, World, BRANCH, RUN_BRANCH};
 fn worktree_new_refuses_a_shared_task_and_returns_an_existing_worktree() {
     let mut w = World::new(&[StepName::Land], false);
     let shared = w.claimed("opus", |t| t.worktree_mode = WorktreeMode::Shared);
-    let e = finish::worktree_new(&mut w.store, &w.tools.git, &shared, "x").unwrap_err();
+    let e = finish::worktree_new_in(&mut w.store, &w.tools.git, &shared, "x", None).unwrap_err();
     assert_eq!(
         e.to_string(),
         "T-1 works in the shared checkout; it has no worktree"
     );
     let id = w.claimed("opus", |_| {});
     std::fs::create_dir_all(w.root.join(".worktrees/T2-taken")).unwrap();
-    let e = finish::worktree_new(&mut w.store, &w.tools.git, &id, "taken").unwrap_err();
+    let e = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "taken", None).unwrap_err();
     assert_eq!(
         e.to_string(),
         format!(
@@ -26,7 +26,7 @@ fn worktree_new_refuses_a_shared_task_and_returns_an_existing_worktree() {
             w.root.join(".worktrees/T2-taken").display()
         )
     );
-    let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, "Feat B!").unwrap();
+    let first = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "Feat B!", None).unwrap();
     assert_eq!(first.branch, "fleet/r1-T2-feat-b");
     assert_eq!(first.base, RUN_BRANCH);
     assert_eq!(first.base_commit.as_deref(), Some(w.base.as_str()));
@@ -47,7 +47,7 @@ fn worktree_new_refuses_a_shared_task_and_returns_an_existing_worktree() {
         })
         .unwrap();
     let next = w.store.immediate(|tx| worker(tx, &run, "opus")).unwrap();
-    let again = finish::worktree_new(&mut w.store, &w.tools.git, &next, "other").unwrap();
+    let again = finish::worktree_new_in(&mut w.store, &w.tools.git, &next, "other", None).unwrap();
     assert_eq!(again.worktree_id, first.worktree_id);
     assert_eq!(again.worker_id.as_deref(), Some(next.as_str()));
 }
@@ -57,7 +57,7 @@ fn a_requeued_task_gets_its_worktree_name_again_with_a_suffix() {
     for (name, keep_branch) in [("feat", false), ("feat", true), (&"x".repeat(45), false)] {
         let mut w = World::new(&[StepName::Land], false);
         let mut id = w.claimed("opus", |_| {});
-        let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, name).unwrap();
+        let first = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, name, None).unwrap();
 
         for n in [2, 3] {
             let open = finish::worktree_of(w.store.conn(), first.task_id.as_deref().unwrap())
@@ -65,7 +65,8 @@ fn a_requeued_task_gets_its_worktree_name_again_with_a_suffix() {
                 .unwrap();
             dropped(&mut w, &open.worktree_id, "attempt failed", keep_branch).unwrap();
             id = next_attempt(&mut w, &id);
-            let again = finish::worktree_new(&mut w.store, &w.tools.git, &id, name).unwrap();
+            let again =
+                finish::worktree_new_in(&mut w.store, &w.tools.git, &id, name, None).unwrap();
 
             assert_eq!(again.path, format!("{}-{n}", first.path));
             assert_eq!(again.branch, format!("{}-{n}", first.branch));
@@ -80,7 +81,7 @@ fn a_requeued_task_gets_its_worktree_name_again_with_a_suffix() {
 fn a_requeued_task_gets_its_name_again_after_the_cleanup_of_its_worktree() {
     let mut w = World::new(&[StepName::Land], false);
     let id = w.claimed("opus", |_| {});
-    let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let first = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     dropped(&mut w, "T1-feat", "landed", false).unwrap();
     w.store
         .conn()
@@ -88,7 +89,7 @@ fn a_requeued_task_gets_its_name_again_after_the_cleanup_of_its_worktree() {
         .unwrap();
     let next = next_attempt(&mut w, &id);
 
-    let again = finish::worktree_new(&mut w.store, &w.tools.git, &next, "feat").unwrap();
+    let again = finish::worktree_new_in(&mut w.store, &w.tools.git, &next, "feat", None).unwrap();
 
     assert_eq!(again.path, format!("{}-2", first.path));
 }
@@ -149,7 +150,7 @@ fn a_group_gets_a_new_shared_worktree_after_the_old_one_is_gone() {
 fn a_spawn_for_a_requeued_task_makes_its_worktree_with_a_suffix() {
     let mut w = World::new(&[StepName::Land], false);
     let id = w.claimed("opus", |_| {});
-    let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let first = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     dropped(&mut w, "T1-feat", "attempt failed", false).unwrap();
     let spawned = unclaimed_next_attempt(&mut w, &id);
 
@@ -170,7 +171,7 @@ fn a_worktree_row_that_cannot_be_written_leaves_no_worktree_and_no_branch() {
     let id = w.claimed("opus", |_| {});
     refuse_worktree_rows(&mut w);
 
-    let e = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap_err();
+    let e = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap_err();
 
     assert!(format!("{e:#}").contains("no row today"), "{e:#}");
     assert!(!w.root.join(".worktrees/T1-feat").exists());

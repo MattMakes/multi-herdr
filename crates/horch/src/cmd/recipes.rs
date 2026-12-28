@@ -939,12 +939,14 @@ pub(super) fn verify_setting(setting: Option<&str>) -> Result<Option<VerifyProfi
 mod tests {
     use super::*;
     use crate::cmd::taskledger_claim::{self, Launch};
+    use horch_core::execution::store::STATE_DB;
     use horch_core::roster::ProjectFacts;
 
     pub(super) fn test_ctx() -> RuntimeContext {
-        RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/").with_exe("/opt/horch/bin/horch"),
-        )
+        RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
+        })
         .unwrap()
     }
 
@@ -1074,11 +1076,10 @@ mod tests {
 
     #[test]
     fn pane_command_sets_the_spawners_data_dir() {
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("XDG_DATA_HOME", "/xdg-data"),
-        )
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/").with("XDG_DATA_HOME", "/xdg-data")
+        })
         .unwrap();
         let cmd = pane_command(
             &ctx,
@@ -1102,11 +1103,10 @@ mod tests {
             ("HORCH_STATE_DIR", "/custom-state", "/custom-state"),
             ("XDG_STATE_HOME", "/xdg-state", "/xdg-state/horch"),
         ] {
-            let ctx = RuntimeContext::from_env(
-                &horch_core::runtime::MapEnv::new("/")
-                    .with_exe("/opt/horch/bin/horch")
-                    .with(variable, root),
-            )
+            let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+                exe: Some("/opt/horch/bin/horch".into()),
+                ..horch_core::runtime::MapEnv::new("/").with(variable, root)
+            })
             .unwrap();
             let cmd =
                 pane_command(&ctx, "orchestrator", PaneKind::FleetOrchestrator, None).unwrap();
@@ -1128,11 +1128,10 @@ mod tests {
         } else {
             format!(" 'HORCH_LEDGER_DB={}' ", ledger.display())
         };
-        let with = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("HORCH_LEDGER_DB", "/scratch/try.sqlite3"),
-        )
+        let with = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/").with("HORCH_LEDGER_DB", "/scratch/try.sqlite3")
+        })
         .unwrap();
         for kind in [PaneKind::FleetOrchestrator, PaneKind::OrchestrationClaude] {
             let cmd = pane_command(&with, "orchestrator", kind, None).unwrap();
@@ -1452,15 +1451,15 @@ mod tests {
     }
 
     pub(super) fn ledger_ctx(dir: &Path) -> RuntimeContext {
-        RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with(
                     "HORCH_LEDGER_DB",
                     dir.join("ledger.sqlite3").to_str().unwrap(),
-                ),
-        )
+                )
+        })
         .unwrap()
     }
 
@@ -1578,16 +1577,18 @@ mod tests {
             .status
             .success());
         let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-        let env = horch_core::runtime::MapEnv::new(dir.path())
-            .with_exe("/opt/horch/bin/horch")
-            .with("HOME", &path("home"))
-            .with("HORCH_STATE_DIR", &path("state"))
-            .with("HORCH_DATA_DIR", &path("data"))
-            .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
-            .with("HORCH_PROJECT_DIR", &path("repo"))
-            .with("HORCH_HERDR_BIN", &path("herdr"))
-            .with("HORCH_CODEX_BIN", &path("no-codex"))
-            .with("HORCH_FAULT", "delivery-probe-ms:100");
+        let env = horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new(dir.path())
+                .with("HOME", &path("home"))
+                .with("HORCH_STATE_DIR", &path("state"))
+                .with("HORCH_DATA_DIR", &path("data"))
+                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+                .with("HORCH_PROJECT_DIR", &path("repo"))
+                .with("HORCH_HERDR_BIN", &path("herdr"))
+                .with("HORCH_CODEX_BIN", &path("no-codex"))
+                .with("HORCH_FAULT", "delivery-probe-ms:100")
+        };
         let mut ctx = RuntimeContext::from_env(&env).unwrap();
         let cwd = path("repo");
         std::fs::create_dir(&cwd).unwrap();
@@ -1771,7 +1772,7 @@ mod tests {
     #[test]
     fn trf_45_fleet_names_the_task_ledger_for_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         let line = session_records_line(&ledger);
         let db = ledger.db().display().to_string();
         assert_eq!(line, format!("Session records (task ledger): {db}"));

@@ -302,7 +302,8 @@ impl PrWorld {
             })
             .unwrap();
         let row =
-            finish::worktree_new(&mut self.w.store, &self.w.tools.git, &id, "second").unwrap();
+            finish::worktree_new_in(&mut self.w.store, &self.w.tools.git, &id, "second", None)
+                .unwrap();
         let dir = Path::new(&row.path);
         std::fs::write(dir.join("second.txt"), "second\n").unwrap();
         git(dir, &["add", "second.txt"]);

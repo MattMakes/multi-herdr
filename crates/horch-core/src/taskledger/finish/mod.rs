@@ -422,16 +422,7 @@ fn safe(name: &str) -> String {
     s.trim_matches('-').chars().take(40).collect()
 }
 
-pub fn worktree_new(
-    store: &mut Store,
-    git: &Git,
-    worker_id: &str,
-    name: &str,
-) -> Result<WorktreeRow> {
-    worktree_new_in(store, git, worker_id, name, None)
-}
-
-pub(crate) fn worktree_new_in(
+pub fn worktree_new_in(
     store: &mut Store,
     git: &Git,
     worker_id: &str,

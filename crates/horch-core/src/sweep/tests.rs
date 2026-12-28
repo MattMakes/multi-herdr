@@ -1,7 +1,7 @@
 use super::*;
 use crate::execution::legacy::Record;
 use crate::execution::model::{ExecutionStatus, FailureKind};
-use crate::execution::store::ExecutionStore;
+use crate::execution::store::{ExecutionStore, STATE_DB};
 use crate::workspace::testing::FakeWorkspace;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -34,7 +34,7 @@ impl World {
     }
 
     fn ledger(&self) -> ExecutionStore {
-        ExecutionStore::for_project(self.state(), "/proj")
+        ExecutionStore::in_db(&self.state(), &self.state().join(STATE_DB), "/proj")
     }
 
     fn record(&self, id: &str, role: &str, ws: &str, pane: &str) {
@@ -530,7 +530,7 @@ fn run_due_leaves_bundles_only_for_live_records_once_an_hour() {
     let tmp = tempfile::tempdir().unwrap();
     let ctx = script_ctx(tmp.path());
     let state = tmp.path().join("state");
-    let ledger = ExecutionStore::for_project(&state, "/proj");
+    let ledger = ExecutionStore::in_db(&state, &state.join(STATE_DB), "/proj");
     for (id, pane) in [("live-1", "p1"), ("closed-1", "p7"), ("done-1", "p1")] {
         ledger
             .start(Record {
@@ -565,7 +565,7 @@ fn run_due_leaves_bundles_only_for_live_records_once_an_hour() {
 fn trf_45_the_sweep_ends_session_records_and_writes_no_json() {
     let w = World::new();
     w.record("table-1", "opus-1", "w7", "p9");
-    let old = ExecutionStore::for_project(w.state(), "/old");
+    let old = ExecutionStore::in_db(&w.state(), &w.state().join(STATE_DB), "/old");
     let json = crate::execution::store::ExecutionStore::render_json(&[Record {
         record_id: "json-1".to_string(),
         role: "opus-2".to_string(),
@@ -611,7 +611,7 @@ fn record_with_backend(
     pane: &str,
     backend: crate::runtime::Backend,
 ) {
-    ExecutionStore::for_project(state, "/proj")
+    ExecutionStore::in_db(state, &state.join(STATE_DB), "/proj")
         .start(Record {
             record_id: id.into(),
             role: role.into(),
@@ -923,7 +923,7 @@ fn ledger_with_an_unreadable_record(ledger: &Path) {
 }
 
 fn old_session_file(w: &World, project: &str, records: &[Record]) -> PathBuf {
-    let path = ExecutionStore::for_project(w.state(), project)
+    let path = ExecutionStore::in_db(&w.state(), &w.state().join(STATE_DB), project)
         .path()
         .to_path_buf();
     std::fs::write(&path, ExecutionStore::render_json(records).unwrap()).unwrap();

@@ -293,6 +293,7 @@ fn write(ledger: &ExecutionStore, command: LegacyCommand) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::execution::store::STATE_DB;
     use horch_core::taskledger::model::Actor;
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, NewTask};
@@ -328,16 +329,16 @@ mod tests {
     fn ctx(dir: &std::path::Path) -> RuntimeContext {
         let project = dir.join("repo");
         std::fs::create_dir_all(&project).unwrap();
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new(project.to_str().unwrap())
-                .with_exe("/opt/horch/bin/horch")
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new(project.to_str().unwrap())
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with("HORCH_PROJECT_DIR", project.to_str().unwrap())
                 .with(
                     "HORCH_LEDGER_DB",
                     dir.join("ledger.sqlite3").to_str().unwrap(),
-                ),
-        )
+                )
+        })
         .unwrap();
         let store = ExecutionStore::open_in(&ctx).unwrap();
         std::fs::create_dir_all(store.path().parent().unwrap()).unwrap();
@@ -430,7 +431,7 @@ mod tests {
     #[test]
     fn trf_45_legacy_path_names_the_task_ledger() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         let [db, note] = path_lines(&ledger);
         assert_eq!(db, ledger.db().display().to_string());
         assert!(!db.ends_with(".json"), "{db}");

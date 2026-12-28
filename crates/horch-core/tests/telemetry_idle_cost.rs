@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, Utc};
 use common::*;
 use horch_core::clock;
 use horch_core::execution::legacy::Record;
-use horch_core::execution::store::{read_all_projects, ExecutionStore, SessionCache};
+use horch_core::execution::store::{read_all_projects, ExecutionStore, SessionCache, STATE_DB};
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
@@ -105,7 +105,7 @@ impl Ledger {
 }
 
 fn write_sessions(state: &Path, change: impl FnOnce(&mut Vec<Record>)) {
-    ExecutionStore::for_project(state, "/repo")
+    ExecutionStore::in_db(state, &state.join(STATE_DB), "/repo")
         .update(|records| {
             change(records);
             Ok(())

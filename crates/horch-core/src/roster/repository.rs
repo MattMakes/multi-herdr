@@ -410,8 +410,8 @@ impl Roster {
         bases.chain(teammates).collect()
     }
 
-    #[doc(hidden)]
-    pub fn insert_for_test(&mut self, t: Teammate) {
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, t: Teammate) {
         self.teammates.insert(t.name.clone(), t);
     }
 

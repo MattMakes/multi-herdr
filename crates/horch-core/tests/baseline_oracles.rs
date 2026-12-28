@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use horch_core::execution::legacy::Record;
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::harness::launch::{self, LaunchEnv, Session};
 use horch_core::harness::CommandSpec;
 use horch_core::roster::validation::fallback_problems;
@@ -588,7 +588,11 @@ fn oracle_ledgers_match() {
     let tmp = tempfile::tempdir().unwrap();
     for name in LEDGERS {
         let fixture = oracles().join(format!("ledgers/{name}.json"));
-        let ledger = ExecutionStore::for_project(tmp.path(), &format!("/oracle/{name}"));
+        let ledger = ExecutionStore::in_db(
+            tmp.path(),
+            &tmp.path().join(STATE_DB),
+            &format!("/oracle/{name}"),
+        );
         std::fs::copy(&fixture, ledger.path()).unwrap_or_else(|e| {
             panic!("{}: {e}", fixture.display());
         });

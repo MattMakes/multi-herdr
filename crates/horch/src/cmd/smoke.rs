@@ -774,6 +774,7 @@ fn ledger_dump(store: &ExecutionStore) -> [String; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::execution::store::STATE_DB;
 
     #[test]
     fn horch_line_carries_the_state_folder() {
@@ -781,11 +782,10 @@ mod tests {
             ("HORCH_STATE_DIR", "/smoke-state", "/smoke-state"),
             ("XDG_STATE_HOME", "/xdg-state", "/xdg-state/horch"),
         ] {
-            let ctx = RuntimeContext::from_env(
-                &horch_core::runtime::MapEnv::new("/")
-                    .with_exe("/opt/horch/bin/horch")
-                    .with(variable, root),
-            )
+            let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+                exe: Some("/opt/horch/bin/horch".into()),
+                ..horch_core::runtime::MapEnv::new("/").with(variable, root)
+            })
             .unwrap();
             let state = Path::new(state).display();
             for (shell, set) in [
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn smoke_session_is_done_only_with_one_finished_noted_record() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         assert!(!smoke_session_done(&ledger), "empty ledger");
 
         ledger
@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn a_done_session_without_a_note_fails_the_check() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         ledger
             .start(Record {
                 record_id: "r1".into(),
@@ -1067,7 +1067,7 @@ mod tests {
     #[test]
     fn trf_45_ledger_dump_prints_the_stored_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         ledger
             .start(Record {
                 record_id: "r1".into(),

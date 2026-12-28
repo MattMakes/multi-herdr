@@ -2584,18 +2584,20 @@ esac
                 "pools": {"claude": pool(claude), "codex": pool(codex)}});
             std::fs::write(path("quota.json"), quota.to_string()).unwrap();
             std::fs::create_dir(path("repo")).unwrap();
-            let env = MapEnv::new(dir.path().join("repo"))
-                .with_exe("/opt/horch/bin/horch")
-                .with("HOME", &path("home"))
-                .with("HORCH_STATE_DIR", &path("state"))
-                .with("HORCH_DATA_DIR", &path("data"))
-                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
-                .with("HORCH_PROJECT_DIR", &path("repo"))
-                .with("HORCH_QUOTA_FILE", &path("quota.json"))
-                .with("HORCH_HERDR_BIN", &path("herdr"))
-                .with("HORCH_CODEX_BIN", &path("no-codex"))
-                .with("HORCH_WORKSPACE_ID", "w1")
-                .with("HORCH_SPAWN_WAIT_MS", "0");
+            let env = MapEnv {
+                exe: Some("/opt/horch/bin/horch".into()),
+                ..MapEnv::new(dir.path().join("repo"))
+                    .with("HOME", &path("home"))
+                    .with("HORCH_STATE_DIR", &path("state"))
+                    .with("HORCH_DATA_DIR", &path("data"))
+                    .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+                    .with("HORCH_PROJECT_DIR", &path("repo"))
+                    .with("HORCH_QUOTA_FILE", &path("quota.json"))
+                    .with("HORCH_HERDR_BIN", &path("herdr"))
+                    .with("HORCH_CODEX_BIN", &path("no-codex"))
+                    .with("HORCH_WORKSPACE_ID", "w1")
+                    .with("HORCH_SPAWN_WAIT_MS", "0")
+            };
             let w = World { dir, env };
             w.herdr(HERDR);
             w

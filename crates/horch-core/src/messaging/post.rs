@@ -758,20 +758,21 @@ mod tests {
             .unwrap()
             .immediate(|tx| runs::create(tx, dir, &new))
             .unwrap();
-        RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/usr/bin/true")
+        RuntimeContext::from_env(&MapEnv {
+            exe: Some("/usr/bin/true".into()),
+            ..MapEnv::new("/")
                 .with("HORCH_STATE_DIR", &state.to_string_lossy())
                 .with("HORCH_LEDGER_DB", &db.to_string_lossy())
                 .with("HORCH_WORKSPACE_ID", "w1")
-                .with("HORCH_HERDR_BIN", "/usr/bin/false"),
-        )
+                .with("HORCH_HERDR_BIN", "/usr/bin/false")
+        })
         .unwrap()
     }
 
     fn without_a_courier(dir: &Path) -> RuntimeContext {
-        RuntimeContext::from_env(
-            &MapEnv::new("/")
+        RuntimeContext::from_env(&MapEnv {
+            exe: Some("/nonexistent/horch".into()),
+            ..MapEnv::new("/")
                 .with("HOME", &dir.to_string_lossy())
                 .with("HORCH_STATE_DIR", &dir.to_string_lossy())
                 .with(
@@ -780,8 +781,7 @@ mod tests {
                 )
                 .with("HORCH_WORKSPACE_ID", "w1")
                 .with("HORCH_HERDR_BIN", "/usr/bin/false")
-                .with_exe("/nonexistent/horch"),
-        )
+        })
         .unwrap()
     }
 

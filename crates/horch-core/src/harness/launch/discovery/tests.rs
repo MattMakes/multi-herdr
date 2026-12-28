@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::store::STATE_DB;
 
 fn fast_timing() -> crate::messaging::delivery::Timing {
     crate::messaging::delivery::Timing {
@@ -64,7 +65,7 @@ fn an_undelivered_resume_prompt_is_recorded_and_reported() {
         poll: Duration::from_millis(1),
     };
     let tmp = tempfile::tempdir().unwrap();
-    let ledger = ExecutionStore::for_project(tmp.path(), "/proj");
+    let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/proj");
     ledger
         .start(crate::execution::legacy::Record {
             record_id: "rec-1".into(),

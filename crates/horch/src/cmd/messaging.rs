@@ -567,14 +567,14 @@ mod tests {
         );
         assert!(warm.status.success());
         let db = dir.join("ledger.sqlite3");
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
+                .with("HERDR_PANE_ID", "p2")
+        })
         .unwrap();
         let locks = horch_core::taskledger::orchestrator::lock_dir(&db);
         std::fs::create_dir_all(&locks).unwrap();

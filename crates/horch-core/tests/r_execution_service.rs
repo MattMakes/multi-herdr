@@ -38,14 +38,16 @@ fn world_with(extra: &[(&str, &str)]) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let mut env = MapEnv::new(&project)
-        .with(
-            "HORCH_STATE_DIR",
-            &tmp.path().join("state").to_string_lossy(),
-        )
-        .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
-        .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
-        .with_exe("/opt/horch/bin/horch");
+    let mut env = MapEnv {
+        exe: Some("/opt/horch/bin/horch".into()),
+        ..MapEnv::new(&project)
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
+    };
     for (key, value) in extra {
         env = env.with(key, value);
     }

@@ -65,7 +65,11 @@ pub(crate) fn corpus(name: &str) -> Harness {
 }
 
 pub(crate) fn stored_records(h: &Harness, slug: &str) -> Option<Vec<Value>> {
-    let store = horch_core::execution::store::ExecutionStore::for_project(&h.state, slug);
+    let store = horch_core::execution::store::ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(horch_core::execution::store::STATE_DB),
+        slug,
+    );
     serde_json::from_str(&store.stored_json().ok()?).ok()
 }
 

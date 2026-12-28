@@ -60,12 +60,14 @@ mod tests {
     use super::*;
 
     fn operator_env() -> MapEnv {
-        MapEnv::new("/repo")
-            .with_exe("/bin/horch")
-            .with("HOME", "/home/op")
-            .with("PATH", "/bin")
-            .with("HERDR_PANE_ID", "p_1")
-            .with("CODEX_HOME", "/codex")
+        MapEnv {
+            exe: Some("/bin/horch".into()),
+            ..MapEnv::new("/repo")
+                .with("HOME", "/home/op")
+                .with("PATH", "/bin")
+                .with("HERDR_PANE_ID", "p_1")
+                .with("CODEX_HOME", "/codex")
+        }
     }
 
     #[test]

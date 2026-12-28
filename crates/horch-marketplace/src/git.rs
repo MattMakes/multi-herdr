@@ -366,37 +366,9 @@ fn search_limit(dir: &Path) -> Result<Option<PathBuf>, GitError> {
     Ok(Some(limit.to_path_buf()))
 }
 
-pub fn repo_state(git_dir: &Path) -> String {
-    let mut out = String::new();
-    for name in ["config", "HEAD", "packed-refs"] {
-        out += &format!(
-            "{name}: {:?}\n",
-            std::fs::read_to_string(git_dir.join(name)).ok()
-        );
-    }
-    let mut stack = vec![git_dir.join("refs")];
-    let mut refs = Vec::new();
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            if e.path().is_dir() {
-                stack.push(e.path());
-            } else {
-                refs.push(format!(
-                    "{}: {:?}",
-                    e.path().display(),
-                    std::fs::read_to_string(e.path()).ok()
-                ));
-            }
-        }
-    }
-    refs.sort();
-    out + &refs.join("\n")
-}
-
 #[derive(Debug, Clone)]
 pub struct GitRunner {
     bin: PathBuf,
-    env: Vec<(OsString, OsString)>,
 }
 
 #[derive(Debug)]
@@ -505,16 +477,7 @@ impl std::error::Error for GitError {
 
 impl GitRunner {
     pub fn new(bin: impl Into<PathBuf>) -> Self {
-        Self {
-            bin: bin.into(),
-            env: Vec::new(),
-        }
-    }
-
-    pub fn with_env(mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
-        self.env
-            .push((key.as_ref().to_owned(), value.as_ref().to_owned()));
-        self
+        Self { bin: bin.into() }
     }
 
     pub fn bin(&self) -> &Path {
@@ -718,9 +681,6 @@ impl GitRunner {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (k, v) in &self.env {
-            cmd.env(k, v);
-        }
         let at = std::path::absolute(dir).map_err(|source| self.not_started(source))?;
         harden(&mut cmd, &at)?;
         cmd.arg("-C").arg(at);
@@ -900,7 +860,7 @@ mod tests {
             std::fs::set_permissions(&program, executable).unwrap();
             let home = top.join("gitconfig");
             std::fs::write(&home, "").unwrap();
-            let git = GitRunner::new("git").with_env("GIT_CONFIG_GLOBAL", &home);
+            let git = GitRunner::new(crate::fixture_git::fixture_git(&top));
             StandIn {
                 w,
                 home,
@@ -1136,10 +1096,8 @@ mod tests {
         with_index_of_one_byte_files(&s);
         s.select("filter=lfs");
         s.repository_sets("filter.lfs.clean", "git-lfs clean -- %f");
-        let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
 
-        let git = s.git.clone().with_env("PATH", path);
-        git.run(&s.w.root, &["status", "--porcelain"]).unwrap();
+        s.git.run(&s.w.root, &["status", "--porcelain"]).unwrap();
 
         assert!(s.ran());
     }

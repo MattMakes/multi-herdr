@@ -2,7 +2,7 @@ use horch_core::execution::legacy::{
     LedgerRecordV1, KIND_ORCHESTRATOR, KIND_WORKER, STATUS_WORKING,
 };
 use horch_core::execution::store::{
-    from_execution, to_execution, ExecutionStore, LegacyError, PANE_CLOSED,
+    from_execution, to_execution, ExecutionStore, LegacyError, PANE_CLOSED, STATE_DB,
 };
 use horch_core::execution::{ExecutionKind, ExecutionStatus, FailureKind, SessionState};
 use horch_core::workspace::client::WorkspaceClient;
@@ -168,7 +168,7 @@ fn a_bad_id_or_agent_is_refused() {
 
 fn store() -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/work/alpha");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/work/alpha");
     (tmp, store)
 }
 

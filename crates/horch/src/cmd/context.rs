@@ -1106,12 +1106,15 @@ mod tests {
     #[test]
     fn x6_a_plan_pane_shows_its_mode() {
         let mut w = World::new();
-        w.roster.insert_for_test(Teammate {
-            name: "codex-plan".into(),
-            agent: HarnessKind::Codex,
-            permission_mode: Some(horch_core::roster::PermissionMode::Plan),
-            ..Default::default()
-        });
+        crate::test_support::insert_teammate(
+            &mut w.roster,
+            Teammate {
+                name: "codex-plan".into(),
+                agent: HarnessKind::Codex,
+                permission_mode: Some(horch_core::roster::PermissionMode::Plan),
+                ..Default::default()
+            },
+        );
         w.worker("r-p", "codex-plan-1", "codex", "codex-plan", Some(CODEX));
         w.worker("r-s", "sonnet-1", "claude", "sonnet", Some(SMALL));
         let mode_of = |w: &World| -> Vec<serde_json::Value> {

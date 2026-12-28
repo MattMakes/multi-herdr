@@ -53,18 +53,18 @@ fn show(d: Duration) -> String {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(test)]
 thread_local! {
     static TEST_BOUND: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(debug_assertions)]
-pub fn set_test_bound(bound: Duration) {
+#[cfg(test)]
+pub(crate) fn set_test_bound(bound: Duration) {
     TEST_BOUND.with(|b| b.set(Some(bound)));
 }
 
 pub fn bound(args: &[&str]) -> Duration {
-    #[cfg(debug_assertions)]
+    #[cfg(test)]
     if let Some(limit) = TEST_BOUND.with(std::cell::Cell::get) {
         return limit;
     }
@@ -364,7 +364,6 @@ mod tests {
         assert!(ran.exists());
     }
 
-    #[cfg(debug_assertions)]
     #[test]
     fn a_test_bound_stays_on_the_thread_that_set_it() {
         std::thread::spawn(|| set_test_bound(Duration::from_millis(1500)))
@@ -378,5 +377,95 @@ mod tests {
         assert_eq!(show(PUSH_BOUND), "10 min");
         assert_eq!(show(OTHER_BOUND), "3 min");
         assert_eq!(show(Duration::from_millis(1500)), "1.5 s");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod stalled_remote {
+    use super::*;
+
+    const BOUND: Duration = Duration::from_secs(5);
+
+    fn plain_git(dir: &Path, args: &[&str]) {
+        let st = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(st.success(), "git {args:?}");
+    }
+
+    fn script(at: std::path::PathBuf, body: &str) -> std::path::PathBuf {
+        let text = format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n{body}\n");
+        crate::test_support::write_warmed(&at, &text, &["warm"]);
+        at
+    }
+
+    fn git_of_a_user_with_a_stalled_ssh(tmp: &Path, reached: &Path) -> std::path::PathBuf {
+        let stall = format!("echo >> '{}'\nexec sleep 600", reached.display());
+        let ssh = script(tmp.join("stall-ssh"), &stall);
+        let config = tmp.join("gitconfig");
+        std::fs::write(&config, format!("[core]\nsshCommand = {}\n", ssh.display())).unwrap();
+        script(
+            tmp.join("git"),
+            &format!("GIT_CONFIG_GLOBAL='{}' exec git \"$@\"", config.display()),
+        )
+    }
+
+    fn repo_with_a_remote(tmp: &Path) -> std::path::PathBuf {
+        let repo = tmp.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        plain_git(&repo, &["init", "--quiet", "-b", "main"]);
+        plain_git(
+            &repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        plain_git(&repo, &["remote", "add", "origin", "stalled.invalid:x.git"]);
+        repo
+    }
+
+    #[test]
+    fn a_stalled_remote_fails_within_the_bound() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repo_with_a_remote(tmp.path());
+        let reached = tmp.path().join("ssh-reached");
+        let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path(), &reached);
+        for args in [
+            &["fetch", "origin", "main"][..],
+            &["ls-remote", "origin", "refs/heads/main"][..],
+            &["push", "origin", "main:main"][..],
+        ] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (bin, r, a) = (
+                user_git.clone(),
+                repo.clone(),
+                args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            );
+            std::thread::spawn(move || {
+                set_test_bound(BOUND);
+                let a: Vec<&str> = a.iter().map(String::as_str).collect();
+                let _ = tx.send(crate::taskledger::git::Git::new(bin).try_network(&r, &a));
+            });
+            let out = rx
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|_| panic!("git {args:?} hung past 30 s"))
+                .unwrap();
+            assert!(!out.ok, "{args:?}");
+            let want = format!("git {} ran past its bound of 5 s", args.join(" "));
+            assert!(out.stderr.contains(&want), "{args:?}: {}", out.stderr);
+            std::fs::remove_file(&reached).unwrap_or_else(|e| panic!("{args:?} ran no ssh: {e}"));
+        }
     }
 }

@@ -694,7 +694,7 @@ fn a_worker_with_no_spec_file_gets_the_hooks_of_the_roster_of_today() {
     let mut roster = Roster::builtin().unwrap();
     let mut opus = roster.require("opus").unwrap().clone();
     opus.hooks = hooks("pre_finish", &[sh("today", "exit 0")]);
-    roster.insert_for_test(opus);
+    crate::common::insert_teammate(&mut roster, opus);
     let worker = launched.worker(Some("rec-of-an-older-horch"));
     let session = Session::of_worker(&world.host, &roster, &worker)
         .unwrap()

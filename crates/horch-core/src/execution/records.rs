@@ -238,11 +238,11 @@ fn pick_live<'a>(records: &'a [Record], role: &str, workspace: Option<&str>) -> 
 mod tests {
     use super::*;
     use crate::execution::legacy::KIND_ORCHESTRATOR;
-    use crate::execution::store::slug;
+    use crate::execution::store::{slug, STATE_DB};
 
     fn ledger() -> (tempfile::TempDir, ExecutionStore) {
         let tmp = tempfile::tempdir().unwrap();
-        let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
+        let l = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/Users/a/proj");
         (tmp, l)
     }
 

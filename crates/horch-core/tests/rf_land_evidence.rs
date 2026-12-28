@@ -95,7 +95,8 @@ impl World {
 
     fn with_worktree(steps: &[StepName]) -> (World, PathBuf) {
         let mut w = World::new(steps, WorktreeMode::Worktree);
-        let row = finish::worktree_new(&mut w.store, &w.tools.git, &w.worker, "feat").unwrap();
+        let row =
+            finish::worktree_new_in(&mut w.store, &w.tools.git, &w.worker, "feat", None).unwrap();
         (w, PathBuf::from(row.path))
     }
 

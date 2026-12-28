@@ -737,7 +737,7 @@ fn with_hooks(mut w: World, hooks: Value) -> World {
     dev.name = "dev".into();
     dev.hooks = serde_json::from_value(hooks).unwrap();
     let mut roster = Roster::default();
-    roster.insert_for_test(dev);
+    crate::common::insert_teammate(&mut roster, dev);
     w.tools.hooks = Some(LedgerHooks {
         host: Host {
             data_root: w.top.join("data"),

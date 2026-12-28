@@ -560,15 +560,17 @@ mod tests {
                             "hooks: {pre_done: [{id: l, run: [/bin/true]}]}\n---\nYou",
                         ),
                 );
-                let env = MapEnv::new(&project)
-                    .with(
-                        "HORCH_STATE_DIR",
-                        &folder(tmp.path(), "state").to_string_lossy(),
-                    )
-                    .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
-                    .with("HOME", &home.to_string_lossy())
-                    .with("TMPDIR", &folder(tmp.path(), "tmp").to_string_lossy())
-                    .with_exe("/opt/horch/bin/horch");
+                let env = MapEnv {
+                    exe: Some("/opt/horch/bin/horch".into()),
+                    ..MapEnv::new(&project)
+                        .with(
+                            "HORCH_STATE_DIR",
+                            &folder(tmp.path(), "state").to_string_lossy(),
+                        )
+                        .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+                        .with("HOME", &home.to_string_lossy())
+                        .with("TMPDIR", &folder(tmp.path(), "tmp").to_string_lossy())
+                };
                 let ctx = RuntimeContext::from_env(&env).unwrap();
                 let roster = Roster::load_layered(Some(&home), None, None).unwrap();
                 World { tmp, ctx, roster }

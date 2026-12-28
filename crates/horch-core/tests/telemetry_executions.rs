@@ -4,13 +4,9 @@ use std::path::Path;
 
 use horch_core::clock;
 use horch_core::execution::legacy::LedgerRecordV1;
-use horch_core::execution::store::{self, ExecutionStore};
+use horch_core::execution::store::{self, ExecutionStore, STATE_DB};
 use horch_core::execution::{ExecutionStatus, FailureKind, LaunchStage};
-use horch_core::routing::policy::Policy;
-use horch_core::routing::quota::{QuotaFile, QuotaView};
-use horch_core::telemetry::collect::{
-    build_snapshot, done_record_ids, read_ledgers, CollectorInfo,
-};
+use horch_core::telemetry::collect::{done_record_ids, read_ledgers};
 use horch_core::telemetry::{Event, TokenClasses};
 
 const NOW: &str = "2026-10-02T12:00:00Z";
@@ -92,13 +88,13 @@ const OLD_LEDGER: &str = r#"[
 ]"#;
 
 fn state_root(root: &Path) {
-    let typed = ExecutionStore::for_project(root, "/work/typed");
+    let typed = ExecutionStore::in_db(root, &root.join(STATE_DB), "/work/typed");
     std::fs::write(
         typed.path(),
         ExecutionStore::render_json(&typed_records()).unwrap(),
     )
     .unwrap();
-    let old = ExecutionStore::for_project(root, "/work/old");
+    let old = ExecutionStore::in_db(root, &root.join(STATE_DB), "/work/old");
     std::fs::write(old.path(), OLD_LEDGER).unwrap();
     let dataset = root.join("multi-herdr/-work-typed");
     std::fs::create_dir_all(&dataset).unwrap();
@@ -178,24 +174,26 @@ fn arc_23_telemetry_reads_executions() {
 
 #[test]
 fn arc_23_failed_executions_are_never_live() {
-    let records = typed_records();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("state");
+    std::fs::create_dir_all(&root).unwrap();
+    state_root(&root);
     let recent = "2026-10-02T11:58:00Z";
     let events: Vec<Event> = ["done", "failed", "launch-failed", "planned"]
         .iter()
         .map(|id| event(id, recent))
         .collect();
-    let quota = QuotaView::new(QuotaFile::default(), now(), Policy::default(), false);
-    let snap = build_snapshot(
-        &records,
-        &events,
-        quota,
-        Vec::new(),
-        now(),
-        CollectorInfo::default(),
-    );
+    let folder = horch_core::telemetry::dir(&root);
+    let mut store = horch_core::telemetry::store::Store::open(&folder, now(), 35).unwrap();
+    assert_eq!(store.append(events).unwrap(), 4);
+
+    let home = tmp.path().join("home");
+    let mut c = common::open_collector(&root, common::locations(&home), now());
+    let snap = c.tick(now()).unwrap();
+
     assert_eq!(
         live_ids(&snap.live),
-        vec!["done", "planned", "running", "starting"]
+        vec!["done", "old-working", "planned", "running", "starting"]
     );
     let idle: Vec<(&str, bool)> = snap
         .live

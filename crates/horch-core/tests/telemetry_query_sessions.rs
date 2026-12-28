@@ -136,7 +136,7 @@ fn filtered(pair: &str) -> SessionsQuery {
 }
 
 fn run(records: &[Record], events: &[Event], q: &SessionsQuery) -> SessionsResponse {
-    let table = Table::from_events(events);
+    let table = crate::common::stored(events);
     query_sessions(records, &table, &[], &quota(), q, now()).unwrap()
 }
 
@@ -171,7 +171,7 @@ fn a_row_holds_the_whole_session_and_its_invocation() {
         invocation("old", "2026-12-01T17:12:00Z", Some("r1")),
         invocation("refused", "2026-12-01T17:40:00Z", None),
     ];
-    let table = Table::from_events(&events);
+    let table = crate::common::stored(&events);
     let q = SessionsQuery {
         range: range("2026-12-01T17:30:00Z", "2026-12-01T18:00:00Z"),
         ..SessionsQuery::default()
@@ -787,7 +787,7 @@ fn the_session_of_a_detail_is_its_row_in_the_list() {
     ];
     let invocations = [invocation("i1", "2026-12-01T10:00:00Z", Some("r1"))];
     let linked = invocations_by_record(&invocations)["r1"];
-    let table = Table::from_events(&events);
+    let table = crate::common::stored(&events);
     let records = [r.clone()];
     let q = SessionsQuery::default();
     let list = query_sessions(&records, &table, &invocations, &quota(), &q, now()).unwrap();

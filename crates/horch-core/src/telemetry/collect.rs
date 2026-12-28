@@ -1236,19 +1236,6 @@ fn share(part: f64, whole: f64) -> Option<f64> {
     (whole > 0.0).then(|| part / whole)
 }
 
-pub fn build_snapshot(
-    records: &[Record],
-    events: &[Event],
-    quota: QuotaView,
-    unread: Vec<Unread>,
-    now: DateTime<Utc>,
-    collector: CollectorInfo,
-) -> Snapshot {
-    let table = Table::from_events(events);
-    let records: Vec<&Record> = records.iter().collect();
-    build_indexed(&records, &table, quota, Arc::new(unread), now, collector)
-}
-
 struct RollupFold<'t> {
     index: &'t Table,
     is_done: Vec<bool>,
@@ -1762,13 +1749,13 @@ mod trf_45_tests {
     use super::tests::context;
     use super::*;
     use crate::execution::legacy::Record;
-    use crate::execution::store::ExecutionStore;
+    use crate::execution::store::{ExecutionStore, STATE_DB};
 
     #[test]
     fn trf_45_read_ledgers_and_the_collector_read_the_session_records() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = ExecutionStore::for_project(&state, "/repo");
+        let ledger = ExecutionStore::in_db(&state, &state.join(STATE_DB), "/repo");
         ledger
             .start(Record {
                 record_id: "r-1".into(),

@@ -68,11 +68,6 @@ impl MapEnv {
         self.vars.insert(key.to_string(), value.to_string());
         self
     }
-
-    pub fn with_exe(mut self, exe: impl Into<PathBuf>) -> Self {
-        self.exe = Some(exe.into());
-        self
-    }
 }
 
 impl EnvSource for MapEnv {
@@ -517,7 +512,6 @@ mod tests {
 
     fn full_env() -> MapEnv {
         let mut env = MapEnv::new("/cwd")
-            .with_exe("/opt/horch/bin/horch")
             .with("HOME", "/home/a")
             .with("USERPROFILE", "/home/a")
             .with("PATH", "/nowhere-a2-test")
@@ -556,6 +550,7 @@ mod tests {
             .with("HORCH_SESSION_ID", "s1")
             .with("HORCH_RESUME", "0")
             .with("HORCH_TASK", "t");
+        env.exe = Some("/opt/horch/bin/horch".into());
         for key in BinOverrides::VARS {
             env = env.with(key, &format!("/fake/{key}"));
         }
@@ -968,12 +963,11 @@ mod tests {
 
     #[test]
     fn prepending_own_dir_changes_only_the_context() {
-        let mut ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("PATH", "/usr/bin"),
-        )
-        .unwrap();
+        let env = MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..MapEnv::new("/").with("PATH", "/usr/bin")
+        };
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
         let next = ctx.prepend_own_dir_to_path().unwrap();
         assert!(process::on_path_in(
             &next,

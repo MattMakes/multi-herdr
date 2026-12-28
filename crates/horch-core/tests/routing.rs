@@ -193,7 +193,7 @@ fn arc_13_routing_never_launches() {
 fn with(roster: &mut Roster, from: &str, edit: impl FnOnce(&mut Teammate)) {
     let mut t = roster.require(from).unwrap().clone();
     edit(&mut t);
-    roster.insert_for_test(t);
+    crate::common::insert_teammate(roster, t);
 }
 
 fn verdict_of<'a>(entries: &'a [EligibleEntry], name: &str) -> &'a EligibleEntry {

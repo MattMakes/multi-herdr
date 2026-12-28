@@ -33,6 +33,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from rust_uses import Item, Source, Uses
+
 ROOT = Path(__file__).resolve().parents[2]
 KEEP = Path(__file__).resolve().parent / "keep.json"
 RUNNER = "scripts/script-tests.sh"
@@ -42,6 +44,7 @@ UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json")
 SEED_PROJECT = re.compile(r"scripts/live/workflows/[^/.]+/")
 
 TEST_CRATES = ("crates/horch-e2e/",)
+CALLED_BY_NAME = {"main", "serialize", "deserialize"}
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RUST_SKIP = re.compile(
     r"""//[^\n]*|/\*.*?\*/|b?r(\#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?'(?:\\[^']+|[^'\\])'""",
@@ -164,7 +167,9 @@ class RustIndex:
         self.spans = {p: ([] if self.test_file[p] else test_spans(b)) for p, b in self.blanked.items()}
         self.live = Counter()
         self.tested = Counter()
-        self.items: list[tuple[str, int, str, bool, bool, bool]] = []
+        self.tests: dict[str, bytearray] = {}
+        self.under_allow: list[tuple[str, int, str]] = []
+        self.judged: list[Item] = []
         for path in self.files:
             self._index(path)
 
@@ -181,29 +186,39 @@ class RustIndex:
         for m in WORD.finditer(src):
             if not header[m.start()]:
                 (self.tested if test[m.start()] else self.live)[m.group(0)] += 1
+        self.tests[path] = test
         blanket = bool(BLANKET.search(blanked))
+        library = library_source(path, self.files)
         for m in RUST_ITEM.finditer(blanked):
             name, at = m.group("name"), m.start("name")
             (self.tested if test[at] else self.live)[name] -= 1
             public = (m.group("vis") or "").strip() == "pub"
             line = blanked.count("\n", 0, at) + 1
-            self.items.append((path, line, name, public, bool(test[at]), blanket))
-
-    def findings(self) -> list[Finding]:
-        out = []
-        for path, line, name, public, in_test, blanket in self.items:
             if blanket:
-                if self.live[name] + self.tested[name] <= 0:
-                    out.append(Finding("rust-unused", path, name, line))
+                self.under_allow.append((path, line, name))
+            elif library and public and not test[at] and name not in CALLED_BY_NAME:
+                self.judged.append(Item(path, line, name, m.group("kind"), m.start(), at))
+
+    def findings(self, keep: list[dict]) -> list[Finding]:
+        out = [
+            Finding("rust-unused", path, name, line)
+            for path, line, name in self.under_allow
+            if self.live[name] + self.tested[name] <= 0
+        ]
+        sources = {p: Source(p, src, self.blanked[p]) for p, src in self.files.items()}
+        kept = {(entry.get("path"), entry.get("name")) for entry in keep}
+        roots = [i for i in self.judged if (i.path, i.name) in kept or (i.path, "*") in kept]
+        uses = Uses(sources, self.judged, self.tests)
+        kept_and_dead = {id(i) for i in roots} - uses.reached_from([])
+        live = uses.reached_from(roots) - kept_and_dead
+        of_test_crates = [i for i in self.judged if i.path.startswith(TEST_CRATES)]
+        used_by_tests = uses.reached_from([i for i in of_test_crates if id(i) in uses.tested])
+        live |= used_by_tests & {id(i) for i in of_test_crates}
+        for item in self.judged:
+            in_tests = id(item) in uses.tested
+            if id(item) in live:
                 continue
-            if in_test or not public or not library_source(path, self.files):
-                continue
-            if name == "main" or self.live[name] > 0:
-                continue
-            uses_in_tests = self.tested[name] > 0
-            if uses_in_tests and path.startswith(TEST_CRATES):
-                continue
-            out.append(Finding("rust-test-only" if uses_in_tests else "rust-unused", path, name, line))
+            out.append(Finding("rust-test-only" if in_tests else "rust-unused", item.path, item.name, item.line))
         return out
 
     def suppressions(self) -> list[Finding]:
@@ -327,9 +342,9 @@ def run_by_a_suite(runner: str, tests: set[PurePosixPath]) -> set[PurePosixPath]
     return {here for here in tests for root, name in suites if here.is_relative_to(root) and here.match(name)}
 
 
-def all_findings(files: dict[str, str]) -> list[Finding]:
+def all_findings(files: dict[str, str], keep: list[dict] = ()) -> list[Finding]:
     rust = RustIndex(files)
-    found = rust.findings() + rust.suppressions()
+    found = rust.findings(keep) + rust.suppressions()
     found += script_findings(files) + fixture_findings(files) + suite_findings(files)
     return sorted(set(found))
 
@@ -385,9 +400,9 @@ def show(f: Finding) -> str:
 
 
 def cmd_check(args) -> int:
-    found = all_findings(read_tracked(Path(args.root)))
     keep_path = Path(args.keep)
     keep = json.loads(keep_path.read_text()) if keep_path.is_file() else []
+    found = all_findings(read_tracked(Path(args.root)), keep)
     open_findings, problems = judge(found, keep)
     print(f"dead-lint: {len(found)} findings, {len(found) - len(open_findings)} kept in {keep_path.name}")
     for f in open_findings:

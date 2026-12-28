@@ -1,5 +1,6 @@
 use crate::mail::{fake, pane_lookups, worker_tell, world, Agent};
 use crate::watchdog_waits::pinned_worker;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{Harness, DEADLINE};
 use std::time::Duration;
@@ -221,8 +222,9 @@ fn relay_delivery_case(agent: &str) {
         .unwrap();
     h.state = short.path().to_path_buf();
     if agent == "codex" {
-        horch_core::execution::store::ExecutionStore::for_project(
+        ExecutionStore::in_db(
             &h.state,
+            &h.state.join(STATE_DB),
             &h.project.to_string_lossy(),
         )
         .start(horch_core::execution::legacy::Record {
@@ -357,18 +359,22 @@ fn claimed_review_worker(h: &Harness, db: &std::path::Path, slug: &str) -> Strin
 }
 
 fn start_review_record(h: &Harness, record_id: &str) {
-    use horch_core::execution::{legacy::Record, store::ExecutionStore};
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .start(Record {
-            record_id: record_id.into(),
-            agent: "claude".into(),
-            tier: "sonnet".into(),
-            model: "sonnet".into(),
-            role: "worker-1".into(),
-            task: "review".into(),
-            ..Default::default()
-        })
-        .unwrap();
+    use horch_core::execution::legacy::Record;
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .start(Record {
+        record_id: record_id.into(),
+        agent: "claude".into(),
+        tier: "sonnet".into(),
+        model: "sonnet".into(),
+        role: "worker-1".into(),
+        task: "review".into(),
+        ..Default::default()
+    })
+    .unwrap();
 }
 
 fn finish_review(h: &Harness, worker: &str, record_id: &str) -> std::process::Output {
@@ -744,23 +750,27 @@ fn g60_codex_queue_confirmation_stays_pending_until_inbox() {
 
 #[test]
 fn g60_plain_done_and_tell_without_registration_arrive_after_late_registration() {
-    use horch_core::execution::{legacy::Record, store::ExecutionStore};
+    use horch_core::execution::legacy::Record;
     use horch_e2e::harness::wait_for;
     let mut h = world("g60-plain-done");
     h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "50");
     fake(&h, &["workspace", "create", "--label", "plain-done"]);
     fake(&h, &["pane", "split", "w1:p1", "--direction", "right"]);
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .start(Record {
-            record_id: "plain-worker".into(),
-            agent: "claude".into(),
-            tier: "sonnet".into(),
-            model: "sonnet".into(),
-            role: "worker-1".into(),
-            task: "plain work".into(),
-            ..Default::default()
-        })
-        .unwrap();
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .start(Record {
+        record_id: "plain-worker".into(),
+        agent: "claude".into(),
+        tier: "sonnet".into(),
+        model: "sonnet".into(),
+        role: "worker-1".into(),
+        task: "plain work".into(),
+        ..Default::default()
+    })
+    .unwrap();
     let sent = worker_tell(&h, "NOTE: before registration");
     assert!(sent.status.success());
     assert!(

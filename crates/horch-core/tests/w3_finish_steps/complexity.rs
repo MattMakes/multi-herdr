@@ -145,7 +145,7 @@ fn trf_07_complexity_sweep_runs_clippy_on_a_changed_rust_function() {
     git(&w.root, &["commit", "--quiet", "-m", "crate"]);
     git(&w.root, &["branch", "-f", RUN_BRANCH, "main"]);
     let id = w.claimed("opus", |_| {});
-    let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     let path = PathBuf::from(&wt.path);
     commit(&path, "src/lib.rs", &RUST_LIB.replace("n += 1", "n += 2"));
     let r = w.finish(&id);
@@ -209,7 +209,7 @@ exec env -i HOME=\"$HOME\" PATH=\"$PATH\" SWEEP_PLACE=sandbox \"$@\"";
         git(&w.root, &["commit", "--quiet", "-m", "crate"]);
         git(&w.root, &["branch", "-f", RUN_BRANCH, "main"]);
         let id = w.claimed("opus", |_| {});
-        let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+        let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
         let path = PathBuf::from(&wt.path);
         commit(
             &path,

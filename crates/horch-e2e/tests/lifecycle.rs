@@ -44,11 +44,15 @@ fn records(h: &Harness) -> Vec<Value> {
             }
         })
         .collect();
-    horch_core::execution::store::ExecutionStore::for_project(&h.state, &slug)
-        .stored_json()
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    horch_core::execution::store::ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(horch_core::execution::store::STATE_DB),
+        &slug,
+    )
+    .stored_json()
+    .ok()
+    .and_then(|t| serde_json::from_str(&t).ok())
+    .unwrap_or_default()
 }
 
 fn record(h: &Harness, id: &str) -> Value {

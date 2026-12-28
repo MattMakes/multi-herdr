@@ -1,7 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -16,19 +14,11 @@ const LOCK_POLL: Duration = Duration::from_millis(10);
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
-    contentions: Arc<AtomicUsize>,
 }
 
 impl Store {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            contentions: Arc::new(AtomicUsize::new(0)),
-        }
-    }
-
-    pub fn lock_contentions(&self) -> usize {
-        self.contentions.load(Ordering::SeqCst)
+        Self { root: root.into() }
     }
 
     pub fn staging_dir(&self) -> PathBuf {
@@ -58,9 +48,7 @@ impl Store {
         loop {
             match fs::create_dir(&dir) {
                 Ok(()) => break Ok(StoreLock { dir }),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    self.contentions.fetch_add(1, Ordering::SeqCst);
-                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => break Err(MarketplaceError::io(dir.display().to_string(), e)),
             }
             if self.clear_stale(&dir, stale_after) {

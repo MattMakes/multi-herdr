@@ -120,7 +120,7 @@ impl World {
                 Ok(id)
             })
             .unwrap();
-        let row = finish::worktree_new(&mut store, &tools.git, &worker, "feat").unwrap();
+        let row = finish::worktree_new_in(&mut store, &tools.git, &worker, "feat", None).unwrap();
         let wt = PathBuf::from(&row.path);
         World {
             _tmp: tmp,

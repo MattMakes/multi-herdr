@@ -235,7 +235,7 @@ fn role_states_mark_a_closed_pane() {
 #[test]
 fn end_if_pane_closed_ends_only_a_vanished_pane() {
     use horch_core::execution::legacy::LedgerRecordV1;
-    use horch_core::execution::store::{ExecutionStore, PANE_CLOSED};
+    use horch_core::execution::store::{ExecutionStore, PANE_CLOSED, STATE_DB};
 
     let working = |pane: &str| LedgerRecordV1 {
         record_id: "r1".into(),
@@ -251,7 +251,7 @@ fn end_if_pane_closed_ends_only_a_vanished_pane() {
 
     let (ws, pane) = one_pane();
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/work/alpha");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/work/alpha");
     store
         .update(|records| {
             records.push(working(&pane));

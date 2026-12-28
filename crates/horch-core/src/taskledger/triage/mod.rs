@@ -321,14 +321,6 @@ fn folder_row_of(conn: &Connection, root: &Path, l: &Listed, base: &str) -> Resu
 }
 
 impl Row {
-    #[doc(hidden)]
-    pub fn for_test(id: &str, name: &str) -> Row {
-        let mut row = Row::blank(Path::new("/"), &format!("/{name}"), "main");
-        row.id = id.to_string();
-        row.name = name.to_string();
-        row
-    }
-
     fn blank(root: &Path, path: &str, base: &str) -> Row {
         Row {
             id: String::new(),

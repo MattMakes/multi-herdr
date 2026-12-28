@@ -2578,13 +2578,13 @@ mod child_tests {
     fn world(dir: &Path) -> (RuntimeContext, Store, Run) {
         let db = dir.join("ledger.sqlite3");
         let no_herdr = dir.join("no-herdr");
-        let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
+        let ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some(courier_that_ends_at_once(dir)),
+            ..MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.to_str().unwrap())
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", no_herdr.to_str().unwrap())
-                .with_exe(courier_that_ends_at_once(dir)),
-        )
+        })
         .unwrap();
         let mut store = Store::open(&db).unwrap();
         let new_run = NewRun {

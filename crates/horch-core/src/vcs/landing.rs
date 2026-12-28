@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -143,7 +142,6 @@ pub struct Landed {
 pub struct Landing {
     runner: GitRunner,
     state_root: PathBuf,
-    env: Vec<(OsString, OsString)>,
     recorded: Vec<PathBuf>,
     lock_stale_after: Duration,
     lock_timeout: Duration,
@@ -161,7 +159,6 @@ impl Landing {
         Self {
             runner: GitRunner::new(git_bin),
             state_root,
-            env: Vec::new(),
             recorded: Vec::new(),
             lock_stale_after: LOCK_STALE_AFTER,
             lock_timeout: LOCK_TIMEOUT,
@@ -171,12 +168,6 @@ impl Landing {
 
     pub fn with_recorded_worktrees(mut self, paths: Vec<PathBuf>) -> Self {
         self.recorded = paths;
-        self
-    }
-
-    pub fn with_env(mut self, key: &str, value: &str) -> Self {
-        self.runner = self.runner.with_env(key, value);
-        self.env.push((key.into(), value.into()));
         self
     }
 
@@ -871,16 +862,11 @@ impl Landing {
     }
 
     fn run_check(&self, dir: &Path, command: &str) -> Result<std::process::ExitStatus> {
-        let mut child = Command::new("sh");
-        child
+        Command::new("sh")
             .arg("-c")
             .arg(command)
             .current_dir(dir)
-            .stdin(Stdio::null());
-        for (key, value) in &self.env {
-            child.env(key, value);
-        }
-        child
+            .stdin(Stdio::null())
             .status()
             .with_context(|| format!("running check: {command}"))
     }
@@ -1093,6 +1079,7 @@ mod tests {
             let state = temp.path().join("state");
             let config = temp.path().join("gitconfig");
             fs::write(&config, "").unwrap();
+            crate::fixture_git::fixture_git(temp.path());
             fs::create_dir(&repo).unwrap();
             run_git(&repo, &config, &["init", "-b", "main"]);
             fs::write(repo.join("common.txt"), "initial\n").unwrap();
@@ -1124,13 +1111,7 @@ mod tests {
     }
 
     fn configured_landing(state: &Path, config: &Path) -> Landing {
-        Landing::new(PathBuf::from("git"), state.to_path_buf())
-            .with_env("GIT_CONFIG_GLOBAL", config.to_str().unwrap())
-            .with_env("GIT_CONFIG_NOSYSTEM", "1")
-            .with_env("GIT_AUTHOR_NAME", "Horch Test")
-            .with_env("GIT_AUTHOR_EMAIL", "horch@example.invalid")
-            .with_env("GIT_COMMITTER_NAME", "Horch Test")
-            .with_env("GIT_COMMITTER_EMAIL", "horch@example.invalid")
+        Landing::new(config.with_file_name("fixture-git"), state.to_path_buf())
     }
 
     fn run_git(dir: &Path, config: &Path, args: &[&str]) -> String {

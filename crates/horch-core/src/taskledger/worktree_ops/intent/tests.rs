@@ -129,7 +129,7 @@ fn scene(op: Op) -> Scene {
     let plain = Git::new("git");
     let wt = root.join(".worktrees/T1-feat");
     if !matches!(op, Op::First | Op::Group) {
-        finish::worktree_new(&mut store, &plain, &worker, "feat").unwrap();
+        finish::worktree_new_in(&mut store, &plain, &worker, "feat", None).unwrap();
     }
     if matches!(op, Op::Scratch | Op::From | Op::Move) {
         commit(&wt, "feature.txt");

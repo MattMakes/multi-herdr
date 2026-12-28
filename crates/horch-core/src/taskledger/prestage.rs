@@ -318,7 +318,7 @@ mod tests {
         };
         assert_eq!(c.task.task_id, w.task.task_id);
         assert_eq!(c.worktree.as_deref(), Some(row.path.as_str()));
-        let again = finish::worktree_new(&mut w.store, &w.git, &id, "other").unwrap();
+        let again = finish::worktree_new_in(&mut w.store, &w.git, &id, "other", None).unwrap();
         assert_eq!(again.worktree_id, row.worktree_id, "no second worktree");
         assert_eq!(again.worker_id.as_deref(), Some(id.as_str()));
     }
@@ -493,7 +493,8 @@ mod tests {
         }
 
         fn assert_new_worktree(&mut self, worker_id: &str) {
-            let made = finish::worktree_new(&mut self.store, &self.git, worker_id, "import-it");
+            let made =
+                finish::worktree_new_in(&mut self.store, &self.git, worker_id, "import-it", None);
             let made = made.unwrap();
             assert_eq!(
                 Path::new(&made.path),

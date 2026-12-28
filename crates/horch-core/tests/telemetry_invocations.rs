@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::execution::legacy::Record;
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::telemetry::invocations::{
     self, BackfillMeta, Invocation, InvocationMode, InvocationOutcome, InvocationTail, InvokedBy,
 };
@@ -286,7 +286,7 @@ fn locations(root: &Path) -> Locations {
 
 fn state_with_a_record(root: &Path) -> PathBuf {
     let state = root.join("state");
-    ExecutionStore::for_project(&state, "/repo")
+    ExecutionStore::in_db(&state, &state.join(STATE_DB), "/repo")
         .start(Record {
             record_id: "r-1".into(),
             agent: "claude".into(),

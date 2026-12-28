@@ -1171,9 +1171,10 @@ mod tests {
     fn a_courier_starts_only_when_no_other_courier_holds_the_workspace() {
         use crate::runtime::{MapEnv, RuntimeContext};
         let root = tempfile::tempdir().unwrap();
-        let env = MapEnv::new("/")
-            .with_exe("/nonexistent/horch")
-            .with("HORCH_STATE_DIR", root.path().to_str().unwrap());
+        let env = MapEnv {
+            exe: Some("/nonexistent/horch".into()),
+            ..MapEnv::new("/").with("HORCH_STATE_DIR", root.path().to_str().unwrap())
+        };
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let mail = Mail::under(root.path(), "w1");
         mail.enqueue("worker", "DONE: the first line").unwrap();
@@ -1199,13 +1200,13 @@ mod tests {
              mv \"$HORCH_STATE_DIR/seen.part\" \"$HORCH_STATE_DIR/seen\"\n",
             &["warm"],
         );
-        let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe(path("horch"))
+        let ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some(path("horch").into()),
+            ..MapEnv::new("/")
                 .with("HORCH_STATE_DIR", &path(""))
                 .with("HORCH_LEDGER_DB", &path("scratch.sqlite3"))
-                .with("HORCH_HERDR_BIN", &path("herdr")),
-        )
+                .with("HORCH_HERDR_BIN", &path("herdr"))
+        })
         .unwrap();
 
         start_courier(&ctx, "w1").unwrap();

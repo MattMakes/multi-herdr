@@ -87,7 +87,7 @@ fn pr_is_not_applicable_when_the_worktree_has_no_commit() {
     let mut w = World::new(&[StepName::Land, StepName::Pr], true);
     let state = fake_gh(&w);
     let id = w.claimed("opus", |t| t.check_none = true);
-    finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     let r = w.finish(&id);
     assert!(r.complete, "{r:?}");
     assert_eq!(step(&r, "land").status, "not_applicable", "{r:?}");
@@ -141,7 +141,7 @@ fn pr_title_of_a_one_off_task_holds_1_line_and_no_private_path() {
         t.title = "Fix T-3: read /Users/x/a.csv fast\nThen stop.".into();
         t.check_none = true;
     });
-    let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     commit(Path::new(&wt.path), "feature.txt", "work\n");
     w.write_note(&id, NOTE).unwrap();
     view(

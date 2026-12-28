@@ -79,17 +79,24 @@ impl World {
     }
 
     fn change_records(&self, change: impl FnOnce(&mut Vec<serde_json::Value>)) {
-        horch_core::execution::store::ExecutionStore::for_project(self.root.join("state"), PROJECT)
-            .update(|stored| {
-                let mut records = stored
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<_, _>>()?;
-                change(&mut records);
-                *stored = serde_json::from_value(records.into())?;
-                Ok(())
-            })
-            .unwrap();
+        horch_core::execution::store::ExecutionStore::in_db(
+            &self.root.join("state"),
+            &self
+                .root
+                .join("state")
+                .join(horch_core::execution::store::STATE_DB),
+            PROJECT,
+        )
+        .update(|stored| {
+            let mut records = stored
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()?;
+            change(&mut records);
+            *stored = serde_json::from_value(records.into())?;
+            Ok(())
+        })
+        .unwrap();
     }
 
     fn horch(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -130,8 +137,12 @@ impl World {
     }
 
     fn history(&self, id: &str) -> Vec<(String, String)> {
-        let ledger = horch_core::execution::store::ExecutionStore::for_project(
-            self.root.join("state"),
+        let ledger = horch_core::execution::store::ExecutionStore::in_db(
+            &self.root.join("state"),
+            &self
+                .root
+                .join("state")
+                .join(horch_core::execution::store::STATE_DB),
             PROJECT,
         );
         ledger
