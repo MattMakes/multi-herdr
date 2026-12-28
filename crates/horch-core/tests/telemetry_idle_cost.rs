@@ -10,7 +10,7 @@ use horch_core::execution::store::{read_all_projects, ExecutionStore, SessionCac
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
-use horch_core::telemetry::collect::{Collector, Probing, SEARCH_AGAIN_S};
+use horch_core::telemetry::collect::{Collector, SEARCH_AGAIN_S};
 use horch_core::telemetry::store::read_all;
 
 const SESSIONS: usize = 40;
@@ -338,8 +338,7 @@ impl Idle {
         write_sessions(&world.state, |records| {
             records.extend((0..SESSIONS).map(|i| session(&format!("s{i}"))));
         });
-        let collector =
-            Collector::open_at(&world.state, world.loc.clone(), Probing::Never, now()).unwrap();
+        let collector = open_collector(&world.state, world.loc.clone(), now());
         let mut idle = Idle { world, collector };
         let first = idle.tick(0);
         assert_eq!(first.checked, SESSIONS as u64);

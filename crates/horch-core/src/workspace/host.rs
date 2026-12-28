@@ -1,5 +1,4 @@
 use std::fmt;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -9,7 +8,7 @@ use crate::runtime::{Backend, RuntimeContext};
 use crate::workspace::hc::HcApp;
 use crate::workspace::herdr::Herdr;
 use crate::workspace::model::{
-    Direction, Focus, FocusDir, Layout, Move, NewWorkspace, Pane, Resize, Tab, Workspace,
+    Direction, Layout, Move, NewWorkspace, Pane, Resize, Tab, Workspace,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,9 +21,7 @@ impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.call, self.backend) {
             ("pane_send_text", Backend::Hc) => f.write_str("hc cannot type text without Enter"),
-            ("report_agent" | "release_agent", Backend::Hc) => {
-                f.write_str("hc agents report their own status")
-            }
+            ("release_agent", Backend::Hc) => f.write_str("hc agents report their own status"),
             (call, backend) => write!(f, "{call} is not supported on backend {backend}"),
         }
     }
@@ -137,13 +134,6 @@ impl PaneHost {
             .and_then(|s| s.backend_of_workspace(workspace).ok().flatten())
             .or_else(|| workspace_backend(&ctx.paths, workspace));
         Self::for_backend(ctx, recorded.unwrap_or(ctx.herdr.backend))
-    }
-
-    pub fn herdr_bin(bin: impl Into<PathBuf>) -> Self {
-        Self {
-            backend: Backend::Herdr,
-            inner: Inner::Herdr(Herdr::with_bin(bin)),
-        }
     }
 
     #[cfg(test)]
@@ -300,13 +290,6 @@ impl PaneHost {
         }
     }
 
-    pub fn pane_focus(&self, origin: &str, direction: FocusDir) -> Result<Focus> {
-        match &self.inner {
-            Inner::Herdr(h) => h.pane_focus(origin, direction),
-            Inner::Hc(h) => h.pane_focus(origin, direction),
-        }
-    }
-
     pub fn pane_focus_walk(&self, tab: &str, target: &str) -> Result<bool> {
         match &self.inner {
             Inner::Herdr(h) => h.pane_focus_walk(tab, target),
@@ -403,20 +386,6 @@ impl PaneHost {
         }
     }
 
-    pub fn report_agent(
-        &self,
-        pane: &str,
-        source: &str,
-        agent: &str,
-        state: &str,
-        seq: u64,
-    ) -> Result<()> {
-        match &self.inner {
-            Inner::Herdr(h) => h.report_agent(pane, source, agent, state, seq),
-            Inner::Hc(h) => h.report_agent(pane, source, agent, state, seq),
-        }
-    }
-
     pub fn release_agent(&self, pane: &str, source: &str, agent: &str, seq: u64) -> Result<()> {
         match &self.inner {
             Inner::Herdr(h) => h.release_agent(pane, source, agent, seq),
@@ -427,7 +396,7 @@ impl PaneHost {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use super::*;
     use crate::execution::legacy::{LedgerRecordV1, STATUS_WORKING};

@@ -591,8 +591,8 @@ mod tests {
         let f = fixture(true);
         let before = std::fs::read(&f.db).unwrap();
         let state = f.runtime.paths.state_root.clone();
-        let collector = Collector::open_at(
-            &state,
+        let collector = Collector::open_in(
+            &f.runtime,
             locations(state.join("home")),
             Probing::Never,
             clock::now(),

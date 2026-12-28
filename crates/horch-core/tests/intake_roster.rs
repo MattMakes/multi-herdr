@@ -4,7 +4,6 @@ use std::path::Path;
 use horch_core::execution::SessionMode;
 use horch_core::harness::launch;
 use horch_core::harness::{HarnessKind, LaunchEnv, Session};
-use horch_core::prompts;
 use horch_core::roster::{HorchAccess, Roster, Teammate};
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::skills::BUNDLED_SKILL_FILES;
@@ -575,7 +574,8 @@ fn each_shared_role_follows_the_role_file_that_its_brief_names() {
         let want = shared_role_persona(role);
         assert_eq!(words(&t.persona), want, "{name}");
         let task = format!("Read and follow /k/units/u/briefs/{role}-1.md exactly.");
-        let p = prompts::worker_prompt(&r, t, "w-1", &task, &SessionMode::Fresh(None)).unwrap();
+        let p =
+            crate::common::worker_prompt(&r, t, "w-1", &task, &SessionMode::Fresh(None)).unwrap();
         assert!(words(&p).contains(&want), "{name}");
     }
 }
@@ -785,7 +785,7 @@ fn t22_the_role_briefings_name_no_refused_horch_command() {
     for name in report_roles() {
         let t = r.require(name).unwrap();
         for (label, task, session) in &sessions {
-            let p = prompts::worker_prompt(&r, t, "w-1", task, session).unwrap();
+            let p = crate::common::worker_prompt(&r, t, "w-1", task, session).unwrap();
             for cmd in REFUSED {
                 assert!(!p.contains(cmd), "{name} {label}: names `{cmd}`");
             }
@@ -801,7 +801,8 @@ fn t22_the_role_briefings_name_no_refused_horch_command() {
     let mut t = r.require("intake-writer").unwrap().clone();
     t.base = Some("fleet-worker".into());
     let p =
-        prompts::worker_prompt(&r, &t, "w-1", "Read the brief", &SessionMode::Fresh(None)).unwrap();
+        crate::common::worker_prompt(&r, &t, "w-1", "Read the brief", &SessionMode::Fresh(None))
+            .unwrap();
     assert!(REFUSED.iter().any(|cmd| p.contains(cmd)));
 }
 

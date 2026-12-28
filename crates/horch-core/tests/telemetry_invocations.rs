@@ -1,3 +1,5 @@
+use crate::common::open_collector;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -5,7 +7,6 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
-use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::invocations::{
     self, BackfillMeta, Invocation, InvocationMode, InvocationOutcome, InvocationTail, InvokedBy,
 };
@@ -313,29 +314,26 @@ fn only_the_lock_holder_backfills_and_the_collector_shows_the_rows() {
     let tmp = state();
     let state = state_with_a_record(tmp.path());
     let now = clock::now();
-    let mut viewer =
-        Collector::open_at(&state, locations(tmp.path()), Probing::Never, now).unwrap();
+    let mut viewer = open_collector(&state, locations(tmp.path()), now);
     viewer.tick(now).unwrap();
-    assert!(viewer.invocations().is_empty());
-    assert_eq!(
-        viewer.shared().read().unwrap().invocations_complete_since,
-        None
-    );
+    let seen = viewer.shared();
+    let seen = seen.read().unwrap();
+    assert!(seen.invocations.is_empty());
+    assert_eq!(seen.invocations_complete_since, None);
 
     let held = lock::acquire(&state, &this_process()).unwrap().unwrap();
-    let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now).unwrap();
+    let mut c = open_collector(&state, locations(tmp.path()), now);
     c.tick(now).unwrap();
     held.release();
-    let got: Vec<&str> = c
-        .invocations()
+    let shown = c.shared();
+    let shown = shown.read().unwrap();
+    let got: Vec<&str> = shown
+        .invocations
         .iter()
         .map(|r| r.invocation_id.as_str())
         .collect();
     assert_eq!(got, ["backfill-r-1"]);
-    assert_eq!(
-        c.shared().read().unwrap().invocations_complete_since,
-        Some(clock::stamp(now))
-    );
+    assert_eq!(shown.invocations_complete_since, Some(clock::stamp(now)));
     let old = invocations::read_between(&state, now - chrono::Duration::days(90), now);
     assert_eq!(old.len(), 1);
 }

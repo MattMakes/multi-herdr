@@ -3,8 +3,9 @@ use std::thread::JoinHandle;
 
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
-use ui_prop_tester::browser;
-use ui_prop_tester::BrowserConfig;
+use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider};
+use ui_prop_tester::browser::open_with;
+use ui_prop_tester::{BrowserConfig, DriverError};
 
 const ORIGIN: &str = "http://127.0.0.1:4321/";
 const SESSION: &str = "session-1";
@@ -14,6 +15,14 @@ const FRAME: &str = "page-1";
 enum Late {
     AfterTheCaptureReply,
     BeforeTheScreenshotReply,
+}
+
+struct SharedBrowser<'a>(&'a str);
+
+impl EndpointProvider for SharedBrowser<'_> {
+    fn resolve(&self, _: &BrowserConfig) -> Result<Endpoint, DriverError> {
+        Ok(Endpoint::Shared(self.0.to_string()))
+    }
 }
 
 struct FakeBrowser {
@@ -186,7 +195,7 @@ fn settings() -> BrowserConfig {
 
 fn click_then_wait(late: Late) -> (Value, Value) {
     let browser = FakeBrowser::start(late);
-    let mut driver = browser::open_shared(&settings(), &browser.url).expect("open the driver");
+    let mut driver = open_with(&settings(), &SharedBrowser(&browser.url)).expect("open the driver");
     driver.start().expect("start");
     let click = json!({"kind": "click", "target": {"id": "arm"}, "point": {"x": 10.0, "y": 10.0}});
     let clicked = driver.apply(&click).expect("click").state;

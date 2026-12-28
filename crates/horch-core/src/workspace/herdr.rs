@@ -437,31 +437,6 @@ impl Herdr {
         Ok(())
     }
 
-    pub fn report_agent(
-        &self,
-        pane: &str,
-        source: &str,
-        agent: &str,
-        state: &str,
-        seq: u64,
-    ) -> Result<()> {
-        let seq = seq.to_string();
-        self.output(&[
-            "pane",
-            "report-agent",
-            pane,
-            "--source",
-            source,
-            "--agent",
-            agent,
-            "--state",
-            state,
-            "--seq",
-            &seq,
-        ])?;
-        Ok(())
-    }
-
     pub fn release_agent(&self, pane: &str, source: &str, agent: &str, seq: u64) -> Result<()> {
         let seq = seq.to_string();
         self.output(&[

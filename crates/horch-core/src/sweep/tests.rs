@@ -51,7 +51,7 @@ impl World {
     }
 
     fn finish(&self, id: &str) {
-        self.ledger().set_state(id, ExecutionStatus::Done).unwrap();
+        self.ledger().end_live(id, ExecutionStatus::Done).unwrap();
     }
 
     fn status(&self, id: &str) -> ExecutionStatus {
@@ -64,10 +64,7 @@ impl World {
     }
 
     fn sweep_with(&self, listed: Option<BTreeSet<String>>, ahead: Duration) -> Applied {
-        let herd = Herd {
-            listed,
-            client: &self.herdr,
-        };
+        let hosts = herdr_only(listed, &self.herdr);
         let state = self.state();
         let temp = self.temp();
         let scope = Scope {
@@ -75,7 +72,8 @@ impl World {
             temp_root: Some(&temp),
         };
         let deadline = Instant::now() + Duration::from_secs(60);
-        scan(scope, &herd, SystemTime::now() + ahead, deadline).apply(&self.herdr)
+        scan_hosts(scope, &hosts, SystemTime::now() + ahead, deadline)
+            .apply_hosts(&[(Backend::Herdr, &self.herdr)])
     }
 
     fn listed(&self) -> BTreeSet<String> {
@@ -86,6 +84,20 @@ impl World {
             }
         }
         listed
+    }
+}
+
+fn herdr_only<'a>(
+    listed: Option<BTreeSet<String>>,
+    client: &'a dyn WorkspaceClient,
+) -> SweepHosts<'a> {
+    SweepHosts {
+        all_installed_answer: listed.is_some(),
+        hosts: vec![HostView {
+            backend: Backend::Herdr,
+            listed,
+            client,
+        }],
     }
 }
 
@@ -423,16 +435,13 @@ fn scan_counts_without_removing() {
     let bundle = touch(&w.state().join("skill-bundles").join("done-1").join("x"));
     let registry = touch(&w.state().join("herdr-orchestration-w9").join("x"));
     let state = w.state();
-    let herd = Herd {
-        listed: Some(w.listed()),
-        client: &w.herdr,
-    };
+    let hosts = herdr_only(Some(w.listed()), &w.herdr);
     let scope = Scope {
         state_root: &state,
         temp_root: None,
     };
     let deadline = Instant::now() + Duration::from_secs(60);
-    let plan = scan(scope, &herd, SystemTime::now() + 2 * SETTLE, deadline);
+    let plan = scan_hosts(scope, &hosts, SystemTime::now() + 2 * SETTLE, deadline);
 
     let counts = plan.counts();
     assert_eq!(counts.get(&Kind::Bundle), Some(&1));
@@ -448,15 +457,12 @@ fn a_spent_deadline_reads_nothing_more() {
     let w = World::new();
     w.record("gone-ws-1", "opus-1", "w7", "p9");
     let state = w.state();
-    let herd = Herd {
-        listed: Some(w.listed()),
-        client: &w.herdr,
-    };
+    let hosts = herdr_only(Some(w.listed()), &w.herdr);
     let scope = Scope {
         state_root: &state,
         temp_root: None,
     };
-    let plan = scan(scope, &herd, SystemTime::now(), Instant::now());
+    let plan = scan_hosts(scope, &hosts, SystemTime::now(), Instant::now());
     assert!(!plan.counts().contains_key(&Kind::Record));
 }
 

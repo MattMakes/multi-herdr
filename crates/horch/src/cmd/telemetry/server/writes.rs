@@ -243,12 +243,13 @@ pub(super) mod kit {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let env = MapEnv::new("/")
+            .with("HOME", &tmp.path().join("home").to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
             .with("HORCH_TELEMETRY_PORT", "0");
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let loc = locations(tmp.path().join("home"));
         let now = horch_core::clock::now();
-        let mut collector = Collector::open_at(&state, loc, Probing::Never, now).unwrap();
+        let mut collector = Collector::open_in(&ctx, loc, Probing::Never, now).unwrap();
         setup(&mut collector, tmp.path());
         let held = lock::acquire(&state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()

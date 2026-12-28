@@ -7,6 +7,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
 use ui_prop_tester::browser;
+use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider};
+use ui_prop_tester::browser::open_with;
 use ui_prop_tester::{BrowserConfig, Driver, DriverError};
 
 const CONTEXT: &str = "context-1";
@@ -238,8 +240,9 @@ fn a_download_does_not_affect_another_browser_context() {
         owner.join().unwrap();
         other.join().unwrap()
     });
-    let mut owner = browser::open_shared(&settings(), &url).expect("open the download context");
-    let mut other = browser::open_shared(&settings(), &url).expect("open the other context");
+    let mut owner =
+        open_with(&settings(), &SharedBrowser(&url)).expect("open the download context");
+    let mut other = open_with(&settings(), &SharedBrowser(&url)).expect("open the other context");
 
     let owner_state = owner
         .apply(&json!({"kind": "wait", "ms": 0}))
@@ -335,12 +338,20 @@ fn external(browser: &MockBrowser, create_target: bool) -> BrowserConfig {
     settings
 }
 
+struct SharedBrowser<'a>(&'a str);
+
+impl EndpointProvider for SharedBrowser<'_> {
+    fn resolve(&self, _: &BrowserConfig) -> Result<Endpoint, DriverError> {
+        Ok(Endpoint::Shared(self.0.to_string()))
+    }
+}
+
 fn open_shared(browser: &MockBrowser) -> Box<dyn Driver> {
-    browser::open_shared(&settings(), &browser.url).expect("open the shared browser")
+    open_with(&settings(), &SharedBrowser(&browser.url)).expect("open the shared browser")
 }
 
 fn open_failure(browser: &MockBrowser) -> String {
-    match browser::open_shared(&settings(), &browser.url) {
+    match open_with(&settings(), &SharedBrowser(&browser.url)) {
         Err(DriverError::Setup(message)) => message,
         Err(other) => panic!("expected a setup error, got {other:?}"),
         Ok(_) => panic!("opening the shared browser must fail"),
@@ -461,7 +472,7 @@ fn shared_mode_ignores_the_remote_debugger_of_the_config() {
     let browser = MockBrowser::start();
     let mut settings = settings();
     settings.remote_debugger = Some("http://127.0.0.1:1".into());
-    drop(browser::open_shared(&settings, &browser.url).expect("open the shared browser"));
+    drop(open_with(&settings, &SharedBrowser(&browser.url)).expect("open the shared browser"));
     assert_isolated_session(&browser.log());
 }
 

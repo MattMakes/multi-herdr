@@ -39,7 +39,7 @@ pub fn run(drivers: &FakeDrivers, args: &[&str]) -> Outcome {
 }
 
 pub fn fake(script: &str) -> FakeDrivers {
-    FakeDrivers::new(FakeScript::from_json(script).unwrap())
+    FakeDrivers::new(serde_json::from_str(script).unwrap())
 }
 
 pub fn plain() -> FakeDrivers {

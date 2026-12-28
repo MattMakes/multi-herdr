@@ -1,5 +1,13 @@
 use std::path::Path;
 
+use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::workspace::PaneHost;
+
+pub(crate) fn herdr_at(bin: &Path) -> PaneHost {
+    let env = MapEnv::new("/").with("HORCH_HERDR_BIN", &bin.to_string_lossy());
+    PaneHost::of(&RuntimeContext::from_env(&env).unwrap())
+}
+
 pub(crate) fn write_warmed(path: &Path, script: &str, args: &[&str]) -> std::process::Output {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, script).unwrap();

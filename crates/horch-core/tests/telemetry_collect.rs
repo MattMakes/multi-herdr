@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use common::*;
 use horch_core::clock;
-use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot, QUIET_RECENT_IDS};
+use horch_core::telemetry::collect::{self, Collector, Snapshot, QUIET_RECENT_IDS};
 use horch_core::telemetry::store;
 use horch_core::telemetry::Event;
 
@@ -14,7 +14,7 @@ fn now() -> chrono::DateTime<chrono::Utc> {
 }
 
 fn tick(w: &World) -> Snapshot {
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap()
 }
 
@@ -200,7 +200,7 @@ fn expected_md_stage_one_then_stage_two() {
 #[test]
 fn tel_07_crash_between_append_and_cursor() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.fail_after_append = true;
     assert!(c.tick(now()).is_err(), "the injected fault stops the tick");
     drop(c);
@@ -226,10 +226,14 @@ fn tel_07_crash_between_append_and_cursor() {
 #[test]
 fn a_ledger_mid_write_keeps_its_last_good_copy() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
-    let before = c.ledgers().len();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
+    let shared = c.shared();
+    c.tick(now()).unwrap();
+    let before = shared.read().unwrap().records.len();
+    assert!(before > 0);
     std::fs::write(w.state.join("-work-alpha.json"), "[{\"record_id\": ").unwrap();
-    assert_eq!(c.ledgers().len(), before);
+    c.tick(now()).unwrap();
+    assert_eq!(shared.read().unwrap().records.len(), before);
 }
 
 #[test]
@@ -290,7 +294,7 @@ fn nfr_02_a_record_with_no_transcript_is_not_searched_every_tick() {
         "2026-09-28T17:00:00Z",
     );
     ledger_with(&w, "new", fresh, "2026-09-28T17:59:00Z");
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let first = c.searches;
     for s in [2, 4] {
@@ -338,7 +342,7 @@ fn failed_launch_ledger(w: &World, name: &str, sid: &str, stage: &str, history: 
 #[test]
 fn a_launch_that_failed_before_its_agent_ran_is_not_searched() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let before = c.searches;
 
@@ -369,7 +373,7 @@ fn a_failed_resume_still_reads_the_transcript_of_the_earlier_launch() {
 #[test]
 fn a_cached_transcript_that_moves_is_found_again() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let stored = events(&w).len();
     let searches = c.searches;
@@ -411,7 +415,7 @@ fn a_cached_transcript_that_moves_is_found_again() {
 #[test]
 fn a_quiet_tick_does_not_rewrite_the_cursors() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let path = horch_core::telemetry::dir(&w.state).join("cursors.json");
     let ino = |p: &std::path::Path| {
@@ -441,7 +445,7 @@ fn a_quiet_tick_does_not_rewrite_the_cursors() {
 #[test]
 fn nfr_02_an_unchanged_snapshot_is_not_rewritten() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     let first = c.tick(now()).unwrap();
     let path = horch_core::telemetry::collect::snapshot_path(&w.state);
     let ino = |p: &std::path::Path| {
@@ -459,7 +463,8 @@ fn nfr_02_an_unchanged_snapshot_is_not_rewritten() {
 
     let quiet = c.tick(at(-1)).unwrap();
     assert_eq!(ino(&path), before, "a quiet tick keeps the snapshot file");
-    assert_eq!(c.timing.written("snapshot"), 0);
+    let timing = c.timing.line();
+    assert!(timing.contains(" snapshot=0B"), "{timing}");
     assert_eq!(
         quiet.generated_at,
         clock::stamp(at(-1)),
@@ -469,7 +474,7 @@ fn nfr_02_an_unchanged_snapshot_is_not_rewritten() {
     same.generated_at = first.generated_at.clone();
     assert_eq!(same, first);
 
-    let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut again = open_collector(&w.state, w.loc.clone(), now());
     again.info = c.info.clone();
     again.tick(at(-1)).unwrap();
     assert_eq!(
@@ -498,7 +503,7 @@ fn nfr_02_an_unchanged_snapshot_is_not_rewritten() {
 #[test]
 fn nfr_02_a_quiet_tick_writes_nothing() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let quota = horch_core::telemetry::dir(&w.state).join("quota.json");
     assert!(quota.is_file(), "the first tick writes quota.json");
@@ -524,19 +529,21 @@ fn nfr_02_a_quiet_tick_writes_nothing() {
         .unwrap();
     std::io::Write::write_all(&mut f, format!("{refusal}\n").as_bytes()).unwrap();
     c.tick(at(-1)).unwrap();
-    assert!(c.timing.written("quota") > 0, "{}", c.timing.line());
+    let timing = c.timing.line();
+    assert!(!timing.contains(" quota=0B"), "{timing}");
     assert_ne!(ino(&quota), before, "a refusal rewrites quota.json");
 }
 
 #[test]
 fn nfr_02_a_moving_window_drops_old_events_without_new_input() {
     let w = world(Part::Whole);
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     let first = c.tick(now()).unwrap();
     let stored = events(&w).len();
     let later = at(3600);
     let moved = c.tick(later).unwrap();
-    assert_eq!(c.timing.written("events"), 0, "no new input");
+    let timing = c.timing.line();
+    assert!(timing.contains(" events=0B"), "no new input: {timing}");
     assert_eq!(events(&w).len(), stored);
 
     let total = |s: &Snapshot| -> u64 {
@@ -615,7 +622,7 @@ fn nfr_02_a_quiet_done_cursor_forgets_its_older_ids() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, more.concat().as_bytes()).unwrap();
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let stored = session_events(&w, SID).len();
     assert!(stored > 0);
@@ -664,7 +671,7 @@ fn r2_a_correction_after_recent_ids_are_forgotten_is_not_lost() {
     const SID: &str = "77777777-7777-4777-8777-777777777777";
     let w = world(Part::Whole);
     let path = copied_session(&w, "r2-correction", SID, "done", "2026-09-28T17:00:00Z");
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let total = |w: &World| -> u64 {
         session_events(w, SID)
@@ -706,7 +713,7 @@ fn nfr_02_a_pruned_cursor_reads_again_from_the_start_without_double_counting() {
     let w = world(Part::Whole);
     let path = copied_session(&w, "t2p", SID, "done", "2026-09-28T17:00:00Z");
     let gone = copied_session(&w, "t2g", GONE, "working", "2026-09-28T17:00:00Z");
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let stored = session_events(&w, SID).len();
     assert!(stored > 0);
@@ -744,14 +751,14 @@ fn r2_a_pruned_cursor_does_not_restore_events_outside_retention() {
     const SID: &str = "88888888-8888-4888-8888-888888888888";
     let w = world(Part::Whole);
     let path = copied_session(&w, "r2-retention", SID, "done", "2026-09-28T17:00:00Z");
-    let mut first = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut first = open_collector(&w.state, w.loc.clone(), now());
     first.tick(now()).unwrap();
     assert!(session_events(&w, SID).len() > 1);
     drop(first);
 
     let far = now() + chrono::Duration::days(40);
     age(&path, far - chrono::Duration::hours(25));
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, far).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), far);
     c.tick(far).unwrap();
     assert!(cursor_json(&w, SID).is_none(), "the old cursor is pruned");
     assert!(
@@ -781,7 +788,7 @@ fn a_live_record_with_an_old_update_keeps_its_cursor() {
     const SID: &str = "99999999-9999-4999-8999-999999999999";
     let w = world(Part::Whole);
     let path = copied_session(&w, "live-old", SID, "working", "2026-09-28T17:00:00Z");
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     assert!(cursor_json(&w, SID).is_some());
 
@@ -817,7 +824,7 @@ fn r2_a_prime_cursor_survives_when_its_session_path_contains_a_pipe() {
     let prime = PathBuf::from(prime_sid(&w.state));
     age(&prime, now() - chrono::Duration::hours(25));
 
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let path = horch_core::telemetry::dir(&w.state).join("cursors.json");
     let all: serde_json::Value =
@@ -858,7 +865,7 @@ fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
     use horch_core::telemetry::skill_loads::append;
     let w = world(Part::Whole);
     append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     let first = load_ids(&c);
     assert_eq!(first.len(), 1, "{first:?}");
@@ -877,7 +884,7 @@ fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
     assert_eq!(skills.len(), 3, "a re-tick adds no copy: {skills:?}");
     assert!(skills.contains(&"check".to_string()), "{skills:?}");
 
-    let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut again = open_collector(&w.state, w.loc.clone(), now());
     again.tick(now()).unwrap();
     assert_eq!(
         load_ids(&again),
@@ -891,7 +898,7 @@ fn a_removed_skill_load_log_drops_its_loads() {
     use horch_core::telemetry::skill_loads::append;
     let w = world(Part::Whole);
     append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();
     assert_eq!(load_ids(&c).len(), 1);
     std::fs::remove_file(load_log(&w, "2026-09")).unwrap();

@@ -320,8 +320,6 @@ pub(crate) const DEFAULT_ENV_YIELD: [&str; 2] =
     ["OPENCODE_DISABLE_EXTERNAL_SKILLS", "RLM_MAX_DEPTH"];
 
 impl Inherited {
-    pub const DEFAULT_ENV_YIELD: [&'static str; 2] = DEFAULT_ENV_YIELD;
-
     pub fn operator_env(&self, key: &str) -> Option<&str> {
         match key {
             "OPENCODE_DISABLE_EXTERNAL_SKILLS" => self.opencode_disable_external_skills.as_deref(),
@@ -415,22 +413,17 @@ impl RuntimeContext {
     }
 
     pub fn from_env(env: &dyn EnvSource) -> Result<RuntimeContext> {
-        Self::from_env_with_backend(env, None)
-    }
-
-    pub fn from_env_with_backend(
-        env: &dyn EnvSource,
-        explicit_backend: Option<&str>,
-    ) -> Result<RuntimeContext> {
         let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
         let inherited = Inherited::from_env(env);
 
         let herdr_pane = nonempty("HERDR_PANE_ID");
         let hc_terminal = nonempty("HC_TERMINAL_ID");
-        let env_backend = nonempty("HORCH_BACKEND");
-        let explicit = explicit_backend.or(env_backend.as_deref());
-        let backend =
-            super::backend::resolve(explicit, herdr_pane.is_some(), hc_terminal.is_some())?;
+        let explicit = nonempty("HORCH_BACKEND");
+        let backend = super::backend::resolve(
+            explicit.as_deref(),
+            herdr_pane.is_some(),
+            hc_terminal.is_some(),
+        )?;
         let (pane_raw, pane_var) = match backend {
             Backend::Herdr => (herdr_pane, "HERDR_PANE_ID"),
             Backend::Hc => (hc_terminal, "HC_TERMINAL_ID"),

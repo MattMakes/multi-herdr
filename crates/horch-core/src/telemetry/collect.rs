@@ -265,28 +265,6 @@ pub struct Collector {
 }
 
 impl Collector {
-    pub fn open_at(
-        state_root: &Path,
-        loc: Locations,
-        probing: Probing,
-        now: DateTime<Utc>,
-    ) -> Result<Collector> {
-        let quota_env = QuotaEnv {
-            quota_file: None,
-            probe_timeout: None,
-            temp_root: state_root.to_path_buf(),
-            bins: ProbeBins::new(
-                &crate::runtime::HarnessBins::resolve(
-                    &crate::runtime::BinOverrides::default(),
-                    None,
-                    None,
-                ),
-                loc.codex_sessions.clone(),
-            ),
-        };
-        Self::open_with(state_root, loc, probing, now, None, quota_env)
-    }
-
     pub fn open_in(
         ctx: &crate::runtime::RuntimeContext,
         loc: Locations,
@@ -387,10 +365,6 @@ impl Collector {
         Arc::clone(&self.shared)
     }
 
-    pub fn invocations(&self) -> &[Invocation] {
-        self.invocations.rows()
-    }
-
     pub fn skill_loads(&self) -> Vec<MeasuredLoad> {
         self.skill_loads.loads()
     }
@@ -432,10 +406,6 @@ impl Collector {
         self.fail_after_append = faults.has("after-append");
         self.abort_after_append = faults.has("abort-after-append");
         self
-    }
-
-    pub fn ledgers(&mut self) -> Vec<Record> {
-        self.refresh_records(clock::now()).to_vec()
     }
 
     fn refresh_records(&mut self, now: DateTime<Utc>) -> Arc<Vec<Record>> {
@@ -1657,6 +1627,13 @@ mod tests {
         build_indexed(&records, index, quota, Arc::default(), now(), info)
     }
 
+    pub(super) fn context(home: &Path, state: &Path) -> crate::runtime::RuntimeContext {
+        let env = crate::runtime::MapEnv::new("/")
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
+        crate::runtime::RuntimeContext::from_env(&env).unwrap()
+    }
+
     #[test]
     fn nfr_02_a_same_length_ledger_rewrite_by_rename_is_read() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1678,9 +1655,11 @@ mod tests {
         };
         let path = state.join("-work.json");
         std::fs::write(&path, ledger("aaaa")).unwrap();
-        let mut c = Collector::open_at(&state, loc, Probing::Never, now()).unwrap();
+        let mut c =
+            Collector::open_in(&context(&home, &state), loc, Probing::Never, now()).unwrap();
         let roles = |c: &mut Collector| -> Vec<String> {
-            c.ledgers().into_iter().map(|r| r.role).collect()
+            let records = c.refresh_records(now());
+            records.iter().map(|r| r.role.clone()).collect()
         };
         assert!(roles(&mut c).contains(&"aaaa".to_string()));
 
@@ -1777,6 +1756,7 @@ mod tests {
 
 #[cfg(test)]
 mod trf_45_tests {
+    use super::tests::context;
     use super::*;
     use crate::execution::legacy::Record;
     use crate::execution::store::ExecutionStore;
@@ -1813,8 +1793,10 @@ mod trf_45_tests {
             opencode_db: home.join(".local/share/opencode/opencode.db"),
             sqlite3: PathBuf::from("sqlite3"),
         };
-        let mut c = Collector::open_at(&state, loc, Probing::Never, clock::now()).unwrap();
-        let ids: Vec<String> = c.ledgers().into_iter().map(|r| r.record_id).collect();
+        let ctx = context(&home, &state);
+        let mut c = Collector::open_in(&ctx, loc, Probing::Never, clock::now()).unwrap();
+        let records = c.refresh_records(clock::now());
+        let ids: Vec<&str> = records.iter().map(|r| r.record_id.as_str()).collect();
         assert_eq!(ids, ["r-1"]);
     }
 }

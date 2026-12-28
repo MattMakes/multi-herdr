@@ -210,7 +210,11 @@ mod tests {
                 opencode_db: home.join(".local/share/opencode/opencode.db"),
                 sqlite3: PathBuf::from("sqlite3"),
             };
-            let mut c = Collector::open_at(&self.state, loc, probing, at(0)).unwrap();
+            let env = crate::runtime::MapEnv::new("/")
+                .with("HOME", &home.to_string_lossy())
+                .with("HORCH_STATE_DIR", &self.state.to_string_lossy());
+            let ctx = crate::runtime::RuntimeContext::from_env(&env).unwrap();
+            let mut c = Collector::open_in(&ctx, loc, probing, at(0)).unwrap();
             c.bins = self.bins.clone();
             c.quota_env.bins = self.bins.clone();
             c.quota_env.probe_timeout = Some(StdDuration::from_secs(600));

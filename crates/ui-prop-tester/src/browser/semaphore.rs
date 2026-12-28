@@ -12,7 +12,6 @@ static PROCESS: OnceLock<Result<ContextSemaphore, String>> = OnceLock::new();
 #[derive(Default)]
 struct State {
     open: usize,
-    waiting: usize,
 }
 
 struct Shared {
@@ -49,20 +48,14 @@ impl ContextSemaphore {
     }
 
     pub fn acquire(&self) -> ContextPermit {
-        let mut state = self.0.lock();
-        state.waiting += 1;
+        let state = self.0.lock();
         let mut state = self
             .0
             .released
             .wait_while(state, |state| state.open >= self.0.limit.get())
             .unwrap_or_else(PoisonError::into_inner);
-        state.waiting -= 1;
         state.open += 1;
         ContextPermit(self.0.clone())
-    }
-
-    pub fn waiting(&self) -> usize {
-        self.0.lock().waiting
     }
 }
 

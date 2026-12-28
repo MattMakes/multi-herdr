@@ -446,8 +446,8 @@ fn hdf_02_inherited_env_is_an_allow_list() {
     assert_eq!(inherited.operator_env("RLM_MAX_DEPTH"), Some("rlm-value-7"));
     assert_eq!(inherited.operator_env("FOO"), None);
     assert_eq!(inherited.operator_env("ANTHROPIC_API_KEY"), None);
-    for name in Inherited::DEFAULT_ENV_YIELD {
-        assert!(!FORBIDDEN_ENV.contains(&name), "{name}");
+    for name in FORBIDDEN_ENV {
+        assert_eq!(inherited.operator_env(name), None, "{name}");
     }
 
     let mut prime = entry(HarnessKind::Prime);

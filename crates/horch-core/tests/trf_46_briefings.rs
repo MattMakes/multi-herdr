@@ -39,7 +39,7 @@ fn workers(r: &Roster) -> Vec<(String, String)> {
                 SessionMode::Resume("s-1".parse().unwrap()),
             ),
         ] {
-            let p = prompts::worker_prompt(r, t, "w-1", task, &session).unwrap();
+            let p = crate::common::worker_prompt(r, t, "w-1", task, &session).unwrap();
             out.push((format!("{name}-{label}"), p));
         }
     }

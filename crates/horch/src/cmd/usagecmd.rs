@@ -367,7 +367,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (state, loc) = fixture(tmp.path());
         let now = clock::parse("2026-09-28T18:00:00Z").unwrap();
-        let snap = Collector::open_at(&state, loc.clone(), Probing::Never, now)
+        let env = horch_core::runtime::MapEnv::new("/")
+            .with("HOME", &loc.home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let snap = Collector::open_in(&ctx, loc.clone(), Probing::Never, now)
             .unwrap()
             .tick(now)
             .unwrap();

@@ -902,7 +902,7 @@ mod tests {
     fn a_line_to_an_unregistered_role_names_the_known_roles() {
         let tmp = tempfile::tempdir().unwrap();
         let ctx = without_a_courier(tmp.path());
-        let herdr = PaneHost::herdr_bin(&ctx.bins.harness.herdr);
+        let herdr = PaneHost::of(&ctx);
         let mailbox = Mailbox::under(&ctx.paths.state_root, "w1");
         let tell = |role, sender| {
             not_registered(&Tell {

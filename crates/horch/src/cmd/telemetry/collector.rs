@@ -521,7 +521,9 @@ mod tests {
         use horch_core::runtime::MapEnv;
         use horch_core::telemetry::lock;
 
-        let env = MapEnv::new("/").with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let env = MapEnv::new("/")
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let loc = Locations {
             claude_projects: home.join(".claude/projects"),
@@ -531,7 +533,7 @@ mod tests {
             sqlite3: PathBuf::from("sqlite3"),
             home: home.to_path_buf(),
         };
-        let collector = Collector::open_at(state, loc, Probing::Never, clock::now()).unwrap();
+        let collector = Collector::open_in(&ctx, loc, Probing::Never, clock::now()).unwrap();
         let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()
             .unwrap();

@@ -1172,7 +1172,11 @@ mod tests {
             serde_json::to_string(&records).unwrap(),
         )
         .unwrap();
-        Collector::open_at(&state, loc.clone(), Probing::Never, now())
+        let env = horch_core::runtime::MapEnv::new("/")
+            .with("HOME", &loc.home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        Collector::open_in(&ctx, loc.clone(), Probing::Never, now())
             .unwrap()
             .tick(now())
             .unwrap();

@@ -726,9 +726,13 @@ exit 1
                 .status
                 .success()
         );
-        let host = crate::workspace::PaneHost::hc_app(crate::workspace::hc::HcApp::new(
-            &hc_bin, &app_bin, &sock,
-        ));
+        let env = crate::runtime::MapEnv::new("/")
+            .with("HC_TERMINAL_ID", "t9")
+            .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy());
+        let ctx = crate::runtime::RuntimeContext::from_env(&env).unwrap();
+        let host = crate::workspace::PaneHost::of(&ctx);
         send_line(&host, "t1", "[sonnet-1] DONE: all green").unwrap();
 
         let blocked = send_line(&host, "t2", "[sonnet-1] DONE: blocked").unwrap_err();

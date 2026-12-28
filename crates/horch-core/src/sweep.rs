@@ -58,11 +58,6 @@ pub struct Scope<'a> {
     pub temp_root: Option<&'a Path>,
 }
 
-pub struct Herd<'a> {
-    pub listed: Option<BTreeSet<String>>,
-    pub client: &'a dyn WorkspaceClient,
-}
-
 pub struct HostView<'a> {
     pub backend: Backend,
     pub listed: Option<BTreeSet<String>>,
@@ -118,10 +113,6 @@ impl Plan {
         counts
     }
 
-    pub fn apply(self, client: &dyn WorkspaceClient) -> Applied {
-        self.apply_hosts(&[(Backend::Herdr, client), (Backend::Hc, client)])
-    }
-
     pub fn apply_hosts(self, clients: &[(Backend, &dyn WorkspaceClient)]) -> Applied {
         let mut applied = Applied::default();
         let mut ended = BTreeSet::new();
@@ -166,18 +157,6 @@ fn remove(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
-}
-
-pub fn scan(scope: Scope<'_>, herd: &Herd<'_>, now: SystemTime, deadline: Instant) -> Plan {
-    let hosts = SweepHosts {
-        all_installed_answer: herd.listed.is_some(),
-        hosts: vec![HostView {
-            backend: Backend::Herdr,
-            listed: herd.listed.clone(),
-            client: herd.client,
-        }],
-    };
-    scan_hosts(scope, &hosts, now, deadline)
 }
 
 pub fn scan_hosts(

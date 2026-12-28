@@ -1,5 +1,7 @@
 mod engine_harness;
 
+use std::sync::atomic::Ordering;
+
 use engine_harness::{fake, names, plain, run, Workspace, MACHINE};
 use serde_json::json;
 use ui_prop_tester::fake::{FakeDrivers, FakeScript, FakeState};
@@ -36,8 +38,8 @@ fn an_action_limit_ends_a_clean_run_with_exit_0_and_a_full_trace() {
     let summary = trace.summary.unwrap();
     assert_eq!(summary.outcome, "passed");
     assert_eq!(summary.states, 4);
-    assert_eq!(drivers.opened(), 1);
-    assert_eq!(drivers.shutdowns(), 1);
+    assert_eq!(drivers.log.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(drivers.log.shutdowns.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -185,7 +187,7 @@ fn the_output_path_is_protected() {
         refused.err
     );
     assert_eq!(std::fs::read_to_string(&existing).unwrap(), "keep me");
-    assert_eq!(drivers.opened(), 0);
+    assert_eq!(drivers.log.opened.load(Ordering::SeqCst), 0);
     let allowed = run(
         &drivers,
         &[
@@ -268,7 +270,7 @@ fn driver_failures_exit_1_and_always_shut_the_driver_down() {
     );
     assert_eq!(trace.states.len(), 3);
     assert_eq!(trace.summary.unwrap().outcome, "error");
-    assert_eq!(drivers.shutdowns(), 1);
+    assert_eq!(drivers.log.shutdowns.load(Ordering::SeqCst), 1);
 
     let drivers = fake(r#"{"stall_after_actions": 1}"#);
     let (outcome, _) = workspace.test(&drivers, &spec, &["--actions-max", "9"]);
@@ -284,7 +286,7 @@ fn driver_failures_exit_1_and_always_shut_the_driver_down() {
         outcome.err
     );
     assert!(trace.states.is_empty());
-    assert_eq!(drivers.shutdowns(), 1);
+    assert_eq!(drivers.log.shutdowns.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -299,7 +301,7 @@ fn a_broken_specification_exits_1_before_the_driver_opens() {
         "{}",
         outcome.err
     );
-    assert_eq!(drivers.opened(), 0);
+    assert_eq!(drivers.log.opened.load(Ordering::SeqCst), 0);
     let missing = workspace.path("missing.js").to_string_lossy().into_owned();
     let outcome = run(
         &drivers,

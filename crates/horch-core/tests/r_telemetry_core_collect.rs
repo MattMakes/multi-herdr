@@ -3,14 +3,14 @@ use crate::common;
 use common::*;
 use horch_core::clock;
 use horch_core::routing::quota::{PoolReading, QuotaFile, Window, POOL_CLAUDE};
-use horch_core::telemetry::collect::{Collector, Probing, TIDY_EVERY_MIN};
+use horch_core::telemetry::collect::{Collector, TIDY_EVERY_MIN};
 
 fn now() -> chrono::DateTime<chrono::Utc> {
     clock::parse("2026-09-28T18:00:00Z").unwrap()
 }
 
 fn collector(w: &World) -> Collector {
-    Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap()
+    open_collector(&w.state, w.loc.clone(), now())
 }
 
 fn ledger(w: &World, file: &str, records: &[(&str, &str, &str, &str)]) {

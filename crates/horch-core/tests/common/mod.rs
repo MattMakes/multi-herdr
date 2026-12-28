@@ -1,7 +1,12 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
+use horch_core::execution::SessionMode;
+use horch_core::prompts::{worker_prompt_with_context, PromptContext};
+use horch_core::roster::{Roster, Teammate};
 use horch_core::runtime::bins::{self, BinOverrides};
-use horch_core::runtime::{process, EnvSource, ProcessEnv};
+use horch_core::runtime::{process, EnvSource, MapEnv, ProcessEnv, RuntimeContext};
+use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::usage::Locations;
 
 pub fn fixtures() -> PathBuf {
@@ -34,6 +39,39 @@ pub fn locations(home: &Path) -> Locations {
         opencode_db: home.join(".local/share/opencode/opencode.db"),
         sqlite3: sqlite3_bin(),
     }
+}
+
+pub fn worker_prompt(
+    roster: &Roster,
+    teammate: &Teammate,
+    role: &str,
+    task: &str,
+    session: &SessionMode,
+) -> Result<String> {
+    let host = horch_core::project_notes::host_line(None);
+    worker_prompt_with_context(
+        roster,
+        teammate,
+        role,
+        task,
+        session,
+        &PromptContext {
+            host: &host,
+            ..PromptContext::default()
+        },
+    )
+}
+
+pub fn open_collector(
+    state: &Path,
+    loc: Locations,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Collector {
+    let env = MapEnv::new("/")
+        .with("HOME", &loc.home.to_string_lossy())
+        .with("HORCH_STATE_DIR", &state.to_string_lossy());
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    Collector::open_in(&ctx, loc, Probing::Never, now).unwrap()
 }
 
 pub fn targets(home: &Path, state: &Path) -> Vec<(PathBuf, PathBuf)> {

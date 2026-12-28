@@ -6,7 +6,6 @@ use std::path::Path;
 use std::time::Instant;
 
 use common::*;
-use horch_core::telemetry::collect::{Collector, Probing};
 
 thread_local! {
     static ALLOCS: Cell<u64> = const { Cell::new(0) };
@@ -634,7 +633,7 @@ fn nfr_02_tick_budget() {
         .unwrap_or(1024);
     perf_corpus(&w, 50, mb * 1024 * 1024 / 50);
     let now = horch_core::clock::parse("2026-09-28T18:00:00Z").unwrap();
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now);
     if let Some(batch) = std::env::var("HORCH_PERF_BATCH")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -679,7 +678,7 @@ fn nfr_02_steady_tick_allocates_nothing_per_event() {
     let steady = |bytes_per_file: u64| {
         let w = world(Part::Whole);
         perf_corpus(&w, 5, bytes_per_file);
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.tick(now).unwrap();
         let before = ALLOCS.with(Cell::get);
         c.tick(now).unwrap();
@@ -706,11 +705,11 @@ fn nfr_02_the_store_keeps_little_per_event() {
     let held = |bytes_per_file: u64| {
         let w = world(Part::Whole);
         perf_corpus(&w, 5, bytes_per_file);
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.tick(now).unwrap();
         drop(c);
         let before = LIVE.with(Cell::get);
-        let c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let c = open_collector(&w.state, w.loc.clone(), now);
         let held = LIVE.with(Cell::get) - before;
         (c.store.len() as i64, held)
     };
@@ -746,7 +745,7 @@ fn nfr_02_a_cold_read_holds_one_batch() {
     const BATCH: usize = 256;
     let now = horch_core::clock::parse("2026-09-28T18:00:00Z").unwrap();
     let open = |w: &World, batch: usize| {
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.batch = batch;
         c
     };
@@ -895,7 +894,7 @@ fn nfr_02_live_store_rss() {
     }
 
     let before = peak_reset();
-    let mut c = Collector::open_at(Path::new(&state), loc, Probing::Never, now).unwrap();
+    let mut c = open_collector(Path::new(&state), loc, now);
     let held = live() - before;
     let events = c.store.len().max(1);
     eprintln!(
@@ -934,15 +933,20 @@ fn nfr_02_live_store_rss() {
     };
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
     for p in horch_core::telemetry::timing::PHASES {
-        let m = median(steady.iter().map(|t| ms(t.phase(p))).collect());
+        let m = median(
+            steady
+                .iter()
+                .map(|t| t.sample(String::new()).phases[p])
+                .collect(),
+        );
         eprintln!("median {p}: {m:.2} ms");
     }
     eprintln!(
         "median total: {:.2} ms",
         median(steady.iter().map(|t| ms(t.total)).collect())
     );
-    for f in horch_core::telemetry::timing::FILES {
-        let sum: u64 = steady.iter().map(|t| t.written(f)).sum();
+    for (i, f) in horch_core::telemetry::timing::FILES.iter().enumerate() {
+        let sum: u64 = steady.iter().map(|t| t.bytes[i]).sum();
         eprintln!("steady bytes {f}: {sum} B in {} ticks", steady.len());
     }
 }

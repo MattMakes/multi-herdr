@@ -1562,7 +1562,7 @@ mod tests {
             respawn,
             ..Default::default()
         };
-        let host = PaneHost::herdr_bin(bin);
+        let host = crate::test_support::herdr_at(&bin);
         let row = fleet_invocation(&cwd, FleetFlavor::Opus, false, &options);
         let result = launch_recorded(&mut ctx, &host, FleetFlavor::Opus, &options, row);
         (result, only_invocation(&ctx))

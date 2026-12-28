@@ -1202,19 +1202,6 @@ impl ExecutionStore {
             .with_context(|| format!("no record matches {key}"))
     }
 
-    pub fn set_state(&self, key: &str, state: ExecutionStatus) -> Result<()> {
-        let at = crate::clock::now_stamp();
-        self.update_key(key, |r| {
-            if state.is_terminal() {
-                r.finished_at.get_or_insert_with(|| at.clone());
-            } else {
-                r.finished_at = None;
-            }
-            r.set_state(state.clone());
-            r.updated_at = at.clone();
-        })
-    }
-
     pub fn set_skills(&self, key: &str, skills: Vec<ResolvedSkillRef>) -> Result<()> {
         self.update_key(key, |r| r.skills = skills.clone())
     }

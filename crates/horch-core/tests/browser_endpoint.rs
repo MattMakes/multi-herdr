@@ -13,7 +13,7 @@ use horch_core::browser::{
     LaunchSpec,
 };
 use horch_core::ids::WorkspaceId;
-use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
 
@@ -781,13 +781,17 @@ fn a_sweep_never_removes_the_browser_directory() {
         state_root: &w.ctx.paths.state_root,
         temp_root: None,
     };
-    let herd = sweep::Herd {
-        listed: Some(BTreeSet::new()),
-        client: &herdr,
+    let hosts = sweep::SweepHosts {
+        all_installed_answer: true,
+        hosts: vec![sweep::HostView {
+            backend: Backend::Herdr,
+            listed: Some(BTreeSet::new()),
+            client: &herdr,
+        }],
     };
     let later = SystemTime::now() + Duration::from_secs(30 * 24 * 60 * 60);
     let deadline = Instant::now() + Duration::from_secs(60);
-    sweep::scan(scope, &herd, later, deadline).apply(&herdr);
+    sweep::scan_hosts(scope, &hosts, later, deadline).apply_hosts(&[(Backend::Herdr, &herdr)]);
 
     assert!(!swept.exists(), "a dead temp file elsewhere goes");
     for path in kept {

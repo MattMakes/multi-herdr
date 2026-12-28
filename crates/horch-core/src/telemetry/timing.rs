@@ -65,20 +65,6 @@ impl TickTiming {
         }
     }
 
-    pub fn phase(&self, phase: &str) -> Duration {
-        PHASES
-            .iter()
-            .position(|p| *p == phase)
-            .map_or(Duration::ZERO, |i| self.phases[i])
-    }
-
-    pub fn written(&self, file: &str) -> u64 {
-        FILES
-            .iter()
-            .position(|f| *f == file)
-            .map_or(0, |i| self.bytes[i])
-    }
-
     pub fn line(&self) -> String {
         let ms = |d: Duration| format!("{:.1}ms", ms(d));
         let mut out = format!("telemetry tick {}", ms(self.total));
@@ -105,8 +91,7 @@ mod tests {
         t.add("no such phase", Duration::from_millis(7));
         t.wrote("cursors", 10);
         t.wrote("snapshot", 5);
-        assert_eq!(t.phase("read"), Duration::from_millis(5));
-        assert_eq!(t.written("cursors"), 10);
+        assert_eq!(t.phases.iter().sum::<Duration>(), Duration::from_millis(5));
         assert_eq!(t.bytes.iter().sum::<u64>(), 15);
         assert!(t.line().contains(" read=5.0ms"), "{}", t.line());
         assert!(t.line().contains(" cursors=10B"), "{}", t.line());

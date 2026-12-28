@@ -1218,7 +1218,7 @@ mod tests {
                 .with("HORCH_STATE_DIR", &state.to_string_lossy()),
         )
         .unwrap();
-        let herdr = PaneHost::herdr_bin(tmp.path().join("no-herdr"));
+        let herdr = crate::test_support::herdr_at(&tmp.path().join("no-herdr"));
         restart_if_stale(&ctx, &herdr, &bin).expect("none live: nothing to do");
 
         let (pid, ended) = fake_collector(&state, horch_core::exeid::exe_identity(&bin));
@@ -1266,7 +1266,7 @@ mod tests {
                 .with("HORCH_STATE_DIR", &state.to_string_lossy()),
         )
         .unwrap();
-        let herdr = PaneHost::herdr_bin(tmp.path().join("no-herdr"));
+        let herdr = crate::test_support::herdr_at(&tmp.path().join("no-herdr"));
         let (pid, ended) = fake_collector(&state, None);
         let tel = horch_core::telemetry::dir(&state);
         let path = tel.join("collector.json");
@@ -1583,7 +1583,7 @@ mod tests {
                 .with("HORCH_HC_BIN", &tmp.path().join("no-hc").to_string_lossy()),
         )
         .unwrap();
-        let herdr = PaneHost::herdr_bin(&herdr_bin);
+        let herdr = crate::test_support::herdr_at(&herdr_bin);
         let found = |ws, pane| host_holding_collector(&ctx, &herdr, ws, pane).is_some();
 
         assert!(found(Some("w1"), Some("w1:p9")));

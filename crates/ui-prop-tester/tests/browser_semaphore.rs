@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
@@ -143,28 +143,21 @@ impl Waiter {
     fn start(url: &str, limits: &OpenLimits) -> Waiter {
         let (sender, resolved) = channel();
         let (url, limits) = (url.to_string(), limits.clone());
-        let queue = limits.contexts.clone();
+        let (calling, called) = channel();
         let thread = std::thread::spawn(move || {
             let endpoints = Announced {
                 url,
                 resolved: sender,
             };
+            calling.send(()).expect("report the call");
             open_within(&settings(), &endpoints, &limits)
                 .map(drop)
                 .map_err(|error| error.to_string())
         });
         let waiter = Waiter { resolved, thread };
-        waiter.assert_queued(&queue);
+        called.recv_timeout(LONG).expect("the waiter runs");
+        waiter.assert_still_queued_for(SETTLE);
         waiter
-    }
-
-    fn assert_queued(&self, queue: &ContextSemaphore) {
-        let deadline = Instant::now() + LONG;
-        while queue.waiting() == 0 {
-            assert!(!self.thread.is_finished(), "the waiter never queued");
-            assert!(Instant::now() < deadline, "the waiter never queued");
-            std::thread::sleep(Duration::from_millis(1));
-        }
     }
 
     fn assert_still_queued_for(&self, time: Duration) {

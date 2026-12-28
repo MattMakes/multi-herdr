@@ -29,27 +29,6 @@ pub fn render(template: &str, vars: &BTreeMap<&str, &str>) -> Result<String> {
     Ok(out)
 }
 
-pub fn worker_prompt(
-    roster: &Roster,
-    teammate: &Teammate,
-    role: &str,
-    task: &str,
-    session: &SessionMode,
-) -> Result<String> {
-    let host = crate::project_notes::host_line(None);
-    worker_prompt_with_context(
-        roster,
-        teammate,
-        role,
-        task,
-        session,
-        &PromptContext {
-            host: &host,
-            ..PromptContext::default()
-        },
-    )
-}
-
 pub const HANDOFF_ENV_TEXT: &str = "$HORCH_HANDOFF";
 
 pub struct PromptContext<'a> {
@@ -327,6 +306,27 @@ mod tests {
                 assert!(game.contains(&t.name), "{} missing", t.name);
             }
         }
+    }
+
+    fn worker_prompt(
+        roster: &Roster,
+        teammate: &Teammate,
+        role: &str,
+        task: &str,
+        session: &SessionMode,
+    ) -> Result<String> {
+        let host = crate::project_notes::host_line(None);
+        worker_prompt_with_context(
+            roster,
+            teammate,
+            role,
+            task,
+            session,
+            &PromptContext {
+                host: &host,
+                ..PromptContext::default()
+            },
+        )
     }
 
     fn sonnet_brief() -> String {

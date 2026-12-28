@@ -112,9 +112,10 @@ fn world(label: &str, tabs: &[TabSpec]) -> World {
     std::fs::create_dir(&state).unwrap();
     let env = MapEnv::new(dir.path())
         .with("HORCH_STATE_DIR", state.to_str().unwrap())
+        .with("HORCH_HERDR_BIN", script.to_str().unwrap())
         .with("TMPDIR", dir.path().to_str().unwrap());
     let ctx = RuntimeContext::from_env(&env).unwrap();
-    let herdr = PaneHost::herdr_bin(&script);
+    let herdr = PaneHost::of(&ctx);
     World { dir, ctx, herdr }
 }
 

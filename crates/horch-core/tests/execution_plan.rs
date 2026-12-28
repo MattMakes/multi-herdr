@@ -1057,8 +1057,11 @@ impl WorkspaceClient for FastWorker<'_> {
     fn pane_run(&self, pane: &str, command: &str) -> Result<()> {
         self.inner.pane_run(pane, command)?;
         let id = self.store.read()?[0].record_id.clone();
-        self.store.set_state(&id, ExecutionStatus::Running)?;
-        self.store.set_state(&id, self.worker.clone())
+        self.store.mark_running(&id)?;
+        if self.worker.is_terminal() {
+            self.store.end_live(&id, self.worker.clone())?;
+        }
+        Ok(())
     }
     fn pane_close(&self, pane: &str) -> Result<()> {
         self.inner.pane_close(pane)
@@ -1270,7 +1273,7 @@ impl WorkerSteps for Steps<'_> {
     fn set_running(&mut self, b: &Brief) -> Result<()> {
         self.calls.push("set_running".into());
         match self.store {
-            Some(s) => s.set_state(&b.record_id, ExecutionStatus::Running),
+            Some(s) => s.mark_running(&b.record_id),
             None => Ok(()),
         }
     }

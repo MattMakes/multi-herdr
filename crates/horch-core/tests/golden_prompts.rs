@@ -79,7 +79,7 @@ fn every_worker_briefing_matches_its_golden() {
                 SessionMode::Resume("s-1".parse().unwrap()),
             ),
         ] {
-            let got = prompts::worker_prompt(&r, t, "r-1", task, &session).unwrap();
+            let got = crate::common::worker_prompt(&r, t, "r-1", task, &session).unwrap();
             assert_matches_golden(&r, &format!("worker-{name}-{label}"), &got);
         }
     }
@@ -238,7 +238,7 @@ fn orchestrator_briefings() -> Vec<(&'static str, String)> {
 fn worker_briefing(name: &str, role: &str) -> String {
     let r = roster();
     let t = r.require(name).unwrap();
-    prompts::worker_prompt(&r, t, role, "Do the task", &SessionMode::Fresh(None)).unwrap()
+    crate::common::worker_prompt(&r, t, role, "Do the task", &SessionMode::Fresh(None)).unwrap()
 }
 
 #[test]

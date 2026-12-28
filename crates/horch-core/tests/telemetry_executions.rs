@@ -9,7 +9,7 @@ use horch_core::execution::{ExecutionStatus, FailureKind, LaunchStage};
 use horch_core::routing::policy::Policy;
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::telemetry::collect::{
-    build_snapshot, done_record_ids, read_ledgers, Collector, CollectorInfo, Probing,
+    build_snapshot, done_record_ids, read_ledgers, CollectorInfo,
 };
 use horch_core::telemetry::{Event, TokenClasses};
 
@@ -161,7 +161,7 @@ fn arc_23_telemetry_reads_executions() {
     assert_eq!(old_working.execution_status(), ExecutionStatus::Running);
 
     let home = tmp.path().join("home");
-    let mut c = Collector::open_at(&root, common::locations(&home), Probing::Never, now()).unwrap();
+    let mut c = common::open_collector(&root, common::locations(&home), now());
     let snap = c.tick(now()).unwrap();
     assert_eq!(
         live_ids(&snap.live),

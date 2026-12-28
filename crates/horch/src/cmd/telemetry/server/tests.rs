@@ -64,6 +64,7 @@ fn serve_with(idle: Duration) -> Fixture {
 fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let state = tmp.path().join("state");
     let env = MapEnv::new("/")
+        .with("HOME", &tmp.path().join("home").to_string_lossy())
         .with("HORCH_STATE_DIR", &state.to_string_lossy())
         .with(
             "HORCH_TEAMMATES_DIR",
@@ -73,7 +74,7 @@ fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let loc = locations(tmp.path().join("home"));
     let collector =
-        Collector::open_at(&state, loc, Probing::Never, horch_core::clock::now()).unwrap();
+        Collector::open_in(&ctx, loc, Probing::Never, horch_core::clock::now()).unwrap();
     let live = Live {
         shared: collector.shared(),
         wake: Arc::default(),
