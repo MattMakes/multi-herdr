@@ -267,6 +267,19 @@ impl World {
         files
     }
 
+    fn worktree_statuses(&self) -> Vec<String> {
+        let sql = "SELECT path, status FROM worktrees ORDER BY rowid";
+        let mut stmt = self.store.conn().prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)));
+        rows.unwrap()
+            .map(|row| {
+                let (path, status): (String, String) = row.unwrap();
+                let folder = Path::new(&path).file_name().unwrap().to_string_lossy();
+                format!("{folder} {status}")
+            })
+            .collect()
+    }
+
     pub(super) fn registered_worktrees(&self) -> usize {
         sh(&self.root, &["worktree", "list"]).lines().count()
     }
@@ -420,6 +433,58 @@ fn a_cancelled_last_member_does_not_strand_the_ready_ones() {
     assert_eq!(w.task(&b).status, "done");
     assert_eq!(w.member_status(&b), "landed");
     assert_eq!(w.member_status(&a), "cancelled");
+}
+
+fn land_without_the_first_member(w: &mut World) -> Member {
+    let (a, b) = w.pair(CLEAN_TREE);
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&b).complete);
+    w.cancel(&a);
+    w.land_group().unwrap();
+    a
+}
+
+fn requeue_and_join(w: &mut World, member: &Member) -> Member {
+    let task = w.task(member);
+    tasks::requeue_by_operator(w.store.conn(), &task, "the group is closed").unwrap();
+    w.join()
+}
+
+#[test]
+fn a_task_requeued_after_the_close_of_its_group_lands_from_a_new_shared_worktree() {
+    let mut w = world(&[StepName::Check, StepName::Land, StepName::Cleanup]);
+    let a = land_without_the_first_member(&mut w);
+
+    let again = requeue_and_join(&mut w, &a);
+    let second = w.root.join(".worktrees/G-pair-2");
+    write(&second, "src/a.rs", "pub fn a() {}\n");
+    sh(&second, &["add", "--", "src/a.rs"]);
+    sh(&second, &["commit", "-q", "-m", "work"]);
+
+    assert!(w.finish(&again).complete);
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(w.task(&again).status, "done");
+    assert_eq!(
+        w.worktree_statuses(),
+        ["G-pair cleaned", "G-pair-2 cleaned"]
+    );
+}
+
+#[test]
+fn a_landed_group_worktree_without_cleanup_does_not_block_a_requeued_task() {
+    for is_removed_by_hand in [true, false] {
+        let mut w = world(&[StepName::Check, StepName::Land]);
+        let a = land_without_the_first_member(&mut w);
+        if is_removed_by_hand {
+            sh(&w.root, &["worktree", "remove", ".worktrees/G-pair"]);
+            sh(&w.root, &["branch", "-D", "fleet/r1-G-pair"]);
+        }
+
+        requeue_and_join(&mut w, &a);
+
+        assert!(w.root.join(".worktrees/G-pair-2/src/b.rs").is_file());
+        assert_eq!(w.worktree_statuses(), ["G-pair landed", "G-pair-2 open"]);
+    }
 }
 
 #[test]

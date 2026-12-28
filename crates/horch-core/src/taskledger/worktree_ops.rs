@@ -145,7 +145,7 @@ pub(crate) fn past_old_rows(
     path: PathBuf,
     branch: String,
 ) -> Result<Place> {
-    let in_use = sql_words::WORKTREES_HELD;
+    let in_use = sql_words::WORKTREES_OPEN;
     let is_in_use = |status: &String| in_use.iter().any(|s| s.as_str() == status);
     if row_statuses(conn, root, &path, &branch)?
         .iter()
