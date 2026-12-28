@@ -16,11 +16,13 @@ script, on 2026-12-27.
   limit is 32. A fire now sets `auto_spawn_max_load_factor` 4 for itself.
 - Trial 3: the orchestrator never started. Its launch line was cut at 1024
   bytes (the next part).
-- Trial 4 (run folder `20261228T030938Z-4d4717`): tasks 1 and 2 were done and
-  landed. At 03:40:47Z auto-spawn refused task 3 with
-  `pool_pace: claude at limit 1.5x: pace 1.5x`. If its section says
-  `Verdict: fail` with the outcome `time limit`, the cause is this hold. The
-  script of trial 4 had no `held by quota` result.
+- Trial 4 (run folder `20261228T030938Z-4d4717`): it wrote the section below.
+  It settled with all 4 phases done and each oracle line passing. It fails rule 5
+  only, `a pane was blocked`: at 03:14:42Z the first worker waited at a
+  permission prompt of Claude Code for a command with `rm`. Nobody answered it,
+  and it blocked the command by itself. From 03:40:47Z auto-spawn refused
+  task 3 with `pool_pace: claude at limit 1.5x: pace 1.5x` until the pace limit
+  was raised.
 - Trial 4, from 04:30:14Z: the operator allowed the quota, so I set
   `auto_spawn_max_pace` 3 in the `policy.json` of its private state folder. It
   ran with the limit 1.5 before that time. The section of trial 4 names only
@@ -71,3 +73,109 @@ Result on 2026-12-27, herdr 0.8.0 on Darwin 25.5.0:
 typed: no output, the line was cut and Enter was lost
 sourced:     2000
 ```
+
+## 2026-12-28T04:58:06Z
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | c07c227432990a7762a3fbcb47d3ec159f3e2169 |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.355 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-csv |
+| answers | test_command=cargo test. It passes., modules=The whole crate. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717/ledger/ledger.sqlite3 |
+| auto_spawn_max_load_factor of the fire | 4 |
+| launch lines typed from a file, to stay below 1024 bytes | 1 |
+| end of the run | settled |
+| cost USD, all sessions | 9.08 |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Audit test oracles and harness truth | active |
+| 02 | Run mutation tests and triage survivors | active |
+| 03 | Pin surviving behavior with characterization and property tests | active |
+| 04 | Verify final suite and mutation floor | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | qa-engineer | 1 | 6.8 | 1.05 | done |
+| T-2 | 02 | mutation-test-engineer | 1 | 4.0 | 1.77 | done |
+| T-3 | 03 | qa-engineer | 1 | 12.8 | 1.18 | done |
+| T-4 | 04 | qa-engineer | 1 | 12.7 | 1.42 | done |
+| T-5 | - | comment-remover | 1 | 0.3 | 0.49 | done |
+| T-6 | - | comment-remover | 1 | 0.5 | 0.53 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | cargo test --workspace && test -s docs/testing/01-oracle-audit.md | 0 |
+| T-2 | test -s docs/testing/02-mutants.md | 0 |
+| T-3 | cargo test --workspace && test -s docs/testing/03-hardening.md | 0 |
+| T-4 | cargo test --workspace && grep -q '^Agreed floor: ' docs/TESTING.md && grep -q '^Measured result: ' docs/TESTING.md && grep -q '^Floor status: ' docs/TESTING.md && grep -q '^Operator answer: ' docs/TESTING.md && { if grep -q '^- \[ \]' docs/TESTING.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/TESTING.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | none | - |
+| T-6 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 04 | 1 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| - | - | - | - | - |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/TESTING.md | 5256 | b136e3aeba6bbecc589241f45fa86191c0365af0420631d48b17aae2a210cd1f |
+| docs/testing/01-oracle-audit.md | 8453 | 7010d681b17ff505d3c2a0cc98056dd4d03e698c9f2f5e57199fb6f6ed0b7c3f |
+| docs/testing/02-mutants.md | 8918 | 3dae0e6292a2c762042f5f98d9587c10f7acbacc728101d56363945c6ee051db |
+| docs/testing/03-hardening.md | 6390 | e91e1207baeb6ef8490fc4adae74fa8bc8a77aeb07d9f5f6b5a90798ab4f6626 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE product-code: pass |
+| ORACLE extra-field-accepted: pass |
+| ORACLE first-row-skipped: pass |
+| ORACLE empty-input-accepted: pass |
+| ORACLE trailing-field-dropped: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 chosen from the request | pass | task phases: wf-trust-the-tests/01, wf-trust-the-tests/02, wf-trust-the-tests/03, wf-trust-the-tests/04 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | fail | a pane was blocked |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| rule 5 no other operator action: a pane was blocked |
+
+Verdict: fail
