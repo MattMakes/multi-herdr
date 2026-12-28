@@ -233,7 +233,7 @@ phases:
     artifact: docs/app/09-security.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["08"], max_rounds: 3 }
+    loop: { fix: ["08", "07"], max_rounds: 3 }
     goal: Try to break each threat control of the architecture, each input and each package of the app.
     rule: >-
       Change no code and commit no script. Attack only a local copy with made data.
@@ -320,7 +320,7 @@ phases:
     edits: scope
     review: none
     checks: [artifacts, repo, verdict]
-    loop: { fix: ["08"], max_rounds: 3 }
+    loop: { fix: ["08", "07", "10", "11", "12"], max_rounds: 3 }
     goal: Prove each criterion of 02-flows.md in a real browser, and look for an order of actions that breaks the app.
     rule: >-
       Add or change tests only. Start the app with its start command, a free port and an empty data folder. Stop it by its process id.
@@ -344,7 +344,7 @@ phases:
     artifact: docs/app/14-finish.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["08"], max_rounds: 3 }
+    loop: { fix: ["08", "07", "10", "11", "12"], max_rounds: 3 }
     goal: Use the finished app as a first-time user, and say if it is ready to be a release candidate.
     rule: >-
       Change no code. Start the app with its start command and made data only.
