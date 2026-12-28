@@ -1,17 +1,17 @@
 # Templates
 
-Replace each `<...>`. Keep the section order.
+Replace each `<...>`. Keep the section order. Both files are in `ai_docs/research/<slug>/`.
 
-## Plan: `<label>-plan.md`
+## Plan: `paper-code-plan.md`
 
 ```markdown
-# Check plan: <label>
+# Check plan: <slug>
 
 - Paper: <title>, <version>, <address or file path>
 - Repository: <address>
 - Evidence that this repository is the official one: <what ties it to the paper, and where you saw that>
-- Go-ahead: <given in the request | waiting for the orchestrator>
-- Report path: <path>
+- Approval: <the approved `plan.md` | the task>
+- Report path: `ai_docs/research/<slug>/paper-code.md`
 
 ## Choices to make
 
@@ -28,12 +28,12 @@ Replace each `<...>`. Keep the section order.
 <Material that is already known to be unavailable. Write "None" if there is none.>
 ```
 
-## Report: `<label>-report.md`
+## Report: `paper-code.md`
 
 Leave a section in place when it has no entries, and write "None found" with the scope that you checked.
 
 ```markdown
-# Paper and code check: <label>
+# Paper and code check: <slug>
 
 - Paper: <title>, <version>
 - Repository: <address> at commit <full hash>

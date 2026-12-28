@@ -2,7 +2,9 @@
   question into tickets for a plan that you approve, parallel evidence, a draft,
   a claim and citation check, a peer review, the fixes, and a report with a
   provenance record. The comparison of a paper with its code, the reproduction
-  of a result and the experiment loop are optional phases.
+  of a result and the experiment loop are optional phases. The orchestrator
+  saves your request and the intake answers in
+  `ai_docs/research/<slug>/request.md` before the first phase starts.
 - New teammate `evidence-researcher` answers research questions from papers and
   the web. It carries the new skills `evidence-investigation`,
   `literature-survey`, `long-text-digest`, `plain-explanation`,

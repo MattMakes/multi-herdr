@@ -107,7 +107,9 @@ as implementation support for a scored method, or under the gaps.
 For each dataset a candidate needs, follow
 [references/dataset-checks.md](references/dataset-checks.md). Find out if it can
 be obtained, which splits and columns it has, and if a record has the shape the
-method expects.
+method expects. For a dataset or a model on the Hugging Face hub, load the skill
+`model-hub-lookup`: it reports the access state, the declared columns and splits,
+the files and the config.
 
 If you did not see the access state or the record shape yourself, the dataset is
 `unverified`, or `blocked` when an obstacle got in the way. Use wording such as
@@ -204,4 +206,5 @@ One consent covers one named resource. Ask again for the next.
 | Writes | the four `recipe-*.md` files in `ai_docs/research/<slug>/experiments/` | the deliverables |
 
 It runs no programs of its own. Use the web search and page reading tools that
-the session already has.
+the session already has. The lookups of `model-hub-lookup` use `python3`, and that
+skill lists what they touch.

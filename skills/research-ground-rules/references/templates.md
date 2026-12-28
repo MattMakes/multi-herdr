@@ -3,6 +3,22 @@
 Replace each `<...>`. If a section has nothing to say, keep its heading and
 write "None", with the reason. Every path is in `ai_docs/research/<slug>/`.
 
+## Request: `request.md`
+
+The orchestrator writes it before the plan. No worker changes it.
+
+```markdown
+# Request: <slug>
+
+Date: <YYYY-MM-DD, or "unknown">
+
+## Request
+<The words of the operator, unchanged. "[removed]" for a patient detail or a key>
+
+## Intake answers
+1. <Intake question>: <answer, or "no limit given">
+```
+
 ## Plan: `plan.md`
 
 ```markdown
@@ -33,7 +49,9 @@ Status: <proposed, approved, running, done, blocked>
 ## Permitted services
 | Service | What it receives | Fallback for |
 |---|---|---|
-| <web tools of the host, openalex, arxiv, ...> | <search terms> | <service, or "none"> |
+| <web tools of the host, arxiv, ...> | <search terms> | <service, or "none"> |
+| Crossref | DOIs and titles of cited papers, for the retraction check | none |
+| OpenAlex | DOIs and titles of cited papers, for the retraction check | none |
 
 ## Experiments
 | ID | Purpose | Place | Time limit | Cost limit | Stop command |
@@ -56,6 +74,7 @@ Status: <proposed, approved, running, done, blocked>
 ```
 
 For a dropped or merged task, add the reason, or name the task that took it in.
+Remove the row of Crossref or OpenAlex only when the caller forbids that service.
 
 ## Main report: `report.md`
 
@@ -77,6 +96,7 @@ Date: <YYYY-MM-DD, or "unknown">
 
 ## Open questions
 - <What stays undecided, and each Important finding that is not fixed>
+- <A retraction check that was skipped, and the service that the caller forbade>
 
 ## Next steps
 - <What to read, ask or measure>

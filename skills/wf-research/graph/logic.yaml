@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-research
-source_digest: "sha256:5367d771ba09eb20e8205f144029b0081d250480e052a4f53bf3f137610e3b46"
+source_digest: "sha256:b7a8bff12fe67fe29b81adfb5d524744e25e9b6c52182fd331279d9c60501bd8"
 kind: workflow
 category: general
 intent: >-
@@ -9,7 +9,7 @@ intent: >-
   draft, claim and citation check, peer review, fixes and delivery. The
   comparison of a paper with its code, the reproduction of a result and the
   experiment loop are optional phases. The orchestrator answers the intake
-  questions, plans 1 ticket per phase, and holds the only approval stop:
+  questions, saves them with the request, plans 1 ticket per phase, and holds the only approval stop:
   the plan, with its services and the place, time and cost of each experiment.
 triggers:
   - phrase: "research question that needs a cited report"
@@ -91,6 +91,11 @@ skill_links:
     class: informational
     when: ["phase 09 reviews the cited draft"]
     reason: "research-critique gives the peer review method."
+  - type: composes_with
+    target: literature-survey
+    class: informational
+    when: ["phase 02 or 03 surveys scholarly work", "phases 07 to 11 handle a health subject"]
+    reason: "literature-survey gives the survey method and the health rules."
   - type: similar_to
     target: research-codebase
     class: informational
@@ -101,28 +106,34 @@ scenes:
     type: PREPARE
     goal: "Know the question, its limits and the folder."
     entry_conditions: ["an operator asks a research question"]
-    exit_conditions: ["each intake question has an answer or an open question to the operator"]
+    exit_conditions: ["request.md holds the request and each intake answer"]
     steps:
       - id: answer-intake
         when: "the workflow starts"
         do: "Answer each question of ## Intake from the request, send the others to the operator, choose the slug, and create the run, local only for private research."
         check: "each intake question has an answer or an open question, the slug is free, and the run exists"
         source: {file: SKILL.md, section: [When to use, How the orchestrator runs it]}
+      - id: write-request
+        when: "each intake question has an answer"
+        do: "Write request.md in the research folder of the main checkout: the request word for word, without patient details or keys, then each intake question with its answer."
+        check: "request.md exists before phase 01 starts"
+        needs: [answer-intake]
+        source: {file: SKILL.md, section: How the orchestrator runs it}
   - id: plan
     type: REASON
     goal: "Turn the phase table into tickets and get an approved plan."
-    entry_conditions: ["the intake answers exist"]
+    entry_conditions: ["request.md exists"]
     exit_conditions: ["the operator approved plan.md"]
     steps:
       - id: plan-phases
-        when: "the intake answers exist"
+        when: "request.md exists"
         do: "Run horch workflow plan wf-research with --dry-run and then with --out, include the optional phases that the question needs, and replace {slug} in every file."
         check: "1 ticket exists per planned phase, and no file holds {slug}"
-        needs: [answer-intake]
+        needs: [write-request]
         source: {file: SKILL.md, section: How the orchestrator runs it}
       - id: write-plan
         when: "the tickets exist"
-        do: "Run phase 01, then add or drop researchers and optional phases as its plan says."
+        do: "Run phase 01, which reads request.md, then add or drop researchers and optional phases as its plan says."
         check: "plan.md holds the question, the permitted services, the outline and the number of researchers"
         needs: [plan-phases]
         source: {file: references/workflow.md, section: "01: Scope the research question and write the plan"}

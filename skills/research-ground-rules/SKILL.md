@@ -78,6 +78,9 @@ count as 1 entry.
   failed index stops, and the query goes nowhere else.
 - When a service fails and the list has no substitute, record the fault and
   ask. Name the service that you would add.
+- The plan names Crossref and OpenAlex as permitted by default, for the
+  retraction check. A caller can forbid either one. Then skip that check, and
+  list it as an open point of the report.
 - With no plan, use the services that the task names. If it names none, use the
   web tools of your host and the 1 index that fits the question, tell the
   orchestrator which, and permit no fallback.
@@ -147,10 +150,11 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 
 | File | Content |
 |---|---|
+| `request.md` | Request of the operator and the intake answers. Only the orchestrator writes it, in the main checkout |
 | `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
 | `evidence-<n>.md` | Sources and findings of researcher n |
 | `catalogue.md` | Publications of a person or a group |
-| `paper-code.md` | Comparison of a paper with its code |
+| `paper-code-plan.md`, `paper-code.md` | Comparison of a paper with its code, and its working file |
 | `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
 | `experiments/` | Scripts of approved experiments, with their unedited output |
 | `draft.md` | Draft, with the source id of each claim |

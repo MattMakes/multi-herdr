@@ -1,6 +1,6 @@
 schema_version: 1
 skill: experiment-reproduction
-source_digest: "sha256:86d3888d3b8d9d0a5a56a504cc226f0a2687cf87ff3d371181d82f737777a767"
+source_digest: "sha256:117f4c8108adbbbac94807b7fd226c201fe9a33937204be0a530b9bf1bd22bc8"
 kind: procedure
 category: general
 intent: >-
@@ -45,6 +45,9 @@ skill_links:
   - type: composes_with
     target: research-ground-rules
     reason: "research-ground-rules holds the shared rules on evidence and labels."
+  - type: composes_with
+    target: model-hub-lookup
+    reason: "model-hub-lookup reports the access state, the declared columns and splits, and the files of a hub dataset or model."
 scenes:
   - id: plan
     type: PREPARE
@@ -65,7 +68,7 @@ scenes:
         source: {file: SKILL.md, section: 2. Gather evidence}
       - id: check-data
         when: "the plan uses a dataset"
-        do: "Confirm access, splits and columns on the public page, mark the rest unverified, and offer a labelled substitute."
+        do: "Confirm access, splits and columns on the public page, or with model-hub-lookup for the hub, mark the rest unverified, and offer a labelled substitute."
         check: "no dataset is called ready without both confirmations"
         needs: [fix-target]
         source: {file: SKILL.md, section: 3. Check the data}

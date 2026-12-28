@@ -1,6 +1,6 @@
 ---
 name: experiment-runner
-brief_description: "Reproduces paper results and runs measured experiment loops in an isolated environment."
+brief_description: "Reproduces paper results, runs isolated experiment loops, checks Hugging Face datasets and models on the hub."
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

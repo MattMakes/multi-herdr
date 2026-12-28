@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:30afb8992dd98d1b30ff6ecdf1d4e78c303f03b5378c71fd06c326d5cda673e8"
+source_digest: "sha256:36cbad9cfa555685887f29480d6ef9e740f0c024cad0948ac96d907a7699a77e"
 kind: reference
 category: general
 intent: >-
@@ -68,7 +68,7 @@ topics:
   - id: permitted-services
     title: "Permitted services"
     triggers: ["a search command needs a fallback", "a service fails"]
-    summary: "Query only the services that the plan lists. Pass them to a search command through its fallback flag. A paid service needs its own yes."
+    summary: "Query only the services that the plan lists. Pass them to a search command through its fallback flag. The plan names Crossref and OpenAlex by default for the retraction check. If a caller forbids one, the skipped check is an open point of the report. A paid service needs its own yes."
     source: {file: SKILL.md, section: Permitted services}
   - id: severity
     title: "Severity levels"
@@ -83,7 +83,7 @@ topics:
   - id: files
     title: "The research folder, its file names and the plan"
     triggers: ["the first file of a run is written", "a long run can be interrupted"]
-    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree. The plan is the only home of progress notes and is never replaced."
+    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree. The orchestrator writes request.md in the main checkout. The plan is the only home of progress notes and is never replaced."
     source: {file: SKILL.md, section: Files}
   - id: helpers
     title: "Helpers"

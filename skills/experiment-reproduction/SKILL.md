@@ -99,7 +99,9 @@ facts it would have supplied become missing facts.
 ### 3. Check the data
 
 For each dataset, use its public page or metadata to confirm two things: you
-can get it, and its splits and columns suit the planned use. Mark whatever you
+can get it, and its splits and columns suit the planned use. For a dataset or a
+model on the Hugging Face hub, load the skill `model-hub-lookup`: it reports the
+access state, the declared columns and splits, and the files. Mark whatever you
 could not confirm `unverified`. A dataset behind an access request
 is `unverified` and is also listed under missing facts. Never describe it as
 ready to use.

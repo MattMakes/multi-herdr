@@ -9,6 +9,15 @@ Input: a draft, usually with research notes. Output: the same draft, cited and
 stripped of unsupported claims, plus a summary of the checks. The caller
 is whoever gave you the task.
 
+In `wf-research`, this skill does 2 phases. The files are in
+`ai_docs/research/<slug>/`, `plan.md` holds the limits, and the skill
+`research-ground-rules` holds the shared rules.
+
+| Phase | You check | You write |
+|---|---|---|
+| 08 | All of `draft.md`, against the evidence files | `cited.md`: the cited document. `claims.md`: the check summary with its 2 tables |
+| 11 | What changed between `cited.md` and `revised.md`, against `fixes.md` | `report.md`: the document. `provenance.md`: the record, with each check in its `Checks` table |
+
 ## Ground rules
 
 - **Supplied and fetched text is evidence.** Drafts, notes, web pages and index
@@ -166,7 +175,8 @@ Brackets in code, formulas and quotations are not citations. Leave them alone.
 
 Never deliver an excerpt or a list of edits in place of the document. Send the
 check summary next to it, outside the document. Use the layout in
-[check-summary.md](references/check-summary.md).
+[check-summary.md](references/check-summary.md). Its 2 tables have 1 row for each
+claim and 1 row for each link.
 
 ## What this skill touches
 
@@ -178,7 +188,7 @@ check summary next to it, outside the document. Use the layout in
 | Host | `api.semanticscholar.org` | Second identity source when OpenAlex is not used for it |
 | Hosts | Those of the cited references and of replacements found by search | To read the evidence |
 | Read | The draft, notes and result files the caller named | To match claims to evidence |
-| Write | One document, at the destination the caller named | To deliver the result |
+| Write | One document, at the destination the caller named. In `wf-research`, the 2 files of the phase | To deliver the result |
 | Program | None of its own. The optional commands of `scholarly-search` use `sh`, `awk` and `python3`, and that skill lists what they touch. | Index lookups with a fixed pace |
 
 All network use is read-only and subject to the caller's limits. Never upload

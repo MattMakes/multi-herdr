@@ -186,7 +186,7 @@ images and `deps-<n>/` folders that remain on disk.
 |---|---|---|
 | Host | `registry-1.docker.io` | Answers the engine when it pulls an approved image |
 | Host | `auth.docker.io` | Issues the token for that pull |
-| Host | `production.cloudflare.docker.com` | Delivers the image layers |
+| Host | `production.cloudfront.docker.com` | Delivers the image layers |
 | Host | `pypi.org` | Tells a fetch container which Python releases exist |
 | Host | `files.pythonhosted.org` | Serves the wheels to a fetch container |
 | Read | The project folder chosen by the user | Input of the experiment |

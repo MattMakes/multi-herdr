@@ -9,6 +9,8 @@ You read a paper, read its code, and report where the two part ways. The result 
 
 In this skill, the **requester** is whoever gave you the task. In a fleet that is the orchestrator: send it a message wherever a step says to ask or tell the requester. Do not wait for a person in your own pane.
 
+The skill `research-ground-rules` holds the rules for who decides, permitted services, severity levels and the research folder. Load it first. In `wf-research`, this skill is phase 04, and `plan.md` names the paper and the claims.
+
 ## Ground rules
 
 1. **Read only.** Do not run, install, build or import repository code, its notebooks, its tests or its setup scripts. If a question can be answered only by running something, its outcome is `undetermined`.
@@ -41,23 +43,20 @@ Write down the link that ties the repository to the paper, such as "footnote 1 o
 - Only a third-party version exists: name it as unofficial. Use it only if the requester agrees.
 - Nothing public: report that you located no implementation, say where you looked, ask for an address, and stop. Write no report file and no findings.
 
-### 3. Choose the label and the paths
+### 3. Find the folder
 
-Make 1 short label from the paper's subject: lowercase words joined by hyphens, for example `sparse-router`. Both files carry it:
+Both files go in `ai_docs/research/<slug>/`:
 
-- `output/paper-code-check/<label>-plan.md`
-- `output/paper-code-check/<label>-report.md`
+- `paper-code-plan.md`: the plan of this check, a working file
+- `paper-code.md`: the report
 
-The folder is relative to the project root. A folder that the brief or the requester names takes its place. If either file is already there and belongs to other work, ask before you overwrite it.
+The task or `plan.md` gives the slug. Without one, make it from the paper's subject as `research-ground-rules` says, for example `sparse-router`. That skill also says when to write in the main checkout and when to commit. If either file is already there and belongs to other work, ask before you overwrite it.
 
-### 4. Save the plan, then get a go-ahead
+### 4. Save the plan, then start
 
 Skim the paper for its main checkable statements. Fill in the plan template in `references/templates.md`, save it, and send the requester a summary of a few lines: paper and version, repository and how it was linked, number of statements, and any choice they must make.
 
-Then look at the request:
-
-- **It already approves the work, or tells you to finish unattended:** continue at once. The plan file and summary are still required. If the plan holds an open choice, take your recommended pick and record it, except where this skill says to ask.
-- **It says nothing about approval:** ask the orchestrator for a go-ahead and end your turn. Until the reply comes, do not fetch the repository, do not begin or split up the comparison, and do not create the report.
+Then continue at once. This skill has no approval stop of its own: the approved `plan.md` of the research run, or the task you received, is the approval. If your plan holds an open choice, take your recommended pick and record it, except where this skill says to ask. End your turn after the summary only if the task asks to see the plan first. In that case, do not fetch the repository before the reply.
 
 ### 5. Extract the statements
 
@@ -121,7 +120,7 @@ Then tell the requester:
 | Network | Any other site where the requester says the paper or code is kept, and a project or author page that identifies the code | To open material that lives elsewhere. |
 | Read | The paper, or the local copy that the requester names | It is one side of the comparison. |
 | Read | The repository, as plain text | It is the other side. |
-| Write | The plan file and the report file | They are the only deliverables. |
+| Write | `paper-code-plan.md` and `paper-code.md` in `ai_docs/research/<slug>/` | They are the only deliverables. |
 | Write | A short-lived copy of the code in the session's temporary folder | Some searches must cover every file. |
 
 If you need a full copy of the repository to search every file, keep it in the session's temporary folder, outside the project, and delete it when the report is done. Fetch no submodules. Do not follow symbolic links that lead out of the copy.

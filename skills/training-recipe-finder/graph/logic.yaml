@@ -1,6 +1,6 @@
 schema_version: 1
 skill: training-recipe-finder
-source_digest: "sha256:1a35a297eb6cb70ea4a9bb65f9cc21fda3ae6f2a6d88b2458876299beb6de5d1"
+source_digest: "sha256:ae2089046b14a0662c9d64d3276a9af526963ed5ce6d5ba5572b7fd9d8da0848"
 kind: procedure
 category: general
 intent: >-
@@ -34,6 +34,9 @@ skill_links:
   - type: composes_with
     target: experiment-reproduction
     reason: "experiment-reproduction can test the score that the first choice rests on."
+  - type: composes_with
+    target: model-hub-lookup
+    reason: "model-hub-lookup reports the access state, the declared columns and splits, and the files of a hub dataset or model."
   - type: similar_to
     target: literature-survey
     reason: "literature-survey maps a field; this skill ranks scored training runs for 1 goal."
@@ -71,7 +74,7 @@ scenes:
         source: {file: SKILL.md, section: "4. Collect evidence, results first"}
       - id: check-datasets
         when: "the candidates are known"
-        do: "For each dataset, check access, splits, columns and record shape against the method, and give it a status label."
+        do: "For each dataset, with model-hub-lookup when it is on the hub, check access, splits, columns and record shape against the method, and give it a status label."
         check: "a dataset whose access or shape was not seen is unverified or blocked"
         needs: [collect-scores]
         source: {file: references/dataset-checks.md}
