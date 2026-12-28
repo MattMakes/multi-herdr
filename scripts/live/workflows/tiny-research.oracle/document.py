@@ -1,8 +1,10 @@
 import re
 
 FENCE = re.compile(r"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$")
-STARTS_A_BLOCK = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|\[\d+\]\s|\|)")
-TABLE_RULE = re.compile(r"\s*\|[\s:|-]*-[\s:|-]*$")
+TABLE_HEAD = re.compile(r"(?m)^[ \t]*\|.*\n[ \t]*\|[ \t:|-]*-[ \t:|-]*$")
+HEADING = re.compile(r"(?m)^#.*$")
+ROW = re.compile(r"(?m)^[ \t]*\|.*$")
+ITEM = re.compile(r"(?m)^(?=[ \t]*(?:[-*+]|\d+[.)]|\[\d+\])[ \t])")
 CITATION = re.compile(r"\[\d+(?:\s*[,–-]\s*\d+)*\]")
 ENTRY = re.compile(r"(?:[-*+]\s+)?\[?(\d+)[\].)]")
 ADDRESS = re.compile(r"https?://[^\s<>()\[\]|\"'`]+")
@@ -18,18 +20,9 @@ def title_of(heading):
 
 
 def blocks(body):
-    found, is_open = [], False
-    for line in body.splitlines():
-        text = line.strip()
-        if TABLE_RULE.match(line):
-            del found[-1:]
-        elif is_open and text and not STARTS_A_BLOCK.match(line):
-            found[-1] += f" {text}"
-            continue
-        elif text and not text.startswith("#"):
-            found.append(text)
-        is_open = bool(text) and not text.startswith(("|", "#"))
-    return found
+    text = HEADING.sub("\n", TABLE_HEAD.sub("\n", body))
+    apart = ITEM.sub("\n", ROW.sub(r"\n\g<0>\n", text))
+    return [" ".join(part.split()) for part in re.split(r"\n\s*\n", apart) if part.strip()]
 
 
 def rows(body):
