@@ -583,7 +583,7 @@ fn schedule(env: &Env, args: &CompactArgs) -> Outcome {
             Outcome::ok(already_running(role, &dir.join(LOG_FILE)))
         }
         Ok(t) if !args.force && already_continued(env, &t.row) => Outcome::ok(format!(
-            "{role} already continued from its handoff after its harness compacted it"
+            "{role} already continued from its handoff after its compaction"
         )),
         Ok(t) => match route_and_handoff(env, &t, args.force) {
             Ok(()) => start(env, args, &t.row.record, &dir),
@@ -1497,6 +1497,25 @@ mod tests {
             assert!(answered("2026-09-20T10:04:00Z", forced), "{forced}");
             assert!(!answered("2026-09-20T10:05:01Z", forced), "{forced}");
         }
+    }
+
+    #[test]
+    fn a_second_compact_after_the_job_of_horch_types_nothing() {
+        let f = Fleet::new();
+        f.pane("sonnet-1");
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
+        f.w.event_at("r-1", &minutes_ago(10), EVENT_REQUESTED, "tokens 1");
+        set_mtime(&f.handoff("sonnet-1"), Duration::from_secs(8 * 60));
+        f.w.event_at(
+            "r-1",
+            &minutes_ago(5),
+            policy::EVENT_COMPACTED,
+            &policy::compacted_text(Some(9), Some(1), "h.md"),
+        );
+        let o = f.run("sonnet-1", |_| {});
+        assert_eq!(o.code, 0, "{o:?}");
+        assert!(o.out[0].contains("already continued"), "{o:?}");
+        assert!(f.w.events("r-1", EVENT_FAILED).is_empty());
     }
 
     fn herdr_fails_with(bin: &Path, stderr: &str) {
