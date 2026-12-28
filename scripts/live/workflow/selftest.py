@@ -509,15 +509,11 @@ def layouts(top: Path) -> list:
     ]
 
 
-def check_layout(name: str, root: Path, main: Path) -> None:
-    found = Places.of(root).scratch
-    check(f"the scratch folder of {name} is below {main.name}", found == main / ".worktrees/_scratch", str(found))
-
-
 def check_places(base: Path) -> None:
-    repositories = base.resolve() / "places"
-    for layout in layouts(repositories):
-        check_layout(*layout)
+    cases = layouts(base.resolve() / "places")
+    found = [(name, Places.of(root).scratch, main / ".worktrees/_scratch") for name, root, main in cases]
+    wrong = [f"{name}: {scratch}" for name, scratch, wanted in found if scratch != wanted]
+    check("the scratch folder of each repository layout is in its checkout", not wrong, "; ".join(wrong))
 
 
 def run_cases(base: Path) -> None:
