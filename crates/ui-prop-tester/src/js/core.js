@@ -355,13 +355,10 @@ const residualsOf = (outcomes) => outcomes.filter(isPending).map((outcome) => ou
 
 function stepUntil(decisive, obligations, ctx) {
   const outcomes = [];
-  let decided = null;
-  for (let cursor = 0; decided === null && cursor < obligations.length; cursor += 1) {
-    const outcome = obligations[cursor].step(ctx);
-    outcomes.push(outcome);
-    decided = outcome.verdict === decisive ? outcome : null;
+  for (let cursor = 0; cursor < obligations.length && outcomes.at(-1)?.verdict !== decisive; cursor += 1) {
+    outcomes.push(obligations[cursor].step(ctx));
   }
-  return { decided, outcomes };
+  return outcomes;
 }
 
 function keepNewInstance(obligation, outcome, ctx) {
@@ -404,9 +401,9 @@ class AlwaysObligation {
   }
 
   step(ctx) {
-    const { decided, outcomes } = stepUntil(false, this.instances, ctx);
-    if (decided !== null) {
-      return decided;
+    const outcomes = stepUntil(false, this.instances, ctx);
+    if (outcomes.at(-1)?.verdict === false) {
+      return outcomes.at(-1);
     }
     this.instances = residualsOf(outcomes);
     if (isOpen(this, ctx)) {
@@ -451,9 +448,9 @@ class EventuallyObligation {
   }
 
   step(ctx) {
-    const { decided, outcomes } = stepUntil(true, this.instances, ctx);
-    if (decided !== null) {
-      return decided;
+    const outcomes = stepUntil(true, this.instances, ctx);
+    if (outcomes.at(-1)?.verdict === true) {
+      return outcomes.at(-1);
     }
     this.instances = residualsOf(outcomes);
     outcomes.forEach(this.rememberFailure, this);
