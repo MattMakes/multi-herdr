@@ -20,7 +20,7 @@ Use another workflow in these cases:
 - `docs/METRICS.md`: the path of a visitor with its weak steps, each marked observed or assumed.
 - `docs/WEBSITE.md`: the objections of visitors with an answer for each, and the last review with its verdict.
 - `docs/EXPERIMENTS.md`: the ideas in order of value, each with the metric that judges it.
-- `docs/POSITIONING.md`: the pitch, and each text that changed with its old words.
+- `docs/POSITIONING.md`: the pitch, each text that changed with its old words, and a 5-second question that you can ask real people.
 - The records of the work in `docs/web/`, with the source of each claim and the speed before and after.
 - `docs/web/09-release.md`: your decision, and when to read the main metric again.
 - A demo video, when you do not refuse it. `docs/demo/README.md` gives its path and length.
@@ -32,11 +32,11 @@ The workflow does not merge, deploy or publish the site, and it starts no test w
 
 **Request.** Name the page and the 1 action that it must get from a visitor. Name each claim, label, address and element id that must stay.
 
-**Evidence.** Collect what visitors did or said: analytics, recordings, survey answers, interviews, support mail or reviews. Put it in files, and know the source of each one. 1 real source is enough to start. A goal or an opinion is not evidence.
+**Evidence.** Collect what visitors did or said: analytics, recordings, survey answers, interviews, support mail or reviews. Put it in files, and know the source of each one. A worker sees only the committed files of the project. For a file that git does not track, give its full path, and the workers do not commit it. 1 real source is enough to start. A goal or an opinion is not evidence.
 
 **Repository.** The project is a git repository with 1 or more commits, and it holds the source of the site.
 
-**Check command.** Pass the command that checks the site with `--check`. It must pass now.
+**Check command.** Pass the command that checks the site with `--check`. It must pass now, or fail only because of a fault of the page that this run can correct.
 
 **Toolchain.** The host needs `node` and Chrome. The demo step also needs `ffmpeg` and `python3`. Your site also needs its own tools. To see which program is absent, run this command:
 
@@ -105,12 +105,13 @@ You can leave out the type phase with `--skip 04` when the body text is already 
 
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
 - **`plan` says that outputs exist already.** They are often the documents of `wf-create-website`. Run the commands that the message prints, and plan again. The workers read the moved files in `docs/earlier-runs/`, so name that folder in the answer `documents`.
+- **The check fails before the run starts.** No code phase can land with a red check. Phase 01 lists the cause, and phase 03 closes it first, for example a page with no title. Correct a cause outside the site yourself before you start.
 - **There is no observed evidence.** Phase 01 asks you and does not finish, and the later phases wait. Bring 1 real source, for example the server log or 5 support mails.
 - **The page has few visits.** Do not expect a test to give a clear number. Use interviews and recordings. Phase 01 says which evidence replaces the test.
 - **An answer was wrong.** Tell the orchestrator the right one. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder, and queues the new map.
 - **A claim has no source.** Phase 07 asks you before it cuts a claim that you supplied. Give the source, or agree to the cut.
 - **You do not like a new text.** `docs/POSITIONING.md` and `docs/web/07-copy-claims.md` name the changed texts. Tell the orchestrator before phase 08 ends, because that review judges the final words.
-- **Phase 08 says HOLD.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` in `docs/WEBSITE.md` first. A yes queues no fix: phase 09 then records "no release", and the run goes on to the docs and the demo. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
+- **Phase 08 says HOLD.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Phase 08 still asks for changes after 3 rounds. Continue? Then the gate of the task: Release now?". This is 1 question for 2 gates, and 1 yes answers both. Read the open lines `- [ ]` in `docs/WEBSITE.md` first. A yes queues no fix: phase 09 then records "no release", and the run goes on to the docs and the demo. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **You do not want to release.** Do not say yes at the gate. Tell the orchestrator what must change. It queues a fix and a new review, and asks you again.
 - **The numbers do not improve after the release.** `docs/web/09-release.md` names the value that means "go back". Revert the pull request and publish again. Then try the next idea of `docs/EXPERIMENTS.md`.
 
