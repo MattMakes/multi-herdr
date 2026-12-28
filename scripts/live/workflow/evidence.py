@@ -353,8 +353,7 @@ def teammate_fault(facts: Facts, phase: dict, task: dict) -> list:
 
 
 def task_faults(facts: Facts, phase: dict, tasks: list) -> list:
-    checks = (state_fault, teammate_fault)
-    return [fault for task in tasks for check in checks for fault in check(facts, phase, task)]
+    return [fault for task in tasks for check in (state_fault, teammate_fault) for fault in check(facts, phase, task)]
 
 
 def phase_faults(facts: Facts, phase: dict) -> list:
