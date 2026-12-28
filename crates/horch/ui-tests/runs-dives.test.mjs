@@ -495,9 +495,11 @@ test('the Task deep dive says that a check which passed on round 2 did not pass 
 
 const divedState = () => state.pushDive(state.openRun(state.decode('?view=runs'), { run: 'run-board' }), 'task:T-9');
 
+const forgetfulStorage = { setItem: () => undefined };
+
 function clickTab(board) {
   const patches = [];
-  const ctx = { storage: new Map(), setRuns: patches.push.bind(patches) };
+  const ctx = { storage: forgetfulStorage, setRuns: patches.push.bind(patches) };
   runs.actions['run-tab']({ dataset: { board } }, ctx);
   return state.setRuns(divedState(), patches[0]).runs;
 }

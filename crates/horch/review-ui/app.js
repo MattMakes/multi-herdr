@@ -164,19 +164,20 @@ const staleNotice = update => (update.stale ? STALE_TEXT : '');
 
 const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
 
-function forgetSentDraft(stepId, typed) {
-  if (app.draft.ask[stepId] === typed) app.draft.ask[stepId] = '';
-}
+const unlessSent = (text, typed) => (text === typed ? '' : text);
 
-function emptySentBox(box, stepId, typed) {
-  if (box?.dataset.ask === stepId && box.value === typed) box.value = '';
+const isSentBox = (box, stepId, typed) => box?.dataset.ask === stepId && box.value === typed;
+
+function forgetSentQuestion(stepId, typed) {
+  const box = $('#aq');
+  app.draft.ask[stepId] = unlessSent(app.draft.ask[stepId], typed);
+  Object.assign(isSentBox(box, stepId, typed) ? box : {}, { value: '' });
 }
 
 async function askAbout(button, step, typed) {
   button.disabled = true;
   const reply = await api.ask(step.id, typed.trim());
-  forgetSentDraft(step.id, typed);
-  emptySentBox($('#aq'), step.id, typed);
+  forgetSentQuestion(step.id, typed);
   save();
   await poll();
   button.disabled = false;

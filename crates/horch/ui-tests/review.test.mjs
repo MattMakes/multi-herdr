@@ -807,9 +807,8 @@ class PageDocument {
     this.nodes.set('#main', this.main);
   }
   querySelector(selector) {
-    if (selector === '#aq') return this.main.askBox;
-    if (selector.startsWith('[data-lt=')) return this.noteBox(selector);
-    return this.node(selector);
+    const found = selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
+    return selector === '#aq' ? this.main.askBox : found;
   }
   node(selector) {
     return this.nodes.get(selector) ?? this.nodes.set(selector, new PageNode()).get(selector);
@@ -828,11 +827,18 @@ class PageDocument {
 const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
 const READS = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
 
+const isDraftPost = ([path]) => path === '/api/draft';
+const sentBody = ([, body]) => JSON.parse(body);
+const closestTo = element => ({ closest: () => element });
+
 class PageServer {
   held = new Map();
-  drafts = [];
+  calls = [];
+  get drafts() {
+    return this.calls.filter(isDraftPost).map(sentBody);
+  }
   fetch(path, init) {
-    if (path === '/api/draft') this.drafts.push(JSON.parse(init.body));
+    this.calls.push([path, init.body]);
     return path in READS ? Promise.resolve(okResponse(READS[path])) : this.hold(path);
   }
   hold(path) {
@@ -855,14 +861,15 @@ class PageDriver {
     this.server = server;
     this.document = document;
     this.main = document.main;
-    this.drafts = server.drafts;
+  }
+  get drafts() {
+    return this.server.drafts;
   }
   emit(type, target) {
     this.handlers.get(type)({ target });
   }
   click(dataset, id = '') {
-    const button = { id, dataset };
-    this.emit('click', { closest: () => button });
+    this.emit('click', closestTo({ id, dataset }));
   }
   type(dataset, value, box = { dataset }) {
     this.emit('input', Object.assign(box, { value }));
