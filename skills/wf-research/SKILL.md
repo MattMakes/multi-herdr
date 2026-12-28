@@ -99,15 +99,15 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
 ## Gate
 
 There is 1 approval stop: the operator approves `plan.md` before phases 02 to 06
-start. No research skill has a stop of its own. The approval covers what the plan
-names:
+start. The research skills have no other stop, with 1 exception: the paid gate. No
+command that starts a cost runs before its own yes to the expected cost, also when
+the plan names the resource. The approval covers what the plan names:
 
 - the outline, the number of researchers and the permitted services;
 - the place, the time limit and the cost limit of each experiment. The default
   place is a local container.
 
-Everything outside the plan needs a new yes. A paid service always does, with
-the expected cost.
+Everything outside the plan needs a new yes.
 
 ## Rules for every phase
 

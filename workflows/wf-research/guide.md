@@ -25,13 +25,15 @@ Each file is in `ai_docs/research/<slug>/`.
 - `provenance.md`: the record of the sources used, the sources rejected and the checks that ran, also the failed ones.
 - The trail: the plan, the evidence files, the draft, the result of each claim check, the review and the answer to each finding. An optional phase adds its own result file.
 
-The workflow changes no product code and no web page, so it has no demo video. The report can also say that the evidence does not settle the question.
+The workflow changes no product code and no web page, so it has no demo video. The experiment loop of phase 06 edits project files while it runs. At its end it saves the kept change as `experiments/best.patch` and puts the project files back. The Check of the phase refuses each changed project file. To get the change into your product, ask for a separate ticket with a review that applies the patch.
+
+The report can also say that the evidence does not settle the question.
 
 ## Before you start
 
 **Request.** Write the question, and what you know already. Leave out details that identify a patient, and any key or password: write `[removed]` in their place. horch copies the request into the folder of the plan, and each worker reads it there.
 
-**Public or private.** Run `git check-ignore -q ai_docs/research/x`. Exit 0 means that git ignores the folder: the files stay in the main checkout, and nothing is pushed. Exit 1 means that git tracks it: the workers commit the files, and horch pushes them with the run branch. For private research, make the run with `--no-push`, as the first command below does.
+**Public or private.** Run `git check-ignore -q ai_docs/research/x`. Exit 0 means that git ignores the folder: the files stay in the main checkout, and nothing is pushed. Exit 1 means that git tracks it: the workers commit the files, and horch pushes them with the run branch. For private research, make the run with `--no-push`, as the first command below does. The Check of phase 01 refuses private research in a tracked folder when the run can push.
 
 **Start.** Make the run, then write the plan:
 
@@ -46,7 +48,7 @@ The second command writes `MAP.md` and the tickets, and starts no work. Then tel
 
 **Toolchain.** None for a question that sources answer. An experiment needs what the plan names, normally Docker.
 
-**Access.** The web tools of the host. The workers query only the services that the plan lists. A paid service always needs its own yes, with the expected cost.
+**Access.** The web tools of the host. The workers query only the services that the plan lists. A paid service or machine always needs its own yes, with the expected cost, also when the plan names it.
 
 **Cost.** Unknown: no full run was measured. A narrow question has 7 sessions, and each optional phase adds 1. A fix round after phase 11 adds 2.
 
@@ -71,12 +73,12 @@ The others limit the work: `limits`, `services`, `material`, `place` for the mac
 
 The run stops for you 1 time, before phases 02 to 06: "Do you approve ai_docs/research/<slug>/plan.md, with its permitted services, its number of researchers, and the place, time and cost of each experiment?" Each of these phases holds the same question, and 1 answer of yours releases all of them. The gate has no time limit and no default answer.
 
-Your yes covers what the plan names, and nothing else. When a worker needs another service, a paid resource or another experiment, the orchestrator asks you again and records the answer under `## Decisions` of the plan.
+Your yes covers what the plan names, and nothing else. When a worker needs another service, a paid resource or another experiment, the orchestrator asks you again and records the answer under `## Decisions` of the plan. No worker changes the plan after your yes.
 
 ## When it goes wrong
 
 - **The plan names other optional phases than your answers.** Tell the orchestrator to cancel the tasks that wait, to plan again into a new folder with the right answers, the same `slug` and `--skip 01`, and to queue the new map. The plan of phase 01 stays, and the new map asks the same question.
-- **The plan needs 3 or more researchers.** Use at most 6, and at most 4 at a time. After your yes, the orchestrator holds the task of phase 07 with `horch ledger hold`. For each extra researcher it copies the ticket of phase 03, changes the evidence number in the title, the Check, the steps and the last section, and queues the copy with `horch ledger add --file <ticket> --primary evidence-researcher --fallback opus`. When all copies are done, `horch ledger requeue` releases phase 07. The later phases read each `evidence-<n>.md`.
+- **The plan needs 3 or more researchers.** Use at most 6, and at most 4 at a time. After your yes, the orchestrator holds the task of phase 07 with `horch ledger hold <task> "<reason>"`. For each extra researcher it copies the ticket of phase 03, changes the evidence number in the title, the Check, the steps and the last section, and queues the copy with `horch ledger add --file <ticket> --primary evidence-researcher --fallback opus`. When all copies are done, `horch ledger requeue <task> "<reason>"` releases phase 07. The later phases read each `evidence-<n>.md`.
 - **`horch workflow plan` says that outputs exist already.** The slug belongs to an earlier research. Choose another slug: add `-2`, then `-3`.
 - **A researcher stops or is blocked.** The orchestrator starts a new worker on the same task. It continues from the evidence file.
 - **An optional phase fails.** Tell the orchestrator to cancel it and to run `horch ledger unblock` for phase 07. The record lists the phase under `Not done`.
