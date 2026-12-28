@@ -205,6 +205,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0266](0266-git-never-answers-for-the-parent-of-a-worktree.md) Git never answers for the parent of a worktree
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
 - [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go 1 schema back
+- [0276](0276-the-upgrade-to-schema-16-adds-the-polling-indexes.md) The upgrade to schema 16 adds the polling indexes
 
 ## Telemetry and version control
 
