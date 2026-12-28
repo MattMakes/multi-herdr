@@ -136,17 +136,18 @@ pub(super) fn worktree_cmd(
     store: &mut Store,
     command: WorktreeCommand,
 ) -> Result<ExitCode> {
-    let wid = worker_id(ctx)?;
     let git = Git::new(&ctx.bins.harness.git);
     let rules = ctx.paths.config_root.join("rules");
     match command {
         WorktreeCommand::New { name, from } => {
+            let wid = worker_id(ctx)?;
             let from = from.as_deref();
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, from, false, None)?;
             taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             print_created(&wt.path, &wt.branch, &wt.base);
         }
         WorktreeCommand::Scratch { name } => {
+            let wid = worker_id(ctx)?;
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true, None)?;
             taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             output::println(&format!("path: {}", wt.path));
@@ -159,8 +160,8 @@ pub(super) fn worktree_cmd(
             keep_branch,
             run,
         } => {
-            let run_id = drop_run_id(ctx, store, &wid, &run)?;
-            drop_worktree_cmd(store, &git, &run_id, &name, &reason, keep_branch)?
+            let run = resolve_run(ctx, store, &run)?;
+            drop_worktree_cmd(store, &git, &run.run_id, &name, &reason, keep_branch)?
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -173,15 +174,6 @@ pub(in crate::cmd) fn print_created(path: &str, branch: &str, base: &str) {
     output::println(&format!(
         "Work and commit in {path}. When the work is complete, run: horch ledger finish"
     ));
-}
-
-fn drop_run_id(ctx: &RuntimeContext, store: &Store, wid: &str, run: &RunArg) -> Result<String> {
-    if run.named(ctx).is_some() {
-        return Ok(resolve_run(ctx, store, run)?.run_id);
-    }
-    workers::get(store.conn(), wid)?
-        .run_id
-        .context("worker has no run")
 }
 
 fn drop_worktree_cmd(
