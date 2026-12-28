@@ -11,6 +11,8 @@ bash scripts/live/hooks-claude.sh --strict
 
 It needs `claude`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-claude/fake-model.py` is a fake Messages API on localhost that asks for 1 Bash call, and first for the calls of `calls.json` when a case has that file. `KEEP_RUN=1` keeps the run folder.
 
+A case ends when Claude Code writes the `turn_duration` entry of the turn in its transcript, which comes after the `Stop` hooks, plus 3 s. A case with no such entry ends after 60 s.
+
 Each case has its own project, `HOME`, `CLAUDE_CONFIG_DIR`, state root and ledger under `.worktrees/_scratch/live-hooks-claude/`. A pane case runs `horch worker` with a fake herdr, so horch builds the command line. A control case runs `claude` with no horch: it proves that the hostile project works, because a missing marker file proves nothing without it. Each planted command writes 1 marker file. The case `login` has a second fake API as the other host, and it notes only that a login header arrived.
 
 ## The rule
@@ -55,9 +57,30 @@ Each key was alone in a project file beside a control that ran. No other planted
 
 ### Known limits
 
-- **A file that appears after the start is loaded.** The check runs 1 time, before the launch. When a `git merge`, a checkout or another program brings an unsafe settings file into the project while the worker runs, Claude loads it and its commands run. The case `pane-late` shows this. A new launch finds the file.
+- **A file that appears after the start can be loaded.** horch reads the project files 1 time, before the launch. When a `git merge`, a checkout or another program brings an unsafe settings file into the project while the worker runs, Claude Code can load it and run its commands. The effect is not certain: Claude Code learns of the file from the file events of the system, and on a busy Mac it did not notice such a file for 30 s. A new launch finds the file. The case `pane-late` tests that: it launches 1 project 2 times and adds the file between the launches. No step tests whether Claude Code loads the file while a worker runs.
 - The check finds skills in subfolders with git, also in a submodule and in another repository inside the project. It does not see such a folder when git ignores it, or when the project has no git repository.
 - `permissions.allow` of a project still applies, so a project can let the model run a command with no question.
+
+## 2026-12-28, the same result each time
+
+Command: `bash scripts/live/hooks-claude.sh --strict`, 5 times, each followed by `hooks-codex.sh`. All 5 runs exited 0 with 45 of 45 steps. macOS (aarch64), Claude Code 2.1.355. Load average: 55 to 265.
+
+2 parts of the check waited for a time:
+
+| fault before | cause | now |
+|---|---|---|
+| `pane-late-known-limit` failed in run 5 of 10 | the step needed Claude Code to notice a new settings file within 8 calls. It did not in 30 s | `pane-late` launches 2 times |
+| with a `Stop` hook of 5 s, `pane-gate-2-stops` had `turn-gate:block` and no `turn-gate:pass` | the pty driver stopped Claude Code 3 s after the last reply of the fake model, while the `Stop` hooks ran | the driver waits for the end of the turn |
+
+These steps replace `pane-late-known-limit`:
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| pane-late-first-launch | a launch with only safe keys prints no line | PASS | 1 tool call, 0 lines |
+| pane-late-next-launch-line, pane-late-next-launch | the next launch finds the file that arrived | PASS | 1 line, no marker of the project |
+| pane-late-next-launch-settings-hooks | the hooks of `--settings` run in that launch | PASS | markers of the 5 events |
+
+With a build that runs no hook of horch and reads no project file, the check exited 1 with 25 failed steps.
 
 ## 2026-12-27, a repository inside the project
 

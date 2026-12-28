@@ -16,7 +16,8 @@ Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger in a 
 What differs from a real pane:
 
 - The pane host is the fake herdr of `horch-e2e`, and the model is a fake one.
-- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end. Codex writes the PID and the start time of each in `app-server-daemon/*.pid` of the `CODEX_HOME`. After `codex app-server daemon stop`, the check stops each recorded PID whose start time still matches, until it finds none for 3 s, because an updater can start late. A process of the run folder that no file records is not stopped: `no-process-left` fails and names it. `pane.py` and `approve.py` stop the `codex` that each starts. horch does not stop the daemon and the updater.
+- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end. Codex writes the PID and the start time of each in `app-server-daemon/*.pid` of the `CODEX_HOME`. After `codex app-server daemon stop`, the check stops each recorded PID whose start time still matches, because an updater can start late. It does this until, for 3 s, it finds no such PID and no process that names the run folder, and at most 20 times. A process that no file records is not stopped: when it does not end, `no-process-left` fails and names it. macOS hides the environment of a system program, so the check does not see one that names the run folder only there. `pane.py` and `approve.py` stop the `codex` that each starts. horch does not stop the daemon and the updater.
+- Each case has `HTTPS_PROXY=http://127.0.0.1:9`, so nothing leaves the machine. Without it, Codex starts a `git` clone of `github.com/openai/plugins` into each `CODEX_HOME`, and the clone can still write when the check removes the run folder.
 - horch prints the skip lines in the pane before the TUI opens its alternate screen, so the TUI covers them until it exits. The step `skip-line` reads the output of the pty from its start. It does not prove that the lines stay in view.
 
 ## 2026-12-27
@@ -91,3 +92,13 @@ The next table is from a probe that is not in the script. It used the worlds of 
 The limit on Linux: use `git` over https in a Codex pane, or let `horch ledger finish` push. It runs outside the sandbox. `a_detached_finish_pushes_without_the_proxy_of_its_codex_pane` in `crates/horch-e2e/tests/taskledger/finish.rs` proves that the push of a detached finish gets no proxy variable of the pane.
 
 Not run: a pane on Linux, and a push from a real pane that closed during the finish.
+
+## 2026-12-28, the same result each time
+
+Command: `bash scripts/live/hooks-codex.sh --strict`, 5 times, each after `hooks-claude.sh`. All 5 runs exited 0 with 19 of 19 steps. macOS (aarch64), codex-cli 0.177.3. Load average: 55 to 265.
+
+A run could exit 1 after its last step with `rm: Directory not empty`. Codex starts a `git` clone of `github.com/openai/plugins` into the `CODEX_HOME` of a case. The cleanup waited only for processes named `codex`, so it removed the run folder while the clone wrote into it. Now no case reaches the internet, and the cleanup waits for every process of the run folder.
+
+A stand-in that keeps writing into the run folder gave exit 1 with the check before the change, and exit 0 after it. 10 runs of the check before the change, without the stand-in, all exited 0.
+
+With a build that runs no hook of horch, the 5 steps `horch-hook-runs`, `denied-tool`, `denied-reason`, `gate-2-stops` and `gate-reason` failed. With a build that also reads no project file, 15 steps failed.

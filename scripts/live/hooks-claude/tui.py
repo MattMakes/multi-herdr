@@ -1,6 +1,9 @@
-"""Run a command in a pty until the fake model has sent its last reply.
+"""Run Claude Code in a pty until it ends a turn.
 
     tui.py <seconds> <done file> <screen file> <command> [argument ...]
+
+The turn has ended when a transcript in config/projects beside the done file
+gets 1 more turn_duration entry. Claude writes it after the Stop hooks.
 
 Exits 0 when the done file appeared in time, and 1 when it did not.
 """
@@ -8,6 +11,7 @@ Exits 0 when the done file appeared in time, and 1 when it did not.
 import contextlib
 import fcntl
 import os
+import pathlib
 import pty
 import re
 import select
@@ -17,7 +21,8 @@ import sys
 import termios
 import time
 
-HOOK_GRACE_SECS = 3
+TURN_END = b'"subtype":"turn_duration"'
+AFTER_TURN_SECS = 3
 STOP_GRACE_SECS = 1
 WINDOW = struct.pack("HHHH", 50, 160, 0, 0)
 ANSWERS = {
@@ -42,18 +47,20 @@ def read_chunk(fd):
     return chunk
 
 
-def end_time(done_file, deadline):
-    done = os.path.exists(done_file)
-    done_at = os.path.getmtime(done_file) if done else deadline
-    return min(deadline, done_at + HOOK_GRACE_SECS)
+def ended_turns(case_dir):
+    transcripts = case_dir.glob("config/projects/*/*.jsonl")
+    return sum(transcript.read_bytes().count(TURN_END) for transcript in transcripts)
 
 
-def read_screen(fd, done_file, deadline):
+def read_screen(fd, case_dir, turns_before, deadline):
     screen = b""
     chunk = b""
-    while chunk is not None and time.time() < end_time(done_file, deadline):
+    end = deadline
+    while chunk is not None and time.time() < end:
         screen += chunk
         chunk = read_chunk(fd)
+        if end == deadline and ended_turns(case_dir) > turns_before:
+            end = min(deadline, time.time() + AFTER_TURN_SECS)
     screen += chunk or b""
     return screen
 
@@ -85,8 +92,10 @@ def start(command):
 
 def main():
     seconds, done_file, screen_file, *command = sys.argv[1:]
+    case_dir = pathlib.Path(done_file).parent
+    turns_before = ended_turns(case_dir)
     pid, fd = start(command)
-    screen = read_screen(fd, done_file, time.time() + float(seconds))
+    screen = read_screen(fd, case_dir, turns_before, time.time() + float(seconds))
     stop(pid, fd)
     with open(screen_file, "w") as out:
         out.write(plain(screen))

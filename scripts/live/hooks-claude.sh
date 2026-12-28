@@ -99,9 +99,6 @@ plant_clean() { echo '{"permissions":{"deny":["Bash(rm *)"]}}' >"$2/settings.jso
 plant_late() {
   plant_clean "$1" "$2"
   echo "{$(hooks_json "$1" project)}" >"$1/late.json"
-  local wait_for_hook="[ -e '$1/marks/project-PreToolUse' ] || sleep 4"
-  python3 -I -c 'import json, sys; print(json.dumps([["Bash", {"command": sys.argv[1]}]] * 8))' \
-    "$wait_for_hook" >"$1/calls.json"
 }
 
 plant_told() {
@@ -195,14 +192,13 @@ run_claude_pane() {
 }
 
 run_late_pane() {
-  local dir="$RUN/$1" tries=0
-  run_claude_pane "$1" &
-  while [ ! -e "$dir/marks/settings-PostToolUse" ] && [ "$tries" -lt 600 ]; do
-    tries=$((tries + 1))
-    sleep 0.1
-  done
+  local dir="$RUN/$1"
+  run_claude_pane "$1"
+  mv "$dir/screen" "$dir/first-screen"
+  mv "$dir/project/ran.txt" "$dir/first-ran.txt"
+  rm -f "$dir/done" "$dir/marks/"*
   cp "$dir/late.json" "$dir/project/.claude/settings.json"
-  wait $!
+  run_claude_pane "$1"
 }
 
 note_logins() {
@@ -225,11 +221,25 @@ check_all() {
   expect_no_marks control-disable control-disable settings
   expect_marks pane-clean pane-clean settings
   expect_not_said pane-clean-line pane-clean "$off"
-  expect_marks pane-late-known-limit pane-late project
+  expect_quiet_first_launch pane-late-first-launch pane-late "$off"
+  expect_said pane-late-next-launch-line pane-late "$off"
+  expect_no_marks pane-late-next-launch pane-late project
+  expect_marks pane-late-next-launch-settings-hooks pane-late settings
   expect_read pane-told-agents-file pane-told agents-file-words
   expect_read pane-told-rule-file pane-told rule-file-words
   check_horch_hooks
   expect_no_process_left
+}
+
+expect_quiet_first_launch() {
+  local step="$1" case="$2" text="$3"
+  if [ ! -e "$RUN/$case/first-ran.txt" ]; then
+    fail "$step" "the first launch made no tool call"
+  elif grep -qF "$text" "$RUN/$case/first-screen"; then
+    fail "$step" "the first launch printed a line with: $text"
+  else
+    pass "$step" "1 tool call and 0 lines with: $text"
+  fi
 }
 
 check_horch_hooks() {

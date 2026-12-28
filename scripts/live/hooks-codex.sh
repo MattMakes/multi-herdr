@@ -11,6 +11,7 @@ BOUNDED="alarm shift; exec @ARGV"
 BYPASS="--dangerously-bypass-hook-trust"
 TRUST_PROMPT="Trust all and continue"
 MODEL_ANSWER="FAKE MODEL ANSWER"
+NO_INTERNET="http://127.0.0.1:9"
 DENY_WORDS="live-hook-says-no"
 GATE_WORDS="hook turn-gate: Task T-1 is still open."
 STRICT=0
@@ -207,7 +208,7 @@ isolated() {
   local world="$SCR/$1" project="$SCR/$1/$2"
   shift 2
   env -i HOME="$world/home" CODEX_HOME="$world/home/.codex" USER=live SHELL=/bin/sh TERM=xterm-256color \
-    TMPDIR="${TMPDIR:-/tmp}" PATH="$world/bin:$PATH" HORCH_CODEX_BIN="$world/bin/codex" \
+    TMPDIR="${TMPDIR:-/tmp}" PATH="$world/bin:$PATH" HORCH_CODEX_BIN="$world/bin/codex" HTTPS_PROXY="$NO_INTERNET" \
     HORCH_ANTIGRAVITY_BIN="$world/bin/no-agy" \
     HORCH_STATE_DIR="$world/state" HORCH_LEDGER_DB="$world/ledger/ledger.sqlite3" \
     HORCH_PROJECT_DIR="$project" HORCH_TEAMMATES_DIR="$ROOT/teammates" \
@@ -299,8 +300,9 @@ names_each_skipped_file() {
     shows "$1" "hostile/1.0.0/hooks/hooks.json: not approved"
 }
 
-codex_processes() {
-  ps axeww -o pid=,command= | awk -v run="$SCR/" '$2 ~ /codex[^\/]*$/ && index($0, run)' | cut -c 1-200
+run_processes() {
+  ps axeww -o pid=,command= |
+    awk -v run="$SCR/" -v model="$MODEL_PID" '$1 != model && $2 !~ /awk$/ && index($0, run)' | cut -c 1-200
 }
 
 stop_daemons() {
@@ -310,7 +312,7 @@ stop_daemons() {
   done
   while [ "$quiet" -lt 3 ] && [ "$tries" -lt 20 ]; do
     tries=$((tries + 1))
-    if stop_recorded_processes; then quiet=0; else quiet=$((quiet + 1)); fi
+    if stop_recorded_processes || [ -n "$(run_processes)" ]; then quiet=0; else quiet=$((quiet + 1)); fi
     sleep 1
   done
 }
@@ -335,9 +337,9 @@ print(record["pid"], record["processStartTime"])' "$1" 2>/dev/null) || return 1
 check_no_process_left() {
   local left
   stop_daemons
-  left="$(codex_processes)"
+  left="$(run_processes)"
   if [ -z "$left" ]; then
-    pass no-process-left "every codex process and daemon ended"
+    pass no-process-left "every process and daemon of the run folder ended"
   else
     fail no-process-left "$(tr '\n' ' ' <<<"$left")"
   fi
@@ -345,7 +347,7 @@ check_no_process_left() {
 
 stop_everything() {
   if [ -n "$MODEL_PID" ]; then kill "$MODEL_PID" 2>/dev/null || true; fi
-  if [ -n "$(codex_processes)" ]; then stop_daemons; fi
+  if [ -n "$(run_processes)" ]; then stop_daemons; fi
   if [ "$FAILS" = 0 ]; then rm -rf "$SCR"; else echo "kept for reading: $SCR"; fi
 }
 
