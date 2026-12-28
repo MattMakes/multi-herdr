@@ -21,7 +21,8 @@ hold content for a later pane are read-only in a Codex write pane.
   Windows it runs in `<data root>/npx`.
 - The supervisor of the shared Chrome is always the horch that starts it. The
   record of the supervisor before it only says which process to stop. The
-  telemetry collector uses the herdr of its own context in the same way.
+  telemetry collector uses the herdr of its own context in the same way. A
+  replaced watchdog is the horch that replaces it (ADR 0083).
 - A log of Chrome or of the supervisor is a new file with mode 0600.
 - The folders of the state root that hold skills, extensions, prompts or
   config for a later pane are in `READ_ONLY_STATE_DIRS` in `codex.rs`. The

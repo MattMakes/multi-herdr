@@ -6,7 +6,9 @@ the horch binary that runs it. `LockHolder::binary_replaced` in
 `taskledger::watchdog` treats the watchdog that holds a run's lock as
 replaceable only when the file it started from changed since (a
 self-update rename or a rebuild replaced it), or when it is older than the
-binary record (#216). Only then does it move onto the new file. A holder
+binary record (#216). Then the horch that runs the command starts itself as
+the new watchdog, and never the path in the record
+([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)). A holder
 that runs another binary at another path, unchanged, is left alone: 2
 horch binaries on 1 ledger do not replace each other's watchdog on every
 command.

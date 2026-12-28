@@ -336,12 +336,13 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
         .is_err());
     assert_eq!(watchdog::holder(&locks(&h), &run_id).unwrap().pid, old.pid);
     install_copy(&h, &other, std::time::SystemTime::now());
+    let running = horch_core::exeid::exe_identity(&Harness::horch_bin()).unwrap();
     let o = h.run(&["ledger", "auto-spawn", "resume"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains(&format!(
             "restarted the watchdog of run zeta on {}: PID {} ran another build of horch",
-            other_id.path, old.pid
+            running.path, old.pid
         )),
         "{err}"
     );
@@ -351,7 +352,7 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
     let new = horch_e2e::harness::wait_for("the new watchdog", || {
         watchdog::holder(&locks(&h), &run_id).filter(|w| w.pid != old.pid && w.exe.is_some())
     });
-    assert_eq!(new.exe, horch_core::exeid::exe_identity(&other));
+    assert_eq!(new.exe, Some(running));
     stop_watchdog(&h, &run_id);
 }
 

@@ -753,16 +753,9 @@ fn keep_or_replace(
     h: &watchdog::LockHolder,
     exe: &Path,
 ) {
-    if !h.binary_replaced() {
-        return;
+    if h.binary_replaced() {
+        replace(ctx, store, run, root, h, exe, true);
     }
-    let target = h
-        .exe
-        .as_ref()
-        .map(|e| PathBuf::from(&e.path))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| exe.to_path_buf());
-    replace(ctx, store, run, root, h, &target, true);
 }
 
 fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Path) {

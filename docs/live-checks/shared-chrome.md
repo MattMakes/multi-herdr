@@ -8,7 +8,19 @@ Run it:
 bash scripts/live/shared-chrome.sh
 ```
 
-It needs `npx` (or `HORCH_BROWSER_CHROME`), `jq` and `cargo`. A missing `npx` and `HORCH_BROWSER_CHROME`, or a missing `jq`, is `SKIP`. Without `HORCH_BROWSER_CHROME`, the `binary` step downloads `chrome-headless-shell` into the temporary state folder with `npx`. The `operator-chrome` step counts `lsappinfo list | grep -c "Google Chrome"` before and after the first `endpoint`. It builds `horch` and `ui-prop-tester` with `cargo build`, sets `HORCH_STATE_DIR` to a new folder under `.worktrees/_scratch/live-shared-chrome/`, and counts Chrome main processes by the `--user-data-dir` of that folder (command lines with `--type=` are excluded). It never touches the default state folder or the shared Chrome of the operator. On exit, also on a failure, it stops its Chrome, kills each process it started and removes the folder. It starts at most 1 Chrome at a time. The run takes about 2 minutes, because the `idle-stop` step waits 65 s.
+It needs `npx` (or `HORCH_BROWSER_CHROME`), `jq` and `cargo`. A missing `npx` and `HORCH_BROWSER_CHROME`, or a missing `jq`, is `SKIP`. Without `HORCH_BROWSER_CHROME`, the `binary` step downloads `chrome-headless-shell` into the temporary data folder with `npx`. The `operator-chrome` step counts `lsappinfo list | grep -c "Google Chrome"` before and after the first `endpoint`. It builds `horch` and `ui-prop-tester` with `cargo build`, sets `HORCH_STATE_DIR` and `HORCH_DATA_DIR` to new folders under `.worktrees/_scratch/live-shared-chrome/`, and counts Chrome main processes by the `--user-data-dir` of that folder (command lines with `--type=` are excluded). It never touches the default state folder or the shared Chrome of the operator. On exit, also on a failure, it stops its Chrome, kills each process it started and removes the folder. It starts at most 1 Chrome at a time. The run takes about 2 minutes, because the `idle-stop` step waits 65 s.
+
+## 2026-12-27: pinned binary in the data root
+
+Command: `bash scripts/live/shared-chrome.sh`, with `HORCH_BROWSER_CHROME` unset. macOS (aarch64), npm 11.12.1. Load average at the start: about 42. The script had no `FAIL`.
+
+| step | claim it proves | tool version | result | evidence |
+|---|---|---|---|---|
+| binary | `horch browser binary` installs the pinned `chrome-headless-shell` under `<data root>/browser-bin/` | chrome-headless-shell 159.0.8154.112 | PASS | the path ends in `data/browser-bin/chrome-headless-shell-159.0.8154.112/chrome-headless-shell` |
+| endpoint to stop | the steps of 2026-12-02 | chrome-headless-shell 159.0.8154.112 | PASS | each step printed `PASS` |
+| MCP servers, by hand | `horch browser mcp` starts the pinned server: `npx` runs in `<data root>/npx`, and the server runs in the folder of the pane | Playwright MCP 0.0.88, chrome-devtools-mcp 1.17.0 | PASS | both answered `initialize`; `lsof` showed the 2 folders |
+
+Not run: Linux and Windows.
 
 ## 2026-12-02: chrome-headless-shell
 
