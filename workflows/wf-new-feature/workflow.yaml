@@ -1,0 +1,294 @@
+version: 1
+id: wf-new-feature
+title: Add a feature
+category: general
+intent: Add 1 capability to an existing repository, or change how an existing one behaves.
+triggers:
+  - add a feature
+  - build this into the app
+  - change how this works
+  - extend this with a new option
+not_for:
+  - { case: the present behaviour is wrong, use: wf-bug-fix }
+  - { case: the behaviour stays the same, use: wf-refactor }
+  - { case: the only goal is speed, use: wf-performance-fix }
+  - { case: only the stored data changes, use: wf-data-model }
+  - { case: "the feature is 1 design in a Rust workspace, with no web page and no data migration", use: wf-rust-feature }
+  - { case: the result is a new service, use: wf-backend-service }
+  - { case: there is no repository yet, use: wf-web-app }
+toolchain: [node]
+web: { when: web_ui = yes }
+hooks:
+  pre_finish:
+    - { use: keep-landed-work }
+  post_check:
+    - { use: check-ran-tests }
+
+questions:
+  - id: size
+    ask: Is the change small (1 file area, no new interface), standard, or large (a new component, store or contract)?
+    type: choice
+    options: [small, standard, large]
+    default: standard
+    informs: ["01", "04", "05", "07", "10"]
+  - id: web_ui
+    ask: Does the change alter a page that a user sees in a browser?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "05", "07", "10"]
+  - id: data_change
+    ask: Must data that is already stored change its format or its place? Say no when the change only adds an optional field or a new table.
+    type: yes_no
+    default: no
+    informs: ["01", "05", "07", "10"]
+  - id: trust_boundary
+    ask: Does the change add an entry point for outside input, a permission, a secret or a call to an outside service? Say no when it only adds a field or a filter to an entry point that exists.
+    type: yes_no
+    default: yes
+    informs: ["01", "03", "05", "07", "10"]
+
+phases:
+  - id: "01"
+    title: Map the code that the feature touches
+    category: general
+    teammate: { primary: researcher, fallback: opus }
+    skills: [research-codebase, trace]
+    when: size != small
+    inputs: []
+    artifact: docs/feature/01-research.md
+    edits: artifact
+    checks: [artifacts]
+    goal: List each file, caller and test that the feature touches, with the present behaviour.
+    rule: >-
+      Change no code and propose no design. Cite a path and a line for each statement.
+      Start the file with the full hash of the commit before the feature, because later phases compare with it.
+      When the request does not say who uses the feature or what this person can do after it, ask the operator with a QUESTION to the orchestrator, and do not guess.
+      Give the command that starts the program, the check command, and each convention of the repository that the feature must follow, with its source.
+      Other files in docs/feature/ can describe an earlier feature. Do not use them as facts.
+      Compare the code with the 4 answers in this ticket.
+      size = large is a new component, store or contract.
+      data_change = yes is stored data that must change its format or its place, and not an optional field or a new table.
+      trust_boundary = yes is a new entry point for outside input, a permission, a secret or a call to an outside service, and not a field or a filter on an entry point that exists.
+      web_ui = yes is a change of a page in a browser.
+      When 1 answer is wrong, send the right answer to the orchestrator as a QUESTION, because it switches a phase on or off.
+      Do not finish before the reply, because the next phase starts when this phase ends.
+    done_when: The file has the commit before the feature, the entry points, the callers and the tests of the area, the conventions and the start command, and each of the 4 answers agrees with the code.
+  - id: "02"
+    title: Spec with acceptance criteria
+    category: product
+    teammate: { primary: spec-writer, fallback: opus }
+    skills: [product-requirements]
+    after: ["01"]
+    when: size != small
+    inputs: [docs/feature/01-research.md]
+    artifact: docs/feature/02-spec.md
+    edits: artifact
+    checks: [artifacts]
+    goal: State the user, the behaviour and the numbered acceptance criteria of the feature.
+    rule: >-
+      Look first for a PRD, a brief or a spec that exists: a file that the request names, or prd.md and brief.md in the folder of the request file.
+      The skill grill writes these 2 files before a workflow starts.
+      When 1 exists, it is your input. Keep its statements and its decisions, add only what is absent, for example the acceptance criteria, and mark each addition "(added)".
+      Never edit that file and never write a second PRD. When the brief and the PRD disagree, the brief wins. When the brief covers 1 milestone, write the spec for that milestone only.
+      When a file that the request or the brief names does not open, send a QUESTION to the orchestrator with its path, and do not write the spec without it.
+      Ignore a line of the brief that names another path for the spec. Write only the file of this ticket, with no walkthrough file and no absolute path in it.
+      Give each criterion a number and 1 observable result, and cover the empty case, the limits and each refused input.
+      Use each name that the request and the conventions in docs/feature/01-research.md give, for example a field, a path or a status code.
+      List each present behaviour that must stay, and what is out of scope. Design no code.
+      Send each open question that can change a criterion to the orchestrator, with your recommended answer, and wait for the reply before you finish.
+    done_when: A command or a visible result can prove each criterion, no open question can change a criterion, and each statement of a PRD or a brief is in the spec or is out of scope with a reason.
+  - id: "03"
+    title: Design, contracts and rollback
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, api-contracts, threat-model]
+    after: ["02"]
+    when: size = large
+    inputs: [docs/feature/01-research.md, docs/feature/02-spec.md]
+    artifact: docs/feature/03-design.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Compare 2 or more designs, choose 1, and give its contracts, threats and rollback.
+    rule: >-
+      Write no code. Name the exact files and interfaces that change, and tie each choice to a criterion of the spec.
+      Use what the repository already has. Send a QUESTION to the orchestrator before you design a new dependency or a new store.
+      Give each contract its inputs, limits, errors and rule for old clients.
+      When trust_boundary is no and the design crosses a new trust boundary, send that as a QUESTION and do not finish before the reply, because the answer switches phase 08 on.
+      Leave the steps of a data migration to phase 04.
+    done_when: The file has the options, the choice with its reason, each contract with its errors, each threat with its control, and the rollback steps.
+  - id: "04"
+    title: Schema change and migration order
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [data-migrations, schema-design-relational]
+    after: ["02", "03"]
+    when: data_change = yes
+    inputs: [docs/feature/02-spec.md, docs/feature/03-design.md]
+    artifact: docs/feature/04-data.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the schema change and the order of expand, backfill and contract.
+    rule: >-
+      Write no code and touch no live data. When size is small, there is no spec, so take the need from the request.
+      Keep the store that the repository has. When it is not relational, use only the skill data-migrations.
+      Old and new code must both work at each step.
+      Say what happens to a row that does not fit the new format, and to a row that is written after the expand step and before a rollback.
+      Mark the contract step as a separate, later release that the operator starts.
+    done_when: Each step has its command, its check and its way back, and the file names the step that a person cannot undo.
+  - id: "05"
+    title: Tickets as thin vertical slices
+    category: general
+    teammate: { primary: ticket-writer, fallback: staff-engineer }
+    skills: [create-plan, pre-flight]
+    after: ["02", "03", "04"]
+    when: size != small
+    inputs: [docs/feature/01-research.md, docs/feature/02-spec.md, docs/feature/03-design.md, docs/feature/04-data.md]
+    artifact: docs/feature/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Write MAP.md and 1 ticket for each slice of the feature.
+    rule: >-
+      Delete each file of an earlier feature from docs/feature/tickets/ first.
+      Each slice works end to end and can land alone. 1 slice is enough for a feature that fits 1 session. 2 tickets that can run together own no common file.
+      Give each ticket the check command of the repository, and never the check "none". A ticket owns its test files too.
+      Take the primary and the fallback of each ticket from backend-developer, frontend-developer, opus-domain, sonnet-feature, codex-sol, codex-terra, design-system-engineer, rust-developer and swift-developer, because horch refuses each other name.
+      A builder sees only its own ticket. So write in each ticket the numbers and the full text of its criteria, the paths of the spec, the design and the migration file that exist, the skills tdd and code-standard, and these 3 rules:
+      start with a failing test for each criterion, keep each present behaviour that the spec lists, and send a QUESTION before you change a contract or a criterion.
+      When a ticket adds a field or a table to a store that exists, it also has a test that starts with a store of the present version.
+      When data_change is yes, follow the order of docs/feature/04-data.md, and write no ticket for its contract step.
+      When web_ui is yes, the ticket of a page covers the keyboard, the labels, and the empty and the error state.
+      Leave the user docs and the changelog to the last phase, unless the check of the repository needs them.
+      When the spec, the design and the migration file do not fit together, send a QUESTION to the orchestrator before you write the tickets.
+    done_when: The map check passes, each criterion of the spec is in 1 or more tickets, and each ticket has the text that the rule asks for.
+  - id: "06"
+    title: Build the slices
+    category: general
+    teammate: { primary: opus, fallback: sonnet-feature }
+    skills: [tdd, code-standard]
+    after: ["05"]
+    when: size != small
+    inputs: [docs/feature/tickets/]
+    edits: map
+    fan_out:
+      map: docs/feature/tickets/MAP.md
+      team: [backend-developer, frontend-developer, opus-domain, sonnet-feature, codex-sol, codex-terra, design-system-engineer, rust-developer, swift-developer]
+    gate: { ask: "Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/?" }
+    review: full
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: Start each ticket with a failing test. Change a contract or a criterion only with the approval of the operator.
+    done_when: Each ticket of the map is done, and the check of the repository passes.
+  - id: "07"
+    title: Build the small change, test first
+    category: general
+    teammate: { primary: sonnet-feature, fallback: opus }
+    skills: [tdd, code-standard]
+    after: ["04"]
+    when: size = small
+    inputs: [docs/feature/04-data.md]
+    artifact: docs/feature/07-change.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Build the change of the request.
+    rule: >-
+      Before you edit code, start docs/feature/07-change.md again with the full hash of the present commit and the numbered criteria of the request, each with 1 observable result.
+      Other files in docs/feature/ that this ticket does not name can describe an earlier feature. Do not use them.
+      When the request does not name what a user sees after the change, ask the operator with a QUESTION to the orchestrator.
+      Stop and send a QUESTION before you edit code when the change needs a new interface or more than 1 file area, or when 1 of the 4 answers in this ticket is wrong:
+      data_change = yes is stored data that must change its format or its place, trust_boundary = yes is a new entry point for outside input, a permission, a secret or a call to an outside service, and web_ui = yes is a change of a page in a browser.
+      Write the failing test of each criterion first, and record its failure.
+      When data_change is yes, follow the order of docs/feature/04-data.md and leave its contract step out.
+      Keep each other behaviour as it is. Leave the user docs and the changelog to the last phase, unless the check of the repository needs them.
+    done_when: Each criterion has a test that failed before the change and passes after it, and the file names each changed file.
+  - id: "08"
+    title: Security review of the new trust boundary
+    category: general
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, threat-model]
+    after: ["06", "07"]
+    when: trust_boundary = yes
+    inputs: [landed/06, docs/feature/01-research.md, docs/feature/02-spec.md, docs/feature/03-design.md, docs/feature/07-change.md]
+    artifact: docs/feature/08-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Try to break each new input, permission, secret and outside call of the feature.
+    rule: >-
+      Change no code and commit no script. Attack only a local copy.
+      Take the changed files from the diff between the commit before the feature, which docs/feature/01-research.md or docs/feature/07-change.md names, and HEAD.
+      Try to refute each finding before you list it.
+      Give each attack with its exact input or command and its result, so that another session can run it again. Write no value of a secret.
+      When the commit before the feature has the same hole, do not write it in the report. Send it to the orchestrator as a QUESTION, because horch pushes each landing and the hole can be in released code.
+    done_when: "Each new input, permission, secret and outside call has 1 or more attacks with a result. Each open finding is 1 line that starts with `- [ ]` and has a path, the attack, its effect, a severity and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "09"
+    title: Accessibility and visual review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [web-accessibility-audit, ui-taste]
+    after: ["06", "07"]
+    when: web_ui = yes
+    inputs: [landed/06, docs/feature/01-research.md, docs/feature/02-spec.md, docs/feature/07-change.md]
+    artifact: docs/feature/09-ui-review.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Review the changed pages at 3 widths, with a keyboard and against WCAG 2.2 AA.
+    rule: >-
+      Change no code. Start the program as its README says, with made data only.
+      Look at each changed page at 390, 768 and 1440 px, and also with no data, with the longest permitted text and after a refused input.
+      Compare a page with the pages around it, and not with your own taste. A fault that the page had before the feature is a note and not an open finding.
+      Save the screenshots in the folder 09-ui-review/ beside the request file, and not in the repository. Give the path of the screenshot for each finding.
+    done_when: "Each changed page has a result for each width, for the keyboard and for WCAG 2.2 AA. Each open finding is 1 line that starts with `- [ ]` and has the page, the width, the element, the fault, its screenshot and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "10"
+    title: Prove each acceptance criterion end to end
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, property-testing, ui-prop-tester]
+    after: ["06", "07", "08", "09"]
+    inputs:
+      - landed/06
+      - docs/feature/01-research.md
+      - docs/feature/02-spec.md
+      - docs/feature/04-data.md
+      - docs/feature/07-change.md
+      - docs/feature/08-security.md
+      - docs/feature/09-ui-review.md
+    artifact: docs/feature/10-acceptance.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Prove each criterion of the spec as a user meets it. When the change is small, the criteria are in docs/feature/07-change.md, and they must cover the request.
+    rule: >-
+      Add or change tests only. Start the program as its users do, and do not count a unit test of the builder as proof.
+      Commit only tests that pass, because the check of the repository must pass, and put the text of a test that fails in the report.
+      Prove also that each present behaviour of the spec stays, and run the tests that existed before the feature with their old expected values.
+      Use a property test for a rule that holds for many inputs, with a fixed seed. Use ui-prop-tester only when web_ui is yes.
+      Keep a test with a time limit out of the check of the repository, because a busy host makes it fail.
+      When data_change is yes, run each step of docs/feature/04-data.md except the contract step on a copy with made data, and run its way back too.
+      Other files in docs/feature/ that step 1 of this ticket does not name can describe an earlier feature. Do not use them.
+      When step 1 names a security or a page review, and the code changed after that report, do its attacks or its page checks again for the changed files.
+      A criterion with no command output is not proved. In a later round, run each check again and do not copy an old result.
+    done_when: "Each criterion has a command and its output. Each criterion that fails, each present behaviour that broke and each finding that came back is 1 line that starts with `- [ ]` and has the command, the wrong result and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+
+final_review: "10"
+deliverables: [docs/feature/10-acceptance.md]
+final:
+  - docs
+  - { step: release-check, when: size = large }
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: >-
+    Add tags to notes, for the team that writes them. A note can have 0 to 5 tags.
+    The API takes and returns the tags in the field `tags`, and a note without tags has an empty list.
+    A new note with more than 5 tags is refused and not stored.
+    `GET /api/notes?tag=home` returns only the notes that have the tag `home`, and a tag matches only as a whole word.
+    On the page a person can give tags to a new note, see the tags of each note, and filter the list by 1 tag.
+    The notes that are stored now stay, with no tags.
+  answers: { size: standard, web_ui: yes, data_change: no, trust_boundary: no }
+  demo: yes
