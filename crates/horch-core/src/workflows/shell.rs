@@ -3,6 +3,7 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellError {
     Backtick,
+    Comment,
     Unclosed(char),
 }
 
@@ -11,6 +12,9 @@ impl fmt::Display for ShellError {
         match self {
             ShellError::Backtick => f.write_str(
                 "the command has a backtick, which ends the Check field of a ticket; use $(...)",
+            ),
+            ShellError::Comment => f.write_str(
+                "the command has a comment (#), which turns off the checks that horch joins after it",
             ),
             ShellError::Unclosed(open) => write!(f, "the command does not close its {open}"),
         }
@@ -94,6 +98,7 @@ impl Reader {
                 '\n' | ';' | '&' | '|' => tokens.push(self.operator(c)),
                 '<' | '>' => tokens.push(self.redirect()),
                 c if c.is_whitespace() => self.at += 1,
+                '#' => return Err(ShellError::Comment),
                 _ => tokens.push(self.word()?),
             }
         }

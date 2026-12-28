@@ -111,8 +111,14 @@ fn verdict(phase: &Phase) -> Result<String, CheckError> {
         needs: "a .md report",
     })?;
     Ok(format!(
-        "if grep -q '^- \\[ \\]' {report}; then w='changes|HOLD|no-go'; else w='accept|PASS|go'; fi && tail -n 1 {report} | grep -Eqx \"Verdict: ($w)\""
+        "if grep -q '^[[:space:]]*- \\[ \\]' {report}; then w='changes|HOLD|no-go'; else w='accept|PASS|go'; fi && tail -n 1 {report} | grep -Eqx \"Verdict: ($w)\""
     ))
+}
+
+pub(crate) const OPEN_FINDING: &str = "- [ ]";
+
+pub(crate) fn is_open_finding(line: &str) -> bool {
+    line.trim_ascii_start().starts_with(OPEN_FINDING)
 }
 
 #[cfg(test)]
@@ -172,6 +178,23 @@ mod tests {
             "The Verdict: accept\n",
         ] {
             assert!(!passes(&check, report), "{report}");
+        }
+    }
+
+    #[test]
+    fn the_verdict_check_and_the_ledger_count_the_same_lines_as_open_findings() {
+        let check = check_of(&["verdict"], &["r.md"]);
+        for (line, is_open) in [
+            ("- [ ] a", true),
+            ("  - [ ] a", true),
+            ("\t- [ ] a", true),
+            ("- [x] a", false),
+            ("text - [ ] a", false),
+            ("* [ ] a", false),
+        ] {
+            assert_eq!(is_open_finding(line), is_open, "{line}");
+            let accepted = format!("{line}\nVerdict: accept\n");
+            assert_eq!(passes(&check, &accepted), !is_open, "{line}");
         }
     }
 

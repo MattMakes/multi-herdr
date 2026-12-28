@@ -111,7 +111,8 @@ pub struct PlanArgs {
     /// gate-waiting, queued or unqueued.
     #[arg(long, conflicts_with_all = ["out", "dry_run", "force", "request"])]
     next: bool,
-    /// Replace an existing MAP.md in --out.
+    /// Replace the MAP.md and the tickets of an earlier plan in --out. A file
+    /// that a person wrote or changed is never replaced or removed.
     #[arg(long, requires = "out")]
     force: bool,
     #[arg(long)]
@@ -556,11 +557,10 @@ impl Planning<'_> {
         let request = self.request()?;
         let options = self.options(answers);
         let planned = plan::plan(&workflow, &steps, &options)?;
-        let git = Git::new(&self.ctx.bins.harness.git);
-        let earlier = plan::earlier_reports(&workflow, &planned, &options, &git, &self.repo);
-        let refusal = earlier.refusal(&self.repo);
+        let (refusal, about_old_reports) = self.old_reports(&workflow, &planned, &options)?;
         let mut warnings = plan::gate_warnings(&workflow, &planned);
-        warnings.extend(earlier.warnings());
+        warnings.extend(about_old_reports);
+        warnings.extend(hooks_that_no_claim_runs(&workflow));
         for warning in warnings {
             eprintln!("warning: {warning}");
         }
@@ -574,7 +574,7 @@ impl Planning<'_> {
                     bail!(refusal);
                 }
                 let files = plan_files(&planned, &absolute(self.ctx, out)?, request);
-                self.write(out, &files, &notes(&planned))
+                self.write(out, &files, &planned)
             }
             (Some(out), None) => Err(self.request_is_absent(out)),
             (None, _) => {
@@ -583,6 +583,22 @@ impl Planning<'_> {
                 }
                 self.dry_run(&workflow, &planned)
             }
+        }
+    }
+
+    fn old_reports(
+        &self,
+        workflow: &Workflow,
+        planned: &Plan,
+        options: &PlanOptions,
+    ) -> Result<(Option<String>, Vec<String>)> {
+        let git = Git::new(&self.ctx.bins.harness.git);
+        let found = plan::earlier_reports(workflow, planned, options, &git, &self.repo)
+            .context("looking for the reports of an earlier run");
+        match found {
+            Ok(earlier) => Ok((earlier.refusal(&self.repo), earlier.warnings())),
+            Err(error) if self.out().is_none() => Ok((None, vec![format!("{error:#}")])),
+            Err(error) => Err(error),
         }
     }
 
@@ -631,9 +647,18 @@ impl Planning<'_> {
 
     fn next(&self, workflow: &Workflow, steps: &FinalSteps, given: Answers) -> Result<()> {
         let run = RunTasks::active(self.ctx, &self.repo)?;
-        let mut answers = recorded_answers(&self.repo, &workflow.id, &run.tasks)?;
+        let map = newest_map(&self.repo, &workflow.id, &run.tasks)?;
+        let mut answers = map.answers()?;
         answers.extend(given);
-        let planned = plan::plan(workflow, steps, &self.options(answers))?;
+        let recorded = plan::recorded_choice(&map.text);
+        let mut options = self.options(answers);
+        let and_given = |recorded: Vec<String>, given: &[String], undone_by: &[String]| {
+            let kept = recorded.into_iter().filter(|id| !undone_by.contains(id));
+            kept.chain(given.iter().cloned()).collect()
+        };
+        options.include = and_given(recorded.include, &self.args.include, &self.args.skip);
+        options.skip = and_given(recorded.skip, &self.args.skip, &self.args.include);
+        let planned = plan::plan(workflow, steps, &options)?;
         self.print_progress(&run, &plan::progress(&planned, &run.tasks))
     }
 
@@ -664,24 +689,30 @@ impl Planning<'_> {
         Ok(())
     }
 
-    fn write(&self, out: &Path, files: &Files, notes: &str) -> Result<()> {
+    fn write(&self, out: &Path, files: &Files, planned: &Plan) -> Result<()> {
         let dir = absolute(self.ctx, out)?;
         let map_path = out.join("MAP.md");
         if dir.join("MAP.md").exists() && !self.args.force {
             bail!("{} exists: pass --force to replace it", map_path.display());
         }
+        let old = OldFiles::in_dir(&dir, files)?;
+        old.refuse_to_replace(out)?;
         let staged = staging_dir(&dir)?;
         let checked = self.write_and_check(&staged, files);
-        let placed = checked.and_then(|()| place(&staged, &dir));
+        let placed = checked.and_then(|()| place(&staged, &dir, &old.unchanged));
         if staged.exists() {
             std::fs::remove_dir_all(&staged)
                 .with_context(|| format!("removing {}", staged.display()))?;
         }
         placed?;
-        if !self.args.json {
-            output::print(notes);
+        for name in &old.changed {
+            eprintln!(
+                "warning: {} is a ticket of an earlier plan that a person changed or an older \
+                 horch wrote. It stays, and the new map does not use it",
+                out.join(name).display()
+            );
         }
-        report_written(out, files, self.args.json)
+        report_written(out, files, planned, &old.unchanged, self.args.json)
     }
 
     fn write_and_check(&self, staged: &Path, files: &Files) -> Result<()> {
@@ -774,6 +805,9 @@ fn notes(planned: &Plan) -> String {
         };
         out.push_str(&format!("Question dropped with {place}: {}\n", gate.ask));
     }
+    for ask in &planned.closing_gates {
+        out.push_str(&format!("Question before the closing steps: {ask}\n"));
+    }
     out
 }
 
@@ -830,9 +864,67 @@ fn staging_dir(dir: &Path) -> Result<PathBuf> {
     Ok(staged)
 }
 
-fn place(staged: &Path, dir: &Path) -> Result<()> {
+#[derive(Default)]
+struct OldFiles {
+    in_the_way: Vec<String>,
+    unchanged: Vec<String>,
+    changed: Vec<String>,
+}
+
+impl OldFiles {
+    fn in_dir(dir: &Path, files: &Files) -> Result<OldFiles> {
+        let mut old = OldFiles::default();
+        if !dir.exists() {
+            return Ok(old);
+        }
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let mut new_names = files.tickets.iter().map(|(name, _)| name.as_str());
+            let is_new = name.eq_ignore_ascii_case("MAP.md")
+                || new_names.any(|new| name.eq_ignore_ascii_case(new));
+            let is_markdown = path.extension().is_some_and(|e| e == "md");
+            if !is_new && (!is_markdown || !path.is_file() || is_request_file(&path)) {
+                continue;
+            }
+            let text = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            let list = match (is_new, plan::is_unchanged_since_the_plan(&text)) {
+                (true, true) => continue,
+                (true, false) => &mut old.in_the_way,
+                (false, true) => &mut old.unchanged,
+                (false, false) if plan::is_of_a_plan(&text) => &mut old.changed,
+                (false, false) => continue,
+            };
+            list.push(name.into_owned());
+        }
+        for list in [&mut old.in_the_way, &mut old.unchanged, &mut old.changed] {
+            list.sort();
+        }
+        Ok(old)
+    }
+
+    fn refuse_to_replace(&self, out: &Path) -> Result<()> {
+        if self.in_the_way.is_empty() {
+            return Ok(());
+        }
+        let names: String = self
+            .in_the_way
+            .iter()
+            .map(|name| format!("  {}\n", out.join(name).display()))
+            .collect();
+        bail!(
+            "the plan has files with these names, and a person wrote or changed the ones that \
+             are there, or an older horch wrote them:\n{names}\
+             Move them away, or pass another folder with --out. --force does not replace them."
+        )
+    }
+}
+
+fn place(staged: &Path, dir: &Path, to_remove: &[String]) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    for old in earlier_plan_files(dir)? {
+    for name in to_remove {
+        let old = dir.join(name);
         std::fs::remove_file(&old).with_context(|| format!("removing {}", old.display()))?;
     }
     for entry in std::fs::read_dir(staged)? {
@@ -844,25 +936,32 @@ fn place(staged: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let is_markdown = path.extension().is_some_and(|e| e == "md");
-        if !is_markdown || !path.is_file() || is_request_file(&path) {
-            continue;
-        }
-        let bytes = std::fs::read(&path)?;
-        let text = String::from_utf8_lossy(&bytes);
-        if plan::written_by_plan(&text) {
-            out.push(path);
-        }
-    }
-    Ok(out)
+fn hooks_that_no_claim_runs(workflow: &Workflow) -> Option<String> {
+    let hooks_of = |w: &Workflow| {
+        let of_phases = w.phases.iter().filter(|p| !p.hooks.is_empty());
+        let of_phases: Vec<_> = of_phases.map(|p| (p.id.clone(), p.hooks.clone())).collect();
+        (w.hooks.clone(), of_phases)
+    };
+    let id = &workflow.id;
+    let built_in = WorkflowCatalog::bundled().load(id);
+    let run_by_a_claim = built_in.as_ref().map(hooks_of).unwrap_or_default();
+    (hooks_of(workflow) != run_by_a_claim).then(|| {
+        format!("the hooks of {id} in --dir do not run: a claim reads only the hooks of the built-in workflows")
+    })
 }
 
-fn report_written(out: &Path, files: &Files, json: bool) -> Result<()> {
+fn report_written(
+    out: &Path,
+    files: &Files,
+    planned: &Plan,
+    removed: &[String],
+    json: bool,
+) -> Result<()> {
     let gates = files.gates;
+    let removed: Vec<String> = removed
+        .iter()
+        .map(|name| out.join(name).display().to_string())
+        .collect();
     let map_path = out.join("MAP.md");
     let request = out.join(&files.request.name);
     if json {
@@ -872,8 +971,17 @@ fn report_written(out: &Path, files: &Files, json: bool) -> Result<()> {
             "request": request,
             "tickets": tickets,
             "gates": gates,
+            "defaulted": planned.defaulted,
+            "dropped_gates": planned.dropped_gates,
+            "closing_gates": planned.closing_gates,
+            "removed": removed,
             "written": true,
         }));
+    }
+    output::print(&notes(planned));
+    if !removed.is_empty() {
+        let removed = removed.join(", ");
+        output::println(&format!("Removed from the earlier plan: {removed}"));
     }
     output::println(&format!("Request: {}", request.display()));
     let shown = map_path.display();
@@ -911,7 +1019,19 @@ impl RunTasks {
     }
 }
 
-fn recorded_answers(repo: &Path, id: &str, tasks: &[Task]) -> Result<Answers> {
+#[derive(Default)]
+struct RecordedMap {
+    path: PathBuf,
+    text: String,
+}
+
+impl RecordedMap {
+    fn answers(&self) -> Result<Answers> {
+        answers::read_line(&self.text).with_context(|| self.path.display().to_string())
+    }
+}
+
+fn newest_map(repo: &Path, id: &str, tasks: &[Task]) -> Result<RecordedMap> {
     let of_workflow = format!("{id}/");
     let head = format!("# Map: {id}\n");
     let mut newest_first: Vec<&Task> = tasks
@@ -932,10 +1052,10 @@ fn recorded_answers(repo: &Path, id: &str, tasks: &[Task]) -> Result<Answers> {
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
         if text.starts_with(&head) {
-            return answers::read_line(&text).with_context(|| path.display().to_string());
+            return Ok(RecordedMap { path, text });
         }
     }
-    Ok(Answers::new())
+    Ok(RecordedMap::default())
 }
 
 fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {

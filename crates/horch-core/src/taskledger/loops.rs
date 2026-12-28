@@ -17,9 +17,9 @@ use super::runs::{self, Run};
 use super::tasks::{self, GateSpec, NewTask, Task, ONE_OFF_TICKET};
 use super::util::{self, About};
 use crate::skill_graph::Category;
+use crate::workflows::checks::{is_open_finding, OPEN_FINDING};
 
 const EARLIER_ROUND: &str = "\n## Earlier round\n";
-const OPEN_FINDING: &str = "- [ ]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
@@ -64,7 +64,7 @@ fn open_findings(report: &str) -> usize {
 }
 
 fn findings(report: &str) -> impl Iterator<Item = &str> {
-    report.lines().filter(|l| l.starts_with(OPEN_FINDING))
+    report.lines().filter(|line| is_open_finding(line))
 }
 
 pub(super) fn report_of(
@@ -632,8 +632,8 @@ mod tests {
     }
 
     #[test]
-    fn an_open_finding_is_an_unticked_line_without_an_indent() {
-        assert_eq!(open_findings("- [ ] a\n- [x] b\n  - [ ] c\n- [ ] d\n"), 2);
+    fn an_open_finding_is_an_unticked_line_with_or_without_an_indent() {
+        assert_eq!(open_findings("- [ ] a\n- [x] b\n  - [ ] c\n- [ ] d\n"), 3);
     }
 
     #[test]

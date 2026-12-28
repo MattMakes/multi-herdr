@@ -5,6 +5,7 @@ use crate::roster::{PermissionMode, Teammate};
 use crate::routing::eligible::trains_on_input;
 use crate::workflows::checks::{self, REPO};
 use crate::workflows::schema::{Edits, Gate, Phase, Review};
+use crate::workflows::text::fits_in_a_table_row;
 
 const MAX_SKILLS: usize = 3;
 const GATE_SECONDS: std::ops::RangeInclusive<u32> = 5..=3600;
@@ -16,11 +17,25 @@ pub(super) fn problems(
     around: &Surroundings,
 ) -> Vec<Problem> {
     let mut found = teammates(spot, phase, around);
+    found.extend(map_row(spot, phase));
     found.extend(skills(spot, phase, around));
     found.extend(check_ids(spot, phase, own_checks));
     found.extend(phase.gate.iter().flat_map(|gate| gate_form(spot, gate)));
     found.extend(edits(spot, phase));
     found
+}
+
+fn map_row(spot: &Spot, phase: &Phase) -> Vec<Problem> {
+    let ask = phase.gate.iter().map(|gate| ("V8", "gate.ask", &gate.ask));
+    [("V1", "title", &phase.title)]
+        .into_iter()
+        .chain(ask)
+        .filter(|(_, _, text)| !fits_in_a_table_row(text))
+        .map(|(rule, key, _)| {
+            let text = "it has a line break or a |, which breaks its row in MAP.md";
+            spot.problem(rule, key, text)
+        })
+        .collect()
 }
 
 fn teammates(spot: &Spot, phase: &Phase, around: &Surroundings) -> Vec<Problem> {

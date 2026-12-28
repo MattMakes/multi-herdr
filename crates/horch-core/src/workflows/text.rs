@@ -33,6 +33,10 @@ pub(crate) fn is_in_ai_docs(path: &str) -> bool {
     path.split('/').next() == Some("ai_docs")
 }
 
+pub(crate) fn fits_in_a_table_row(text: &str) -> bool {
+    !text.contains(['|', '\n', '\r'])
+}
+
 pub(crate) fn dedup(items: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     items

@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::{Plan, PlannedPhase};
+use super::{PhaseChoice, Plan, PlannedPhase};
+use crate::digest::sha256_bytes;
 use crate::workflows::answers;
 use crate::workflows::catalog::spec_path;
 use crate::workflows::checks;
@@ -9,13 +10,17 @@ use crate::workflows::schema::{Edits, Gate};
 use crate::workflows::text::{is_in_ai_docs, ticked};
 
 const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
+const SEAL: &str = "<!-- horch-plan: ";
+const INCLUDED: &str = "Included: ";
+const SKIPPED: &str = "Skipped: ";
 
 pub fn render_map(plan: &Plan) -> String {
     let answers = answers::line(&plan.answers).map_or(String::new(), |line| format!("{line}\n"));
     let mut out = format!(
-        "# Map: {}\n\nSpec: `{}`\n{answers}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
+        "# Map: {}\n\nSpec: `{}`\n{answers}{}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
         plan.id,
-        spec_path(&plan.id)
+        spec_path(&plan.id),
+        choice_lines(&plan.choice)
     );
     for ticket in &plan.tickets {
         out.push_str(&format!(
@@ -34,7 +39,7 @@ pub fn render_map(plan: &Plan) -> String {
         critical_path(&plan.tickets).join(" -> "),
         closing(plan)
     ));
-    out
+    sealed(out)
 }
 
 fn gate_cell(gate: &Gate) -> String {
@@ -73,15 +78,22 @@ fn critical_path(tickets: &[PlannedPhase]) -> Vec<String> {
 }
 
 fn closing(plan: &Plan) -> String {
-    if plan.closing.is_empty() {
-        return String::new();
-    }
-    let steps: String = plan
+    let questions = plan
+        .closing_gates
+        .iter()
+        .map(|ask| format!("Ask the operator, and stop without a yes: {ask}"));
+    let steps = plan
         .closing
         .iter()
+        .map(|step| format!("{}: {}", step.title, step.goal));
+    let steps: String = questions
+        .chain(steps)
         .enumerate()
-        .map(|(at, step)| format!("{}. {}: {}\n", at + 1, step.title, step.goal))
+        .map(|(at, step)| format!("{}. {step}\n", at + 1))
         .collect();
+    if steps.is_empty() {
+        return String::new();
+    }
     format!("\n## Steps of the orchestrator after the last ticket\n\n{steps}")
 }
 
@@ -91,7 +103,7 @@ pub fn render_ticket(workflow: &str, ticket: &PlannedPhase, request: &Path) -> S
         None => format!("phase {}", ticket.id),
     };
     let answers = answers::line(&ticket.answers).map_or(String::new(), |l| format!("{l}\n"));
-    format!(
+    sealed(format!(
         "# {}: {}\n\n{TICKET_MARK}\n{}\n\nSpec: `{}` ({place}).\n{answers}\n\
          ## Goal\n\n{}\n\n## Steps\n\n{}\n## Done when\n\n{}\n",
         ticket.id,
@@ -101,7 +113,7 @@ pub fn render_ticket(workflow: &str, ticket: &PlannedPhase, request: &Path) -> S
         ticket.goal,
         steps(ticket, request),
         ticket.done_when,
-    )
+    ))
 }
 
 fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
@@ -217,7 +229,44 @@ fn reads(request: &Path, inputs: &[String]) -> String {
         .join(", ")
 }
 
-pub fn written_by_plan(text: &str) -> bool {
+fn choice_lines(choice: &PhaseChoice) -> String {
+    [(INCLUDED, &choice.include), (SKIPPED, &choice.skip)]
+        .iter()
+        .filter(|(_, ids)| !ids.is_empty())
+        .map(|(label, ids)| format!("{label}{}\n", ids.join(", ")))
+        .collect()
+}
+
+pub fn recorded_choice(map: &str) -> PhaseChoice {
+    let ids = |label: &str| {
+        let line = map.lines().find_map(|line| line.strip_prefix(label));
+        line.map_or(Vec::new(), |ids| {
+            ids.split(", ").map(str::to_string).collect()
+        })
+    };
+    PhaseChoice {
+        include: ids(INCLUDED),
+        skip: ids(SKIPPED),
+    }
+}
+
+fn sealed(text: String) -> String {
+    let seal = seal_of(&text);
+    text + &seal
+}
+
+fn seal_of(text: &str) -> String {
+    format!("{SEAL}{} -->\n", sha256_bytes(text.as_bytes()).hex())
+}
+
+pub fn is_unchanged_since_the_plan(text: &str) -> bool {
+    text.rfind(SEAL).is_some_and(|at| {
+        let (body, seal) = text.split_at(at);
+        seal == seal_of(body)
+    })
+}
+
+pub fn is_of_a_plan(text: &str) -> bool {
     text.lines()
         .filter_map(|line| line.strip_prefix("Spec: `workflows/"))
         .filter_map(|rest| rest.split_once("/workflow.yaml`"))

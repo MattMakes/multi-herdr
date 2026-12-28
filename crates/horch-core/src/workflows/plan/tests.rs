@@ -120,7 +120,7 @@ fn skip_moves_the_gate_and_wins_over_include_which_wins_over_when() {
         skip: strings(&["06"]),
         ..options(&[])
     });
-    assert_eq!(asks(&skipped), [("08", GATE_06)]);
+    assert_eq!(asks(&skipped)[0], ("08", GATE_06));
     assert_eq!(ticket(&skipped, "08").blocked_by, ["05", "02"]);
     let included = planned(&PlanOptions {
         include: strings(&["03", "04"]),
@@ -238,7 +238,27 @@ fn a_loop_fixes_only_the_phases_of_the_plan() {
     };
     assert_eq!(fix(&[], &[]), Some(strings(&["06"])));
     assert_eq!(fix(&["size=small"], &[]), Some(strings(&["07"])));
-    assert_eq!(fix(&[], &["06"]), None);
+}
+
+#[test]
+fn a_review_whose_fix_phases_are_all_skipped_leaves_a_gate_for_the_operator() {
+    let skipped = |skip: &[&str]| {
+        planned(&PlanOptions {
+            skip: strings(skip),
+            ..options(&[])
+        })
+    };
+    let ask = "Phase 08 has no fix phase in this plan, so horch queues no fix. Does docs/feature/08-security.md accept the work?";
+    let plan = skipped(&["06"]);
+    assert_eq!(ticket(&plan, "08").review_loop, None);
+    assert_eq!(asks(&plan)[1].0, "10");
+    assert!(asks(&plan)[1].1.starts_with(ask), "{:?}", asks(&plan));
+    let asks_of_a_later_skip = asks(&skipped(&["06", "10"]))
+        .iter()
+        .filter(|(_, text)| text.contains(ask))
+        .map(|(id, _)| id.to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(asks_of_a_later_skip, ["11"]);
 }
 
 #[test]
@@ -485,9 +505,12 @@ fn a_skipped_phase_that_a_gate_names_gives_a_warning() {
 #[test]
 fn only_the_files_of_a_plan_are_known_as_written_by_it() {
     let plan = planned(&options(&["web_ui=yes"]));
-    assert!(written_by_plan(&render_map(&plan)));
-    for ticket in &plan.tickets {
-        assert!(written_by_plan(&rendered(ticket)));
+    let tickets = plan.tickets.iter().map(rendered);
+    for text in tickets.chain([render_map(&plan)]) {
+        assert!(is_of_a_plan(&text) && is_unchanged_since_the_plan(&text));
+        for changed in [format!("{text}\n"), text.replacen("# ", "#  ", 1)] {
+            assert!(!is_unchanged_since_the_plan(&changed), "{changed}");
+        }
     }
     let spec = "Spec: `workflows/wf-new-feature/workflow.yaml`";
     for text in [
@@ -495,7 +518,8 @@ fn only_the_files_of_a_plan_are_known_as_written_by_it() {
         format!("# Notes\n\n{spec} (phase 01).\n"),
         "# 01: Mine\n\n<!-- horch-ticket: 1 -->\n\nSpec: `docs/spec.md`.\n".to_string(),
     ] {
-        assert!(!written_by_plan(&text), "{text}");
+        assert!(!is_of_a_plan(&text), "{text}");
+        assert!(!is_unchanged_since_the_plan(&text), "{text}");
     }
 }
 

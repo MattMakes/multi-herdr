@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use anyhow::Result;
+
 use super::{Plan, PlanOptions};
 use crate::taskledger::git::Git;
 use crate::workflows::schema::Workflow;
@@ -28,18 +30,55 @@ pub fn earlier_reports(
     options: &PlanOptions,
     git: &Git,
     repo: &Path,
-) -> EarlierReports {
+) -> Result<EarlierReports> {
     let (planned, switched_off) = outputs(workflow, plan, options);
-    let found = |outputs: PhaseOfOutput| {
+    let tracked = Tracked::of(git, repo)?;
+    let found = |outputs: PhaseOfOutput| -> Result<Vec<Report>> {
         let reports = outputs
             .into_iter()
-            .filter_map(|(path, phase)| Report::find(git, repo, path, phase));
-        reports.collect()
+            .map(|(path, phase)| Report::find(&tracked, path, phase));
+        Ok(reports
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
     };
-    EarlierReports {
+    Ok(EarlierReports {
         workflow: workflow.id.clone(),
-        of_planned: found(planned),
-        of_switched_off: found(switched_off),
+        of_planned: found(planned)?,
+        of_switched_off: found(switched_off)?,
+    })
+}
+
+struct Tracked<'a> {
+    git: &'a Git,
+    repo: &'a Path,
+    is_repository: bool,
+    has_commit: bool,
+}
+
+impl<'a> Tracked<'a> {
+    fn of(git: &'a Git, repo: &'a Path) -> Result<Tracked<'a>> {
+        let is_repository = repo.ancestors().any(|dir| dir.join(".git").exists());
+        let head = ["rev-parse", "--verify", "--quiet", "HEAD"];
+        Ok(Tracked {
+            git,
+            repo,
+            is_repository,
+            has_commit: is_repository && git.try_run(repo, &head)?.ok,
+        })
+    }
+
+    fn in_index(&self, path: &str) -> Result<bool> {
+        Ok(self.is_repository && self.lists(&["ls-files", "--", path])?)
+    }
+
+    fn in_head(&self, path: &str) -> Result<bool> {
+        Ok(self.has_commit && self.lists(&["ls-tree", "HEAD", "--", path])?)
+    }
+
+    fn lists(&self, args: &[&str]) -> Result<bool> {
+        Ok(!self.git.run(self.repo, args)?.is_empty())
     }
 }
 
@@ -77,18 +116,16 @@ fn outputs<'a>(
 }
 
 impl Report {
-    fn find(git: &Git, repo: &Path, path: &str, phase: &str) -> Option<Report> {
+    fn find(tracked: &Tracked, path: &str, phase: &str) -> Result<Option<Report>> {
         let bare = path.trim_end_matches('/');
-        let in_head = format!("HEAD:./{bare}");
-        let git_finds = |args: &[&str]| git.try_run(repo, args).is_ok_and(|out| out.ok);
         let report = Report {
             path: path.to_string(),
             phase: phase.to_string(),
-            is_on_disk: is_output(&repo.join(path)),
-            is_in_index: git_finds(&["ls-files", "--error-unmatch", "--", bare]),
-            is_in_head: git_finds(&["rev-parse", "--verify", "--quiet", &in_head]),
+            is_on_disk: is_output(&tracked.repo.join(path)),
+            is_in_index: tracked.in_index(bare)?,
+            is_in_head: tracked.in_head(bare)?,
         };
-        (report.is_on_disk || report.is_in_head).then_some(report)
+        Ok((report.is_on_disk || report.is_in_head).then_some(report))
     }
 
     fn bare_path(&self) -> &str {

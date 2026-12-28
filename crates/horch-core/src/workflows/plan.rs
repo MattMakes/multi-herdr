@@ -9,6 +9,7 @@ use super::flow::{holds, Cycle, Flow};
 use super::schema::{
     Edits, FanOut, FinalStep, FinalSteps, Gate, Phase, Review, ReviewLoop, Workflow, REPO_CHECK,
 };
+use super::shell::{self, ShellError};
 use super::text::{dedup, named_phases, names_path, normalize, slug};
 use super::toolchain;
 use super::when::WhenError;
@@ -21,7 +22,9 @@ mod tests;
 
 pub use earlier_reports::{earlier_reports, EarlierReports};
 pub use progress::{progress, PhaseProgress};
-pub use render::{render_map, render_ticket, written_by_plan};
+pub use render::{
+    is_of_a_plan, is_unchanged_since_the_plan, recorded_choice, render_map, render_ticket,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct PlanOptions {
@@ -39,6 +42,8 @@ pub enum PlanError {
     UnknownPhase { flag: &'static str, id: String },
     UnknownStep { step: String },
     NoRepoCheck { phase: String },
+    RepoCheck { command: String, source: ShellError },
+    Scope { path: String },
     Cycle(Cycle),
     When { source: WhenError },
     Answer(AnswerError),
@@ -57,6 +62,14 @@ impl fmt::Display for PlanError {
             PlanError::NoRepoCheck { phase } => write!(
                 f,
                 "phase {phase} uses {REPO_CHECK}, and this repository has no stack check: pass --check <cmd>"
+            ),
+            PlanError::RepoCheck { command, source } => write!(
+                f,
+                "the repository check '{command}' cannot go into a ticket: {source}; pass --check <cmd> with another command"
+            ),
+            PlanError::Scope { path } => write!(
+                f,
+                "--scope '{path}' is not a path inside the project: write it from the root of the project, with no '..', no backtick and no line break"
             ),
             PlanError::Cycle(cycle) => cycle.fmt(f),
             PlanError::When { source } => source.fmt(f),
@@ -95,7 +108,19 @@ pub struct Plan {
     pub tickets: Vec<PlannedPhase>,
     pub closing: Vec<ClosingStep>,
     pub dropped_gates: Vec<DroppedGate>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closing_gates: Vec<String>,
+    #[serde(flatten)]
+    pub choice: PhaseChoice,
     pub toolchain: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PhaseChoice {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -184,9 +209,13 @@ pub fn plan(
             .map(|(id, _)| *id)
             .collect(),
         flow: &flow,
-        scope: Scope::of(&options.scope),
+        scope: Scope::of(&options.scope)?,
     };
-    let (tickets, dropped_gates) = planner.tickets(&states)?;
+    let Questioned {
+        tickets,
+        dropped_gates,
+        closing_gates,
+    } = planner.tickets(&states)?;
     Ok(Plan {
         id: workflow.id.clone(),
         toolchain: needed_tools(workflow, &tail, &planner.active),
@@ -195,6 +224,11 @@ pub fn plan(
         tickets,
         closing: tail.closing,
         dropped_gates,
+        closing_gates,
+        choice: PhaseChoice {
+            include: options.include.clone(),
+            skip: options.skip.clone(),
+        },
     })
 }
 
@@ -338,12 +372,15 @@ enum Scope {
 }
 
 impl Scope {
-    fn of(paths: &[String]) -> Scope {
+    fn of(paths: &[String]) -> Result<Scope, PlanError> {
+        if let Some(path) = paths.iter().find(|p| !is_inside_the_project(p)) {
+            return Err(PlanError::Scope { path: path.clone() });
+        }
         let norm: Vec<String> = paths.iter().map(|p| normalize(p)).collect();
         if norm.is_empty() || norm.iter().any(|p| p.is_empty() || p == ".") {
-            return Scope::Whole;
+            return Ok(Scope::Whole);
         }
-        Scope::Paths(dedup(norm))
+        Ok(Scope::Paths(dedup(norm)))
     }
 
     fn ownership(&self, phase: &Phase) -> (bool, Vec<String>) {
@@ -362,6 +399,19 @@ impl Scope {
     }
 }
 
+fn is_inside_the_project(path: &str) -> bool {
+    let path = normalize(path);
+    !path.starts_with('/')
+        && !path.split('/').any(|part| part == "..")
+        && !path.contains(|c: char| c == '`' || c.is_control())
+}
+
+struct Questioned {
+    tickets: Vec<PlannedPhase>,
+    dropped_gates: Vec<DroppedGate>,
+    closing_gates: Vec<String>,
+}
+
 struct Planner<'a> {
     workflow: &'a Workflow,
     options: &'a PlanOptions,
@@ -373,13 +423,10 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    fn tickets(
-        &self,
-        states: &BTreeMap<&str, State>,
-    ) -> Result<(Vec<PlannedPhase>, Vec<DroppedGate>), PlanError> {
+    fn tickets(&self, states: &BTreeMap<&str, State>) -> Result<Questioned, PlanError> {
         let mut walk = Walk::default();
         let mut tickets: Vec<PlannedPhase> = Vec::new();
-        let mut dropped = Vec::new();
+        let mut dropped_gates = Vec::new();
         for phase in &self.flow.order {
             let step = self.tail.step_of(&phase.id);
             let mut blockers = walk.blockers(phase);
@@ -390,6 +437,9 @@ impl Planner<'_> {
                 Some(State::Active) => {
                     let (wave, gate) = walk.enter(phase, &blockers);
                     let ticket = self.ticket(phase, blockers, step)?;
+                    if phase.review_loop.is_some() && ticket.review_loop.is_none() {
+                        walk.ask_after(phase, verdict_question(phase));
+                    }
                     tickets.push(PlannedPhase {
                         wave,
                         gate,
@@ -399,7 +449,7 @@ impl Planner<'_> {
                 Some(State::Skipped) => walk.pass(phase, blockers, phase.gate.as_ref()),
                 Some(State::Off) | None => {
                     walk.pass(phase, blockers, None);
-                    dropped.extend(phase.gate.iter().map(|gate| DroppedGate {
+                    dropped_gates.extend(phase.gate.iter().map(|gate| DroppedGate {
                         phase: phase.id.clone(),
                         step: step.clone(),
                         ask: gate.ask.clone(),
@@ -407,7 +457,11 @@ impl Planner<'_> {
                 }
             }
         }
-        Ok((tickets, dropped))
+        Ok(Questioned {
+            tickets,
+            dropped_gates,
+            closing_gates: walk.never_asked(&self.flow.order),
+        })
     }
 
     fn ticket(
@@ -480,12 +534,16 @@ impl Planner<'_> {
         if !text.contains(REPO_CHECK) {
             return Ok(text.to_string());
         }
-        match &self.options.repo_check {
-            Some(check) => Ok(text.replace(REPO_CHECK, check)),
-            None => Err(PlanError::NoRepoCheck {
+        let Some(check) = &self.options.repo_check else {
+            return Err(PlanError::NoRepoCheck {
                 phase: phase.id.clone(),
-            }),
-        }
+            });
+        };
+        shell::read(check).map_err(|source| PlanError::RepoCheck {
+            command: check.clone(),
+            source,
+        })?;
+        Ok(text.replace(REPO_CHECK, check))
     }
 
     fn review_loop(&self, phase: &Phase) -> Option<ReviewLoop> {
@@ -558,6 +616,25 @@ impl<'a> Walk<'a> {
         self.waves.insert(&phase.id, wave);
         (wave, gate)
     }
+
+    fn ask_after(&mut self, phase: &'a Phase, question: String) {
+        self.carried.insert(&phase.id, vec![question]);
+    }
+
+    fn never_asked(&self, order: &[&Phase]) -> Vec<String> {
+        let carried = order.iter().filter_map(|p| self.carried.get(p.id.as_str()));
+        let mut questions = dedup(carried.flatten().cloned().collect());
+        questions.retain(|ask| !self.held.values().any(|held| held.contains(ask)));
+        questions
+    }
+}
+
+fn verdict_question(review: &Phase) -> String {
+    format!(
+        "Phase {} has no fix phase in this plan, so horch queues no fix. Does {} accept the work?",
+        review.id,
+        review.artifact.join(", ")
+    )
 }
 
 fn joined(moved: Vec<String>, own: Option<&Gate>) -> Option<Gate> {
@@ -586,7 +663,7 @@ pub fn gate_warnings(workflow: &Workflow, plan: &Plan) -> Vec<String> {
             .tickets
             .iter()
             .any(|t| t.gate.as_ref().is_some_and(|g| g.ask.contains(ask)));
-        if !is_held {
+        if !is_held && !plan.closing_gates.contains(ask) {
             continue;
         }
         for phase in &absent {

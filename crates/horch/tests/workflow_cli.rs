@@ -484,6 +484,7 @@ fn host_with_node_only(w: &World) -> PathBuf {
     let bin = w.tmp.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink("/bin/sh", bin.join("sh")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/git", bin.join("git")).unwrap();
     std::os::unix::fs::symlink("/usr/bin/true", bin.join("node")).unwrap();
     bin
 }
@@ -833,6 +834,13 @@ fn plan_out_json_names_the_files() {
             "tickets": ["01-map-the-hotspots.md", "02-fix-the-hotspots.md", "04-review-the-fixes.md"],
             "request": "plan/request.md",
             "gates": 1,
+            "defaulted": ["notes", "web_ui"],
+            "dropped_gates": [
+                { "phase": "03", "step": null, "ask": "Is the audience of the notes right?" },
+                { "phase": "05", "step": "demo", "ask": "Create a demo video of the changes?" }
+            ],
+            "closing_gates": [],
+            "removed": [],
             "written": true
         })
     );
@@ -852,6 +860,14 @@ fn tickets_of(w: &World) -> Vec<String> {
     let names = entries(&w.proj().join("plan"));
     let tickets = names.iter().filter(|n| n.starts_with('0'));
     tickets.map(|n| w.read(&format!("plan/{n}"))).collect()
+}
+
+fn without_digest(ticket: &str) -> String {
+    ticket
+        .split_once("<!-- horch-plan: ")
+        .unwrap()
+        .0
+        .to_string()
 }
 
 #[test]
@@ -886,9 +902,13 @@ fn a_request_is_data_and_changes_no_other_file() {
         let root = w.proj().display().to_string();
         let tickets: Vec<String> = tickets_of(&w)
             .iter()
-            .map(|t| t.replace(&root, &plain_root))
+            .map(|t| without_digest(&t.replace(&root, &plain_root)))
             .collect();
-        assert_eq!(tickets, tickets_of(&plain), "{request}");
+        let plain_tickets: Vec<String> = tickets_of(&plain)
+            .iter()
+            .map(|t| without_digest(t))
+            .collect();
+        assert_eq!(tickets, plain_tickets, "{request}");
         w.queue_the_plan();
     }
 }
@@ -1056,14 +1076,15 @@ fn plan_warns_about_an_absent_tool_and_still_plans() {
 fn plan_refuses_to_replace_a_map_without_force() {
     let w = World::new();
     w.ok(&write_args(&[]));
-    std::fs::write(w.proj().join("plan/MAP.md"), "mine").unwrap();
+    let first = w.read("plan/MAP.md");
+    let other = ["--answer", "notes=yes"];
     has(
-        &w.fails(&write_args(&[]), 1),
+        &w.fails(&write_args(&other), 1),
         "plan/MAP.md exists: pass --force to replace it",
     );
-    assert_eq!(w.read("plan/MAP.md"), "mine");
-    w.ok(&write_args(&["--force"]));
-    assert!(w.read("plan/MAP.md").starts_with("# Map: wf-fixture"));
+    assert_eq!(w.read("plan/MAP.md"), first);
+    w.ok(&write_args(&[&["--force"], &other[..]].concat()));
+    has(&w.read("plan/MAP.md"), "Answers: notes=yes, web_ui=no\n");
 }
 
 #[test]
@@ -1177,4 +1198,212 @@ fn workflow_usage_errors_exit_2() {
     w.fails(&plan_args(&["--no-such-flag"]), 2);
     w.fails(&plan_args(&["--next", "--out", "plan"]), 2);
     w.fails(&plan_args(&["--next", "--request", REQUEST]), 2);
+}
+
+const FIX_IS_SKIPPED: &str = "Phase 04 has no fix phase in this plan, so horch queues no fix. Does docs/REVIEW.md accept the work?";
+
+#[test]
+fn a_refused_review_with_no_fix_phase_left_asks_the_operator_before_the_run_ends() {
+    let w = World::new();
+    let out = w.ok(&write_args(&["--skip", "02"]));
+    let asked = format!("Ask the operator, and stop without a yes: {FIX_IS_SKIPPED}");
+    has(
+        &out,
+        &format!("Question before the closing steps: {FIX_IS_SKIPPED}\n"),
+    );
+    has(
+        &w.read("plan/MAP.md"),
+        &format!("after the last ticket\n\n1. {asked}\n2. Open the run pull request: "),
+    );
+    assert!(!w.read("plan/04-review-the-fixes.md").contains("**Loop:**"));
+}
+
+#[test]
+fn a_ticket_after_a_review_with_no_fix_phase_left_waits_for_the_operator() {
+    let w = World::new();
+    let demo = ["--json", "--skip", "02", "--answer", "web_ui=yes"];
+    let plan = w.json(&plan_args(&demo));
+    let gate = &plan["phases"][2]["gate"];
+    assert_eq!(
+        gate["ask"],
+        format!("{FIX_IS_SKIPPED} Create a demo video of the changes?")
+    );
+    assert_eq!(gate["default"], Value::Null);
+    assert_eq!(plan["closing_gates"], Value::Null);
+}
+
+#[test]
+fn the_gate_of_a_skipped_last_phase_is_asked_before_the_closing_steps() {
+    let text = changed(
+        WORKFLOW,
+        "    goal: Prove each fix.\n",
+        "    gate: { ask: \"Start the review?\" }\n    goal: Prove each fix.\n",
+    );
+    let w = World::with_workflow(&text);
+    let out = w.ok(&plan_args(&["--skip", "04"]));
+    has(
+        &out,
+        "Question before the closing steps: Start the review?\n",
+    );
+    let plan = w.json(&plan_args(&["--skip", "04", "--json"]));
+    assert_eq!(plan["closing_gates"], json!(["Start the review?"]));
+}
+
+#[test]
+fn plan_refuses_a_repository_check_that_breaks_the_check_of_a_ticket() {
+    let w = World::new();
+    for (check, fault) in [
+        ("make test # fast", "a comment"),
+        ("echo `date`", "a backtick"),
+        ("echo 'a", "does not close its '"),
+    ] {
+        let err = w.fails(&["plan", "wf-fixture", "--check", check], 1);
+        has(&err, &format!("'{check}'"));
+        has(&err, fault);
+        has(&err, "--check");
+    }
+    w.ok(&["plan", "wf-fixture", "--check", "echo '#1' a#b $#"]);
+}
+
+#[test]
+fn w16_a_comment_in_a_check() {
+    let from = "fixed: grep -q fixed docs/FIXES.md";
+    let out = planted(from, "fixed: \"grep -q fixed docs/FIXES.md # x\"");
+    names(&out, "V12", "checks.fixed", "a comment");
+}
+
+#[test]
+fn w17_a_text_that_breaks_its_row_in_the_map() {
+    let gate = "ask: \"Approve the map docs/HOTSPOTS.md?\"";
+    for ask in [
+        "ask: \"Approve?\\nOr not?\"",
+        "ask: \"Approve | refuse?\"",
+        "ask: \"Approve?\\n\"",
+    ] {
+        names(&planted(gate, ask), "V8", "phase 02 gate.ask", "MAP.md");
+    }
+    let out = planted("title: Map the hotspots", "title: \"Map | hotspots\"");
+    names(&out, "V1", "phase 01 title", "MAP.md");
+}
+
+#[test]
+fn plan_scope_refuses_a_path_outside_the_project() {
+    let w = World::new();
+    for scope in ["../other", "/etc", "./../x", "src/../../x", "a`b", "a\nb"] {
+        for args in [&["--scope", scope][..], &["--scope", ".", "--scope", scope]] {
+            let err = w.fails(&plan_args(args), 1);
+            has(&err, &format!("--scope '{scope}'"));
+        }
+    }
+    w.ok(&plan_args(&["--scope", "src/..a/[id]/my file.rs"]));
+}
+
+#[test]
+fn plan_replaces_no_file_that_a_person_wrote_or_changed() {
+    let changed_ticket = |w: &World| {
+        let ticket = w.read("plan/01-map-the-hotspots.md");
+        changed(&ticket, "Find the hotspots.", "Find the 3 hotspots.")
+    };
+    let w = World::new();
+    w.ok(&write_args(&[]));
+    let mine = changed_ticket(&w);
+    for (name, text) in [
+        ("01-map-the-hotspots.md", mine.as_str()),
+        ("04-review-the-fixes.md", "my notes\n"),
+        ("MAP.md", "my map\n"),
+    ] {
+        let path = w.proj().join("plan").join(name);
+        let written = std::fs::read(&path).unwrap();
+        std::fs::write(&path, text).unwrap();
+        has(
+            &w.fails(&write_args(&["--force"]), 1),
+            &format!("plan/{name}"),
+        );
+        assert_eq!(w.read(&format!("plan/{name}")), text);
+        std::fs::write(&path, written).unwrap();
+    }
+    w.ok(&write_args(&["--force"]));
+}
+
+#[test]
+fn plan_names_each_old_ticket_that_it_removes_or_keeps() {
+    let w = World::new();
+    let old = "plan/03-write-the-design-notes.md";
+    w.ok(&write_args(&["--answer", "notes=yes"]));
+    let removed = w.ok(&write_args(&["--force"]));
+    has(&removed, &format!("Removed from the earlier plan: {old}\n"));
+    assert!(!w.proj().join(old).exists());
+    w.ok(&write_args(&["--force", "--answer", "notes=yes"]));
+    let mine = changed(&w.read(old), "Write the notes.", "Write my notes.");
+    std::fs::write(w.proj().join(old), &mine).unwrap();
+    let out = w.workflow(&write_args(&["--force"]));
+    assert!(!succeeded(&out).contains("Removed"));
+    has(
+        &stderr(&out),
+        &format!("warning: {old} is a ticket of an earlier plan"),
+    );
+    assert_eq!(w.read(old), mine);
+}
+
+#[test]
+fn plan_stops_when_git_cannot_say_which_reports_are_old() {
+    let w = World::new();
+    std::fs::write(w.proj().join(".git/index"), "damaged").unwrap();
+    let err = w.fails(&write_args(&[]), 1);
+    has(&err, "looking for the reports of an earlier run");
+    has(&err, "index");
+    assert_eq!(entries(&w.proj()), [".git"]);
+    let dry_run = w.workflow(&plan_args(&[]));
+    has(&succeeded(&dry_run), "Dry run: 3 phases");
+    let warning = "warning: looking for the reports of an earlier run: ";
+    has(&stderr(&dry_run), warning);
+}
+
+#[test]
+fn plan_out_json_names_the_defaults_and_the_dropped_and_the_moved_questions() {
+    let w = World::new();
+    w.ok(&write_args(&["--answer", "notes=yes"]));
+    let out = w.json(&write_args(&["--json", "--force", "--skip", "02"]));
+    assert_eq!(out["defaulted"], json!(["notes", "web_ui"]));
+    assert_eq!(out["dropped_gates"][0]["phase"], "03");
+    assert_eq!(out["closing_gates"], json!([FIX_IS_SKIPPED]));
+    assert_eq!(
+        out["removed"],
+        json!([
+            "plan/02-fix-the-hotspots.md",
+            "plan/03-write-the-design-notes.md"
+        ])
+    );
+}
+
+#[test]
+fn plan_next_reads_the_skipped_and_the_included_phases_of_the_map() {
+    let w = World::new();
+    w.ok(&write_args(&["--skip", "01", "--include", "03"]));
+    has(&w.read("plan/MAP.md"), "\nIncluded: 03\nSkipped: 01\n");
+    w.queue_the_plan();
+    let ids = |extra: &[&str]| {
+        let rows = w.json(&plan_args(&[&["--next", "--json"], extra].concat()));
+        let rows = rows.as_array().unwrap();
+        let ids: Vec<String> = rows
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().into())
+            .collect();
+        ids
+    };
+    assert_eq!(ids(&[]), ["02", "03", "04"]);
+    assert_eq!(ids(&["--include", "01"]), ["01", "02", "03", "04"]);
+    assert_eq!(ids(&["--skip", "03"]), ["02", "04"]);
+}
+
+#[test]
+fn plan_warns_about_the_hooks_that_a_claim_does_not_run() {
+    let hooks = "hooks: {pre_finish: [{use: keep-landed-work}]}\nquestions:\n";
+    let text = changed(WORKFLOW, "questions:\n", hooks);
+    let out = World::with_workflow(&text).workflow(&plan_args(&[]));
+    succeeded(&out);
+    has(
+        &stderr(&out),
+        "warning: the hooks of wf-fixture in --dir do not run",
+    );
 }

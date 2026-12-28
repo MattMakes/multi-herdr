@@ -185,29 +185,43 @@ fn no_bundled_plan_with_a_skipped_phase_loses_a_gate_question() {
 fn assert_no_skip_loses_a_question(workflow: &Workflow, answers: &Answers) {
     let full = plan_with(workflow, answers.clone(), &[]);
     for phase in &workflow.phases {
-        let has_follower = full
-            .tickets
-            .iter()
-            .any(|t| t.blocked_by.contains(&phase.id));
         let asked = full
             .tickets
             .iter()
-            .filter(|t| t.id != phase.id || has_follower)
             .filter_map(|t| Some(t.gate.as_ref()?.ask.as_str()));
         let skipped = plan_with(workflow, answers.clone(), &[&phase.id]);
         for ask in asked {
-            let is_kept = skipped
-                .tickets
-                .iter()
-                .any(|t| t.gate.as_ref().is_some_and(|g| g.ask.contains(ask)));
             let id = &workflow.id;
             assert!(
-                is_kept,
+                asks(&skipped, ask),
                 "{id} --skip {} loses '{ask}': {answers:?}",
                 phase.id
             );
         }
     }
+    for review in full.tickets.iter().filter(|t| t.review_loop.is_some()) {
+        assert_the_verdict_is_asked_without_a_fix_phase(workflow, answers, &review.id);
+    }
+}
+
+fn asks(plan: &Plan, question: &str) -> bool {
+    let of_tickets = plan.tickets.iter().filter_map(|t| t.gate.as_ref());
+    let mut all = of_tickets.map(|g| &g.ask).chain(&plan.closing_gates);
+    all.any(|ask| ask.contains(question))
+}
+
+fn assert_the_verdict_is_asked_without_a_fix_phase(
+    workflow: &Workflow,
+    answers: &Answers,
+    review: &str,
+) {
+    let phase = workflow.phases.iter().find(|p| p.id == review).unwrap();
+    let fix = &phase.review_loop.as_ref().unwrap().fix;
+    let skip: Vec<&str> = fix.iter().map(String::as_str).collect();
+    let plan = plan_with(workflow, answers.clone(), &skip);
+    let question = format!("Phase {review} has no fix phase in this plan");
+    let id = &workflow.id;
+    assert!(asks(&plan, &question), "{id} --skip {skip:?}: {answers:?}");
 }
 
 #[test]
