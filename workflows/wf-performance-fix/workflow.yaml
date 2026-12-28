@@ -53,19 +53,22 @@ phases:
       After each QUESTION, do not finish before the answer comes, because the next phase starts when this task is done.
       Say which value must reach the target: the median, unless the request names another one.
       Change no product code, and propose no fix. Measure a local copy with made data of the real size, never a live system.
-      The command makes its own data, starts what it needs, runs the operation 10 times or more, and prints each value, the median and the spread. It stops only the processes that it started, by their process id.
+      When the repository already has the command of an earlier plan of this run, use it and add no second one.
+      The command makes the same data each time, starts what it needs, runs the operation 10 times or more, and prints each value, the median and the spread. It stops only the processes that it started, by their process id.
       It takes the path of the code as an argument, so that a later phase can measure the old and the new code in the same way.
       With place = web, the command drives Chrome with an empty cache and a stated network and CPU speed, and saves a trace, because the next worker has no browser tool.
       With place = rust, it measures a release build.
+      With place = host, it runs the operation in a local container that it makes from the container files of that path, so that a corrected limit shows in the numbers.
+      Send a QUESTION when neither these files nor the request give the limits of the real host, or when no container engine runs here.
       Next to the time or the size, make the command count the work that does not depend on the load of the host, for example queries, requests, bytes, reads or allocations. Phase 07 makes a test from that count.
       Use the measuring tools that the repository and the host have. Add no dependency without a yes of the operator.
       Commit the command where the repository keeps such scripts. Keep it out of the check of the repository, because a time limit fails on a busy host.
       When the present code already reaches the target, send a QUESTION with the numbers.
       Put no secret, no personal data and no name of a private host in the script or the report, because horch pushes them when this task lands.
     done_when: >-
-      The first line of the report is the hash of HEAD before your first commit. Then it has the operation, the input, the target with its unit and its value, the command, and the versions, the host and its load.
+      The first line of the report is the hash of HEAD before your first commit. Then it has the operation, the input, the target with its unit and its value, the command and each file of it, and the versions, the kind of host and its load.
       It has the numbers of 2 runs of the command, and their medians differ by less than the spread, or the report explains the difference.
-      It has the count of the work, and the checksum of the result of the operation, or for a page the checksum of its text, so that a later phase can prove that the result stays the same.
+      It has the count of the work, or the reason that nothing can be counted, and the checksum of the result of the operation, or for a page the checksum of its text, so that a later phase can prove that the result stays the same.
   - id: "02"
     title: Find the cause in a profile
     category: general
@@ -79,6 +82,7 @@ phases:
     goal: Show with a profile where the time, the memory or the cost of the operation goes, and prove which code or setting causes the largest part.
     rule: >-
       Commit only the report. Undo each experiment and each log line that you add.
+      The skill perf-triage asks for an approval before each change. This ticket gives it for an experiment in your own worktree or in a local container that you start, and for nothing else.
       Run the command of docs/perf/01-baseline.md first. When your numbers do not agree with the report, find the reason before you go on.
       Profile that command, and not another workload. Use the profiler or the trace that the host has, and install nothing. Without a profiler, use timers and counts around each part.
       Test 1 hypothesis at a time, and write down the ones that failed.
@@ -86,7 +90,10 @@ phases:
       When that gain does not reach the target, name the next cause with its proof, until the sum reaches the target. When no sum reaches it, send a QUESTION with the best number that you can prove.
       Look for the same cause in the other steps of this operation. List it in other operations too, but mark those as outside this run.
       Compare the cause with place. When the cause is in another place, send a QUESTION with the right answer, because place selects the phase that fixes it.
+      When the target needs causes in 2 places, say so in the QUESTION with the gain of each one, because this run fixes only 1 place.
+      When the operator accepts another target, write the line "Accepted target:" with the number and the words of the answer into the report. That number then replaces the target.
       After each QUESTION, do not finish before the answer comes, because the fix starts when this task is done.
+      Put no secret, no personal data and no name of a private host in the report, because horch pushes it when this task lands.
     done_when: >-
       The report has a table of the parts of the operation, with the share of each one and the command that gave it.
       Each cause has its file and line or its setting, the reason that it costs so much, the numbers of the experiment, and the gain that a fix can give.
@@ -107,6 +114,7 @@ phases:
       Correct the largest cause first, 1 change at a time, and run the command of docs/perf/01-baseline.md after each one.
       Keep a change only when the gain is larger than the spread of the runs. Revert each other change, also when it should help.
       When you cannot reach the target, send a QUESTION with the best number and what more it needs. Do not finish before the answer comes.
+      When the operator accepts another target, write the line "Accepted target:" with the number and the words of the answer into the report. That number then replaces the target.
       Before you change code that no test covers, write a test of its present result.
       Do not change the command, its input or the target. Do not get the number from less content, a hidden element, or work that only moves to a moment that the command does not measure.
       Load the page in a browser at 390, 768 and 1440 px, and compare it with the page before the change. The console must have no new error.
@@ -114,7 +122,7 @@ phases:
       Send a QUESTION before you add a dependency, remove a function, or need a setting of a server or a CDN that is not in the repository. Do not finish before the answer comes.
       Commit no test with a time limit.
     done_when: >-
-      The command gives a value that reaches the target, and the report has the numbers before and after with their spread.
+      The command gives a value that reaches the target or the accepted target, and the report has the numbers before and after with their spread.
       The report names each change with its gain, each change that you reverted, what you compared on the page, and the steps that undo the fix.
   - id: "04"
     title: Fix a service or a query
@@ -133,14 +141,16 @@ phases:
       Correct the largest cause first, 1 change at a time, and run the command of docs/perf/01-baseline.md after each one.
       Keep a change only when the gain is larger than the spread of the runs. Revert each other change, also when it should help.
       When you cannot reach the target, send a QUESTION with the best number and what more it needs. Do not finish before the answer comes.
+      When the operator accepts another target, write the line "Accepted target:" with the number and the words of the answer into the report. That number then replaces the target.
       Before you change code that no test covers, write a test of its present result, with the order of a list and the empty case.
       Remove work before you hide it: fewer queries, fewer rows and fewer trips come before a cache or more machines.
       Do not change the command, its input or the target. Do not remove a wait, a check, a limit, a transaction or a safe write to get the number, when the repository says that it stays or when a caller depends on it.
+      A changed query keeps each filter on the user, the owner and the rights. A cache never gives the answer of 1 user to another one.
       A new index or another schema change goes into a migration in the way of the repository, with its way back and its cost for a write. Touch no live system.
       Send a QUESTION before you add a dependency, add a cache that can give an old result, or change an answer that a caller reads. Do not finish before the answer comes.
       Commit no test with a time limit.
     done_when: >-
-      The command gives a value that reaches the target, the checksum of the result is the one of docs/perf/01-baseline.md, and the report has the numbers before and after with their spread.
+      The command gives a value that reaches the target or the accepted target, the checksum of the result is the one of docs/perf/01-baseline.md, and the report has the numbers before and after with their spread.
       The report names each change with its gain, each change that you reverted, and the steps that undo the fix.
   - id: "05"
     title: Fix Rust code
@@ -160,12 +170,13 @@ phases:
       Correct the largest cause first, 1 change at a time, and run the command of docs/perf/01-baseline.md on a release build after each one.
       Keep a change only when the gain is larger than the spread of the runs. Revert each other change, also when it should help.
       When you cannot reach the target, send a QUESTION with the best number and what more it needs. Do not finish before the answer comes.
+      When the operator accepts another target, write the line "Accepted target:" with the number and the words of the answer into the report. That number then replaces the target.
       Before you change code that no test covers, write a test of its present result, with the empty input and the error cases.
       Remove copies and allocations first. Do not change the command, its input or the target, and do not remove a check to get the number.
       Send a QUESTION before you add unsafe code, a crate or a thread, change a build profile, or break a public signature. Do not finish before the answer comes.
       Commit no test with a time limit, except one with #[ignore = "timing: <operation>"].
     done_when: >-
-      The command gives a value that reaches the target, the checksum of the result is the one of docs/perf/01-baseline.md, and the report has the numbers before and after with their spread.
+      The command gives a value that reaches the target or the accepted target, the checksum of the result is the one of docs/perf/01-baseline.md, and the report has the numbers before and after with their spread.
       The report names each change with its gain, each change that you reverted, and the steps that undo the fix.
   - id: "06"
     title: Fix the container, or write the host change as a runbook
@@ -183,12 +194,14 @@ phases:
     rule: >-
       Change only files of the repository, and test them in a local container that you start and stop yourself. Never change a setting of this machine or of another host, and restart nothing that you did not start.
       Make 1 change at a time, and run the command of docs/perf/01-baseline.md after each one. Keep a change only when the gain is larger than the spread of the runs.
-      When you cannot reach the target, send a QUESTION with the best number and what more it needs. Do not finish before the answer comes.
-      Do not change the command, its input or the target. Do not remove a limit that protects other programs on the host. Give the new limit and the reason for its size.
+      The skill perf-triage asks for an approval before each change. This ticket gives it for files of the repository and for your own container, and for nothing else.
+      When neither these files nor a step of the runbook can reach the target, send a QUESTION with the best number and what more it needs. Do not finish before the answer comes.
+      When the operator accepts another target, write the line "Accepted target:" with the number and the words of the answer into the report. That number then replaces the target.
+      Do not change the command, its input or the target by yourself. Do not remove a limit that protects other programs on the host. Give the new limit and the reason for its size.
       Each step of the runbook has its command, the output to expect, the check that proves it and its way back. Say which step needs a restart or stops the service.
       Mark each command that you did not run with the words "not tried". Name no private host, and put no secret in the file.
     done_when: >-
-      The first line of the report is "Host change: none" or "Host change: the operator runs the steps below".
+      The first line of the report is "Host change: none" or "Host change: only the operator runs the steps below".
       With a change in the repository, the report has the numbers before and after with their spread, and the steps that undo it.
       With a host change, it has the runbook and the number to expect after it.
   - id: "07"
@@ -212,23 +225,27 @@ phases:
     goal: Prove with the command of docs/perf/01-baseline.md that the operation reaches the target and gives the same result, and add a test that fails when the cause comes back.
     rule: >-
       Add or change tests only, and no product code.
-      Make a copy of the repository in a temporary folder, and put its product code and container files back to the commit in the first line of docs/perf/01-baseline.md. At the end, delete only that copy.
-      Measure the old code in the copy and the new code in turns, on the same host, with the same command and the same input. Do not compare with the old numbers of another hour alone, because the load of the host changes.
-      When the spread is larger than the gain, measure again when the host is less busy, and do not judge from that run.
+      Make the copy for the old code with git clone in a temporary folder. Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back.
+      In the clone, check out the commit in the first line of docs/perf/01-baseline.md, then take only the files of the command from your branch. So the old build files, lock file and migrations come back too. At the end, delete only that clone.
+      Measure the old code in the clone and the new code in turns, on the same host, with the same command and the same input. Do not compare with the old numbers of another hour alone, because the load of the host changes.
+      When the spread is larger than the gain, do not judge from that run, and measure again. After 3 such runs, send a QUESTION with the numbers and the load of the host.
       Compare the command, its input and the target with docs/perf/01-baseline.md. A change that makes the measurement easier is a finding.
+      A line "Accepted target:" in the report of phase 02 or of the fix replaces the target. Put it at the top of your report with its source, so that the operator sees it.
       Compare the result of the operation on the old and the new code, also with an empty input and after a write. With place = web, compare the page at 390, 768 and 1440 px. A difference that the operator did not permit is a finding.
-      Look for a cost that only moved: a slower first call, a slower write, more memory, or an old result from a cache.
+      Look for a cost that only moved: a slower first call, a slower write, more memory, or an old result from a cache. An answer that 1 user gets and that belongs to another one is a finding.
       The budget test puts a limit on the count of the work, for example at most 5 queries for 200 rows, and not on the time, because a time limit fails on a busy host.
-      Run the budget test on the old code in the copy. It must fail there because of the cause. When nothing can be counted, add no test, and write the reason and the command to run by hand in the report.
+      Write it with the test tools that the repository has, and add no dependency without a yes of the operator. For a page with no browser test, count the files or the bytes of the build.
+      Run the budget test on the old code in the clone. It must fail there because of the cause. When nothing can be counted, add no test, and write the reason and the command to run by hand in the report.
       Commit only tests that pass, because the check of the repository must pass, and put the text of a test that fails in the report.
       With place = host and a change that only the operator can make, send a QUESTION: the operator runs the steps of docs/perf/06-host.md and gives the new numbers, or accepts the result as not proved.
-      Do not finish before the answer comes, and write the answer under "Not proved" when nobody measured. That is not a finding, because no fix can close it.
+      Write the answer under "Not proved" when nobody measured. That is not a finding, because no fix can close it.
+      After each QUESTION, do not finish before the answer comes. Put no secret, no personal data and no name of a private host in the report, also not from the answer.
       Write each open finding as 1 line that starts with "- [ ]". The fix task sees only these lines, so each one gives the command, the number or the wrong result, the number or the result that closes it,
-      and the words "read docs/perf/01-baseline.md and docs/perf/02-cause.md, keep the result the same, do not change the command".
+      and the words "read docs/perf/01-baseline.md and docs/perf/02-cause.md, keep the result the same, do not change the command, and write the new numbers and the steps that undo the fix into the report of the fix".
       In a later round, measure again and copy no old number.
     done_when: >-
       The report has the target, the numbers of the old and the new code side by side with their spread and the load of the host, the comparison of the results,
-      the output of the budget test on both, and a run of {repo_check}.
+      the output of the budget test on both or the reason that there is none, and a run of {repo_check}.
       The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
 
 final_review: "07"

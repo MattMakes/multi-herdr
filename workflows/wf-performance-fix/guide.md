@@ -39,11 +39,11 @@ The run also updates the user docs and the changelog. When the repository has a 
 ## Before you start
 
 - **Request.** Name the operation, the size of its input, the number that you see now and the number that you want. "The list is slow" is not enough. "The list of 200 notes takes 900 ms and must take less than 100 ms" is. Phase 01 asks you when a part is absent.
-- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`.
-- **Toolchain.** The workflow itself adds no program. Your host needs the tools that build and run your project. For a web page you also need Chrome, and for its demo video `node`, `ffmpeg` and `python3`. No worker installs a profiler. Without one, the worker uses timers and counts.
+- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`. The gate at the end of the run needs the same command, so tell the orchestrator to make the run with `horch ledger run new <slug> --check "<your test command>"`.
+- **Toolchain.** The workflow itself adds no program. Your host needs the tools that build and run your project. For a web page you also need Chrome, and for its demo video `node`, `ffmpeg` and `python3`. For `place=host` you need a container engine that runs, for example Docker, and the CPU and memory limits of the real host in your request. No worker installs a profiler. Without one, the worker uses timers and counts.
 - **Access.** No production password is necessary. Each measurement uses a local copy with made data. When the operation is slow only in production, give the size of the real data and an output of your monitoring without private data.
 - **A quiet computer.** Other heavy programs change the numbers. Stop them while phases 01 and 07 measure, if you can.
-- **Private data.** Remove secrets, personal data and private host names from the request. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. When the reports must stay on your computer, tell the orchestrator to make the run with `horch ledger run new <slug> --no-push`. You then get no pull request.
+- **Private data.** Remove secrets, personal data and private host names from the request. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. When the reports must stay on your computer, tell the orchestrator to add `--no-push` when it makes the run. You then get no pull request.
 - **Cost.** The estimate for a service is 8 agent sessions and 29 USD at list price. A web page adds about 4 USD for the video. One more round after the final review adds about 13 USD, because the new fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
 Look at the plan first. This command writes nothing:
@@ -60,7 +60,7 @@ horch workflow plan wf-performance-fix --request "<your request>" --answer place
 
 Replace `my-speed-fix` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to queue `ai_docs/plans/my-speed-fix/MAP.md`. You can also give the orchestrator only your request, and it does these steps for you.
 
-Do not pass `--scope` when the cause is not known. The flag limits the files that the fix can change, and the cause can be in another file.
+Do not pass `--scope` when the cause is not known. The flag limits the files that the fix can change, and the cause can be in another file. When you pass it, also name the folders of the scripts and the tests, because phases 01 and 07 write there.
 
 ## The phases
 
@@ -96,9 +96,10 @@ With `place=web`, the last ticket asks "Create a demo video of the changes?". Wi
 - **horch says that outputs of the plan exist already.** They are the reports of an earlier run in `docs/perf/`. Run the commands that horch prints. They move the old reports to `docs/earlier-runs/`. Then plan again.
 - **The check fails before the run starts.** Correct that first, with `wf-bug-fix`. No code phase can land with a red check.
 - **The present code already reaches the target.** Phase 01 asks you. The slow part is not in the local copy. Give the size of the real data, the version, or an output of your monitoring. Stop the run when you cannot.
-- **The numbers change from run to run.** Stop other heavy programs, and tell the worker to measure again. A gain that is smaller than the spread is not a gain.
+- **The numbers change from run to run.** Stop other heavy programs, and tell the worker to measure again. A gain that is smaller than the spread is not a gain. Phase 07 asks you after 3 runs that it cannot judge.
 - **The place was wrong.** Phase 02 asks you. Tell the orchestrator the right answer. It cancels the task that asks and the tasks that wait, plans the workflow again with that answer into a new folder, and queues the new map. The finished phases run again, and each one writes its own report again.
-- **The target is out of reach.** The worker gives the best number that it can prove. Accept another target, permit a larger change, or stop this run and start `wf-architecture-optimization`. For another target, plan again as for a wrong place.
+- **The cause is in 2 places,** for example in the page and in its server. Phase 02 gives the gain of each one. This run fixes 1 place. Accept the number that this place can reach, and start a second run for the other place after this one.
+- **The target is out of reach.** The worker gives the best number that it can prove. Accept another target, permit a larger change, or stop this run and start `wf-architecture-optimization`. To accept another target, give the number in your reply. You need no new plan: the worker writes your number into its report, and phase 07 measures against it.
 - **The worker wants a cache, a new dependency or a changed result.** It asks before it builds that. A cache can show an old result, so say how old a result can be.
 - **The fix needs a change of a machine.** Phase 07 asks you to run the steps of `docs/perf/06-host.md` and to give the new numbers. When you do not want to run them now, say so. The report then has the result under "Not proved".
 - **The final review asks for changes.** horch queues a fix and a new review. The workflow permits 3 reviews, and stops earlier when a round does not close findings. horch then asks "Continue?". Read the open lines in `docs/perf/07-after.md` on the run branch first. A yes accepts them: the run goes on, and horch queues no more fix. To close them, do not say yes. Tell the orchestrator to queue a fix and a new review, and answer after that review.
