@@ -467,8 +467,9 @@ Both writers talk only in file paths: read the file, not the message.
   MAP.md, request.md and 1 ticket per phase. Queue them with add-map.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
-  horch ledger requeue T-<n> "<approval>". For a ticket with Fan-out, run
-  horch ledger add-map <map> --into T-<n> instead.
+  horch ledger requeue T-<n> "<answer>". For a ticket with Fan-out, run
+  horch ledger add-map <map> --into T-<n> --answer "<answer>" instead. Give
+  the answer word for word: the claim shows it to the worker as a limit.
 - A Gate with a default answer and a time: do not use your question tool. It
   blocks your turn, and the default can apply while it waits.
   1. Run horch ledger gate ask T-<n>. It restarts the time 1 time.

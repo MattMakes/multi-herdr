@@ -129,3 +129,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
 - Request in a workflow plan (orchestrator briefing): ticket 01 of a
   `wf-refactor` plan said "the area of the request" and nothing named the
   area. `horch workflow plan --out` now refuses without `--request`.
+- Answer of a gate, word for word (orchestrator briefing): an operator can
+  approve only a part, such as "only F1 and F3". The claim did not show that
+  answer, so a worker could do more than the operator approved. `add-map --into`
+  now refuses a gated ticket without `--answer`
+  ([ADR 0261](0261-fan-out-phases-expand-with-add-map-into.md)).
