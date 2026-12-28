@@ -61,7 +61,8 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
 2. Create the run. If git tracks `ai_docs/research/` (the command
    `git check-ignore -q ai_docs/research/x` exits 1), the files are pushed with
    the run branch. For private research, use
-   `horch ledger run new <slug> --no-push`.
+   `horch ledger run new <slug> --no-push`. Without it, phase 01 stops with
+   `BLOCKED:`, and its Check refuses to land the plan.
 3. Write the request of the operator, word for word, to a file. Leave out
    details that identify a patient, and any key or password. Write `[removed]`
    in their place.
@@ -95,6 +96,8 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
 9. After phase 11, give the operator the path of `report.md` and of
    `provenance.md`, the result, and each open finding. For an HTML or PDF copy,
    write 1 more ticket for `research-writer` with the skill `document-preview`.
+   When phase 06 kept a change, offer a separate ticket with a review that lands
+   `experiments/best.patch`.
 
 ## Gate
 
@@ -118,7 +121,8 @@ Everything outside the plan needs a new yes.
 - Query only the services that `plan.md` permits. Pass them to a search command
   as its fallback flag.
 - Write only the files of your phase. A later phase reads them and does not
-  change them. Only the plan is updated in place.
+  change them. After the yes of the operator, only the orchestrator updates
+  `plan.md`.
 - Grade each finding of a check or a review as Critical, Important or Minor. A
   check that you could not do is `blocked`.
 - Each phase writes its files, even when it finds nothing. State what you

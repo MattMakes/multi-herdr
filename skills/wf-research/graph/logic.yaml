@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-research
-source_digest: "sha256:a82ee4dfb05f15d87939880f484003bc4b1fa6fdbcb1008c2c065410c5b1b7d4"
+source_digest: "sha256:08a6a42e3cebd3d27b69bf322cbe3a1972e64e770cf4bc193f8be68ec8ba0a24"
 kind: workflow
 category: general
 intent: >-
@@ -9,8 +9,9 @@ intent: >-
   draft, claim and citation check, peer review, fixes and delivery. The
   comparison of a paper with its code, the reproduction of a result and the
   experiment loop are optional phases. The orchestrator answers the intake
-  questions, plans 1 ticket per phase with the request, and holds the only approval stop:
+  questions, plans 1 ticket per phase with the request, and holds the approval stop:
   the plan, with its services and the place, time and cost of each experiment.
+  Only a command that starts a cost needs 1 more yes.
 triggers:
   - phrase: "research question that needs a cited report"
     when: "an operator asks a question that only several sources can answer"

@@ -79,12 +79,14 @@ Your yes covers what the plan names, and nothing else. When a worker needs anoth
 
 - **The plan names other optional phases than your answers.** Tell the orchestrator to cancel the tasks that wait, to plan again into a new folder with the right answers, the same `slug` and `--skip 01`, and to queue the new map. The plan of phase 01 stays, and the new map asks the same question.
 - **The plan needs 3 or more researchers.** Use at most 6, and at most 4 at a time. After your yes, the orchestrator holds the task of phase 07 with `horch ledger hold <task> "<reason>"`. For each extra researcher it copies the ticket of phase 03, changes the evidence number in the title, the Check, the steps and the last section, and queues the copy with `horch ledger add --file <ticket> --primary evidence-researcher --fallback opus`. When all copies are done, `horch ledger requeue <task> "<reason>"` releases phase 07. The later phases read each `evidence-<n>.md`.
+- **Phase 01 is blocked, because private research needs a run with `--no-push`.** Nothing was pushed. Tell the orchestrator to cancel the tasks of this run, to make a new run with `horch ledger run new <name> --no-push`, and to queue the same map there with `horch ledger add-map <MAP.md> --run <name>`. The old run closes after a decision about its worktree: `horch worktree triage`.
+- **You say no to the plan.** Say what must change. The orchestrator changes the plan and asks you again. To stop the research, tell the orchestrator to cancel the tasks that wait.
 - **`horch workflow plan` says that outputs exist already.** The slug belongs to an earlier research. Choose another slug: add `-2`, then `-3`.
 - **A researcher stops or is blocked.** The orchestrator starts a new worker on the same task. It continues from the evidence file.
 - **An optional phase fails.** Tell the orchestrator to cancel it and to run `horch ledger unblock` for phase 07. The record lists the phase under `Not done`.
 - **The evidence does not answer the question.** The run goes on to a report with the result `partial` or `blocked`. Nobody fills the hole.
 - **The review ends with `Verdict: changes`.** This is normal. Phase 10 answers each finding, and phase 11 checks the answers.
-- **Phase 11 asks for changes.** The report is not ready. horch adds a fix for `research-writer` and a new check. It stops after 3 checks, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` at the end of `provenance.md` first. A yes starts 1 more fix and 1 more check.
+- **Phase 11 asks for changes.** The report is not ready. horch adds a fix for `research-writer` and a new check. It stops after 3 checks, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` at the end of `provenance.md` first. A yes starts 1 more fix and 1 more check. After a no, the orchestrator cancels the waiting check and then the fix, and the result in `provenance.md` stays `blocked`.
 - **You want an HTML or PDF copy.** Ask for 1 more ticket for `research-writer` with the skill `document-preview`.
 
 ## Next workflow

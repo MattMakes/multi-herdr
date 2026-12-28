@@ -83,13 +83,10 @@ questions:
     informs: ["01", "07", "11"]
 
 checks:
-  plan_sections: >-
-    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
   private_stays_local: >-
-    p=ai_docs/research/{slug}/plan.md; test -s $p || p="$(git rev-parse --git-common-dir)/../$p";
-    grep -Eqx 'Private: (yes|no)' "$p" || { echo "plan.md needs the line Private: yes or Private: no."; false; } &&
-    if grep -qx 'Private: yes' "$p" && ! git check-ignore -q ai_docs/research/x; then
-    horch ledger run list --json |
+    p=ai_docs/research/{slug}/plan.md; if git check-ignore -q ai_docs/research/x || grep -qx 'Private: no' $p; then true;
+    elif ! grep -qx 'Private: yes' $p; then echo "plan.md needs the line Private: yes or Private: no."; false;
+    else horch ledger run list --json |
     awk -v b="$(git branch --show-current)" -F '"'
     '$2 == "run_branch" { mine = index(b, $4) == 1 && substr(b, length($4) + 1) ~ /^-(T[0-9]|G-)/ }
     $2 == "remote" { remote = $4 }
@@ -102,22 +99,26 @@ checks:
     '$2 == "run_branch" && index(b, $4) == 1 && substr(b, length($4) + 1) ~ /^-(T[0-9]|G-)/ { print $4; exit }')";
     c="$(git diff --name-only "$r...HEAD" -- . ':!ai_docs/research/{slug}')" && test -n "$r" && test -z "$c"
     || { echo "This phase lands no project file: $c. Save the kept change as experiments/best.patch and put the project files back to the restore point."; false; }
-  cited_sources: >-
+  cited_entries: >-
     f=ai_docs/research/{slug}/cited.md; test -s $f || f="$(git rev-parse --git-common-dir)/../$f";
     awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
-  report_sources: >-
+  report_entries: >-
     f=ai_docs/research/{slug}/report.md; test -s $f || f="$(git rev-parse --git-common-dir)/../$f";
     awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
-  record_sections: >-
-    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
+  plan_sections: >-
+    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
+  cited_sources: >-
+    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Sources' $d/cited.md "$g/cited.md"
+  report_sections: >-
+    d=ai_docs/research/{slug}; g="$(git rev-parse --git-common-dir)/../$d"; grep -qs '^## Sources' $d/report.md "$g/report.md" && grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
 
 phases:
   - id: "01"
@@ -131,6 +132,9 @@ phases:
     checks: [artifacts, plan_sections, private_stays_local]
     goal: Turn the request into subquestions that evidence can settle, and write the plan that the operator approves.
     rule: >-
+      With private=yes in the line Answers, do this before you write or commit a file, because horch pushes each commit that lands: run "git check-ignore -q ai_docs/research/x". Exit 0 means that the files stay local.
+      With another exit code, run "horch ledger run list --json" and find the active run whose run_branch, with "-T" after it, starts the name of your branch. When its remote is not null, or you do not find the run, commit nothing,
+      send BLOCKED: to the orchestrator with the words "private research needs a run with --no-push", and end your turn.
       The first step of this ticket names the request file of the operator, and the line Answers has the answers to the questions of the workflow. When the request holds no question, send a QUESTION: to the orchestrator and end your turn.
       Do not guess the question. Do not change the request file.
       Use the plan layout of research-ground-rules. Look in ai_docs/research/ for earlier work first.
@@ -139,8 +143,7 @@ phases:
       Give the number of researchers, 1 for a narrow question and 2 or more for a broad one, with subquestions that do not overlap.
       The answers breadth, paper_code, reproduce and improve chose the phases 03 to 06 of this run. When the question needs other phases, say so with a NOTE: to the orchestrator.
       Gather no evidence in this phase.
-      Put the line "Private: yes" or "Private: no" of the answer private under the line Status. With yes, commit nothing before "git check-ignore -q ai_docs/research/x" exits 0 or "horch ledger run list" shows that the run has no remote:
-      horch pushes each commit that lands. When neither holds, send BLOCKED: to the orchestrator, which makes a new run with --no-push.
+      Put the line "Private: yes" or "Private: no", as the line Answers gives it, under the line Status of the plan. The Check reads it.
     done_when: >-
       The plan holds the question of the request with its limits, the subquestions, the permitted services, the outline, the tasks and the delivery checks.
       Your done summary names the number of researchers and the optional phases that the plan needs.
@@ -299,7 +302,7 @@ phases:
       - ai_docs/research/{slug}/cited.md
       - ai_docs/research/{slug}/claims.md
     edits: artifact
-    checks: [artifacts, cited_sources]
+    checks: [artifacts, cited_sources, cited_entries]
     goal: Open the source of each claim, and give the draft numbered citations.
     rule: >-
       Read ai_docs/research/{slug}/plan.md first for the permitted services, then ai_docs/research/{slug}/draft.md, each ai_docs/research/{slug}/evidence-<n>.md, and the other inputs of this ticket.
@@ -307,7 +310,7 @@ phases:
       Do not edit draft.md. Mark a check that you could not do as blocked.
       For a health subject, keep the notice, the evidence class and the uncertainty of each finding, as in the health rules of literature-survey: horch skills read literature-survey references/health.md.
     done_when: >-
-      ai_docs/research/{slug}/cited.md is the full draft with a ## Sources list that has an entry for each number in the text, or the line "None" with the reason, andai_docs/research/{slug}/claims.md has 1 row for each claim and for each link with its result.
+      ai_docs/research/{slug}/cited.md is the full draft with a ## Sources list that has an entry for each number in the text, or the line "None" with the reason, and ai_docs/research/{slug}/claims.md has 1 row for each claim and for each link with its result.
   - id: "09"
     title: Peer review of the cited draft
     category: general
@@ -393,7 +396,7 @@ phases:
       - ai_docs/research/{slug}/provenance.md
       - ai_docs/research/{slug}/report.md
     edits: artifact
-    checks: [artifacts, report_sources, record_sections, verdict]
+    checks: [artifacts, report_sections, report_entries, verdict]
     loop: { fix: ["10"], max_rounds: 3 }
     goal: Confirm the fixes, then write the report and the record of how it was made.
     rule: >-
