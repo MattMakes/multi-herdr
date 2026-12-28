@@ -1,6 +1,6 @@
 schema_version: 1
 skill: data-migrations
-source_digest: "sha256:5a2bd8a3cc0c228a828dcef54e5722b6dc76b8a6f05f939156bd15c5f456798e"
+source_digest: "sha256:864f0bdd4142990cec9ab4d855a8e1fe6a0c0fac9b964be49ecdbf5c7cd66b7d"
 kind: procedure
 category: backend
 intent: >-
@@ -147,7 +147,7 @@ scenes:
     steps:
       - id: write-backfill
         when: "existing rows must be copied or fixed"
-        do: "Write the backfill as a batched job in key order with committed batches, saved progress, idempotent updates of each row whose new value differs from the value that the old column gives (null-safe, not only where it is null), throttling and a dry-run mode, kept out of the schema migration when large. Start the last full pass after the last old writer has stopped."
+        do: "Write the backfill as a batched job in key order with committed batches, saved progress, idempotent updates of each row where the 2 shapes differ (null-safe, not only where the new one is null), throttling and a dry-run mode, kept out of the schema migration when large. Start the last full pass after the last old writer has stopped. The old shape wins until the first deploy that writes only the new shape; from the start of that deploy the new shape wins and the backfill never runs again."
         check: "the dry run prints the row count and a second real run changes 0 rows"
         needs: [online-safe-ddl, handle-misfit-rows]
         optional: true
