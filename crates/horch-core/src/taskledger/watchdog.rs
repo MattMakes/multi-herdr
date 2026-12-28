@@ -92,9 +92,12 @@ pub struct Checked {
 pub enum Notice {
     UsageLimit { since: String },
     NoAnswer { since: String },
+    LongWait { since: String, reason: String },
 }
 
 pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
+
+pub const LONG_WAIT_S: i64 = 2 * 3600;
 
 const NO_ANSWER: &str = "the pane host did not answer in time";
 
@@ -363,7 +366,10 @@ fn check_interval(
     c.nudge = nudge;
     c.permission = o.screen.as_deref().and_then(permission_prompt);
     c.first_stall &= held.is_none();
-    c.notice = held.and_then(Hold::notice);
+    c.notice = match held {
+        Some(hold) => hold.notice(),
+        None => long_wait(&waits, now),
+    };
     Ok(Some(c))
 }
 
@@ -397,6 +403,17 @@ fn no_answer_since(conn: &Connection, worker_id: &str) -> Result<Option<String>>
         params![worker_id, NO_ANSWER],
         |r| r.get(0),
     )?)
+}
+
+fn long_wait(waits: &[workers::Wait], now: &str) -> Option<Notice> {
+    let wait = waits.iter().find(|wait| {
+        wait.kind == "background"
+            && util::seconds_between(&wait.started_at, now).is_some_and(|age| age >= LONG_WAIT_S)
+    })?;
+    Some(Notice::LongWait {
+        since: wait.started_at.clone(),
+        reason: wait.reason.clone(),
+    })
 }
 
 fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
@@ -499,6 +516,15 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
             format!(
                 "[horch] NOTE: The pane host does not answer for {who} on {task} (pane {pane}) since {since}. \
                  The watchdog does not reap {who} while its process runs. Look at the pane host."
+            ),
+        ),
+        Notice::LongWait { since, reason } => (
+            "long-wait",
+            since,
+            format!(
+                "[horch] NOTE: {who} on {task} waits since {since}, more than {} h: {reason}. The watchdog keeps it for 24 h. \
+                 Look at pane {pane}, or ask it: horch tell {who} \"[orchestrator] QUESTION: Does your command still run?\"",
+                LONG_WAIT_S / 3600
             ),
         ),
     };
@@ -2373,6 +2399,19 @@ Would you like to run the following command?
             .unwrap()
             .remove(0);
         assert_eq!((c.verdict.as_str(), c.round), ("progress", 0), "{c:?}");
+    }
+
+    #[test]
+    fn a_background_wait_of_2_hours_is_told_once_and_still_protects_the_worker() {
+        let (_d, mut s, run, w) = setup();
+        workers::set_wait(s.conn(), &w, "background", "cargo mutants", &[], 86_400).unwrap();
+        let got = verdict_after_each_10_min(&mut s, &run, vec![busy(1); 13]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        let told: Vec<_> = got.iter().map(notice_wake).collect();
+        assert_eq!(told[..11], vec![None; 11], "under 2 h");
+        let first = told[11].as_ref().expect("a wake at 2 h");
+        assert!(first.text.contains("cargo mutants"), "{}", first.text);
+        assert_eq!(told[12].as_ref(), Some(first), "the outbox keeps 1 of them");
     }
 
     #[test]
