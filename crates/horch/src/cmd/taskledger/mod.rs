@@ -29,7 +29,9 @@ use crate::output;
 use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
 use debug_cmd::{debug_cmd, DebugArgs};
-use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
+use finish_cmd::{
+    deliver_findings, done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd,
+};
 use gate_cmd::{run_gate, GateCommand};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, answer_dry_run, AddMapArgs};
@@ -274,6 +276,10 @@ pub enum LedgerCommand {
         /// `ai_docs/`. horch keeps a copy. Repeat it for each file.
         #[arg(long, value_name = "PATH")]
         output: Vec<PathBuf>,
+        /// (code-sweep reviewer) Read the findings from stdin and write the
+        /// findings file. The summary is `Critical <n>, Important <n>, Minor <n>`.
+        #[arg(long, conflicts_with = "unlanded")]
+        findings: bool,
     },
     /// (worker) Hand the running task off: this worker ends `handed_off`,
     /// the task is queued again first with its worktree, and the next claim
@@ -847,10 +853,15 @@ fn worker_side_cmd(
         summary,
         unlanded,
         output,
+        findings,
     } = command
     {
+        let summary = summary.join(" ");
+        if findings {
+            deliver_findings(ctx, &store, &summary)?;
+        }
         drop(store);
-        return done_exit(ctx, &summary.join(" "), unlanded.as_deref(), &output);
+        return done_exit(ctx, &summary, unlanded.as_deref(), &output);
     }
     if let LedgerCommand::Handoff { path } = command {
         return handoff_cmd(ctx, store, &path).map(|()| ExitCode::SUCCESS);

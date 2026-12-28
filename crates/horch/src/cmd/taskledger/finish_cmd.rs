@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -7,8 +8,8 @@ use horch_core::hooks::Host;
 use horch_core::messaging::delivery;
 use horch_core::messaging::message::MAX_INLINE;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish;
 use horch_core::taskledger::finish::hooks::{before_done, LedgerHooks};
+use horch_core::taskledger::finish::{self, codesweep};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs::{self, Run};
@@ -63,6 +64,20 @@ pub(super) fn done_exit(
         bail!("--output needs a worker that holds a task: it records the file on that task");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn deliver_findings(ctx: &RuntimeContext, store: &Store, counts: &str) -> Result<()> {
+    let input = std::io::stdin();
+    if input.is_terminal() {
+        bail!("--findings reads the findings from stdin. Give them in the command that your ticket states");
+    }
+    codesweep::deliver(
+        store.conn(),
+        &evidence_root(ctx),
+        &worker_id(ctx)?,
+        counts,
+        input,
+    )
 }
 
 fn warn_long_summary(summary: &str) {

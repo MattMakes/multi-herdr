@@ -1,20 +1,21 @@
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Ctx, Outcome};
-use crate::digest;
 use crate::taskledger::evidence::{self, NewRunFile};
 use crate::taskledger::map;
 use crate::taskledger::model::{
-    Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorktreeMode,
+    Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorkerStatus, WorktreeMode,
 };
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers;
+use crate::{digest, fsx};
 
 pub const REVIEWERS: &[(&str, &str, &str)] = &[
     ("b", "bug-hunter", "correctness"),
@@ -332,6 +333,7 @@ fn max_reviewers(mode: ReviewMode) -> usize {
 
 const MAX_REQUEUES: u32 = 2;
 const MAX_REREVIEWS: u32 = 2;
+const MAX_FINDINGS_BYTES: u64 = 256 * 1024;
 
 fn state_path(evidence_root: &Path, task_id: &str) -> PathBuf {
     super::task_dir(evidence_root, task_id).join("code-sweep-state.json")
@@ -910,12 +912,19 @@ fn ticket_text(
          - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
          Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
          {earlier}{open_critical}\
-         Write your findings to {out} in exactly this form, 1 finding per `- ` line, \
+         Write your findings in exactly this form, 1 finding per `- ` line, \
          each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
          ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n{answers_form}```\n\n\
          This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
          horch refuses a report in another form.\n\n\
-         Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
+         ## Deliver your findings\n\n\
+         If you have a tool that writes files, write your findings to {out}. \
+         Then run: horch ledger done \"Critical <n>, Important <n>, Minor <n>\"\n\n\
+         If you have no such tool, do not write the file with a shell command. \
+         Run this 1 command, and horch checks your findings and writes the file:\n\n\
+         ```\nhorch ledger done --findings \"Critical <n>, Important <n>, Minor <n>\" <<'FINDINGS'\n<your findings in the form above>\nFINDINGS\n```\n\n\
+         Each <n> is the number of findings under that heading. \
+         If horch refuses the findings, correct them and run the command again.\n\n\
          ## Your reviewer prompt\n\n{prompt}\n",
         short = cx.task.short(),
         diff = plan.diff.diff_path.display(),
@@ -923,6 +932,78 @@ fn ticket_text(
         wt = cx.dir.display(),
         out = findings.display(),
     )
+}
+
+pub fn deliver(
+    conn: &rusqlite::Connection,
+    evidence_root: &Path,
+    worker_id: &str,
+    counts: &str,
+    input: impl Read,
+) -> Result<()> {
+    if workers::get(conn, worker_id)?.status == WorkerStatus::Done.as_str() {
+        return Ok(());
+    }
+    let (_, task) = super::held_task(conn, worker_id)?;
+    let file = findings_file(evidence_root, &task)?;
+    let text = read_findings(input)?;
+    if let Some(fault) = report_fault(&text) {
+        bail!("horch cannot read the findings: {fault}. Write them in the form that your ticket states, then run the command again");
+    }
+    check_counts(&text, counts)?;
+    fsx::write_atomic(&file, text.as_bytes(), fsx::PRIVATE_FILE)?;
+    Ok(())
+}
+
+fn findings_file(evidence_root: &Path, task: &Task) -> Result<PathBuf> {
+    task.parent_task_id
+        .as_deref()
+        .and_then(|author| load_state(evidence_root, author))
+        .and_then(|state| {
+            state
+                .reviews
+                .into_iter()
+                .find(|r| r.task_id == task.task_id)
+        })
+        .map(|review| PathBuf::from(review.findings))
+        .with_context(|| {
+            format!(
+                "{} is not a review of a code sweep, and --findings takes only the findings of one",
+                task.short()
+            )
+        })
+}
+
+fn read_findings(input: impl Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_FINDINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("reading the findings from stdin")?;
+    if bytes.len() as u64 > MAX_FINDINGS_BYTES {
+        bail!("the findings are larger than {MAX_FINDINGS_BYTES} bytes. Shorten them, then run the command again");
+    }
+    let text = String::from_utf8(bytes).context("the findings are not UTF-8 text")?;
+    if text.trim().is_empty() {
+        bail!("stdin holds no findings. Give them in the command that your ticket states");
+    }
+    Ok(text)
+}
+
+fn check_counts(text: &str, counts: &str) -> Result<()> {
+    let [critical, important, minor] = severity_counts(text);
+    let found = format!("Critical {critical}, Important {important}, Minor {minor}");
+    let said = counts.trim().trim_end_matches('.');
+    if !said.eq_ignore_ascii_case(&found) {
+        bail!("the summary says `{said}`, and horch reads `{found}` in the findings. Look for a lost finding, correct the summary or the findings, then run the command again");
+    }
+    Ok(())
+}
+
+fn severity_counts(text: &str) -> [usize; 3] {
+    let found = parse_findings("", text);
+    ["Critical", "Important", "Minor"]
+        .map(|severity| found.iter().filter(|f| f.0 == severity).count())
 }
 
 fn supersede(tx: &rusqlite::Connection, old: Option<&State>, round: u32) -> Result<Vec<String>> {
@@ -1304,9 +1385,7 @@ struct Unreadable {
 }
 
 fn table_row(name: &str, text: &str) -> String {
-    let found = parse_findings(name, text);
-    let count = |s: &str| found.iter().filter(|f| f.0 == s).count();
-    let (c, i, m) = (count("Critical"), count("Important"), count("Minor"));
+    let [c, i, m] = severity_counts(text);
     let verdict = if text.trim().is_empty() {
         "MISSING"
     } else if c > 0 {
@@ -2165,6 +2244,7 @@ mod tests {
         );
     }
 
+    use crate::roster::{ExecDecision, HorchAccess, PermissionMode, Roster, Teammate};
     use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
     use crate::taskledger::finish::{self, FinishReport};
     use crate::taskledger::model::StepName;
@@ -2325,17 +2405,226 @@ mod tests {
                  - The changed files: feature.txt\n\
                  - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
                  Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
-                 Write your findings to {dir}/bug-hunter-findings.md in exactly this form, 1 finding per `- ` line, \
+                 Write your findings in exactly this form, 1 finding per `- ` line, \
                  each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
                  ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n```\n\n\
                  This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
                  horch refuses a report in another form.\n\n\
-                 Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
+                 ## Deliver your findings\n\n\
+                 If you have a tool that writes files, write your findings to {dir}/bug-hunter-findings.md. \
+                 Then run: horch ledger done \"Critical <n>, Important <n>, Minor <n>\"\n\n\
+                 If you have no such tool, do not write the file with a shell command. \
+                 Run this 1 command, and horch checks your findings and writes the file:\n\n\
+                 ```\nhorch ledger done --findings \"Critical <n>, Important <n>, Minor <n>\" <<'FINDINGS'\n<your findings in the form above>\nFINDINGS\n```\n\n\
+                 Each <n> is the number of findings under that heading. \
+                 If horch refuses the findings, correct them and run the command again.\n\n\
                  ## Your reviewer prompt\n\nPrompt of bug-hunter.\n",
                 dir = dir.display(),
                 wt = w.wt.display(),
             )
         );
+    }
+
+    fn personas_of_a_sweep() -> Vec<&'static str> {
+        let usual = [Some("codex"), None].map(reviewer_persona);
+        let cheaper = usual.map(cheaper_reviewer);
+        let domain = DOMAIN_REVIEWERS.iter().map(|(persona, _)| *persona);
+        usual.into_iter().chain(cheaper).chain(domain).collect()
+    }
+
+    fn may_write_files(t: &Teammate) -> bool {
+        !t.disallowed_tools.iter().any(|tool| tool == "Write")
+    }
+
+    fn may_run_horch(roster: &Roster, t: &Teammate) -> bool {
+        let is_shell_denied = t
+            .disallowed_tools
+            .iter()
+            .any(|x| x == "Bash" || x.starts_with("Bash(horch ledger"));
+        let has_shell = t
+            .tools
+            .as_ref()
+            .is_none_or(|tools| tools.iter().any(|x| x == "Bash"));
+        let is_allowed_in_codex = roster.exec_rules().iter().any(|rule| {
+            rule.pattern == "\"horch\", \"ledger\", \"done\""
+                && rule.decision == ExecDecision::Allow
+        });
+        has_shell
+            && !is_shell_denied
+            && t.permission_mode != Some(PermissionMode::Plan)
+            && (t.agent.as_str() != "codex" || is_allowed_in_codex)
+    }
+
+    #[test]
+    fn each_teammate_that_a_sweep_can_start_may_deliver_as_its_ticket_says() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let ticket = std::fs::read_to_string(round_folder(&w, 1).join("bug-hunter.md")).unwrap();
+        let names_the_file = ticket.contains("round-1/bug-hunter-findings.md");
+        let names_the_command = ticket.contains("\nhorch ledger done --findings ");
+        let roster = Roster::builtin().unwrap();
+        for persona in personas_of_a_sweep() {
+            assert!(roster.require(persona).is_ok(), "{persona}");
+        }
+        let named_in_a_ticket = roster
+            .names()
+            .into_iter()
+            .map(|name| roster.require(name).unwrap())
+            .filter(|t| t.horch_access == HorchAccess::Full);
+        for t in named_in_a_ticket {
+            assert!(may_run_horch(&roster, t), "{} cannot run horch", t.name);
+            let can_deliver = if may_write_files(t) {
+                names_the_file
+            } else {
+                names_the_command
+            };
+            assert!(can_deliver, "the ticket names no way for {}", t.name);
+        }
+    }
+
+    fn hold(w: &World, task_id: &str) -> String {
+        let id = reviewer_of(w, task_id);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE workers SET task_id = ?2, status = 'working' WHERE worker_id = ?1",
+                [id.as_str(), task_id],
+            )
+            .unwrap();
+        set_status(w, task_id, "running");
+        id
+    }
+
+    fn give(w: &World, worker: &str, counts: &str, input: &[u8]) -> Result<()> {
+        let evidence_root = &w.tools.evidence_root;
+        deliver(w.store.conn(), evidence_root, worker, counts, input)
+    }
+
+    fn padded_to(bytes: u64) -> Vec<u8> {
+        let mut text = format!("{CLEAN}## Summary\n").into_bytes();
+        text.resize(bytes as usize, b'x');
+        text
+    }
+
+    #[test]
+    fn findings_from_stdin_are_the_report_of_the_review() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let all = reviews(&w);
+        let reviewers = [hold(&w, &all[0].id), hold(&w, &all[1].id)];
+        give(
+            &w,
+            &reviewers[0],
+            "critical 0, important 1, minor 0.",
+            MEH.as_bytes(),
+        )
+        .unwrap();
+        give(
+            &w,
+            &reviewers[1],
+            "Critical 0, Important 0, Minor 0",
+            &padded_to(MAX_FINDINGS_BYTES),
+        )
+        .unwrap();
+        for reviewer in &reviewers {
+            finish::complete(&mut w.store, reviewer, "reviewed", None).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&all[0].findings).unwrap(), MEH);
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("1 Important findings without an answer (F1)"),
+            "{}",
+            note(&r)
+        );
+    }
+
+    #[test]
+    fn findings_that_horch_cannot_accept_leave_the_review_open_and_write_no_file() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let review = reviews(&w).remove(0);
+        let reviewer = hold(&w, &review.id);
+        let none = "Critical 0, Important 0, Minor 0";
+        let table = format!("{CLEAN}| a.rs:1 | small |\n");
+        let cut = "## Critical\n- none\n## Important\n- a.rs:2 meh\n";
+        for (counts, input, says) in [
+            (none, b"".to_vec(), "stdin holds no findings"),
+            (none, b" \n\t\n".to_vec(), "stdin holds no findings"),
+            (none, b"\xff\xfe".to_vec(), "not UTF-8"),
+            (
+                none,
+                padded_to(MAX_FINDINGS_BYTES + 1),
+                "larger than 262144",
+            ),
+            (none, b"All good.\n".to_vec(), "no heading `## Critical`"),
+            (
+                none,
+                BOOM.into(),
+                "reads `Critical 1, Important 0, Minor 0`",
+            ),
+            ("0 findings", CLEAN.into(), "the summary says `0 findings`"),
+            ("", CLEAN.into(), "the summary says ``"),
+            (
+                "Critical 0, Important 2, Minor 1",
+                cut.into(),
+                "reads `Critical 0, Important 1, Minor 0`",
+            ),
+            (
+                "Critical 0, Important 0, Minor 1",
+                table.into_bytes(),
+                "reads `Critical 0, Important 0, Minor 0`",
+            ),
+        ] {
+            let error = give(&w, &reviewer, counts, &input).unwrap_err();
+            assert!(error.to_string().contains(says), "{says}: {error:#}");
+            assert!(!review.findings.exists(), "{says}");
+        }
+        let task = tasks::get(w.store.conn(), &review.id).unwrap();
+        assert_eq!(task.status, "running");
+    }
+
+    #[test]
+    fn only_the_reviewer_that_holds_an_open_review_delivers_its_findings() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let all = reviews(&w);
+        let none = "Critical 0, Important 0, Minor 0";
+
+        let author = w.worker.clone();
+        let error = give(&w, &author, none, CLEAN.as_bytes()).unwrap_err();
+        assert!(
+            error.to_string().contains("not a review of a code sweep"),
+            "{error:#}"
+        );
+
+        let replaced = hold(&w, &all[0].id);
+        workers::end(
+            w.store.conn(),
+            &replaced,
+            WorkerStatus::Stopped,
+            "reaped",
+            None,
+        )
+        .unwrap();
+        let reviewer = hold(&w, &all[0].id);
+        assert!(give(&w, &replaced, none, CLEAN.as_bytes()).is_err());
+        assert!(!all[0].findings.exists());
+
+        give(
+            &w,
+            &reviewer,
+            "Critical 0, Important 1, Minor 0",
+            MEH.as_bytes(),
+        )
+        .unwrap();
+        finish::complete(&mut w.store, &reviewer, "reviewed", None).unwrap();
+        give(&w, &reviewer, none, CLEAN.as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&all[0].findings).unwrap(), MEH);
+
+        let superseded = hold(&w, &all[1].id);
+        set_status(&w, &all[1].id, "cancelled");
+        assert!(give(&w, &superseded, none, CLEAN.as_bytes()).is_err());
+        assert!(!all[1].findings.exists());
     }
 
     #[test]
@@ -2358,7 +2647,7 @@ mod tests {
              - Rule on each answer in {answers}: add 1 line under `## Answers`, \
              `- F<n> accepted` or `- F<n> rejected: <why>`. \
              Write a finding with a rejected answer again under its severity, with its id first.\n\n\
-             Write your findings to ",
+             Write your findings in exactly this form",
             report = first.join("report.md").display(),
             answers = second.join("answers.md").display(),
         );

@@ -91,6 +91,71 @@ fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
     assert_eq!(r["steps"][0]["verdict"], "WARN");
 }
 
+const SHELL_WORDS: &str = "## Critical\n- lib.rs:1 don't run `rm -rf $HOME` or \"$(touch hacked)\"; it's 100% wrong! Fix: '\\n' && quote it\n## Important\n- none\n## Minor\n- none\n";
+
+fn claim_as(h: &Harness, persona: &str) -> (String, Value) {
+    let worker = worker_new(h, persona);
+    let claim = ok_as(h, &worker, &["ledger", "claim", "--json"]);
+    let claim: Value = serde_json::from_str(&claim).unwrap();
+    (worker, claim["task"].clone())
+}
+
+fn command_of_the_ticket(task: &Value) -> String {
+    let ticket = std::fs::read_to_string(task["task_file"].as_str().unwrap()).unwrap();
+    let start = ticket.find("horch ledger done --findings").unwrap();
+    let end = ticket[start..].find("\nFINDINGS\n").unwrap();
+    ticket[start..start + end].to_string() + "\nFINDINGS\n"
+}
+
+fn run_in_a_shell(h: &Harness, worker: &str, script: &str) -> std::process::Output {
+    let horch = Harness::horch_bin();
+    let mut shell = std::process::Command::new("/bin/sh");
+    h.seal(&mut shell);
+    shell
+        .args(["-c", script])
+        .env("PATH", horch.parent().unwrap())
+        .env("HORCH_WORKER_ID", worker);
+    shell.output().unwrap()
+}
+
+#[test]
+fn a_reviewer_that_may_not_write_files_delivers_with_the_command_of_its_ticket() {
+    let h = finish_world("tl-sweep-stdin");
+    let (author, _) = claimed_with_commit(&h, "code-sweep", None, "lib.rs");
+    let (_, r) = finish_json(&h, &author);
+    let n = r["queued_reviews"].as_array().unwrap().len();
+    let (reviewer, task) = claim_as(&h, "rust-reviewer");
+    let findings = PathBuf::from(task["spec_ref"].as_str().unwrap());
+    let command = command_of_the_ticket(&task)
+        .replace("<your findings in the form above>", SHELL_WORDS.trim_end());
+
+    let lost = command.replace(
+        "Critical <n>, Important <n>, Minor <n>",
+        "Critical 2, Important 0, Minor 0",
+    );
+    let o = run_in_a_shell(&h, &reviewer, &lost);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("Look for a lost finding"), "{}", text(&o));
+    assert!(!findings.exists());
+    assert_eq!(worker_json(&h, &reviewer)["status"], "working");
+
+    let whole = command.replace(
+        "Critical <n>, Important <n>, Minor <n>",
+        "Critical 1, Important 0, Minor 0",
+    );
+    let o = run_in_a_shell(&h, &reviewer, &whole);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(std::fs::read_to_string(&findings).unwrap(), SHELL_WORDS);
+    assert!(!h.project.join("hacked").exists());
+    assert_eq!(worker_json(&h, &reviewer)["status"], "done");
+
+    review_all(&h, n - 1, CLEAN);
+    let (code, r) = finish_json(&h, &author);
+    assert_eq!(code, Some(1), "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("1 Critical findings (F1)"), "{r}");
+}
+
 #[test]
 fn a_failed_reviews_in_tell_wakes_the_orchestrator_once() {
     let h = finish_world("tl-reviews-in");

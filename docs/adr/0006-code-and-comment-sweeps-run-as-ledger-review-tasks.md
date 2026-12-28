@@ -37,6 +37,19 @@ for them before it lands.
   report without a Critical or an Important heading, or with text outside
   the form, fails the step as `UNREADABLE`. A guess at another format could
   lose a finding.
+- A reviewer delivers with the permissions of its teammate file, and no
+  permission is loosened for a sweep. The review ticket states 2 ways:
+  - A reviewer with a tool that writes files writes its findings file.
+    Codex reviewers need this way: a Codex allow rule does not match a
+    command with a heredoc, so that command cannot reach the ledger.
+  - A reviewer whose teammate file denies `Write` runs
+    `horch ledger done --findings "Critical <n>, Important <n>, Minor <n>"`
+    with the findings on stdin. A quoted heredoc keeps each character, and a
+    quoted argument does not. horch writes the file only for the worker that
+    holds the open review. It refuses an empty text, more than 256 KiB, text
+    that is not UTF-8, a report that it cannot read, and counts that differ
+    from the findings, because a cut report can still have the right form.
+    After a refusal, the review stays open and the reviewer tries again.
 - An open Critical finding stays open in each later round until a reviewer
   writes `- F<n> fixed` or the orchestrator waives it. A later round
   reviews only the change, so its silence does not prove a fix. An
