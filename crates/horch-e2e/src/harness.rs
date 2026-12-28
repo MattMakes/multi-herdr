@@ -32,6 +32,8 @@ pub const FAKES: [(&str, &str); 10] = [
     ("ollama", "fake-ollama"),
 ];
 
+const LINUX_SANDBOX_PROGRAMS: [&str; 2] = ["bwrap", "socat"];
+
 pub struct Harness {
     pub root: PathBuf,
     pub home: PathBuf,
@@ -55,7 +57,7 @@ fn exe(name: &str) -> String {
 
 impl Harness {
     pub fn new(name: &str) -> Self {
-        let short: String = name.chars().take(12).collect();
+        let short: String = name.chars().take(8).collect();
         let dir_name = format!("horch-e2e-{short}-{}-{:x}", std::process::id(), unique());
         #[cfg(unix)]
         let root = {
@@ -118,6 +120,9 @@ impl Harness {
             let _ = std::os::unix::fs::symlink(sqlite, h.bin.join(exe("sqlite3")));
             #[cfg(not(unix))]
             let _ = std::fs::copy(sqlite, h.bin.join(exe("sqlite3")));
+        }
+        if cfg!(target_os = "linux") {
+            h.add_linux_sandbox();
         }
         h
     }
@@ -381,6 +386,18 @@ impl Harness {
             .unwrap_or_else(|e| panic!("warm {}: {e}", path.display()));
         assert!(out.status.success(), "warming {} failed", path.display());
         path
+    }
+
+    pub fn add_linux_sandbox(&self) {
+        for name in LINUX_SANDBOX_PROGRAMS {
+            self.write_bin(name, b"#!/bin/sh\nexit 1\n");
+        }
+    }
+
+    pub fn remove_linux_sandbox(&self) {
+        for name in LINUX_SANDBOX_PROGRAMS {
+            let _ = std::fs::remove_file(self.bin.join(name));
+        }
     }
 
     pub fn set(&mut self, key: &str, value: impl Into<String>) -> &mut Self {
@@ -1015,6 +1032,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
+    use horch_core::harness::prime::MAX_SOCKET_BYTES;
+
     use super::{
         choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
         unique, unique_token, Harness, OWNER_FILE,
@@ -1182,6 +1201,15 @@ mod tests {
             "{message}"
         );
         assert!(message.contains(&long.display().to_string()), "{message}");
+    }
+
+    #[test]
+    fn the_broker_socket_of_a_harness_fits_at_the_longest_linux_pid() {
+        const LINUX_PID_DIGITS: usize = 7;
+        let h = Harness::new("a-name-of-many-characters");
+        let socket = format!("{}-broker/{}.sock", h.state.display(), "0".repeat(36));
+        let longest = socket.len() - std::process::id().to_string().len() + LINUX_PID_DIGITS;
+        assert!(longest <= MAX_SOCKET_BYTES, "{longest} bytes: {socket}");
     }
 
     #[test]

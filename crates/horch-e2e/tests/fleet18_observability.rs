@@ -888,6 +888,7 @@ fn g55_unparseable_probe_reports_parser_error_in_quota() {
 #[test]
 fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
     let mut h = fleet("g54-sandbox", "");
+    h.remove_linux_sandbox();
     let roster = h.root.join("roster");
     std::fs::create_dir_all(&roster).unwrap();
     std::fs::write(roster.join("sandbox-test.md"),"---\nname: sandbox-test\nbrief_description: Sandboxed worker\nagent: claude\nmodel: sonnet\nsandbox:\n  enabled: true\n---\nworker\n").unwrap();
@@ -901,6 +902,31 @@ fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
         "{}",
         err(&o)
     );
+
+    let launch = launch_worker(&h, "sandbox-test");
+
+    assert!(!launch.status.success(), "{}", err(&launch));
+    assert!(
+        err(&launch).contains("refusing to launch without a sandbox: bwrap and socat not on PATH"),
+        "{}",
+        err(&launch)
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn launch_worker(h: &Harness, teammate: &str) -> std::process::Output {
+    let spawn = [
+        "spawn",
+        teammate,
+        "--exact",
+        "--from-pane",
+        "w1:p1",
+        "--no-tile",
+    ];
+    let pane = ok(h, &spawn);
+    let mut worker = h.spawned_worker(&format!("{teammate}-1"));
+    worker.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
+    worker.output().unwrap()
 }
 
 #[test]

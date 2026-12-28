@@ -28,6 +28,6 @@ socket bind.
   under the harness state root stays under the 104-byte `SUN_LEN`.
 - The e2e harness root (`crates/horch-e2e/src/harness.rs`) is
   `/tmp/horch-e2e-<name>-<pid>-<n>` on unix, with `<name>` cut to its first
-  12 characters and `<n>` in hex. When the process cannot write there,
+  8 characters and `<n>` in hex. When the process cannot write there,
   `TMPDIR` is used only if Prime's longest daemon socket path stays below
   the 104-byte limit.
