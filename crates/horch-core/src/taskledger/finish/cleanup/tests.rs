@@ -458,3 +458,25 @@ fn a_folder_without_its_git_file_does_not_stop_the_cleanup_of_the_others() {
     assert_eq!(verdicts, [StepStatus::Passed, StepStatus::Failed]);
     assert!(!other.exists());
 }
+
+#[test]
+fn a_finish_that_died_after_it_deleted_the_branch_finishes_again() {
+    let mut w = World::new("true");
+    w.set_steps(&[StepName::Land, StepName::Cleanup]);
+    let id = w.row().worktree_id;
+    assert!(w.finish().complete);
+    let died_before_the_record = [
+        "UPDATE worktrees SET status = 'landed', cleaned_at = NULL WHERE worktree_id = ?1",
+        "UPDATE task_steps SET status = 'running' WHERE name = 'cleanup' AND ?1 <> ''",
+    ];
+    for sql in died_before_the_record {
+        assert_eq!(w.store.conn().execute(sql, [&id]).unwrap(), 1, "{sql}");
+    }
+
+    let r = finish_again(&mut w);
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(rounds(&r, "land"), 1);
+    let row = finish::worktree(w.store.conn(), &id).unwrap();
+    assert_eq!(row.status, "cleaned");
+}

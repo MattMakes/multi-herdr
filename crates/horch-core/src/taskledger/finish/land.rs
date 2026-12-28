@@ -18,6 +18,7 @@ use crate::taskledger::store::Store;
 use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers;
+use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
 
 const MAX_LAND_TRIES: u32 = 5;
@@ -1070,7 +1071,7 @@ pub(crate) fn reopen_if_new_commits(
     wt: &WorktreeRow,
     run_branch: &str,
 ) -> Result<bool> {
-    if !is_landed(wt) {
+    if !is_landed(wt) || worktree_ops::branch_tip(git, root, &wt.branch)?.is_none() {
         return Ok(false);
     }
     let new = git
