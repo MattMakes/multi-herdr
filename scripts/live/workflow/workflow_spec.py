@@ -1,8 +1,22 @@
 import json
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 
 UI_PROP_TESTER = "ui-prop-tester"
 PLANNED_KEYS = ("primary", "fallback", "skills", "artifacts", "gate", "step")
+
+
+@dataclass(frozen=True)
+class Cli:
+    horch: Path
+    env: dict
+
+    def output(self, *args: str) -> str:
+        done = subprocess.run([str(self.horch), *args], env=self.env, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise SystemExit(f"FAIL horch {' '.join(args[:3])}: {done.stderr.strip()}")
+        return done.stdout
 
 
 def word(value) -> str:
@@ -15,24 +29,21 @@ def read_yaml(text: str) -> dict:
     return json.loads(subprocess.run(command, input=text, check=True, capture_output=True, text=True).stdout)
 
 
-def horch_output(horch, env: dict, *args: str) -> str:
-    done = subprocess.run([str(horch), *args], env=env, capture_output=True, text=True)
-    if done.returncode != 0:
-        raise SystemExit(f"FAIL horch {' '.join(args[:3])}: {done.stderr.strip()}")
-    return done.stdout
-
-
-def declared(horch, env: dict, workflow: str) -> dict:
-    found = read_yaml(horch_output(horch, env, "workflow", "show", workflow, "--yaml"))
+def declared(cli: Cli, workflow: str) -> dict:
+    found = read_yaml(cli.output("workflow", "show", workflow, "--yaml"))
     if "fire" not in found:
         raise SystemExit(f"FAIL {workflow} has no fire block")
     return found
 
 
-def planned(horch, env: dict, workflow: str, answers: dict, repo) -> dict:
-    flags = [flag for key, value in answers.items() for flag in ("--answer", f"{key}={value}")]
+def answers_of(found: dict) -> dict:
+    return {key: word(value) for key, value in found["fire"].get("answers", {}).items()}
+
+
+def planned(cli: Cli, workflow: str, found: dict, repo) -> dict:
+    flags = [flag for key, value in answers_of(found).items() for flag in ("--answer", f"{key}={value}")]
     fixed = ["workflow", "plan", workflow, "--repo", str(repo), "--check", "true", "--json"]
-    return json.loads(horch_output(horch, env, *fixed, *flags))
+    return json.loads(cli.output(*fixed, *flags))
 
 
 def phase_row(phase: dict, active: dict) -> dict:
@@ -48,11 +59,14 @@ def phase_row(phase: dict, active: dict) -> dict:
     }
 
 
+def unlisted(listed: list, active: dict) -> list:
+    known = {phase["id"] for phase in listed}
+    return [{"id": key, "title": found.get("title", "")} for key, found in active.items() if key not in known]
+
+
 def phase_rows(listed: list, planned_phases: list) -> list:
     active = {phase["id"]: phase for phase in planned_phases}
-    known = {phase["id"] for phase in listed}
-    added = [{"id": key, "title": found.get("title", "")} for key, found in active.items() if key not in known]
-    return [phase_row(phase, active) for phase in listed + added]
+    return [phase_row(phase, active) for phase in listed + unlisted(listed, active)]
 
 
 def demo_of(fire: dict, phases: list) -> str:
@@ -60,15 +74,21 @@ def demo_of(fire: dict, phases: list) -> str:
     return word(fire.get("demo", "none")) if has_demo else "-"
 
 
-def spec_of(workflow: str, found: dict, answers: dict, plan: dict) -> dict:
+def fire_fields(found: dict, phases: list) -> dict:
     fire = found["fire"]
+    return {
+        "fixture": fire["fixture"],
+        "request": " ".join(fire["request"].split()),
+        "answers": answers_of(found),
+        "demo": demo_of(fire, phases),
+    }
+
+
+def spec_of(workflow: str, found: dict, plan: dict) -> dict:
     phases = phase_rows(found["phases"], plan["phases"])
     return {
         "id": workflow,
-        "fixture": fire["fixture"],
-        "request": " ".join(fire["request"].split()),
-        "answers": answers,
-        "demo": demo_of(fire, phases),
+        **fire_fields(found, phases),
         "toolchain": plan.get("toolchain") or [],
         "phases": phases,
         "final_review": found.get("final_review", ""),
@@ -76,14 +96,13 @@ def spec_of(workflow: str, found: dict, answers: dict, plan: dict) -> dict:
     }
 
 
-def load(horch, env: dict, workflow: str, repo) -> dict:
-    found = declared(horch, env, workflow)
-    answers = {key: word(value) for key, value in found["fire"].get("answers", {}).items()}
-    return spec_of(workflow, found, answers, planned(horch, env, workflow, answers, repo))
+def load(cli: Cli, workflow: str, repo) -> dict:
+    found = declared(cli, workflow)
+    return spec_of(workflow, found, planned(cli, workflow, found, repo))
 
 
-def fixture_of(horch, env: dict, workflow: str) -> str:
-    return declared(horch, env, workflow)["fire"]["fixture"]
+def fixture_of(cli: Cli, workflow: str) -> str:
+    return declared(cli, workflow)["fire"]["fixture"]
 
 
 def uses_skill(spec: dict, skill: str) -> bool:

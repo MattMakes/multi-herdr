@@ -119,27 +119,23 @@ def program_is_present(name: str) -> bool:
     return subprocess.run(["sh", "-c", probe], capture_output=True).returncode == 0
 
 
-def require_programs(names: list) -> None:
-    absent = next((name for name in names if not program_is_present(name)), None)
-    if absent:
-        raise Skip(absent)
+def absent_program(names: list) -> str:
+    return next((name for name in names if not program_is_present(name)), "")
 
 
 def is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    return True
+    return subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+
+
+def read_json(path: Path) -> dict:
+    text = path.read_text() if path.is_file() else ""
+    return json.loads(text or "{}")
 
 
 def holder(lock: Path) -> dict:
-    with contextlib.suppress(OSError, ValueError):
-        held = json.loads(lock.read_text())
-        return held if is_alive(held["pid"]) else {}
-    return {}
+    held = read_json(lock)
+    alive = "pid" in held and is_alive(held["pid"])
+    return held if alive else {}
 
 
 def free_slot(folder: Path) -> Path:
@@ -164,37 +160,48 @@ def claim_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
     return taken
 
 
-def guarded_locks(folder: Path, workflow: str, needs_engine: bool) -> list:
+def guarded_claim(folder: Path, workflow: str, needs_engine: bool) -> list:
     folder.mkdir(parents=True, exist_ok=True)
     guard = (folder / ".guard").open("w")
+    fcntl.flock(guard, fcntl.LOCK_EX)
     with contextlib.closing(guard):
-        fcntl.flock(guard, fcntl.LOCK_EX)
         return claim_locks(folder, workflow, needs_engine)
+
+
+def release(locks: list) -> None:
+    for lock in locks:
+        lock.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
 def slot(places: Places, workflow: str, toolchain: list):
-    taken = guarded_locks(places.scratch / "live-workflow-slots", workflow, bool(ENGINES & set(toolchain)))
-    try:
+    folder = places.scratch / "live-workflow-slots"
+    needs_engine = bool(ENGINES & set(toolchain))
+    cleanup = contextlib.ExitStack()
+    cleanup.callback(release, guarded_claim(folder, workflow, needs_engine))
+    with cleanup:
         yield
-    finally:
-        for lock in taken:
-            lock.unlink(missing_ok=True)
+
+
+def seed_failure(seeded: subprocess.CompletedProcess) -> Exception:
+    absent = seeded.stdout.strip().removeprefix("SKIP ")
+    failed = Refused(f"seed.sh exits {seeded.returncode}: {seeded.stderr.strip()}")
+    return Skip(absent) if seeded.returncode == 3 else failed
 
 
 def run_seed(seed: Path, workflow: str, project: Path) -> None:
-    seeded = subprocess.run(["bash", str(seed), workflow, str(project)], capture_output=True, text=True)
-    if seeded.returncode == 3:
-        raise Skip(seeded.stdout.strip().removeprefix("SKIP "))
-    if seeded.returncode != 0:
-        raise Refused(f"seed.sh exits {seeded.returncode}: {seeded.stderr.strip()}")
+    command = ["bash", str(seed), workflow, str(project)]
+    seeded = subprocess.run(command, capture_output=True, text=True)
+    if seeded.returncode:
+        raise seed_failure(seeded)
 
 
 def require_local_repository(project: Path) -> None:
-    if not (project / ".git").is_dir():
-        raise Refused("seed.sh made no git repository")
-    if git(project, "remote"):
-        raise Refused("the fixture has a remote, and a fire never pushes")
+    made = (project / ".git").is_dir()
+    remote = made and git(project, "remote")
+    fault = "the fixture has a remote, and a fire never pushes" if remote else "seed.sh made no git repository"
+    if remote or not made:
+        raise Refused(fault)
 
 
 def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:

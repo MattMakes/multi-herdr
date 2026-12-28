@@ -12,7 +12,7 @@ from evidence import Facts, append, collect_logs, save_cost, section, verify_sec
 from host import Host
 from ledger import Ledger
 from player import Pace, Player, Script
-from workflow_spec import UI_PROP_TESTER, fixture_of, load, uses_skill
+from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
 NEEDED = ("claude", "git", "herdr", "ruby")
@@ -60,10 +60,15 @@ def stub_spec() -> dict:
     return json.loads(Path(given).read_text()) if given else {}
 
 
+def cli_of(run: runfolder.RunFolder, env: dict) -> Cli:
+    return Cli(run.horch, env)
+
+
 def fixture_name(job: Job, run: runfolder.RunFolder) -> str:
     if job.places.stubbed:
         return stub_spec()["fixture"]
-    return fixture_of(run.horch, runfolder.pane_environment(job.places, run), job.args.workflow)
+    cli = cli_of(run, runfolder.pane_environment(job.places, run))
+    return fixture_of(cli, job.args.workflow)
 
 
 def seeded_folder(job: Job) -> runfolder.RunFolder:
@@ -76,15 +81,22 @@ def seeded_folder(job: Job) -> runfolder.RunFolder:
 
 
 def spec_for(job: Job, run: runfolder.RunFolder, env: dict) -> dict:
-    return stub_spec() if job.places.stubbed else load(run.horch, env, job.args.workflow, run.project)
+    return stub_spec() if job.places.stubbed else load(cli_of(run, env), job.args.workflow, run.project)
+
+
+def require_programs(names: list) -> None:
+    absent = runfolder.absent_program(names)
+    skipped = runfolder.Skip(absent)
+    if absent:
+        raise skipped
 
 
 def prepare(job: Job) -> Stage:
-    runfolder.require_programs([] if job.places.stubbed else list(NEEDED))
+    require_programs([] if job.places.stubbed else list(NEEDED))
     run = seeded_folder(job)
     env = runfolder.pane_environment(job.places, run)
     spec = spec_for(job, run, env)
-    runfolder.require_programs(spec["toolchain"])
+    require_programs(spec["toolchain"])
     return Stage(run, env, spec)
 
 

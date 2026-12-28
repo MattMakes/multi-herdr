@@ -117,13 +117,17 @@ class Player:
             self.log("channel-dialog", answer="enter")
         return False
 
-    def until(self, deadline: float, step) -> bool:
-        while time.monotonic() < deadline:
-            if step():
-                return True
+    def attempt(self, step) -> bool:
+        met = step()
+        if not met:
             time.sleep(self.script.pace.poll)
-        self.log("stuck", screen=self.host.screen(self.host.pane))
-        return False
+        return met
+
+    def until(self, deadline: float, step) -> bool:
+        met = False
+        while not met and time.monotonic() < deadline:
+            met = self.attempt(step)
+        return met
 
     def step(self) -> bool:
         self.tick()
@@ -131,10 +135,14 @@ class Player:
 
     def play(self, limit_secs: float) -> str:
         deadline = time.monotonic() + limit_secs
-        if not self.until(deadline, self.is_ready):
-            return "time limit"
-        self.say("request", self.script.spec["request"])
-        return "settled" if self.until(deadline, self.step) else "time limit"
+        ready = self.until(deadline, self.is_ready)
+        if ready:
+            self.say("request", self.script.spec["request"])
+        settled = ready and self.until(deadline, self.step)
+        outcome = "settled" if settled else "time limit"
+        if not settled:
+            self.log("stuck", screen=self.host.screen(self.host.pane))
+        return outcome
 
     def tick(self) -> None:
         self.watch_workers()
@@ -149,9 +157,10 @@ class Player:
     def answer_waiting(self, has_default: bool) -> None:
         held = self.ledger.held_gates()
         fresh = self.fresh_gates(held)
+        asking = not held and not has_default
         if fresh:
             self.answer_gate(fresh[0])
-        elif not held and not has_default:
+        if asking:
             self.answer_question()
 
     def answer_demo(self, open_defaults: list) -> None:
@@ -169,9 +178,9 @@ class Player:
 
     def copy_supplied(self, phase: str) -> None:
         folder = self.script.operator / "files" / phase
-        if not self.memory.once("files", phase):
-            return
-        for source in sorted(path for path in folder.rglob("*") if path.is_file()):
+        files = sorted(path for path in folder.rglob("*") if path.is_file())
+        fresh = files if self.memory.once("files", phase) else []
+        for source in fresh:
             self.copy_file(source, source.relative_to(folder), phase)
 
     def exists(self, path: str) -> bool:
@@ -198,15 +207,16 @@ class Player:
         is_new = bool(turn) and turn[0] != self.memory.seen_turn
         return turn if is_new and self.memory.replies < MAX_REPLIES else None
 
+    def reply(self, question: str) -> None:
+        self.memory.replies += 1
+        self.say("answers", answers_text(self.script.spec["answers"]), question=question)
+
     def answer_question(self) -> None:
         turn = self.new_turn()
-        if not turn:
-            return
-        identity, text = turn
+        identity, text = turn or (self.memory.seen_turn, "")
         self.memory.seen_turn = identity
-        if needs_reply(text, self.ledger):
-            self.memory.replies += 1
-            self.say("answers", answers_text(self.script.spec["answers"]), question=text)
+        if turn and needs_reply(text, self.ledger):
+            self.reply(text)
 
     def unchecked_workers(self) -> list:
         live = [w for w in self.ledger.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
@@ -220,7 +230,8 @@ class Player:
         self.log("env", worker=worker["worker_id"], pid=worker["agent_pid"], value=value)
 
     def watch_workers(self) -> None:
-        for worker in self.unchecked_workers() if self.script.tester else []:
+        pending = self.unchecked_workers() if self.script.tester else []
+        for worker in pending:
             self.record_variable(worker)
 
     def panes(self) -> list:
@@ -229,7 +240,8 @@ class Player:
 
     def watch_panes(self) -> None:
         blocked = [pane["pane_id"] for pane in self.panes() if pane.get("agent_status") == "blocked"]
-        for pane in [found for found in blocked if self.memory.once("blocked", found)]:
+        fresh = [found for found in blocked if self.memory.once("blocked", found)]
+        for pane in fresh:
             self.log("blocked", pane=pane, screen=self.host.screen(pane))
 
     def board_is_clean(self) -> bool:
