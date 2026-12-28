@@ -9,7 +9,7 @@ use horch_core::messaging::mail::Mail;
 use horch_core::runtime::process::make_executable;
 use horch_core::taskledger::Store;
 use horch_e2e::bin_dir;
-use horch_e2e::harness::{fixtures, repo_root, wait_for, Harness};
+use horch_e2e::harness::{fixtures, repo_root, wait_for, Harness, DEADLINE};
 
 use crate::taskledger::support::{add_remote_and_gh, git_in};
 
@@ -388,8 +388,9 @@ fn finish_mail(state: &Path) -> String {
 }
 
 pub(crate) fn until(file: &Path) -> String {
+    let tries = DEADLINE.as_millis() / 100;
     format!(
-        "n=0; until test -f '{}'; do test $n -lt 600 || exit 1; n=$((n+1)); /bin/sleep 0.1; done",
+        "n=0; until test -f '{}'; do test $n -lt {tries} || exit 1; n=$((n+1)); /bin/sleep 0.1; done",
         file.display()
     )
 }
