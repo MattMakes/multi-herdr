@@ -10,6 +10,7 @@ use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, ClaimOutcome, Claimed, Task};
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::intent;
+use crate::workspace::paneshell::shell_word;
 
 pub fn claim_task(
     store: &mut Store,
@@ -65,9 +66,10 @@ fn require_run_branch(run: &Run, task: &Task, checked_out: Option<&str>) -> Resu
     if checked_out != Some(run_branch) {
         bail!(
             "{} works in the shared checkout, and {root} is on {}, not {run_branch}. \
-             Ask the orchestrator to run this in {root}: git switch {run_branch}",
+             Ask the orchestrator to run this in {root}: git switch {}",
             task.short(),
             checked_out.unwrap_or("a detached HEAD"),
+            shell_word(run_branch),
             root = run.project_root,
         );
     }
@@ -196,6 +198,19 @@ mod tests {
         assert!(why.contains("is on main, not fleet/r1"), "{why}");
         assert_eq!(w.status(), TaskStatus::Queued.as_str());
         assert_eq!(w.start(), None);
+    }
+
+    #[test]
+    fn the_refusal_quotes_the_branch_in_its_command() {
+        let w = world("main");
+        let task = tasks::get(w.store.conn(), &w.task_id).unwrap();
+        let mut run = runs::get(w.store.conn(), &task.run_id).unwrap();
+        run.run_branch = Some("a$(b)`c`d'e\nf".into());
+
+        let why = require_run_branch(&run, &task, None).unwrap_err();
+
+        let command = "git switch 'a$(b)`c`d'\\''e\nf'";
+        assert!(why.to_string().ends_with(command), "{why}");
     }
 
     #[test]

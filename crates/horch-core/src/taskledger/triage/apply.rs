@@ -15,6 +15,7 @@ use crate::taskledger::store::{optional, Store};
 use crate::taskledger::tasks::{self, NewTask};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::{import, runs};
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone)]
 pub struct Env<'a> {
@@ -782,7 +783,11 @@ pub fn restore(store: &Store, git: &Git, root: &Path, name: &str) -> Result<Stri
     let path_text = path.to_string_lossy().into_owned();
     if git.branch_exists(root, &branch) {
         if git.rev(root, &branch)? != commit {
-            bail!("the branch {branch} moved since {r}; check it out by hand: git worktree add {path_text} {branch}");
+            bail!(
+                "the branch {branch} moved since {r}; check it out by hand: git worktree add {} {}",
+                shell_word(&path_text),
+                shell_word(&branch)
+            );
         }
         git.run(root, &["worktree", "add", "--quiet", &path_text, &branch])?;
     } else {

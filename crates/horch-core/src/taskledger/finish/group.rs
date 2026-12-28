@@ -21,6 +21,7 @@ use crate::taskledger::store::{optional, Store};
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
+use crate::workspace::paneshell::shell_word;
 
 const CLOSE_STEPS: [StepName; 4] = [
     StepName::Recheck,
@@ -614,8 +615,9 @@ fn own_verify(cx: &Ctx<'_>, work: &MemberWork) -> Result<Option<Outcome>> {
             "outside Own",
             format!(
                 "commit {sha} changes {path}, which {short} does not own ({} of its commits do this). \
-                 Send a QUESTION: to the orchestrator: horch ledger task-own add {short} {path} --reason \"<why>\" allows it",
-                work.outside.len()
+                 Send a QUESTION: to the orchestrator: {} allows it",
+                work.outside.len(),
+                own_command(&short, path)
             ),
         );
     }
@@ -623,6 +625,11 @@ fn own_verify(cx: &Ctx<'_>, work: &MemberWork) -> Result<Option<Outcome>> {
         Some(why) => refuse("not committed", why),
         None => Ok(None),
     }
+}
+
+fn own_command(task: &str, path: &str) -> String {
+    let path = shell_word(path);
+    format!("horch ledger task-own add {task} {path} --reason \"<why>\"")
 }
 
 fn uncommitted_own(git: &Git, dir: &Path, task: &Task, own: &[String]) -> Result<Option<String>> {
@@ -898,4 +905,17 @@ pub(super) fn complete_member(
             already: false,
         })
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_own_command_quotes_the_path() {
+        assert_eq!(
+            own_command("T-1", "a $(b) `c`/d'e\nf"),
+            "horch ledger task-own add T-1 'a $(b) `c`/d'\\''e\nf' --reason \"<why>\""
+        );
+    }
 }

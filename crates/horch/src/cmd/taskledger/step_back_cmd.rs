@@ -5,7 +5,8 @@ use anyhow::{ensure, Context, Result};
 use horch_core::exeid::exe_identity;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::schema;
-use horch_core::taskledger::step_back::{LiveProcess, StepBack, TO_VERSION};
+use horch_core::taskledger::step_back::{LiveProcess, StepBack, WorkerOf, TO_VERSION};
+use horch_core::workspace::paneshell::{shell_word, PaneShell};
 
 use super::{worker_id_opt, EXIT_NOT_COMPLETE};
 use crate::output;
@@ -83,17 +84,41 @@ fn print_live(live: &[LiveProcess], running: &Path) {
 
 fn stop_command(process: &LiveProcess, running: &Path) -> String {
     match &process.worker {
-        Some(worker) => format!(
-            "HORCH_PROJECT_DIR='{}' HORCH_NO_WATCHDOG=1 '{}' ledger stop {} --run {} \
-             --reason 'ledger step back'",
-            worker.project_root.display(),
-            running.display(),
-            worker.worker_id,
-            worker.run_slug
-        ),
+        Some(worker) => stop_worker_command(worker, running),
         None => format!("kill {}", process.pid),
     }
 }
 
+fn stop_worker_command(worker: &WorkerOf, running: &Path) -> String {
+    let path = |path: &Path| PaneShell::Posix.quote(&path.to_string_lossy());
+    format!(
+        "HORCH_PROJECT_DIR={} HORCH_NO_WATCHDOG=1 {} ledger stop {} --run {} \
+         --reason 'ledger step back'",
+        path(&worker.project_root),
+        path(running),
+        worker.worker_id,
+        shell_word(&worker.run_slug)
+    )
+}
+
 #[cfg(test)]
 pub(super) const WRITES_WITHOUT_A_CLAIM: &[&str] = &["step-back"];
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stop_command_quotes_the_value() {
+        let worker = WorkerOf {
+            worker_id: "w-1".into(),
+            run_slug: "a $(b) `c` d'e\nf".into(),
+            project_root: "/p'q".into(),
+        };
+        assert_eq!(
+            stop_worker_command(&worker, Path::new("/bin dir/horch")),
+            "HORCH_PROJECT_DIR='/p'\\''q' HORCH_NO_WATCHDOG=1 '/bin dir/horch' ledger stop w-1 \
+             --run 'a $(b) `c` d'\\''e\nf' --reason 'ledger step back'"
+        );
+    }
+}

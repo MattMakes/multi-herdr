@@ -18,6 +18,7 @@ use crate::taskledger::sql_words::{self, word};
 use crate::taskledger::store::optional;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PriorAttempt {
@@ -206,14 +207,15 @@ fn predecessor_task(conn: &Connection, w: &Worker) -> Result<Option<String>> {
 }
 
 fn no_task(conn: &Connection, w: &Worker, persona: &str, run_id: &str) -> Result<ClaimOutcome> {
-    let tell = format!(
-        "horch tell orchestrator \"[{}] NOTE: No task for {}. I exit. PID {}.\"",
+    let message = format!(
+        "[{}] NOTE: No task for {}. I exit. PID {}.",
         w.label(),
         persona,
         w.supervisor_pid
             .map(|p| p.to_string())
             .unwrap_or_else(|| "unknown".into())
     );
+    let tell = format!("horch tell orchestrator {}", shell_word(&message));
     let now = util::now();
     conn.execute(
         "UPDATE workers SET status = ?2, end_reason = ?3, ended_at = COALESCE(ended_at, ?4)

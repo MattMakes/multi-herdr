@@ -19,6 +19,7 @@ use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
+use horch_core::workspace::paneshell::shell_word;
 
 use super::finish_cmd::{stop_holders, tools, Stopper};
 use super::{json, project_root, HerdrPanes, RunArg};
@@ -314,7 +315,7 @@ fn gate_cmd(
         Some(c) => c.to_string(),
         None => finish::default_check(store.conn(), &r.run_id)?.with_context(|| {
             format!(
-                "run {} has no check. Pass --check \"<cmd>\", or create the run with horch ledger run new <slug> --check \"<cmd>\".{}",
+                "run {} has no check. Pass --check '<cmd>', or create the run with horch ledger run new <slug> --check '<cmd>'.{}",
                 r.slug,
                 stack_check_hint(Path::new(&r.project_root))
                     .map(|h| format!(" {h}"))
@@ -540,8 +541,9 @@ pub(super) fn report_created(r: &Run) {
     output::println(&reviews_line(r));
     if r.workspace_id.is_none() {
         eprintln!(
-            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {slug} in the orchestrator pane.",
-            slug = r.slug
+            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {word} in the orchestrator pane.",
+            slug = r.slug,
+            word = shell_word(&r.slug)
         );
     }
 }
@@ -580,7 +582,8 @@ pub(super) fn run_branches(
     } else if !git.is_ancestor(root, base, run_branch) {
         bail!(
             "branch {run_branch} exists and lacks commits of {base}. Delete it \
-             (git branch -D {run_branch}) or name another with --branch"
+             (git branch -D {}) or name another with --branch",
+            shell_word(run_branch)
         );
     }
     if let Some(remote) = remote {
@@ -842,6 +845,22 @@ mod tests {
                 horch_core::taskledger::finish::default_check(store.conn(), &run.run_id).unwrap();
             assert_eq!(got.as_deref(), want, "{slug}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_delete_a_run_branch_quotes_the_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let branch = "a$(b)`c`d'e";
+        git_in(root, &["init", "-q", "-b", "main"]);
+        git_in(root, &["commit", "-q", "--allow-empty", "-m", "1"]);
+        git_in(root, &["branch", branch]);
+        git_in(root, &["commit", "-q", "--allow-empty", "-m", "2"]);
+        let refused = super::run_branches(&Git::new("git"), root, branch, Some("main"), None);
+        let refused = refused.unwrap_err().to_string();
+        let command = "(git branch -D 'a$(b)`c`d'\\''e')";
+        assert!(refused.contains(command), "{refused}");
     }
 
     #[test]

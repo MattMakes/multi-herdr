@@ -16,6 +16,7 @@ use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers::{self, Worker};
 use crate::telemetry::hook_runs::{read_all, HookOutcome};
 use crate::workflows::catalog::WorkflowCatalog;
+use crate::workspace::paneshell::shell_word;
 
 const BLOCKS_BEFORE_THE_NOTE: usize = 3;
 
@@ -176,7 +177,7 @@ impl Attempt<'_> {
                 "NOTE: hook {} blocked {} {blocks} times. If the hook is wrong, run {}. {}",
                 block.hook,
                 self.task.short(),
-                off_command(&self.task, run, block),
+                off_command(&self.task.short(), run, &block.hook),
                 block.reason
             )
         }))
@@ -239,11 +240,24 @@ fn stopped(task: &Task, run: &str, block: &Block) -> String {
         "{} stopped by {}\nOnly the orchestrator can turn this hook off: {}",
         task.short(),
         block.reason,
-        off_command(task, run, block)
+        off_command(&task.short(), run, &block.hook)
     )
 }
 
-fn off_command(task: &Task, run: &str, block: &Block) -> String {
-    let task = task.short();
-    format!("horch hook off {} --task {task} --run {run}", block.hook)
+fn off_command(task: &str, run: &str, hook: &str) -> String {
+    let run = shell_word(run);
+    format!("horch hook off {hook} --task {task} --run {run}")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_off_command_quotes_the_run() {
+        assert_eq!(
+            off_command("T-1", "a $(b) `c` d'e\nf", "format"),
+            "horch hook off format --task T-1 --run 'a $(b) `c` d'\\''e\nf'"
+        );
+    }
 }

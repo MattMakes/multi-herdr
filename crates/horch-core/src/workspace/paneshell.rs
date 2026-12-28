@@ -83,7 +83,7 @@ impl PaneShell {
         }
     }
 
-    pub(crate) fn quote(self, arg: &str) -> String {
+    pub fn quote(self, arg: &str) -> String {
         match self {
             PaneShell::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
             PaneShell::PowerShell => format!("'{}'", arg.replace('\'', "''")),

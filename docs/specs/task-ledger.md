@@ -592,7 +592,7 @@ the file-and-event trail of this section.
    route and the orchestrator respawn both use it.
 6. **No task:** the claim sets `status = no_task` and prints the 1 line to
    send. The agent sends
-   `horch tell orchestrator "[<role>] NOTE: No task for <persona>. I exit. PID <supervisor_pid>."`
+   `horch tell orchestrator '[<role>] NOTE: No task for <persona>. I exit. PID <supervisor_pid>.'`
    and ends its turn. `horch worker` sees the agent exit and closes its own
    pane by its exact `pane_id`. A `stops` row with `requested_by = self`
    records it.

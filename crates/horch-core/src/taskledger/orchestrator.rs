@@ -16,6 +16,7 @@ use super::util::{self, About};
 use super::workers::{self, NewWorker, Worker};
 use crate::compaction::policy::{self, LegacyWitness};
 use crate::procid::Identity;
+use crate::workspace::paneshell::shell_word;
 
 pub const RESPAWN_EVERY_S: i64 = 600;
 
@@ -391,8 +392,9 @@ fn not_free(run: &runs::Run, held: Presence) -> Claimed {
         Presence::Unknown(why) | Presence::Gone(why) => Claimed::Unjudged(format!(
             "Run {slug} stays in workspace {workspace}: horch cannot tell whether its \
              orchestrator runs ({why}). Ask the operator whether it is gone. Only after the \
-             operator says so, run horch ledger run claim {slug} --operator-says-gone.",
-            slug = run.slug
+             operator says so, run horch ledger run claim {word} --operator-says-gone.",
+            slug = run.slug,
+            word = shell_word(&run.slug)
         )),
     }
 }
@@ -1104,6 +1106,19 @@ mod tests {
             })
             .unwrap();
         (dir, store, run_id)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_claim_an_unjudged_run_quotes_the_run() {
+        let (_dir, store, run_id) = world();
+        let mut run = runs::get(store.conn(), &run_id).unwrap();
+        run.slug = "a $(b) `c` d'e\nf".into();
+        let Claimed::Unjudged(text) = not_free(&run, Presence::Unknown("no lock".into())) else {
+            panic!("the run is not unjudged");
+        };
+        let command = "horch ledger run claim 'a $(b) `c` d'\\''e\nf' --operator-says-gone.";
+        assert!(text.ends_with(command), "{text}");
     }
 
     fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {

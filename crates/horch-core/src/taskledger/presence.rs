@@ -8,6 +8,7 @@ use super::orchestrator::{self, Holder};
 use super::runs::{self, Run};
 use super::workers::{self, Worker};
 use crate::procid::Identity;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lock {
@@ -206,7 +207,7 @@ pub fn status_line(
     if run.status != super::model::RunStatus::Active.as_str() {
         return Ok(None);
     }
-    let take = format!("horch ledger run claim {}", run.slug);
+    let take = format!("horch ledger run claim {}", shell_word(&run.slug));
     let Some(ws) = run.workspace_id.as_deref() else {
         return Ok(Some(format!(
             "Orchestrator: none, because the run has no workspace. Its notices wait. Take the run: {take}"
@@ -326,6 +327,19 @@ pub(crate) mod tests {
             Presence::Gone(_) => "gone",
             Presence::Unknown(_) => "unknown",
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_take_a_run_quotes_the_run() {
+        let (_dir, store, mut run) = world("working", None);
+        run.slug = "a $(b) `c` d'e\nf".into();
+        let mut facts = Facts::new();
+        facts.pane = Some(false);
+        let line = status_line(store.conn(), &run, None, &facts);
+        let line = line.unwrap().unwrap();
+        let command = "horch ledger run claim 'a $(b) `c` d'\\''e\nf'";
+        assert!(line.ends_with(command), "{line}");
     }
 
     #[test]

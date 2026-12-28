@@ -11,6 +11,7 @@ use super::store::{optional, Store};
 use super::tasks::{self, GateAnswer, Task};
 use super::util::{self, About};
 use super::wakes;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnsweredBy {
@@ -437,13 +438,17 @@ pub(super) fn fan_out_map(task: &Task) -> Option<String> {
 pub(super) fn expansion_command(task: &Task, map: &str) -> String {
     match task.is_gate_hold() {
         true => answered_expansion_command(task, map),
-        false => format!("horch ledger add-map {map} --into {}", task.short()),
+        false => format!(
+            "horch ledger add-map {} --into {}",
+            shell_word(map),
+            task.short()
+        ),
     }
 }
 
 pub(super) fn answered_expansion_command(task: &Task, map: &str) -> String {
-    let t = task.short();
-    format!("horch ledger add-map {map} --into {t} --answer \"<the words of the operator>\"")
+    let (t, map) = (task.short(), shell_word(map));
+    format!("horch ledger add-map {map} --into {t} --answer '<the words of the operator>'")
 }
 
 fn reread(conn: &Connection, task_id: &str) -> Result<Gate> {
@@ -651,6 +656,20 @@ mod tests {
 
     const YES: GateAnswer = GateAnswer::Yes;
     const NO: GateAnswer = GateAnswer::No;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_expansion_commands_quote_the_map() {
+        let mut task = World::new(YES).gate().task;
+        let map = "a $(b) `c`/d'e\nf";
+        let quoted = "horch ledger add-map 'a $(b) `c`/d'\\''e\nf' --into T-2";
+        assert_eq!(
+            expansion_command(&task, map),
+            format!("{quoted} --answer '<the words of the operator>'")
+        );
+        task.held_reason = None;
+        assert_eq!(expansion_command(&task, map), quoted);
+    }
 
     #[test]
     fn the_last_blocker_done_opens_the_gate_and_starts_its_time() {

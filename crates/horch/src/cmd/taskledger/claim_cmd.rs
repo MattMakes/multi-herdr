@@ -31,6 +31,7 @@ use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET}
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
 use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workspace::paneshell::shell_word;
 
 use super::finish_cmd::{evidence_root, tools_with_hooks};
 use super::queue_cmd::work_name;
@@ -225,7 +226,8 @@ fn print_claim(
             output::println(&format!(
                 "No task for {persona}. Run this line to close your pane:"
             ));
-            output::println(&format!("horch done \"No task for {persona}.\""));
+            let result = shell_word(&format!("No task for {persona}."));
+            output::println(&format!("horch done {result}"));
         }
         ClaimOutcome::Claimed(c) => {
             let delivery = claim_delivery(ctx, store, &c, claimant)?;
@@ -723,10 +725,11 @@ fn handoff_warning(
 ) -> Option<String> {
     use horch_core::compaction::policy::RowState;
     (state == RowState::Handoff).then(|| {
+        let word = shell_word(&file.to_string_lossy());
         let file = file.display();
         format!(
             "NOTE: Context handoff: {role} is still over its threshold after 1 compaction. \
-             Do not wait for a compaction. Write {file}, then run: horch ledger handoff {file}"
+             Do not wait for a compaction. Write {file}, then run: horch ledger handoff {word}"
         )
     })
 }
@@ -855,6 +858,16 @@ mod tests {
         let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
         assert!(out.contains("This task has no worktree."), "{out}");
         assert!(!out.contains("worktree new"), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_handoff_command_quotes_the_path() {
+        use horch_core::compaction::policy::RowState;
+        let file = Path::new("/a $(b) `c`/d'e\nf");
+        let line = handoff_warning(RowState::Handoff, "opus-1", file).unwrap();
+        let command = "horch ledger handoff '/a $(b) `c`/d'\\''e\nf'";
+        assert!(line.ends_with(command), "{line}");
     }
 
     #[test]

@@ -27,6 +27,7 @@ use crate::browser::guard::Guard;
 use crate::browser::BrowserRuntime;
 use crate::exeid::ExeIdentity;
 use crate::runtime::RuntimeContext;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Observation {
@@ -497,6 +498,7 @@ pub fn permission_wake(c: &Checked) -> Option<Wake> {
 
 pub fn notice_wake(c: &Checked) -> Option<Wake> {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    let role = shell_word(who);
     let task = c.task.as_deref().unwrap_or("its task");
     let pane = c.pane_id.as_deref().unwrap_or("(none)");
     let (kind, board, text) = match c.notice.as_ref()? {
@@ -505,8 +507,8 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
             since,
             format!(
                 "[horch] NOTE: {who} on {task} is at a usage limit in pane {pane}. The watchdog keeps it for {} h after its last progress ({since}). \
-                 When the limit resets, tell it to continue: horch tell {who} \"[orchestrator] NOTE: Continue your task.\" \
-                 To give its task to another worker now: horch ledger reap {who} \"usage limit\".",
+                 When the limit resets, tell it to continue: horch tell {role} \"[orchestrator] NOTE: Continue your task.\" \
+                 To give its task to another worker now: horch ledger reap {role} \"usage limit\".",
                 USAGE_LIMIT_HOLD_S / 3600
             ),
         ),
@@ -523,7 +525,7 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
             since,
             format!(
                 "[horch] NOTE: {who} on {task} waits since {since}, more than {} h: {reason}. The watchdog keeps it for 24 h. \
-                 Look at pane {pane}, or ask it: horch tell {who} \"[orchestrator] QUESTION: Does your command still run?\"",
+                 Look at pane {pane}, or ask it: horch tell {role} \"[orchestrator] QUESTION: Does your command still run?\"",
                 LONG_WAIT_S / 3600
             ),
         ),
@@ -1559,6 +1561,28 @@ mod tests {
         assert!(len() > crate::taskledger::store::LOG_LIMIT);
         check_run(&mut s, &run, &Script(RefCell::new(Vec::new())), false).unwrap();
         assert_eq!(len(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_notice_quote_the_role() {
+        const WORD: &str = "'a $(b) `c` d'\\''e'";
+        let (_dir, mut s, run, w) = setup();
+        let mut checked = one_check(&mut s, &run, &w, live(screen(1), "working"));
+        checked.role = Some("a $(b) `c` d'e".into());
+        let mut text = |notice: Notice| {
+            checked.notice = Some(notice);
+            notice_wake(&checked).unwrap().text
+        };
+        let since = "2031-01-01T10:00:00Z".to_string();
+        let limit = text(Notice::UsageLimit {
+            since: since.clone(),
+        });
+        assert!(limit.contains(&format!("horch tell {WORD} \"")), "{limit}");
+        assert!(limit.contains(&format!("horch ledger reap {WORD} \"")));
+        let reason = "a check".to_string();
+        let wait = text(Notice::LongWait { since, reason });
+        assert!(wait.contains(&format!("horch tell {WORD} \"")), "{wait}");
     }
 
     fn screen(mins: u64) -> Option<String> {

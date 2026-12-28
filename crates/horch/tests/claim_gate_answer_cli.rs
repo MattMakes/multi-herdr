@@ -188,7 +188,7 @@ fn a_fan_out_behind_a_gate_is_refused_without_the_answer_and_names_the_command()
     let w = World::with_fan_out();
     let (ok, said) = w.try_ledger(None, INTO);
     assert!(!ok, "{said}");
-    let command = format!("horch ledger {} --answer \"", INTO.join(" "));
+    let command = format!("horch ledger {} --answer '", INTO.join(" "));
     assert!(said.contains(&command), "{said}");
     assert!(said.contains("Which findings do we fix?"), "{said}");
     let events = w.ledger(&["events"]);

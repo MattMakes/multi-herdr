@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 use super::step_back;
+use crate::workspace::paneshell::PaneShell;
 
 pub const VERSION: i64 = 16;
 
@@ -1007,7 +1008,7 @@ fn restore_hint(ledger: &Path) -> String {
 }
 
 fn offer(backup: &Path, ledger: &Path, skipped: Option<&str>) -> String {
-    let quoted = |path: String| format!("'{}'", path.replace('\'', "'\\''"));
+    let quoted = |path: String| PaneShell::Posix.quote(&path);
     let file = ledger.display();
     format!(
         "Run horch self-update, or stop every fleet and every horch process, remove the -wal and \

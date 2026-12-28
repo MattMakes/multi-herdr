@@ -19,6 +19,7 @@ use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks::{self, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
+use horch_core::workspace::paneshell::shell_word;
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
@@ -296,11 +297,15 @@ pub(super) fn set_check_cmd(
     output::println(&format!("{} check is now {}.", t.short(), t.check_label()));
     if let Some(w) = t.current_worker_id.as_deref() {
         let w = workers::get(store.conn(), w)?;
-        output::println(&format!(
-            "Run next: horch tell {} \"The check of {} is now {}. Run horch ledger finish again.\"",
-            w.role.as_deref().unwrap_or(&w.worker_id),
+        let message = format!(
+            "The check of {} is now {}. Run horch ledger finish again.",
             t.short(),
             t.check_label()
+        );
+        output::println(&format!(
+            "Run next: horch tell {} {}",
+            shell_word(w.role.as_deref().unwrap_or(&w.worker_id)),
+            shell_word(&message)
         ));
     }
     Ok(ExitCode::SUCCESS)
@@ -630,7 +635,7 @@ pub(super) fn queue_one_off_in(
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
-            "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
+            "horch ledger: warning: {} has no check, so it does not land. Queue it with --check '<cmd>' to run a check, or with --check none to land it without one.",
             t.short()
         );
     }
@@ -704,7 +709,11 @@ fn follow_queued_persona(ctx: &RuntimeContext, store: &mut Store, task: &tasks::
 }
 
 fn spawn_line(persona: &str, run: &Run) -> String {
-    format!("Run next: horch spawn {persona} --run {}", run.slug)
+    format!(
+        "Run next: horch spawn {} --run {}",
+        shell_word(persona),
+        shell_word(&run.slug)
+    )
 }
 
 fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTask> {
@@ -862,6 +871,18 @@ mod tests {
         claimed_one_off, git_in, git_project, new_worktree, one_off, project, requeues, running,
         stopper, task_args, task_world, term_to_both, FakeProcs, HC_WORKSPACE,
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn the_spawn_line_quotes_the_persona_and_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_ctx, _store, mut run, _c) = running(dir.path());
+        run.slug = "a $(b) `c` d'e\nf".into();
+        assert_eq!(
+            super::spawn_line("g $(h)", &run),
+            "Run next: horch spawn 'g $(h)' --run 'a $(b) `c` d'\\''e\nf'"
+        );
+    }
 
     #[test]
     fn trf_36_cancel_signals_the_recorded_pids_and_writes_no_requeue() {

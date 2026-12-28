@@ -12,6 +12,7 @@ use super::tasks::{self, GateAnswer, Task};
 use super::util;
 use super::watchdog::{self, Checked};
 use super::workers::{self, Preclaim};
+use crate::workspace::paneshell::shell_word;
 
 pub enum Cause<'a> {
     Settled,
@@ -88,12 +89,12 @@ fn settled_line(conn: &Connection, run: &Run) -> Result<Option<String>> {
         return Ok(Some(format!(
             "NOTE: All {} tasks were cancelled and nothing landed. Run horch ledger status, then close the run with horch ledger run close --run {} and report to the operator.",
             all.len(),
-            run.slug
+            shell_word(&run.slug)
         )));
     }
     Ok(Some(format!(
         "NOTE: All tasks are done. Run horch ledger status, verify the run, then close it with horch ledger run close --run {} and report to the operator.",
-        run.slug
+        shell_word(&run.slug)
     )))
 }
 
@@ -185,7 +186,8 @@ fn reviews_in(conn: &Connection, run: &Run, parent: &str, author: &str) -> Resul
     let parent = tasks::resolve(conn, &run.run_id, parent)?;
     let p = parent.short();
     let text = format!(
-        "NOTE: The reviews of {p} are in. Make sure {author} runs horch ledger finish: horch tell {author} \"[orchestrator] NOTE: The reviews of {p} are in. Run horch ledger finish.\""
+        "NOTE: The reviews of {p} are in. Make sure {author} runs horch ledger finish: horch tell {} \"[orchestrator] NOTE: The reviews of {p} are in. Run horch ledger finish.\"",
+        shell_word(author)
     );
     Ok(Wake::new(OutboxEvent::ReviewsIn, p, tagged(&text))
         .on_board(watchdog::review_round(conn, &parent.task_id)?))
@@ -220,7 +222,7 @@ pub(super) fn gate_release(task: &Task) -> String {
     let t = task.short();
     match gates::fan_out_map(task) {
         Some(map) => format!(
-            "Ask the operator, then queue the tickets of its map with {}.",
+            "Ask the operator, then queue the tickets of its map (write a ' in the answer as '\\'') with {}.",
             gates::expansion_command(task, &map)
         ),
         None => format!(
@@ -291,6 +293,7 @@ fn reaped(conn: &Connection, run: &Run, report: &ReapReport) -> Wake {
     let who = report.stop.role.as_deref().unwrap_or(worker_id);
     let persona = report.persona.as_deref().unwrap_or("the same persona");
     let next = if run.auto_spawn_paused {
+        let persona = shell_word(persona);
         format!("Spawn: horch spawn {persona} --replaces {worker_id}")
     } else {
         "horch spawns its next worker.".to_string()
@@ -308,8 +311,9 @@ fn no_progress(c: &Checked) -> Wake {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
     let on = c.task.as_deref().unwrap_or("its task");
     let text = format!(
-        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {who} \"[orchestrator] QUESTION: What is your status?\"",
-        c.note
+        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
+        c.note,
+        shell_word(who)
     );
     never_repeated(OutboxEvent::Held, &text)
 }
@@ -562,6 +566,41 @@ mod tests {
             permission: None,
             notice: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_wake_quote_the_value() {
+        const VALUE: &str = "a $(b) `c` d'e";
+        const WORD: &str = "'a $(b) `c` d'\\''e'";
+        let has = |wake: Wake, command: String| {
+            assert!(wake.text.contains(&command), "{command}\n{}", wake.text);
+        };
+        for status in ["done", "cancelled"] {
+            let (_dir, mut store, mut run) = run_with_statuses(&[status]);
+            run.slug = VALUE.into();
+            let wake = decided(&mut store, &run, Cause::Settled).unwrap();
+            has(wake, format!("run close --run {WORD} and"));
+        }
+        let (_dir, mut store, mut run) = run_with_statuses(&["running"]);
+        let wake = reviews_in(store.conn(), &run, "T-1", VALUE).unwrap();
+        has(wake, format!("horch tell {WORD} \"[orchestrator] NOTE"));
+        let mut checked = stalled();
+        checked.role = Some(VALUE.into());
+        let wake = decided(&mut store, &run, Cause::NoProgress(&checked)).unwrap();
+        has(wake, format!("horch tell {WORD} \"[orchestrator] QUESTION"));
+        run.auto_spawn_paused = true;
+        let report = ReapReport {
+            stop: StopReport {
+                worker_id: "w-1".into(),
+                role: Some("dev-1".into()),
+                steps: Vec::new(),
+                requeued: None,
+            },
+            persona: Some(VALUE.into()),
+        };
+        let wake = decided(&mut store, &run, Cause::Reaped(&report)).unwrap();
+        has(wake, format!("horch spawn {WORD} --replaces w-1"));
     }
 
     #[test]

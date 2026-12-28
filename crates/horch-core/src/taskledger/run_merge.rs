@@ -14,6 +14,7 @@ use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::{status, workers};
 use crate::messaging::mail::Mail;
+use crate::workspace::paneshell::shell_word;
 
 pub const DEFAULT_METHOD: &str = "squash";
 
@@ -90,8 +91,9 @@ fn refuse_ineligible(run: &Run) -> Result<()> {
     }
     if run.remote.is_none() {
         bail!(
-            "run {slug} is local only: it has no remote and no pull request to merge. Close it with horch ledger run close --run {slug}",
-            slug = run.slug
+            "run {} is local only: it has no remote and no pull request to merge. Close it with horch ledger run close --run {}",
+            run.slug,
+            shell_word(&run.slug)
         );
     }
     if !run.auto_merge {
@@ -733,6 +735,17 @@ esac
         };
         merge_pull_request(&w.tools, &w.run, "--squash", &mut attempt);
         attempt
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_refusal_of_a_local_run_quotes_the_run() {
+        let mut run = World::new("true").run;
+        run.slug = "a $(b) `c` d'e\nf".into();
+        run.remote = None;
+        let refused = refuse_ineligible(&run).unwrap_err().to_string();
+        let command = "run close --run 'a $(b) `c` d'\\''e\nf'";
+        assert!(refused.ends_with(command), "{refused}");
     }
 
     #[test]

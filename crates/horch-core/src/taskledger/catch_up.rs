@@ -16,6 +16,7 @@ use super::util;
 use super::watchdog::ReadySet;
 use super::workers::{self, Worker};
 use crate::messaging::mail::{Kept, Mail};
+use crate::workspace::paneshell::shell_word;
 
 pub const NOTES_IN_FULL: usize = 5;
 
@@ -409,7 +410,7 @@ fn digest(now: &Now, run: &Run, missed: &[&Row], holding: &[&Row], since: &str) 
     }
     out.push_str(&format!(
         "\nRead all of them: horch ledger run notices {} --since {since}",
-        run.slug
+        shell_word(&run.slug)
     ));
     out
 }
@@ -531,6 +532,18 @@ mod tests {
                 )
             })
             .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_of_a_digest_quotes_the_run() {
+        let mut w = World::new();
+        w.run = create(&mut w.store, w.dir.path(), "solo-$(b) `c` d'e\nf");
+        w.task("a", "queued");
+        w.sent_unread(OutboxEvent::Held, "note", "[horch] NOTE: T-1 waits.");
+        let text = w.digest(Some("w1"));
+        let command = "horch ledger run notices 'solo-$(b) `c` d'\\''e\nf' --since ";
+        assert!(text.contains(command), "{text}");
     }
 
     #[test]

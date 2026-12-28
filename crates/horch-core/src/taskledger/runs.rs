@@ -11,6 +11,7 @@ use super::status::Unsettled;
 use super::store::optional;
 use super::util::{self, About};
 use crate::exeid::ExeIdentity;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
@@ -330,7 +331,7 @@ pub fn refuse_a_2nd_workspace_run(conn: &Connection, root: &Path, new: &NewRun) 
             "workspace {ws} already has active run {} ({}). A run belongs to 1 workspace. Close it with horch ledger run close --run {}, or run horch ledger run new in another workspace",
             r.slug,
             r.run_id,
-            r.slug
+            shell_word(&r.slug)
         ),
         None => Ok(()),
     }
@@ -585,7 +586,7 @@ fn close_inner(
             "run {} still has open work: {}. Finish or cancel it, or run horch ledger run close --run {} --abandon \"<reason>\"",
             run.slug,
             open.join(", "),
-            run.slug
+            shell_word(&run.slug)
         );
     }
     let parked: Vec<String> = parked
@@ -963,12 +964,12 @@ fn gate_note(conn: &Connection, run: &Run, tip: Option<&str>) -> Result<Option<S
             gate.command,
             gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
             gate.log_path.as_deref().unwrap_or("(no log)"),
-            run.slug
+            shell_word(&run.slug)
         ),
         None => bail!(
             "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
             run.slug,
-            run.slug
+            shell_word(&run.slug)
         ),
     }
 }
@@ -990,7 +991,7 @@ fn pr_note(run: &Run, g: &CloseGuards) -> Result<Option<String>> {
         (Some(why), None) => bail!(
             "run {} cannot close: {why}. Merge the PR, or run horch ledger run close --run {} --pr-declined \"<reason>\"",
             run.slug,
-            run.slug
+            shell_word(&run.slug)
         ),
         (Some(_), Some(reason)) => Ok(Some(format!("NOTE: the PR is declined: {reason}."))),
         (None, _) => Ok(note),
@@ -1089,6 +1090,60 @@ mod tests {
         let tip = merge_run_branch(Path::new(&run.project_root));
         let err = close_without_pr(&store, &run, &tip).unwrap_err();
         assert!(err.to_string().contains("has no gate on its tip"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_refused_close_quote_the_run() {
+        use crate::taskledger::tasks::{self, NewTask};
+        let (dir, mut store, mut run) = world();
+        run.slug = "a $(b) `c` d'e\nf".into();
+        let quoted = "--run 'a $(b) `c` d'\\''e\nf'";
+        let tip = merge_run_branch(Path::new(&run.project_root));
+        let refused = |store: &Store, run: &Run| {
+            let err = close_without_pr(store, run, &tip).unwrap_err();
+            err.to_string()
+        };
+
+        let no_gate = refused(&store, &run);
+        assert!(
+            no_gate.ends_with(&format!("run gate {quoted}")),
+            "{no_gate}"
+        );
+        gate(&mut store, &run, "false", &dir.path().join("logs"));
+        let failed = refused(&store, &run);
+        assert!(failed.ends_with(&format!("run gate {quoted}")), "{failed}");
+
+        let no_pr = pr_note(&run, &guards(&tip, PrCheck::Missing, None)).unwrap_err();
+        let close = format!("run close {quoted} --pr-declined");
+        assert!(no_pr.to_string().contains(&close), "{no_pr}");
+
+        let task = NewTask::work("a", "a.md", "dev");
+        store
+            .immediate(|tx| tasks::add(tx, &run, &task, Actor::Orchestrator))
+            .unwrap();
+        let open = close_run(store.conn(), &Git::new("git"), &run, None).unwrap_err();
+        let close = format!("run close {quoted} --abandon");
+        assert!(open.to_string().contains(&close), "{open}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_refusal_of_a_2nd_run_quotes_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let new = |slug: &str| NewRun {
+            slug: slug.into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        store
+            .immediate(|tx| create(tx, dir.path(), &new("a $(b) `c` d'e\nf")))
+            .unwrap();
+        let refused = refuse_a_2nd_workspace_run(store.conn(), dir.path(), &new("r2"));
+        let refused = refused.unwrap_err().to_string();
+        let command = "run close --run 'a $(b) `c` d'\\''e\nf', or";
+        assert!(refused.contains(command), "{refused}");
     }
 
     #[test]

@@ -44,6 +44,8 @@ mod ledger_facts;
 mod ledger_step_back;
 #[path = "parallel_map_cli.rs"]
 mod parallel_map_cli;
+#[path = "printed_commands_cli.rs"]
+mod printed_commands_cli;
 #[path = "quota_override_cli.rs"]
 mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]

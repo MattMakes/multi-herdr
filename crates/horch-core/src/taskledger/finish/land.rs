@@ -21,6 +21,7 @@ use crate::taskledger::util::{self, About};
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
+use crate::workspace::paneshell::shell_word;
 
 const MAX_LAND_TRIES: u32 = 5;
 
@@ -675,12 +676,17 @@ fn rebase(
         record_conflict(store, cx, run_branch, target, &stopped.conflicts)?;
     }
     Err(Stop::Conflict {
-        why: format!(
-            "rebase on {run_branch} conflicts; resolve it with git rebase {run_branch} in {}, commit, then run finish again",
-            dir.display()
-        ),
+        why: rebase_conflict(run_branch, dir),
         files: stopped.conflicts,
     })
+}
+
+fn rebase_conflict(run_branch: &str, dir: &Path) -> String {
+    format!(
+        "rebase on {run_branch} conflicts; resolve it with git rebase {} in {}, commit, then run finish again",
+        shell_word(run_branch),
+        dir.display()
+    )
 }
 
 struct StoppedRebase {
@@ -1208,3 +1214,15 @@ fn land_shared(store: &mut Store, cx: &Ctx<'_>, run_branch: &str, log: &Path) ->
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(all(test, unix))]
+mod command_tests {
+    use super::*;
+
+    #[test]
+    fn the_rebase_command_quotes_the_branch() {
+        let why = rebase_conflict("a$(b)`c`d'e\nf", Path::new("/r"));
+        let command = "git rebase 'a$(b)`c`d'\\''e\nf' in /r,";
+        assert!(why.contains(command), "{why}");
+    }
+}

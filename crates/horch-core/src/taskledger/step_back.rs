@@ -17,6 +17,7 @@ use crate::exeid::ExeIdentity;
 use crate::procid::{self, Identity};
 use crate::runtime::{EnvSource, ProcessEnv};
 use crate::telemetry::lock::{self, Holder};
+use crate::workspace::paneshell::shell_word;
 
 pub const TO_VERSION: i64 = 15;
 
@@ -127,7 +128,7 @@ fn gate_advice(conn: &Connection, task: &Task, run: &str) -> Result<Option<Strin
         [&task.task_id],
         |r| r.get(0),
     ))?;
-    let t = task.short();
+    let (t, run) = (task.short(), shell_word(run));
     Ok(default.map(|default| match task.gate_question() {
         Some(question) => format!(
             "the gate \"{question}\" loses its default answer {default}, and it waits until the \
@@ -148,7 +149,7 @@ fn loop_advice(conn: &Connection, task: &Task, run: &str) -> Result<Option<Strin
     if round.is_none() && map::ticket_facts(ticket).review_loop.is_none() {
         return Ok(None);
     }
-    let t = task.short();
+    let (t, run) = (task.short(), shell_word(run));
     let holds: Vec<String> = task
         .direct_dependents(conn)?
         .iter()
@@ -651,6 +652,23 @@ mod tests {
         assert!(lines[0].contains("horch ledger requeue T-1 \"yes\" --run alpha"));
         assert!(lines[1].starts_with("T-2 of run alpha in /project-a: the old horch ignores"));
         assert!(lines[1].contains("horch ledger hold T-3 "), "{lines:#?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_to_settle_a_task_quote_the_run() {
+        let mut w = World::new();
+        w.run = run_in(&w.ledger(), "/project-b", "a $(b) `c` d'e\nf");
+        w.add("video", with_a_gate);
+        w.add("review", with_a_loop);
+        w.add("release", |new| new.blocked_by = vec!["T-2".into()]);
+
+        let step_back = StepBack::open(&w.ledger()).unwrap();
+        let lines = step_back.tasks_to_settle().unwrap();
+
+        let quoted = "--run 'a $(b) `c` d'\\''e\nf'.";
+        assert_eq!(lines[0].matches(quoted).count(), 2, "{lines:#?}");
+        assert!(lines[1].ends_with(quoted), "{lines:#?}");
     }
 
     #[test]

@@ -21,6 +21,7 @@ use horch_core::taskledger::wakes::{self, Cause};
 use horch_core::taskledger::watchdog;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
+use horch_core::workspace::paneshell::shell_word;
 use horch_core::workspace::PaneHost;
 use rusqlite::{Connection, Transaction};
 
@@ -196,7 +197,7 @@ fn attempt(
     if let Presence::Gone(why) = presence {
         let until = format!(
             " until an orchestrator runs horch ledger run claim {}",
-            run.slug
+            shell_word(&run.slug)
         );
         return not_sent(
             format!("the orchestrator of run {} is gone: {why}", run.slug),
@@ -1032,6 +1033,22 @@ mod trf_21_tests {
         let open = mailbox.open_questions().unwrap();
         assert_eq!(open.len(), 1, "{open:?}");
         assert_eq!(open[0].closes_on, ["requeue T-1"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wake_that_waits_quotes_the_run_in_its_command() {
+        let (_dir, ctx, store, run) = world();
+        let set = "UPDATE runs SET slug = ?1";
+        let slug = "a $(b) `c` d'e\nf";
+        store.conn().execute(set, [slug]).unwrap();
+        let run = give_workspace(&store, &run);
+        orchestrator::record_stop(store.conn(), &run.run_id).unwrap();
+        wake(&ctx, &store, &run, "NOTE: T-1 needs you.");
+        drain_run(&ctx, &store, &run, None);
+        let w = woke(&store, &run);
+        let command = "horch ledger run claim 'a $(b) `c` d'\\''e\nf': ";
+        assert!(w[0].contains(command), "{w:?}");
     }
 
     #[test]

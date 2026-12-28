@@ -944,7 +944,7 @@ fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
     let refused = w.run(&["ledger", "requeue", "T-1", "approved"]);
     assert_ne!(refused.code, 0, "{}", refused.out);
     let command = refused.err.split_once("horch ledger ").unwrap().1.trim();
-    let answer = "\"<the words of the operator>\"";
+    let answer = "'<the words of the operator>'";
     let shown = [&EXPAND[1..EXPAND.len() - 1], &[answer]].concat().join(" ");
     assert_eq!(command, shown);
     let out = w.ok(EXPAND);
