@@ -18,7 +18,7 @@ Use another workflow in these cases:
 
 ## What you get
 
-- `docs/TESTING.md`: the test command, the result before and after, the floor, your answer, and each fault that the suite still misses. Read this file first.
+- `docs/TESTING.md`: the test command, the result before and after, the floor, your answer when one was needed, and each fault that the suite still misses. Read this file first.
 - `docs/testing/01-oracle-audit.md`: each test that cannot fail, with the proof.
 - `docs/testing/02-mutants.md`: the mutation run, with a decision for each mutant that survived. A mutant is the code with 1 small fault put in on purpose. It survives when no test fails.
 - `docs/testing/03-hardening.md`: each new or repaired test, with the fault that it catches.
@@ -30,11 +30,11 @@ The workflow does not change product code. When it finds a real bug, it lists th
 ## Before you start
 
 - **Tests.** The test command must pass now, and pass each time. A mutation run on a red or flaky suite gives no result.
-- **Check command.** horch finds the command for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`.
+- **Check command.** horch finds the command for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"` to `horch workflow plan`. Make the run with the same command: `horch ledger run new <slug> --check "<your test command>"`. Without it, the run gate at the end stops with "has no check".
 - **Toolchain.** For Rust, the host needs `cargo` and `cargo-mutants`. For another language, horch warns when these 2 programs are absent. You can ignore that warning: name the mutation tool of your language in the answer `mutation_tool`. When no tool exists, answer "none", and the worker makes the faults by hand.
 - **Access.** No account and no secret. The mutation run starts your tests on faulty code, so the tests must not reach a production system or real data.
-- **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands. The reports name bugs and weak tests. To keep them on this host, tell the orchestrator to make the run with `horch ledger run new <slug> --no-push`. You then get no pull request.
-- **Cost.** The estimate for a small project is 6 agent sessions and 22 USD at list price. A second round adds about 7 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow. A mutation run builds and tests the code 1 time for each mutant, so set a time limit.
+- **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands. The reports name bugs and weak tests. To keep them on this host, tell the orchestrator to add `--no-push` to `horch ledger run new`. You then get no pull request.
+- **Cost.** The estimate for a small project is 6 agent sessions and 22 USD at list price. A second round adds about 8 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow. A mutation run builds and tests the code 1 time for each mutant, so set a time limit.
 
 Give the orchestrator your request, and it asks you the questions and does the next steps for you. To do them yourself, write the request to a file, for example `request.txt`, and look at the plan first. This command writes nothing:
 
@@ -49,9 +49,9 @@ horch workflow plan wf-trust-the-tests \
   --scope tests/ --dry-run
 ```
 
-`--scope` limits the paths that phase 03 can change. Give each folder that holds tests, and end it with `/`. When the tests are inside the product files, as Rust unit tests are, give those paths too. Without the flag, the scope is the whole repository.
+`--scope` limits the paths that phase 03 can change. Give each folder that holds tests, and end it with `/`. When the tests are inside the product files, as Rust unit tests are, give these files too, such as `src/parser.rs`. horch refuses a whole `src/` folder. Without the flag, the scope is the whole repository.
 
-To write `MAP.md`, `request.md` and the tickets, replace `--dry-run` with `--request @request.txt --out ai_docs/plans/trust-the-tests/`. The command starts nothing. Then tell the orchestrator to queue `ai_docs/plans/trust-the-tests/MAP.md`.
+To write `MAP.md`, `request.md` and the tickets, replace `--dry-run` with `--request @request.txt --out ai_docs/plans/trust-the-tests/`. The command starts nothing. Then tell the orchestrator to queue `ai_docs/plans/trust-the-tests/MAP.md` in a run with your check command.
 
 ## The phases
 
@@ -75,23 +75,23 @@ The run has 6 questions, and each one needs an answer. Write "none" or "not know
 - `flaky_tests`: a flaky test makes the mutation result wrong, so name each one that you know.
 - `floor`: the lowest result that you accept. When you have no number, use "0 survivors that are a missing assertion". A percentage alone is a weak floor, because some mutants change nothing that a test can see.
 
-No phase waits at a gate before it starts. Phase 04 asks you to accept the measured result. When the first measurement finds a weak test, horch repairs it first, and you get the question in the second round. Look at these points before you answer:
+No phase waits at a gate before it starts. When the floor is met and no weak test is left, nobody asks you, and you see the result in the pull request. When the first measurement finds a weak test, horch repairs it first. Phase 04 asks you about the measured result in 2 cases: the floor is not met and no repair is open, or a weak test is left after the second round. Look at these points before you answer:
 
 - Is the scope of the 2 runs the same?
 - Can you live with each fault that the suite still misses?
-- Is the result below the floor? Only you can change the floor. Accept the result as the new floor, or ask for more tests and name them.
+- Is the result below the floor? Only you can change the floor. When you accept, the measured result becomes the new floor. You can also ask for more tests and name them.
 
 ## When it goes wrong
 
 - **The test command fails before the start.** Correct that first, for example with `wf-bug-fix`. Phase 01 cannot finish while the check is red.
 - **A test is flaky.** The audit lists it and gives it no verdict. Phase 03 can repair a fault in the test. When the cause is in the product code, correct it in another run.
 - **A survivor shows a real bug.** The report lists the bug, and no test states the wrong output as correct. Correct it with `wf-bug-fix` after this run.
-- **The bug is a security hole.** The worker writes nothing about it in the reports, and the orchestrator tells you. Correct it before you make it public.
-- **Nobody knows the right output.** The worker writes no test, and phase 04 shows you the question. Decide what the code must do, and then ask for the test.
+- **The bug is a security hole.** The reports give only the number of such findings, and the orchestrator tells you the rest. Correct it before you make it public.
+- **Nobody knows the right output.** The worker writes no test, and `docs/TESTING.md` lists the question. Decide what the code must do, and then ask for the test.
 - **The mutation run takes too long.** Phase 02 makes the scope smaller and names each file that it left out. Phase 04 uses the same scope.
 - **Phase 04 still asks for changes after the second round.** horch adds 1 more fix and 1 more measurement, and asks "Continue?" before they start. Read the lines that start with `- [ ]` in `docs/TESTING.md` first. A yes starts the 2 tasks. To stop with these findings, say no, and tell the orchestrator to cancel the 2 tasks. The run ends only after that, and the report keeps the line `Verdict: changes`.
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
-- **`plan` says that outputs exist already.** They are the reports of an earlier run, or a `docs/TESTING.md` of your own. Run the commands that the message prints. They move the old files, and then you can plan again.
+- **`plan` says that outputs exist already.** They are the reports of an earlier run, or a `docs/TESTING.md` of your own. Run the commands that the message prints. They move the old files and commit the move, and then you can plan again. When other files link to your own `docs/TESTING.md`, correct these links, because phase 04 writes a new file there.
 
 The reports are on the run branch, and not in your project folder. `horch ledger status` prints the name of the branch, for example `fleet/trust-the-tests`. This command prints the result:
 

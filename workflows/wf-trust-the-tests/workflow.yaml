@@ -39,7 +39,7 @@ questions:
     ask: Which recent defects reached users that the tests did not catch?
     type: text
     required: true
-    informs: ["01", "03"]
+    informs: ["01", "02", "03"]
   - id: flaky_tests
     ask: Which tests are known to be flaky or slow?
     type: text
@@ -53,7 +53,7 @@ questions:
 
 checks:
   floor_recorded: |-
-    f=docs/TESTING.md; grep -q '^Agreed floor: .' $f && grep -q '^Measured result: .' $f && grep -Eqx 'Floor status: (met|unmet)' $f && grep -q '^Operator answer: .' $f && if grep -qx 'Verdict: accept' $f; then grep -qx 'Floor status: met' $f && ! grep -q '^Operator answer: not asked' $f; else true; fi
+    f=docs/TESTING.md; grep -q '^Agreed floor: .' $f && grep -q '^Measured result: .' $f && test "$(grep -c '^Floor status: ' $f)" = 1 && grep -Eqx 'Floor status: (met|unmet)' $f && grep -q '^Operator answer: .' $f && if tail -n 1 $f | grep -Eqx 'Verdict: (accept|PASS|go)'; then grep -qx 'Floor status: met' $f && ! grep -q '^Operator answer: not asked' $f; else true; fi
 
 phases:
   - id: "01"
@@ -67,9 +67,10 @@ phases:
     checks: [repo, artifacts]
     goal: "Find the tests that cannot fail: tests that assert nothing about the result, mirror the code, copy the current output, or pass on a crash. Confirm that the harness runs the tests it claims to run."
     rule: >-
-      Change no production file and delete no test. Revert each deliberate break.
+      Change no production file and no test, and revert each deliberate break. Phase 03 repairs the tests, because only its changes get a code review.
       When the repository check fails before your first break, send a QUESTION to the orchestrator, because a red suite gives no result.
-      A flaky test gets no verdict and its own finding.
+      A flaky test gets no verdict and its own finding, which says if the cause is in the test or in the product code.
+      When a finding shows a security hole, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing. In the report, give only the number of findings that you sent.
     done_when: "`docs/testing/01-oracle-audit.md` has 1 row for each finding with the test, the kind, the evidence and the decision, gives the counts of functions checked and not checked, and `{repo_check}` passes."
   - id: "02"
     title: Run mutation tests and triage survivors
@@ -83,12 +84,13 @@ phases:
     checks: [artifacts]
     goal: Run a mutation tool, or mutate by hand where no tool exists, on the scope from the intake, and sort each surviving mutant.
     rule: >-
-      Triage each survivor as a missing assertion, an equivalent mutant, an unproductive mutant, dead code, a real bug, or undecided with what you tried.
-      Revert every mutation; the diff of the production files stays empty. Write the output of the tool outside the repository.
+      Triage each survivor as a missing assertion, an equivalent mutant, an unproductive mutant, dead code, a real bug, or undecided with what you tried. A mutant that ended only by a timeout is a survivor too.
+      For each escaped defect of the intake, make by hand the mutation that is most like it, or say that the product has no code for it.
+      Write no test: phase 03 does that. Revert every mutation; the diff of the production files stays empty. Write the output of the tool outside the repository.
       When the time budget is too small for the scope, make the scope smaller and name each file that you left out.
       Give each hand-made mutation with its file, its line and its change, because phase 04 repeats the same run.
-      When a real bug is a security hole, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing.
-    done_when: "`docs/testing/02-mutants.md` names the tool and its version, the exact command, its settings, the scope, the time budget, the run time and the score, and has 1 row for each survivor with its triage."
+      When a finding shows a security hole, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing. In the report, give only the number of survivors that you sent.
+    done_when: "`docs/testing/02-mutants.md` names the tool and its version, the exact command, its settings, the scope, the time budget, the run time and the score, and has 1 row for each survivor with its triage, except those that went only to the orchestrator."
   - id: "03"
     title: Pin surviving behavior with characterization and property tests
     category: general
@@ -100,16 +102,18 @@ phases:
     edits: scope
     review: light
     checks: [repo, artifacts]
-    goal: Kill the survivors that phase 02 marked as missing assertions, and fix the vacuous tests and the harness faults that phase 01 found.
+    goal: Kill the survivors that phase 02 marked as missing assertions, and fix the vacuous tests, the harness faults and the flaky tests with a cause in the test that phase 01 found.
     rule: >-
-      Change test code and test settings only. A test module inside a product file is test code. Delete no test: list each one that can go, with the reason.
-      Take each expected value from a specification or a computation by hand, never from the current output. This rule wins over the record loop of characterization-tests.
+      Change test code and test settings only. A test module inside a product file is test code. Delete, skip or weaken no test: list each one that can go, with the reason.
+      Take each expected value from a specification or a computation by hand, never from the current output. This rule wins over the record loop and the `suspicious_` tests of characterization-tests.
+      That skill asks for `impact-map.md`: use the reports of phases 01 and 02 in its place.
       When no source gives the right value, write no test and list the behavior in the report as a question for the operator.
       Prove each new or changed test: apply its mutation, see the test fail through its intended failure mode, then revert and see it pass.
+      Add no dependency. When the project has no library for property tests, test the boundary values one by one, and name the library that would help in the report.
       A property test has a fixed seed and no time limit, because it runs in the repository check.
       Do not assert a real bug's output as correct, and do not fix the bug in this phase. List it with its input, its wrong output and the right output, or add an expected-failure test that names that row of the report.
       Commit no test that makes the repository check red.
-      When a real bug is a security hole, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing.
+      When a finding shows a security hole, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing.
     done_when: "`docs/testing/03-hardening.md` lists each new or changed test with the survivor or finding it kills, the source of its expected value, its mutation (file, line and change) and its fail and pass evidence, or states 0 applicable changes with the scope examined; `{repo_check}` passes."
   - id: "04"
     title: Verify final suite and mutation floor
@@ -126,19 +130,24 @@ phases:
     rule: >-
       Change no code and no test, and revert each mutation.
       Rerun the mutation tool with the scope, tool, settings and time budget of phase 02, and repeat each hand-made mutation of phases 02 and 03. In a later round, run each command again and copy no old result.
+      Judge the triage of each survivor again: a wrong "equivalent" hides a missing assertion.
+      Read the diff and the git history from the commit where the run branch starts, to find a change of product code and a test that this run deleted, skipped or weakened.
       Compare the result with the floor agreed at intake. A result below it is `Floor status: unmet`; only the operator changes the agreed floor.
-      Write each open finding as a line that starts with "- [ ]" and says what closes it, because the fix task starts from these lines.
       Open findings are: a survivor that is a missing assertion while the floor is unmet, a test that phase 01 marked to strengthen or replace and that still cannot fail,
-      a new test whose expected value has no source, a test that does not pass each time, and a product file that this run changed.
-      The fix changes tests only. So list a real bug, an equivalent or unproductive mutant, dead code and a question of phase 03 as plain items with their reason, and never as open lines.
+      a new test whose expected value has no source, a flaky test with a cause in the test, a test that this run deleted, skipped or weakened, and product code that this run changed.
+      Write each open finding as 1 line that starts with "- [ ]". The fix worker gets only these lines and the path of this report, not the rule of phase 03.
+      So each line gives the file, the source of the expected value and the mutation that proves the test, and ends with the order to change test code only and to correct the row in `docs/testing/03-hardening.md`. For changed product code, the order is to put it back.
+      List a real bug, a flaky test with a cause in the product code, an equivalent or unproductive mutant, dead code and a question of phase 03 as plain items with their reason, and never as open lines, because no change of a test closes them.
+      When a finding shows a security hole, or phase 02 sent survivors to the orchestrator and this one is not in its report, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing. In the report, give only the number that you sent.
+      When the floor is met and no line is open, there is nothing to decide: write `Operator answer: not needed` and the verdict `accept`.
       In the first round, when a line is open, do not ask the operator: write `Operator answer: not asked` and the verdict `changes`.
       In each other case, send the measured result, the agreed floor, the survivors that stay and the open lines to the orchestrator as a QUESTION for the operator, and wait for the reply before you finish.
-      When the operator accepts the result, write the floor that the operator names as the agreed floor, and turn each open line that the operator accepts into a plain item.
+      When the operator accepts the result, the measured result is the new agreed floor, unless the operator names another one that the result meets. Write `Floor status: met`, and turn each open line into a plain item, except a line that the operator wants closed.
       When the operator wants more tests, write each one as an open line.
     done_when: >-
       `docs/TESTING.md` holds the test command, the mutation inputs, the score before and after, the floor from the intake, the survivors that stay unkilled with their reason, and the real bugs.
-      It has the lines `Agreed floor: <value>`, `Measured result: <value>`, `Floor status: met` or `Floor status: unmet`, and `Operator answer: <answer>` for that measured result. `{repo_check}` passes.
-      The last line is `Verdict: accept` when the floor is met, the operator answered and no line is open, or `Verdict: changes` when 1 or more lines are open.
+      It has the lines `Agreed floor: <value>`, `Measured result: <value>`, `Floor status: met` or `Floor status: unmet`, and `Operator answer: <answer>` for that measured result, where the answer is the words of the operator, `not needed` or `not asked`. `{repo_check}` passes.
+      The last line is `Verdict: accept` when the floor is met and no line is open, or `Verdict: changes` when 1 or more lines are open.
 
 final_review: "04"
 deliverables: [docs/TESTING.md]
@@ -149,7 +158,7 @@ fire:
   request: The tests of tiny-csv pass, and faults still escape. Find the tests that cannot fail and repair them. Do not change the product code.
   answers:
     test_command: "cargo test. It passes."
-    modules: "The whole crate. The product code is frozen."
+    modules: "Both crates of the workspace, tiny-csv and tiny-csv-cli. The product code is frozen."
     mutation_tool: "cargo-mutants, 10 minutes for 1 run."
     escaped_defects: "Rows with quoted fields were read wrong."
     flaky_tests: "None."
