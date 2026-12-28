@@ -1,6 +1,6 @@
 schema_version: 1
 skill: grill
-source_digest: "sha256:e2377a18121efce2341530e253bf412271d3c58eb9cfcddb201a9c34ee8f9b50"
+source_digest: "sha256:60cb3658d433e83e684444bc484acc9ce0df45fdf737082d4c71bd16ed5aa5bd"
 kind: procedure
 category: general
 intent: >-
@@ -199,7 +199,7 @@ scenes:
     steps:
       - id: end-line
         when: "the brief is read back"
-        do: "End the file with the line: Write the spec to docs/specs/<slug>.md."
+        do: "End the file with the line: Write the spec to ai_docs/plans/<slug>/spec.md."
         check: "the last line of brief.md is that line with the real slug"
         needs: [read-back]
         source: {file: SKILL.md, section: 6. When to stop}

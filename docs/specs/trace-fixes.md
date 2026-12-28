@@ -32,7 +32,7 @@ within about 12 min; at least 90% of tasks finish with no operator help; 0 lost 
 | D11 | horch spawns code-sweep reviewers itself. |
 | D12 | `**Review:**` per ticket, defaulted by `**Kind:**`; at most 3 reviewers per round; cheaper rounds 2-3. |
 | D13 | A run belongs to one workspace. |
-| D14 | Specs in `docs/specs/`, tickets in `docs/tickets/`, both committed; `add-map` snapshots each ticket. |
+| D14 | A run spec is `ai_docs/plans/<slug>/spec.md` and its tickets are in `ai_docs/plans/<slug>/tickets/`, in the plan folder of the run. They do not merge as documentation; `add-map` snapshots each ticket. |
 | D15 | `horch ledger handoff` is the one handoff path (compaction and respawn). |
 | D16 | Dead spots fixed as bugs; unlanded work is parked, not cancelled. |
 | D17 | Remove competitive dataset rounds (`multi-herdr-dataset` and its modules). |

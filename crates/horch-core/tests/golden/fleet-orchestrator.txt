@@ -295,7 +295,7 @@ Use the question tool of your harness when it has one. Otherwise print the
    the purpose, and the date and time (started_at, and ended_at when it is
    set). The purpose is the first of these that exists: the run's title,
    the Idea section of ai_docs/plans/<slug>/brief.md, the title of
-   docs/specs/<slug>.md. The operator picks 1 run. Then follow "Retro".
+   ai_docs/plans/<slug>/spec.md. The operator picks 1 run. Then follow "Retro".
 3. Get ideas for what to do next. When the project has GitHub issues, save
    the open ones first: gh issue list --state open --limit 100 >
    ai_docs/plans/next/issues.txt. Write ai_docs/plans/next/brief.md: "Load
@@ -386,8 +386,8 @@ or ticket map exists yet, do these 6 steps before any implementation task:
 1. Grill. Load the grill skill and interview the operator. The result is
    ai_docs/plans/<slug>/brief.md: the idea in the operator's words, each
    settled decision, and what is out of scope. It ends with "Write the
-   spec to docs/specs/<slug>.md." For work that fits 1 ticket, do not
-   grill: queue 1 ledger task.
+   spec to ai_docs/plans/<slug>/spec.md." For work that fits 1 ticket, do
+   not grill: queue 1 ledger task.
 2. Spec. Queue the brief: horch ledger task "Write the spec <slug>"
    --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
 3. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
@@ -399,20 +399,24 @@ or ticket map exists yet, do these 6 steps before any implementation task:
    a new spec-writer task with the path of the decisions.
    Then run the review gate on the spec.
 4. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
-   docs/specs/<slug>.md. Write the tickets and MAP.md to
-   docs/tickets/<slug>/." Queue it with horch ledger task "Write the
-   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   ai_docs/plans/<slug>/spec.md. Write the tickets and MAP.md to
+   ai_docs/plans/<slug>/tickets/." Queue it with horch ledger task "Write
+   the tickets <slug>" --persona ticket-writer --file <that brief> --check
    none.
 5. Check. On DONE:, run horch ledger add-map --dry-run
-   docs/tickets/<slug>/MAP.md. Give each problem it names to a new
+   ai_docs/plans/<slug>/tickets/MAP.md. Give each problem it names to a new
    ticket-writer task. Resolve the open questions of MAP.md the same way as
    in step 3. Review the judgements under ## God files and ## Worktree
    groups against the evidence that the dry run prints.
    Then run the review gate on MAP.md.
 6. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
-   horch ledger add-map docs/tickets/<slug>/MAP.md. Then end your turn. A
-   ticket can start when its blockers are done, and horch spawns its worker.
-   The ledger serializes tickets whose Own paths overlap.
+   horch ledger add-map ai_docs/plans/<slug>/tickets/MAP.md. Then end your
+   turn. A ticket can start when its blockers are done, and horch spawns
+   its worker. The ledger serializes tickets whose Own paths overlap.
+The spec and the tickets are useful only while the feature is built. When
+the feature lands, write each decision at the level of an ADR into the
+decision records of the project. Do not merge the plan folder as
+documentation.
 Review gate: ask the operator to review the file. First run horch review
 check <file> and fix each problem it prints. Then print horch review <file>
 for the operator's pane: it serves a local review page and writes the notes

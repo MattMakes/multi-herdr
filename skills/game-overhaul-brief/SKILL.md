@@ -82,9 +82,9 @@ tables below:
 | 2 Design: juice | `game-design-juicer` | `<plan>/design/juice.md` |
 | 2 Design: look, when Q1 changes it | `design-director` | `<plan>/design/look.md` |
 | 2 Design: sound, when the brief names it | `sound-engineer` | `<plan>/design/sound.md` |
-| 2 Design: the spec that joins them | `spec-writer` | `docs/specs/<slug>.md` |
+| 2 Design: the spec that joins them | `spec-writer` | `ai_docs/plans/<slug>/spec.md` |
 | 3 Balance proof | `game-design-incremental-specialist` for an incremental game, else `godot-qa-engineer` with the `godot-bot-balance-loop` skill | `<plan>/balance/report.md` |
-| 4 Tickets | `ticket-writer` | `docs/tickets/<slug>/` with `MAP.md` |
+| 4 Tickets | `ticket-writer` | `ai_docs/plans/<slug>/tickets/` with `MAP.md` |
 | 5 Build | the seat of each ticket, see below | commits on the run branch |
 | 6 Playtest proof | `godot-qa-engineer`, then a fresh seat of "1 Review: gameplay" | `<plan>/playtest/report.md`, `<plan>/playtest/review.md` |
 
@@ -113,7 +113,7 @@ that holds no balance number (art, sound, VFX, menus, test levers) does not wait
 ### Stage 4: tickets
 
 1 ticket owns 1 unit and its files. A ticket that shares a file with another ticket has a
-`Blocked by` edge. Run `horch ledger add-map --dry-run docs/tickets/<slug>/MAP.md`. Check: exit 0.
+`Blocked by` edge. Run `horch ledger add-map --dry-run ai_docs/plans/<slug>/tickets/MAP.md`. Check: exit 0.
 The map has a ticket for the **test levers**: they jump to a point of progression through the
 game's own rules, they duplicate no rule, and no export holds them.
 

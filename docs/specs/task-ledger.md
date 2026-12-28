@@ -195,7 +195,7 @@ contract; the row is the routing and state around it.
 | `title` | TEXT | 1 line, for `ledger status` |
 | `issue_url` | TEXT NULL | the tracker issue of the ticket, when it was published. The run's PR names it ("Closes #n"). |
 | `spec_ref` | TEXT NULL | the spec the ticket came from (issue URL or path), so the orchestrator can trace a task back to the idea |
-| `task_file` | TEXT | path of the ticket the spec/ticket writer made, e.g. `ai_docs/tickets/x/03-parser.md`. The claiming worker reads this file and nothing else for its instructions. |
+| `task_file` | TEXT | path of the ticket the spec/ticket writer made, e.g. `ai_docs/plans/x/tickets/03-parser.md`. The claiming worker reads this file and nothing else for its instructions. |
 | `primary_persona` | TEXT | teammate name, e.g. `sonnet-feature`. **Only a worker of this persona may claim the task.** |
 | `fallback_persona` | TEXT NULL | the teammate to use when the primary cannot run (quota refused, harness missing) or failed 2 attempts (5.4). |
 | `claimable_by` | TEXT | the persona allowed to claim **now**. Starts as `primary_persona`. It moves to `fallback_persona` when the orchestrator runs `ledger fallback <task> "<reason>"`, and when horch requeues the task after 2 failed attempts of the same persona (5.4). |
@@ -901,8 +901,8 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    writes the settled decisions to `ai_docs/plans/<slug>/brief.md`.
 2. The orchestrator writes the brief and queues a spec-writer task, then a
    ticket-writer task, through the ledger like any other work.
-3. The spec is `docs/specs/<slug>.md`; the tickets and `MAP.md` are in
-   `docs/tickets/<slug>/`. Each ticket starts with the field block of
+3. The spec is `ai_docs/plans/<slug>/spec.md`; the tickets and `MAP.md`
+   are in `ai_docs/plans/<slug>/tickets/`. Each ticket starts with the field block of
    `docs/specs/ticket-format.md`. `MAP.md` lists each ticket with its
    blockers. `horch ledger add-map --dry-run <MAP.md>` checks them, then
    `horch ledger add-map <MAP.md>` queues every ticket of it in 1
@@ -984,7 +984,7 @@ Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
 ```markdown
 # Review: spec, round 1
 
-Reviewed: docs/specs/retry-limit.md
+Reviewed: ai_docs/plans/retry-limit/spec.md
 Blob: 3f2a9c41d07e5b8a1c6e2f90d4b7a3c5e8f1d2a6
 Result: annotated
 
@@ -1003,7 +1003,7 @@ Example from the review page, `ai_docs/plans/retry-limit/review-map-2.md`:
 ```markdown
 # Review: map, round 2
 
-Reviewed: docs/tickets/retry-limit/MAP.md
+Reviewed: ai_docs/plans/retry-limit/tickets/MAP.md
 Blob: 9b1e04c7a2d35f68e0b4c19a7d2e5f3a6c8b0d14
 Result: annotated
 Next: Apply the notes and the directions, then show the revised map to the operator again.

@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 
 const SPEC: &str =
     "# Retry limit\n\nThe limit is 3.\nA negative limit \"waits\".\n\n## Notes\nOld.\n";
-const FILE: &str = "docs/specs/retry-limit.md";
-const SIDECAR: &str = "docs/specs/retry-limit.walk.yaml";
+const FILE: &str = "ai_docs/plans/retry-limit/spec.md";
+const SIDECAR: &str = "ai_docs/plans/retry-limit/spec.walk.yaml";
 const NOTES: &str = "ai_docs/plans/retry-limit/review-spec-1.md";
 const WALK: &str = "schema_version: 1\ntitle: Retry walk\nsteps:\n  - id: notes\n    title: The notes\n    spec_refs: [Notes]\n";
 const BROKEN_WALK: &str = "schema_version: 1\ntitle: Retry walk\nsteps:\n  - id: notes\n    title: The notes\n    spec_refs: [Nowhere]\n";
@@ -29,7 +29,7 @@ fn text(output: &Output) -> String {
 fn project() -> Harness {
     let harness = Harness::new("review");
     std::fs::create_dir_all(harness.project.join(".git")).unwrap();
-    std::fs::create_dir_all(harness.project.join("docs/specs")).unwrap();
+    std::fs::create_dir_all(harness.project.join("ai_docs/plans/retry-limit")).unwrap();
     std::fs::write(harness.project.join(FILE), SPEC).unwrap();
     harness
 }

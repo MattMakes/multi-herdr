@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn review_takes_a_file_or_the_check_and_answer_subcommands() {
         for argv in [
-            vec!["horch", "review", "docs/specs/x.md"],
+            vec!["horch", "review", "ai_docs/plans/x/spec.md"],
             vec!["horch", "review", "x.md", "--slug", "s", "--target", "map"],
             vec!["horch", "review", "x.md", "--no-open", "--port", "0"],
             vec!["horch", "review", "check", "x.md"],
