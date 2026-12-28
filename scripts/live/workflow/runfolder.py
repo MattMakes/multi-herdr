@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -31,6 +32,18 @@ PROBES = {
 }
 KEPT_ENV = ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME")
 STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE_SCENARIO", "CLAUDE_CONFIG_DIR", "STUB_PLAN")
+
+
+LOAD_FACTOR = 4
+LONG_LINE = 900
+HERDR_SHIM = """#!/bin/sh
+if [ "$1 $2 $#" = "pane run 4" ] && [ "${{#4}}" -gt {limit} ]; then
+  file=$(mktemp {folder}/line.XXXXXX) || exit 1
+  printf '%s\\n' "$4" > "$file"
+  exec {real} pane run "$3" ". '$file'"
+fi
+exec {real} "$@"
+"""
 
 
 class Skip(Exception):
@@ -98,6 +111,18 @@ class RunFolder:
     def horch(self) -> Path:
         return self.base / "bin/horch"
 
+    @property
+    def herdr(self) -> Path:
+        return self.base / "bin/herdr-short-lines"
+
+    @property
+    def typed(self) -> Path:
+        return self.base / "typed"
+
+    @property
+    def policy(self) -> Path:
+        return self.state / "policy.json"
+
 
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -108,9 +133,10 @@ def new_run_folder(places: Places, workflow: str) -> RunFolder:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     base = places.scratch / f"live-workflow-{workflow}" / f"{stamp}-{tag}"
     run = RunFolder(base=base, state=Path.home() / ".local/state/hwf" / tag, session=f"hwf{tag}")
-    for folder in (run.logs, run.ledger.parent, run.horch.parent):
+    for folder in (run.logs, run.ledger.parent, run.horch.parent, run.typed):
         folder.mkdir(parents=True)
     run.state.mkdir(parents=True, mode=0o700)
+    run.policy.write_text(json.dumps({"auto_spawn_max_load_factor": LOAD_FACTOR}) + "\n")
     return run
 
 
@@ -245,6 +271,14 @@ def copy_horch(places: Places, run: RunFolder) -> None:
     shutil.copy2(built, run.horch)
 
 
+def write_herdr_shim(places: Places, run: RunFolder) -> None:
+    stand_in = os.environ.get("HORCH_HERDR_BIN") if places.stubbed else None
+    real = stand_in or shutil.which("herdr", path=path_for(run))
+    quoted = {"folder": shlex.quote(str(run.typed)), "real": shlex.quote(str(real))}
+    run.herdr.write_text(HERDR_SHIM.format(limit=LONG_LINE, **quoted))
+    run.herdr.chmod(0o755)
+
+
 def build_ui_prop_tester(places: Places) -> Path:
     command = ["cargo", "build", "--quiet", "-p", "ui-prop-tester"]
     subprocess.run(command, cwd=places.root, check=True)
@@ -274,4 +308,4 @@ def path_for(run: RunFolder) -> str:
 def pane_environment(places: Places, run: RunFolder) -> dict:
     kept = KEPT_ENV + (STUB_ENV if places.stubbed else ())
     env = {key: os.environ[key] for key in kept if key in os.environ}
-    return {**env, "PATH": path_for(run), **fire_variables(run)}
+    return {**env, "PATH": path_for(run), **fire_variables(run), "HORCH_HERDR_BIN": str(run.herdr)}

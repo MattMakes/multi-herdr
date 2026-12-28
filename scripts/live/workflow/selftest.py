@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from host import environments
+from ledger import jsonl
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
@@ -204,6 +205,22 @@ def check_processes(case: Case, foreign: subprocess.Popen) -> None:
     check("no process of the fire is left", not left, str(left))
 
 
+def typed_lines(case: Case) -> list:
+    calls = jsonl(case.folder / "fake.log")
+    return [call["argv"][3] for call in calls if call.get("argv", [])[:2] == ["pane", "run"]]
+
+
+def check_settings(case: Case) -> None:
+    state = Path(json.loads((case.base / "fire.json").read_text())["state"])
+    policy = json.loads((state / "policy.json").read_text())
+    row = "| auto_spawn_max_load_factor of the fire | 4 |"
+    said = policy == {"auto_spawn_max_load_factor": 4} and row in case.evidence.read_text()
+    check("the fire sets load factor 4 in its own state root and says it", said, report_of(case))
+    lines = typed_lines(case)
+    short = max(map(len, lines), default=0) <= 900 and any(line.startswith(". '") for line in lines)
+    check("a long launch command is typed as a short line that reads a file", short, str(list(map(len, lines))))
+
+
 def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     code = case.fire()
     check("a fire with a stub ends with Verdict: pass", code == 0, report_of(case))
@@ -212,6 +229,7 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_answers(case)
     check_gate(case)
     check_processes(case, foreign)
+    check_settings(case)
 
 
 def verify_fails(case: Case, name: str, text: str, says: str) -> None:

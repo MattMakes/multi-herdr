@@ -34,8 +34,9 @@ A script:
 
 Warning: a step that starts a paid model session (a fleet worker, a
 `claude -p`, a Codex run) costs tokens. Such a step has a 1-line task, and
-its result row says so. No live check starts a new `horch fleet`, because
-that starts an orchestrator.
+its result row says so. `scripts/live/workflow.sh` is the 1 live check that
+starts a new `horch fleet`, and so an orchestrator. It needs a ticket that
+grants it, and it costs a paid run. No other live check starts one.
 
 ## Families
 
@@ -63,8 +64,35 @@ that starts an orchestrator.
 | hooks-pi | `scripts/live/hooks-pi.sh` | [hooks-pi.md](hooks-pi.md) | in the pi TUI, an extension of a project does not load in a horch pane; a `run` hook of horch denies a tool, and the text of a hook reaches the model; `turn-gate` refuses the first stop with an open task and not the second; a runner that hangs is stopped after 15 s and the tool runs | `pi`, `git`, `python3`, the debug binaries (`cargo build --workspace --bins`); a fake model on localhost, no login, no paid call; about 30 s |
 | project-files | `scripts/live/project-files.sh` | [project-files.md](project-files.md) | in the Antigravity, Codex and pi TUIs, an MCP server, a shell setting or a broken config file of a project starts no command in a horch pane | `agy`, `codex`, `pi`, `git`, `python3`, the debug binaries (`cargo build --workspace --bins`); fake models on localhost, no login, no paid call; about 50 s |
 | mutation-runs | none: `just mutants` | [mutation-runs.md](mutation-runs.md) | the tests of the skill graph modules catch the mutants of each whole file, and each miss is answered or equivalent (`docs/specs/mutation-tests.md`) | `cargo-mutants`; no model session |
+| workflows | `scripts/live/workflow.sh <id>` | `workflows/<id>.md`, and [workflows/trial.md](workflows/trial.md) for a trial | 1 workflow fired for real on a small fixture: a real orchestrator and its workers, the 6 pass rules and the oracle of the fixture ([the workflows family](#the-workflows-family)) | `claude` signed in, `git`, `herdr`, `ruby`, the debug binaries (`cargo build --workspace --bins`) and the toolchain of the workflow; paid sessions |
 
 A family whose result file does not exist yet has not run on this branch.
+
+## The workflows family
+
+```bash
+scripts/live/workflow.sh <id> [--trial] [--limit <minutes>]
+scripts/live/workflow.sh --verify <id> [--trial]
+scripts/live/workflow.sh --self-test
+```
+
+- A fire appends 1 dated section of tables to its result file, and the last
+  line is `Verdict: pass` or `Verdict: fail`. It never changes an older one.
+- `--verify` exits 0 only when the newest section is equal to a new read of
+  the scratch ledger and of the files, and the oracle passes again. A typed
+  verdict fails.
+- `--self-test` runs the cases with a stub in place of the model and of
+  herdr. It costs nothing.
+- Exit 3 prints `SKIP <program>`. Exit 4 means that 2 fires already run.
+- A fire writes its run folder under `.worktrees/_scratch/live-workflow-<id>/`
+  of the main checkout and its state under `~/.local/state/hwf/`. Keep both
+  until the result is accepted. `horch` also records trust for the scratch
+  project in `~/.claude.json`.
+- A fire writes `auto_spawn_max_load_factor` 4 into the `policy.json` of its
+  own state folder, never into the real one, so that it also spawns workers on
+  a busy machine. The evidence names the factor.
+- macOS cuts a line at 1024 bytes when the shell of a new pane does not read
+  yet. A fire therefore types a longer launch command as `. <file>`.
 
 ## Result file format
 

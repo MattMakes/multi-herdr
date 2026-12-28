@@ -152,11 +152,19 @@ def fixed_rows(facts: Facts) -> list:
     ]
 
 
+def setting_rows(facts: Facts) -> list:
+    policy = json.loads(facts.run.policy.read_text())
+    return [
+        ("auto_spawn_max_load_factor of the fire", policy["auto_spawn_max_load_factor"]),
+        ("launch lines typed from a file, to stay below 1024 bytes", len(list(facts.run.typed.iterdir()))),
+    ]
+
+
 def run_rows(facts: Facts) -> list:
     spent = f"{sum(facts.costs().values()):.2f}"
     ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
-    return fixed_rows(facts) + ended + replaced + tester_rows(facts)
+    return fixed_rows(facts) + setting_rows(facts) + ended + replaced + tester_rows(facts)
 
 
 def checked_workers(facts: Facts) -> list:

@@ -75,6 +75,7 @@ def fixture_name(job: Job, run: runfolder.RunFolder) -> str:
 def seeded_folder(job: Job) -> runfolder.RunFolder:
     run = runfolder.new_run_folder(job.places, job.args.workflow)
     runfolder.copy_horch(job.places, run)
+    runfolder.write_herdr_shim(job.places, run)
     runfolder.copy_roster(job.places, run)
     runfolder.seed_project(job.places, run, job.args.workflow, fixture_name(job, run))
     runfolder.write_claude_settings(job.places, run)
