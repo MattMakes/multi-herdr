@@ -961,7 +961,7 @@ impl HerdrPanes {
         HerdrPanes(ctx.clone())
     }
 
-    fn host(&self, backend: horch_core::runtime::Backend) -> horch_core::workspace::PaneHost {
+    pub fn host(&self, backend: horch_core::runtime::Backend) -> horch_core::workspace::PaneHost {
         let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
         within_the_answer_limit(&self.0, host)
     }

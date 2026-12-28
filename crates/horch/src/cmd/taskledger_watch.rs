@@ -1564,6 +1564,65 @@ mod reconcile_tests {
     }
 
     #[test]
+    fn a_pane_that_does_not_answer_is_never_recorded_as_gone() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let (agent, worker) = working_worker(&mut store, &run);
+        drop(agent);
+        store
+            .conn()
+            .execute("UPDATE workers SET pane_id = 'p1'", [])
+            .unwrap();
+        let panes = HerdrPanes::new(&ctx);
+        let by = StopRequester::Watchdog;
+        let grace = Duration::ZERO;
+        stop::reap(&mut store, &worker, by, "gone", &panes, &stop::Os, grace).unwrap();
+        let pane_result: String = store
+            .conn()
+            .query_row("SELECT result FROM stops WHERE target = 'pane'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(pane_result, "error", "unknown is not already_gone");
+    }
+
+    #[test]
+    fn a_slow_claim_in_a_pane_that_does_not_answer_keeps_its_worker() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let me = std::process::id();
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            role: Some("dev-1".into()),
+            ..Default::default()
+        };
+        let worker = store
+            .immediate(|tx| {
+                let worker = workers::insert(tx, &new)?;
+                let started = horch_core::procid::start_time(me);
+                workers::supervisor_started(tx, &worker, me, started)?;
+                workers::agent_started(tx, &worker, me, started)?;
+                tx.execute(
+                    "UPDATE workers SET pane_id = 'p1', status = 'claiming',
+                        started_at = '2026-01-01T00:00:00Z'",
+                    [],
+                )?;
+                Ok(worker)
+            })
+            .unwrap();
+        let asked = std::time::Instant::now();
+        taskledger_wake::sweep_preclaim(&ctx, &mut store, &run);
+        assert!(asked.elapsed() < Duration::from_secs(3), "1 call of 3 s");
+        assert_eq!(status_of(&store, &worker), "claiming");
+        let told: String = store
+            .conn()
+            .query_row("SELECT group_concat(text) FROM outbox", [], |r| r.get(0))
+            .unwrap();
+        assert!(told.contains("unknown"), "{told}");
+    }
+
+    #[test]
     fn a_worker_that_stays_silent_after_its_dead_verdict_is_reaped() {
         let (_dir, ctx, mut store, run) = world();
         let (_agent, worker) = working_worker(&mut store, &run);

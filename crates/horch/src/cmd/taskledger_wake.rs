@@ -489,9 +489,8 @@ pub fn sweep_preclaim(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
                 }
             }
             None => {
-                let herdr = PaneHost::for_backend(ctx, p.worker.backend);
                 let state = pane
-                    .and_then(|id| herdr.pane_get(id).ok())
+                    .and_then(|id| panes.host(p.worker.backend).pane_get(id).ok())
                     .and_then(|p| p.agent_status)
                     .unwrap_or_else(|| "unknown".into());
                 let cause = Cause::SlowClaim {
