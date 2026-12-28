@@ -511,3 +511,27 @@ fn into_refuses_a_ticket_link_that_leaves_the_run_branch() {
     );
     refused_by_the_dry_run_and_by_the_command(&w, PARTS, &why);
 }
+
+#[cfg(unix)]
+#[test]
+fn into_refuses_a_landed_file_that_is_a_link_out_of_the_run_branch() {
+    for linked in [
+        PLAN_TICKET,
+        "ai_docs/plans/r1/brief.md",
+        "ai_docs/plans/r1/review-1.md",
+    ] {
+        let w = World::with_fan_out();
+        let secret = w.tmp.path().join("secret.md");
+        std::fs::write(&secret, part("Do the secret work.")).unwrap();
+        w.git(&["checkout", "-q", BRANCH]);
+        w.write(PLAN_MAP, &one_part());
+        w.write(PLAN_TICKET, &part("Do A."));
+        let link = w.project().join(linked);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        w.commit("land");
+        w.git(&["checkout", "-q", "main"]);
+        let why = format!("{linked} is a link to a file outside");
+        refused_by_the_dry_run_and_by_the_command(&w, PLAN_MAP, &why);
+    }
+}

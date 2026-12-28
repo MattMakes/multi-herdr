@@ -733,6 +733,7 @@ impl RunBranchCopy {
 
     fn read(&self, name: &str) -> Result<String> {
         let path = self.root.join(name);
+        self.real_name(&path)?;
         std::fs::read_to_string(path)
             .with_context(|| format!("reading {name} from {}", self.place()))
     }
