@@ -33,6 +33,7 @@ main() {
   check_failed_listing
   check_denied_tool
   check_turn_gate
+  check_ledger_commands
   check_no_process_left
   exit $((FAILS > 0))
 }
@@ -80,6 +81,7 @@ run_worlds() {
   horch_world failed project & jobs+=($!)
   horch_world deny project & jobs+=($!)
   horch_world gate project & jobs+=($!)
+  horch_world ledger project & jobs+=($!)
   for job in "${jobs[@]}"; do
     wait "$job" || true
   done
@@ -98,13 +100,13 @@ plain_world() {
 horch_world() {
   local world="$SCR/$1" teammate=codex-sol pane
   make_world "$1" "$2"
-  case "$1" in deny | gate)
+  case "$1" in deny | gate | ledger)
     teammate=live-codex
     "plan_$1" "$world" ;;
   esac
   if [ "$1" = pane ]; then isolated "$1" "$2" perl -e "$BOUNDED" 60 codex app-server daemon start >"$world/daemon.txt" 2>&1; fi
   (cd "$world/$2" && isolated "$1" "$2" "$FAKE_HERDR" workspace create --label live) >"$world/workspace.json"
-  if [ "$1" = gate ]; then add_task "$1" "$2" >"$world/task.log" 2>&1; fi
+  if [ "$1" = gate ] || [ "$1" = ledger ]; then add_task "$1" "$2" >"$world/task.log" 2>&1; fi
   pane="$(cd "$world/$2" && isolated "$1" "$2" "$HORCH_BIN" spawn "$teammate" --exact --from-pane w1:p1 --no-tile 2>"$world/spawn.txt" | tail -1)"
   in_world "$1" "$2" env HERDR_PANE_ID="$pane" "$HORCH_BIN" worker "$teammate-1" --brief "sha256:$(shasum -a 256 "$world/state/herdr-orchestration-w1/$teammate-1.brief.json" | cut -d " " -f 1)"
 }
@@ -120,6 +122,45 @@ plan_gate() {
   ln -s "$HORCH_BIN" "$1/bin/horch"
   echo '["horch ledger claim"]' >"$1/calls.json"
   echo 2 >"$1/expected-runs"
+}
+
+plan_ledger() {
+  write_teammate "$1" '{}'
+  ln -s "$HORCH_BIN" "$1/bin/horch"
+  printf '## What changes\n\nA live check.\n\n## Why\n\nA live check.\n\n## Gotchas\n\nNone.\n' >"$1/project/note.md"
+  python3 -I - "$1" <<'PY'
+import json
+import pathlib
+import sys
+
+world = pathlib.Path(sys.argv[1])
+plain = [
+    "horch ledger claim",
+    "horch ledger worktree new live",
+    "horch ledger progress plain",
+    "horch ledger step tdd see-red",
+    "horch ledger status",
+    "horch ledger show T-1",
+    "horch ledger steps",
+    "horch ledger pr-note note.md",
+    "horch ledger complexity",
+    "horch note plain",
+    "horch context",
+    "horch skills read tdd",
+    "horch skills search rust",
+    "horch skills path tdd",
+    "horch tell orchestrator '[live-codex-1] NOTE: plain'",
+    "horch inbox",
+]
+script = [
+    "horch ledger progress script",
+    "horch ledger step tdd see-red",
+    "horch ledger pr-note note.md",
+    "horch note script",
+]
+(world / "calls.json").write_text(json.dumps(plain + [f"cd . && {call}" for call in script]))
+(world / "plain-count").write_text(str(len(plain)))
+PY
 }
 
 write_teammate() {
@@ -272,6 +313,47 @@ check_turn_gate() {
   check gate-2-stops gate "telemetry has $(hook_runs gate)" has_runs gate "turn-gate:block turn-gate:pass "
   check gate-reason gate "the model got 1 request with: $GATE_WORDS" refused_once gate
   check gate-hostile-hook gate "the project hooks wrote no marker file" no_project_hook_ran gate
+}
+
+check_ledger_commands() {
+  no_wrong_call ledger-plain plain "each horch command of the briefing worked: $(cat "$SCR/ledger/plain-count") commands"
+  no_wrong_call ledger-script script "each write from a script failed and named the plain command"
+}
+
+no_wrong_call() {
+  local wrong
+  wrong="$(wrong_calls ledger "$2")" || wrong="the results were not read"
+  if [ -z "$wrong" ]; then pass "$1" "$3"; else fail "$1" "$wrong"; fi
+}
+
+wrong_calls() {
+  python3 -I - "$SCR/$1" "$2" <<'PY'
+import json
+import pathlib
+import sys
+
+world, part = pathlib.Path(sys.argv[1]), sys.argv[2]
+calls = json.loads((world / "calls.json").read_text())
+count = int((world / "plain-count").read_text())
+requests = (world / "requests.log").read_text().splitlines()
+results = [str(result) for result in json.loads(requests[-1])["results"]]
+results += ["no result"] * (len(calls) - len(results))
+
+
+def worked(call, result):
+    passed = "exited with code 0" in result
+    if part == "plain":
+        return passed or ("complexity" in call and "exited with code 2" in result) or (
+            "status" in call and "Not complete." in result
+        )
+    return not passed and "run exactly this" in result and call.split("&& ")[1] in result
+
+
+span = slice(count) if part == "plain" else slice(count, None)
+for call, result in list(zip(calls, results))[span]:
+    if not worked(call, result):
+        print(f"{call} -> {result[-300:]!r}", end="; ")
+PY
 }
 
 hook_runs() {
