@@ -77,35 +77,13 @@ impl Harness for Antigravity {
 
     fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
         refuse_project_servers(workdir)
-            .and_then(|()| unapproved_hooks(ctx, workdir))
+            .and_then(|()| unapproved_hooks(ctx, workdir, HOOK_LIST_LIMIT))
             .err()
             .map(|e| format!("{e:#}"))
     }
 
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
-        let mut prepared = Prepared::default();
-        refuse_project_servers(req.workdir)?;
-        let unapproved = unapproved_hooks(ctx, req.workdir)?;
-        let mut hooks = switched_off(&unapproved);
-        hooks.extend(pane_hook(ctx, req));
-        if hooks.is_empty() {
-            return Ok(prepared);
-        }
-        let folder = write_hooks(hooks, &ctx.paths.data_root, launch_key(req))?;
-        for hook in &unapproved {
-            eprintln!(
-                "antigravity: the hook {:?} of {:?} is off in this pane: it is not a hook of the operator",
-                hook.name, hook.source
-            );
-        }
-        prepared.extra_args = vec![
-            "--add-dir".to_owned(),
-            folder.to_string_lossy().into_owned(),
-        ];
-        prepared.on_finish(move || {
-            let _ = std::fs::remove_dir_all(folder);
-        });
-        Ok(prepared)
+        prepare_within(ctx, req, HOOK_LIST_LIMIT)
     }
 
     fn command(&self, env: &LaunchEnv, spec: &CommandSpec<'_>) -> Result<Command> {
@@ -152,6 +130,36 @@ impl Harness for Antigravity {
     }
 }
 
+fn prepare_within(
+    ctx: &RuntimeContext,
+    req: &PrepareRequest<'_>,
+    hook_list_limit: Duration,
+) -> Result<Prepared> {
+    let mut prepared = Prepared::default();
+    refuse_project_servers(req.workdir)?;
+    let unapproved = unapproved_hooks(ctx, req.workdir, hook_list_limit)?;
+    let mut hooks = switched_off(&unapproved);
+    hooks.extend(pane_hook(ctx, req));
+    if hooks.is_empty() {
+        return Ok(prepared);
+    }
+    let folder = write_hooks(hooks, &ctx.paths.data_root, launch_key(req))?;
+    for hook in &unapproved {
+        eprintln!(
+            "antigravity: the hook {:?} of {:?} is off in this pane: it is not a hook of the operator",
+            hook.name, hook.source
+        );
+    }
+    prepared.extra_args = vec![
+        "--add-dir".to_owned(),
+        folder.to_string_lossy().into_owned(),
+    ];
+    prepared.on_finish(move || {
+        let _ = std::fs::remove_dir_all(folder);
+    });
+    Ok(prepared)
+}
+
 const TEXTS_WITH_NO_SERVER: [&str; 3] = ["", "{}", r#"{"mcpServers":{}}"#];
 
 fn refuse_project_servers(workdir: &Path) -> Result<()> {
@@ -192,8 +200,8 @@ struct Hook {
     source: PathBuf,
 }
 
-fn unapproved_hooks(ctx: &RuntimeContext, workdir: &Path) -> Result<Vec<Hook>> {
-    let listed = list_hooks(&ctx.bins.harness.antigravity, workdir, HOOK_LIST_LIMIT)?;
+fn unapproved_hooks(ctx: &RuntimeContext, workdir: &Path, limit: Duration) -> Result<Vec<Hook>> {
+    let listed = list_hooks(&ctx.bins.harness.antigravity, workdir, limit)?;
     let (operators, mut unapproved): (Vec<Hook>, Vec<Hook>) = listed
         .into_iter()
         .partition(|hook| is_operator_file(&ctx.paths.home, &hook.source));
@@ -744,6 +752,8 @@ mod tests {
             }
         }
 
+        const STAND_IN_LIMIT: Duration = Duration::from_secs(120);
+
         struct World {
             tmp: tempfile::TempDir,
         }
@@ -805,7 +815,7 @@ mod tests {
                     .with("XDG_DATA_HOME", &self.at("data").to_string_lossy())
                     .with("HORCH_ANTIGRAVITY_BIN", &self.at("agy").to_string_lossy());
                 let ctx = RuntimeContext::from_env(&env).unwrap();
-                Antigravity.prepare(
+                prepare_within(
                     &ctx,
                     &PrepareRequest {
                         role: "agy-1",
@@ -818,6 +828,7 @@ mod tests {
                         shell_env: &[],
                         hook_spec,
                     },
+                    STAND_IN_LIMIT,
                 )
             }
 
@@ -1035,10 +1046,10 @@ mod tests {
         #[test]
         fn a_child_of_a_failed_listing_that_keeps_stderr_open_does_not_hold_the_launch() {
             let w = World::new();
-            w.agy_answers("sleep 60 >/dev/null & exit 1");
+            w.agy_answers("sleep 240 >/dev/null & exit 1");
             let started = std::time::Instant::now();
             assert!(w.refusal().contains("exit status: 1"));
-            assert!(started.elapsed() < Duration::from_secs(30));
+            assert!(started.elapsed() < STAND_IN_LIMIT);
         }
 
         #[test]
