@@ -371,6 +371,23 @@ fn a_dry_run_with_into_gives_the_refusal_of_the_real_command_and_queues_nothing(
 }
 
 #[test]
+fn a_dry_run_into_an_unknown_ticket_still_prints_its_report() {
+    let w = World::with_landed_map();
+    let dry_run = ["ledger", "add-map", "--dry-run", PARTS, "--into", "T-99"];
+
+    let text = w.refused(&dry_run);
+    assert!(text.out.contains("T-99"), "{}{}", text.out, text.err);
+    assert!(text.out.contains("1 problems in"), "{}", text.out);
+
+    let json = w.refused(&[&dry_run[..], &["--json"]].concat());
+    let report: Value = serde_json::from_str(&json.out).unwrap();
+    let problems = report["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1, "{report}");
+    assert!(problems[0]["problem"].as_str().unwrap().contains("T-99"));
+    assert_eq!(report["shortlists"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn a_dry_run_with_into_accepts_a_good_map_and_queues_nothing() {
     let w = World::with_landed_map();
     let before = w.checkout_state();

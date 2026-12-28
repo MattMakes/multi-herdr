@@ -98,7 +98,10 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
     match &expansion {
-        Some((store, run)) => warn_tickets_without_review(store, run, args, &parsed.items)?,
+        Some((store, run)) if problems.is_empty() => {
+            warn_tickets_without_review(store, run, args, &parsed.items)?
+        }
+        Some(_) => {}
         None => warn_if_the_run_exists(ctx, args, &parsed.items)?,
     }
     if args.json {
