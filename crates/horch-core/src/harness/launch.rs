@@ -353,6 +353,7 @@ pub struct LaunchRequest<'a> {
     pub briefing_skill: Option<&'a str>,
     pub group_worktrees: Option<&'a Path>,
     pub base_hooks: Option<&'a HookMap>,
+    pub attended: bool,
 }
 
 pub const BRIEFING_SKILL: &str = "orchestrator";
@@ -442,9 +443,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         .or(req.teammate.model.as_deref())
         .unwrap_or_default();
     let workdir = launch_workdir(ctx, req);
-    if super::trust::asks_for_trust(req.teammate.agent) {
-        trust_workdir(ctx, req.teammate.agent, &workdir);
-    }
+    trust_workdir(ctx, req.teammate.agent, &workdir, req.attended)?;
     sync_rules_mirror(ctx, req, &workdir);
     let v1_catalog_ready = codex_v1_catalog_ready(ctx, req.teammate);
     let decision = window_decision(ctx, req.teammate, model, &workdir, req.fleet_window.clone());
@@ -705,7 +704,15 @@ fn start_discovery_for(
     }
 }
 
-fn trust_workdir(ctx: &RuntimeContext, harness: HarnessKind, workdir: &Path) {
+pub fn trust_workdir(
+    ctx: &RuntimeContext,
+    harness: HarnessKind,
+    workdir: &Path,
+    attended: bool,
+) -> Result<()> {
+    if !super::trust::asks_for_trust(harness) {
+        return Ok(());
+    }
     let outcome = super::trust::ensure_trusted(
         harness,
         workdir,
@@ -713,9 +720,15 @@ fn trust_workdir(ctx: &RuntimeContext, harness: HarnessKind, workdir: &Path) {
         ctx.inherited.claude_config_dir.as_deref(),
         ctx.inherited.codex_home.as_deref(),
     );
+    if !attended {
+        if let Some(why) = super::trust::trust_refusal(harness, workdir, &outcome) {
+            bail!(why);
+        }
+    }
     if let Some(line) = super::trust::trust_note(harness, workdir, &outcome) {
         eprintln!("{line}");
     }
+    Ok(())
 }
 
 fn install_skills(
@@ -958,6 +971,7 @@ mod tests {
             briefing_skill: None,
             group_worktrees: None,
             base_hooks: None,
+            attended: false,
         };
         let launch = PreparedLaunch {
             skills: None,
@@ -2478,6 +2492,7 @@ mod tests {
                     briefing_skill: None,
                     group_worktrees: None,
                     base_hooks: None,
+                    attended: false,
                 },
                 None,
             )

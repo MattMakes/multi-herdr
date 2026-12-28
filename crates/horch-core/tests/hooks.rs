@@ -581,6 +581,7 @@ impl Launched {
                 briefing_skill: None,
                 group_worktrees: None,
                 base_hooks: Some(base_hooks),
+                attended: true,
             },
         )
         .unwrap();

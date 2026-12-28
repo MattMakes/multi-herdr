@@ -83,6 +83,7 @@ pub fn pane_launch(
             briefing_skill: kind.is_fleet().then_some(prompt.as_str()),
             group_worktrees: None,
             base_hooks: roster.base_hooks(&teammate),
+            attended: respawn_setting(ctx).is_none(),
         },
     )
 }

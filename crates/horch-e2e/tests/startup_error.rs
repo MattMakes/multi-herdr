@@ -181,3 +181,62 @@ fn spawn_fails_with_the_error_of_a_worker_whose_brief_is_missing() {
     let reason = r["state"]["reason"].as_str().unwrap_or_default();
     assert!(reason.starts_with("no brief at "), "{r}");
 }
+
+fn herdr_calls(h: &Harness) -> Vec<Vec<String>> {
+    h.calls_of("herdr")
+        .into_iter()
+        .map(|call| serde_json::from_value(call["argv"].clone()).unwrap())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worker_whose_folder_cannot_be_trusted_starts_no_agent_and_tells_the_orchestrator() {
+    let h = workspace("startup-trust", "0");
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+
+    let out = h.run(&["spawn", "opus", "--from-pane", "w1:p1", "--no-tile"]);
+    assert!(out.status.success(), "{}", text(&out));
+
+    let blocked = || {
+        herdr_calls(&h)
+            .into_iter()
+            .filter(|argv| argv.len() == 4 && argv[..3] == ["agent", "prompt", "w1:p1"])
+            .find_map(|argv| argv.last().filter(|l| l.contains("BLOCKED:")).cloned())
+    };
+    let closed =
+        || herdr_calls(&h).contains(&["pane", "close", "w1:p2"].map(String::from).to_vec());
+    assert!(
+        within(DEADLINE, || blocked().is_some() && closed()),
+        "no BLOCKED line or no closed pane: {:?}",
+        herdr_calls(&h)
+    );
+    let line = blocked().unwrap();
+    assert!(
+        line.contains(
+            "BLOCKED: horch did not start my agent: horch cannot record that claude trusts"
+        ),
+        "{line}"
+    );
+    assert!(line.ends_with("Then spawn opus again."), "{line}");
+    assert_eq!(h.calls_of("claude").len(), 0, "no agent starts");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fleet_that_a_script_starts_opens_no_workspace_when_it_cannot_record_the_trust() {
+    let h = Harness::new("fleet-trust");
+    let out = h.run(&["fleet", "--no-update"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("claude would wait at its trust question"),
+        "{}",
+        text(&out)
+    );
+    let opened = herdr_calls(&h)
+        .into_iter()
+        .any(|argv| argv.starts_with(&["workspace", "create"].map(String::from)));
+    assert!(!opened, "{:?}", herdr_calls(&h));
+}

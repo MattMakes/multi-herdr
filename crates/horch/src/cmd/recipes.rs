@@ -2,6 +2,7 @@ mod pane;
 mod respawn;
 mod steward;
 
+use std::io::IsTerminal as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -12,6 +13,7 @@ use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use horch_core::execution::records::ORCHESTRATING_TASK;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{ExecutionStatus, LaunchStage};
+use horch_core::harness::{launch, HarnessKind};
 use horch_core::ids::SessionId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, QuotaView, State};
@@ -476,6 +478,8 @@ fn launch_fleet(
     let start = orchestrator_start(ctx, cwd, flavor, options)?;
     let record_id = start.record.record_id.clone();
     note_orchestrator_record(row, &start.record);
+    let attended = options.respawn.is_none() && std::io::stdin().is_terminal();
+    launch::trust_workdir(ctx, start.harness, Path::new(cwd), attended)?;
 
     if let Some(respawn) = &options.respawn {
         ledger.supersede_orchestrators(|ws| ws != respawn.workspace_id)?;
@@ -598,6 +602,7 @@ fn print_fleet_ready(workspace_id: &str, ledger: &ExecutionStore) {
 
 struct OrchestratorStart<'a> {
     record: Record,
+    harness: HarnessKind,
     kind: PaneKind,
     flavor: FleetFlavor,
     options: &'a FleetOptions,
@@ -645,6 +650,7 @@ fn orchestrator_start<'a>(
             skills: skills.activated,
             ..Record::default()
         },
+        harness: teammate.agent,
         kind,
         flavor,
         options,
@@ -661,6 +667,7 @@ fn start_orchestrator(
     ctx.herdr.workspace = Some(horch_core::ids::WorkspaceId::new(ws.workspace_id.as_str())?);
     let OrchestratorStart {
         mut record,
+        harness: _,
         kind,
         flavor,
         options,
@@ -1548,6 +1555,20 @@ mod tests {
 
     fn launch(respawn: Option<Respawn>, herdr_cases: &str) -> (Result<()>, Invocation) {
         let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo").to_string_lossy().into_owned();
+        let trust = serde_json::json!({
+            "projects": { repo: { "hasTrustDialogAccepted": true } }
+        });
+        std::fs::create_dir(dir.path().join("home")).unwrap();
+        std::fs::write(dir.path().join("home/.claude.json"), trust.to_string()).unwrap();
+        launch_in(&dir, respawn, herdr_cases)
+    }
+
+    fn launch_in(
+        dir: &tempfile::TempDir,
+        respawn: Option<Respawn>,
+        herdr_cases: &str,
+    ) -> (Result<()>, Invocation) {
         let bin = dir.path().join("herdr");
         let script = format!(
             "#!/bin/sh\ncase \"$*\" in\n{herdr_cases}\n\
@@ -1609,6 +1630,20 @@ mod tests {
         assert_eq!(row.ran_pool.as_deref(), Some("claude"));
         assert_eq!(row.role.as_deref(), Some("orchestrator"));
         assert!(row.record_id.is_some() && row.launch_ms.is_some());
+    }
+
+    #[test]
+    fn a_respawn_that_cannot_record_the_trust_starts_no_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = format!("{OLD_PANE}\n'pane run '*) ;;");
+        let (result, row) = launch_in(&dir, Some(respawn(Some("p1"))), &cases);
+        let why = format!("{:#}", result.unwrap_err());
+        assert!(
+            why.contains("claude would wait at its trust question"),
+            "{why}"
+        );
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!(row.record_id, None);
     }
 
     #[test]

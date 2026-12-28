@@ -479,6 +479,7 @@ fn ctx_05_prime_launch_records_the_applied_window() {
             briefing_skill: None,
             group_worktrees: None,
             base_hooks: None,
+            attended: true,
         },
     )
     .unwrap();

@@ -59,6 +59,9 @@ pub trait WorkerSteps {
     fn startup_failed(&mut self, _brief: &Brief, _error: &str) -> Result<()> {
         Ok(())
     }
+    fn launch_failed(&mut self, brief: &Brief, _error: &str) -> Result<()> {
+        self.agent_exited(brief, None)
+    }
     fn close_pane(&mut self) -> Result<()> {
         Ok(())
     }
@@ -83,19 +86,32 @@ pub fn run_worker(steps: &mut dyn WorkerSteps) -> Result<i32> {
         "recording the start failed",
         steps.set_running(&brief),
     );
-    let code = steps.launch(&brief).inspect_err(|_| {
-        warn_worker(
-            &brief.role,
-            "recording the exit failed",
-            steps.agent_exited(&brief, None),
-        )
-    })?;
+    let code = steps
+        .launch(&brief)
+        .inspect_err(|e| fail_launch(steps, &brief, e))?;
     warn_worker(
         &brief.role,
         "recording the exit failed",
         steps.agent_exited(&brief, code),
     );
     Ok(code.unwrap_or(1))
+}
+
+fn fail_launch(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
+    let role = &brief.role;
+    let error = format!("{e:#}");
+    eprintln!("horch worker[{role}]: the agent did not start: {error}");
+    warn_worker(
+        role,
+        "recording the launch failure failed",
+        steps.startup_failed(brief, &error),
+    );
+    warn_worker(
+        role,
+        "recording the exit failed",
+        steps.launch_failed(brief, &error),
+    );
+    warn_worker(role, "could not close the pane", steps.close_pane());
 }
 
 fn fail_startup(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
@@ -161,6 +177,7 @@ fn run_agent(
             briefing_skill: None,
             group_worktrees: plan.group_worktrees,
             base_hooks: roster.base_hooks(teammate),
+            attended: false,
         },
         Some(&observe),
     );
@@ -231,12 +248,7 @@ impl<'a> PaneWorker<'a> {
         }
     }
 
-    fn tell_early_exit(
-        &self,
-        brief: &Brief,
-        code: Option<i32>,
-        requeued: Option<String>,
-    ) -> Result<()> {
+    fn tell_orchestrator(&self, brief: &Brief, line: &str) -> Result<()> {
         let workspace = WorkspaceId::new(self.mailbox()?.workspace_id())?;
         let mut ctx = self.ctx.in_workspace(Some(workspace));
         ctx.worker = Some(WorkerEnv {
@@ -244,14 +256,12 @@ impl<'a> PaneWorker<'a> {
             worker_id: brief.worker_id.clone(),
             ..WorkerEnv::default()
         });
-        let mut line = early_exit_line(brief, code);
-        line.extend(requeued);
         let sent = post::send(
             &ctx,
             &Line {
                 from: Sender::Role(&brief.role),
                 to: "orchestrator",
-                text: &line,
+                text: line,
                 event: EventBy::Post,
             },
         );
@@ -499,10 +509,27 @@ impl WorkerSteps for PaneWorker<'_> {
         if ended && self.launched && !finished {
             record_early_exit(&store, &brief.record_id, code)?;
             if brief.report_to == ReportTarget::Orchestrator {
-                self.tell_early_exit(brief, code, self.requeue_note(in_ledger))?;
+                let mut line = early_exit_line(brief, code);
+                line.extend(self.requeue_note(in_ledger));
+                self.tell_orchestrator(brief, &line)?;
             }
         }
         Ok(())
+    }
+
+    fn launch_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
+        let next = self
+            .requeue_note(self.ledger_exit(brief, None))
+            .unwrap_or_else(|| format!(" Then spawn {} again.", shell_word(&brief.teammate)));
+        let recorded = self
+            .store()
+            .and_then(|store| store.record_exit(&brief.record_id, None));
+        if brief.report_to == ReportTarget::Orchestrator {
+            let role = &brief.role;
+            let line = format!("[{role}] BLOCKED: horch did not start my agent: {error}.{next}");
+            self.tell_orchestrator(brief, &line)?;
+        }
+        recorded.map(|_| ())
     }
 
     fn startup_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
@@ -1083,6 +1110,9 @@ mod tests {
             }
             fn launch(&mut self, _: &Brief) -> Result<Option<i32>> {
                 self.calls.push("launch");
+                if self.fail_at == "launch" {
+                    bail!("launch failed");
+                }
                 Ok(Some(0))
             }
             fn agent_exited(&mut self, _: &Brief, _: Option<i32>) -> Result<()> {
@@ -1092,6 +1122,11 @@ mod tests {
             fn startup_failed(&mut self, _: &Brief, error: &str) -> Result<()> {
                 self.calls.push("startup_failed");
                 self.startup_error = Some(error.to_string());
+                Ok(())
+            }
+            fn launch_failed(&mut self, _: &Brief, error: &str) -> Result<()> {
+                self.calls.push("launch_failed");
+                self.left_error = Some(error.to_string());
                 Ok(())
             }
             fn close_pane(&mut self) -> Result<()> {
@@ -1138,6 +1173,28 @@ mod tests {
             assert!(ws.pane_ids().is_empty(), "the pane is closed");
             assert_eq!(steps.left_error.as_deref(), Some("enter_context failed"));
             assert_eq!(steps.left_for, Some(Some("r1".to_string())));
+        }
+
+        #[test]
+        fn a_failed_launch_reports_its_error_and_then_closes_the_pane() {
+            let ws = FakeWorkspace::new();
+            let mut steps = steps(&ws, "launch");
+            let e = run_worker(&mut steps).unwrap_err();
+            assert_eq!(e.to_string(), "launch failed");
+            assert_eq!(
+                steps.calls,
+                [
+                    "enter_context",
+                    "register",
+                    "set_running",
+                    "launch",
+                    "startup_failed",
+                    "launch_failed",
+                    "close_pane"
+                ]
+            );
+            assert_eq!(steps.left_error.as_deref(), Some("launch failed"));
+            assert!(ws.pane_ids().is_empty(), "the pane is closed");
         }
 
         #[test]

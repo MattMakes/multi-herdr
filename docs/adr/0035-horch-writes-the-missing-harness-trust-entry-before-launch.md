@@ -12,8 +12,23 @@ reads the store again just before the rename and starts again, at most 3
 times, when another process changed it. After the write it reads the store
 again and fails when it does not trust the workdir.
 
+When the trust is not recorded, horch does not start an agent that has no
+person at its pane. That agent would wait at the dialog without a limit.
+
 ## Consequences
 
+- `LaunchRequest::attended` says whether a person is at the pane. A worker
+  (`horch worker`) and an orchestrator that horch starts again are
+  unattended: `trust_workdir` in `launch.rs` returns the reason as an error.
+  Then `run_worker` tells the orchestrator and closes the pane, and the task
+  ledger queues the task again when the worker held one. A pane that a person
+  starts prints the reason and goes on, because the person can answer.
+- `horch fleet` runs `trust_workdir` itself before it opens a workspace. It
+  is unattended when its stdin is not a terminal, and it then fails. The pane
+  cannot decide this: each pane has a terminal, also when a script started
+  the fleet.
+- The rule is the same for every harness that asks (`asks_for_trust`). pi,
+  OpenCode and Prime have no trust step in horch.
 - It never trusts `/`, the home directory or an ancestor of it, a relative
   path, a path that is not valid UTF-8 (the store would name a different
   folder), or a path that is not an existing directory. It never writes
@@ -24,12 +39,18 @@ again and fails when it does not trust the workdir.
   trust before the adapter's `prepare`: a Codex private home links the
   operator's `config.toml` as it is at prepare time, so trust written later
   would be missing from it.
+- horch first reads the store without the lock. A workdir that is already
+  trusted needs no lock, so most launches do not compete for it.
 - For every harness horch holds the lock directory `<store>.lock` across the
-  read and the rename. `StoreLock` makes it exactly as proper-lockfile does,
+  read and the rename. It waits up to `LOCK_WAIT` (30 s) for the lock, 1 time
+  for all tries of a launch, with pauses that grow from 50 ms to 1 s. More
+  than 20 sessions can start together. `StoreLock` makes it exactly as proper-lockfile does,
   which is Claude's own lock on `.claude.json`, so horch's write and
   Claude's writes exclude each other. Dropping the guard removes the
   directory. A lock older than `LOCK_STALE` (10 s, proper-lockfile's
-  default, which Claude uses) is stale.
+  default, which Claude uses) is stale, and horch takes it. horch never
+  removes a lock that is not stale. A holder renews the time of its lock, so
+  a lock that stays held for 30 s has 1 or more live holders.
 - For Codex and Antigravity the lock only serializes horch with horch.
   They write their stores without a lock, so a native write that lands
   between horch's last read and its rename is lost. 2 Codex sessions have
