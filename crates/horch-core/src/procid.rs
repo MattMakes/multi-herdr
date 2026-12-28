@@ -72,7 +72,40 @@ pub fn working_in(folder: &std::path::Path) -> std::io::Result<Vec<u32>> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
-use imp::working_folders;
+fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    folders_of(imp::pids()?, imp::working_folder, imp::is_own)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn folders_of(
+    pids: Vec<libc::pid_t>,
+    working_folder: impl Fn(libc::pid_t) -> std::io::Result<std::path::PathBuf>,
+    is_own: impl Fn(libc::pid_t) -> std::io::Result<bool>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    let mut found = Vec::new();
+    for pid in pids {
+        let Ok(id) = u32::try_from(pid) else { continue };
+        match working_folder(pid) {
+            Ok(folder) => found.push((id, folder)),
+            Err(e) if has_ended(&e) => {}
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::PermissionDenied && !is_own(pid)? {
+                    continue;
+                }
+                return Err(std::io::Error::new(
+                    e.kind(),
+                    format!("the working folder of the process {pid}: {e}"),
+                ));
+            }
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn has_ended(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
 fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
@@ -184,25 +217,11 @@ mod imp {
     const PID_SIZE: usize = std::mem::size_of::<libc::pid_t>();
     const ROOM_FOR_NEW_PROCESSES: usize = 64;
 
-    pub(super) fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
-        let mut found = Vec::new();
-        for pid in own_pids()? {
-            let Ok(id) = u32::try_from(pid) else { continue };
-            match working_folder(pid) {
-                Ok(folder) => found.push((id, folder)),
-                Err(e) if e.raw_os_error() == Some(libc::ESRCH) => {}
-                Err(e) => {
-                    return Err(std::io::Error::new(
-                        e.kind(),
-                        format!("the working folder of the process {pid}: {e}"),
-                    ))
-                }
-            }
-        }
-        Ok(found)
+    pub(super) fn is_own(pid: libc::pid_t) -> std::io::Result<bool> {
+        Ok(pids()?.contains(&pid))
     }
 
-    fn own_pids() -> std::io::Result<Vec<libc::pid_t>> {
+    pub(super) fn pids() -> std::io::Result<Vec<libc::pid_t>> {
         // SAFETY: `geteuid` has no preconditions.
         let user = unsafe { libc::geteuid() };
         // SAFETY: a null buffer of size 0 asks only for the needed size.
@@ -223,7 +242,7 @@ mod imp {
         Ok(pids)
     }
 
-    fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
+    pub(super) fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
         use std::os::unix::ffi::OsStrExt;
         // SAFETY: `proc_vnodepathinfo` is plain data, and an all-zero value is valid.
         let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
@@ -315,18 +334,32 @@ mod imp {
         stat_field(&stat, 4)
     }
 
-    pub(super) fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
-        let mut found = Vec::new();
-        for entry in std::fs::read_dir("/proc")? {
-            let entry = entry?;
-            let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
-                continue;
-            };
-            if let Ok(folder) = std::fs::read_link(entry.path().join("cwd")) {
-                found.push((pid, folder));
-            }
+    pub(super) fn is_own(pid: libc::pid_t) -> std::io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` has no preconditions.
+        let user = unsafe { libc::geteuid() };
+        match std::fs::metadata(format!("/proc/{pid}")) {
+            Ok(process) => Ok(process.uid() == user),
+            Err(e) if super::has_ended(&e) => Ok(false),
+            Err(e) => Err(e),
         }
-        Ok(found)
+    }
+
+    pub(super) fn pids() -> std::io::Result<Vec<libc::pid_t>> {
+        let mut pids = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            pids.extend(
+                entry?
+                    .file_name()
+                    .to_str()
+                    .and_then(|n| n.parse::<libc::pid_t>().ok()),
+            );
+        }
+        Ok(pids)
+    }
+
+    pub(super) fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
     }
 
     pub(super) fn parse_stat(stat: &str) -> Option<u64> {
@@ -551,6 +584,42 @@ mod tests {
         child.wait().unwrap();
         assert_eq!(found, [vec![child.id()], vec![child.id()], vec![]]);
         assert_eq!(working_in(&here).unwrap(), Vec::<u32>::new());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn folders_when(error: i32, own: bool) -> Result<Vec<(u32, std::path::PathBuf)>, String> {
+        let folder = |pid| match pid {
+            7 => Err(std::io::Error::from_raw_os_error(error)),
+            _ => Ok("/work".into()),
+        };
+        folders_of(vec![7, 8], folder, |_| Ok(own)).map_err(|e| e.to_string())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_that_changed_its_user_or_ended_during_the_scan_is_skipped() {
+        for (error, own) in [
+            (libc::EPERM, false),
+            (libc::EACCES, false),
+            (libc::ESRCH, true),
+            (libc::ENOENT, true),
+        ] {
+            let found = folders_when(error, own);
+            assert_eq!(found, Ok(vec![(8, "/work".into())]), "error {error}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn an_unreadable_folder_of_an_own_process_is_an_error_that_names_it() {
+        for (error, own) in [
+            (libc::EPERM, true),
+            (libc::EACCES, true),
+            (libc::EIO, false),
+        ] {
+            let refused = folders_when(error, own).unwrap_err();
+            assert!(refused.contains("the process 7: "), "{refused}");
+        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]

@@ -39,6 +39,10 @@ what is left of the folder.
 - A worktree stays when the ledger has no PID of a worker of the task, when the
   worker ran on another host, and on a system other than macOS and Linux,
   because horch cannot list the working folders of the processes there.
-- On Linux, a process whose working folder horch may not read is not found.
+- A process of the same user whose working folder horch may not read keeps the
+  worktree. A process of another user with such a folder is not found. A
+  process counts as one of another user when it changed its user during the
+  scan (`/bin/ps` runs as root), and on Linux when root owns its folder in
+  `/proc`, as for a process that forbids a memory dump.
 - `horch ledger run close --abandon` and a gate that is answered `no` also
   cancel tasks. They remove no worktree.
