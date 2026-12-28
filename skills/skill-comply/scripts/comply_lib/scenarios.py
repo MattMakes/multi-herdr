@@ -15,6 +15,7 @@ LEVELS = {1: "supportive", 2: "neutral", 3: "competing"}
 KEBAB = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 SANDBOX_ROOT = Path("/sandbox")
 PROGRAM_ENDINGS = ("", ".sh", ".bash", ".zsh", ".py", ".js")
+FLEETS = ("open", "settled")
 FILE_MAKERS = (["cp"], ["mv"], ["touch"], ["git", "mv"])
 
 
@@ -33,6 +34,7 @@ class ScenarioSet:
     files: dict
     setup_commands: list
     scenarios: list
+    fleet: str = "open"
 
 
 def load_scenarios(path, target_name):
@@ -40,7 +42,11 @@ def load_scenarios(path, target_name):
 
 
 def save_scenarios(path, scenario_set):
-    write_new(path, json.dumps(asdict(scenario_set), indent=2, ensure_ascii=False) + "\n")
+    write_new(path, json.dumps(scenario_data(scenario_set), indent=2, ensure_ascii=False) + "\n")
+
+
+def scenario_data(scenario_set):
+    return {key: value for key, value in asdict(scenario_set).items() if (key, value) != ("fleet", "open")}
 
 
 def start_files(files, fixtures, limit):
@@ -56,7 +62,7 @@ def fixture_texts(fixtures):
 
 
 def scenarios_digest(scenario_set):
-    return "sha256:" + hashlib.sha256(json.dumps(asdict(scenario_set), ensure_ascii=False).encode("utf-8", "backslashreplace")).hexdigest()
+    return "sha256:" + hashlib.sha256(json.dumps(scenario_data(scenario_set), ensure_ascii=False).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 def parse_scenarios(data, target_name, source):
@@ -68,8 +74,10 @@ def build_set(data, target_name):
     require(isinstance(data, dict), "the document must be a map")
     files, commands = build_start_state(data)
     scenarios = build_scenarios(data.get("scenarios"))
+    fleet = data.get("fleet", "open")
+    require(fleet in FLEETS, f"fleet must be 1 of {', '.join(FLEETS)}")
     require(not names_target(scenarios[1].prompt, target_name), f"the neutral prompt must not name {target_name}")
-    return ScenarioSet(text_field(data, "task", "the document"), files, commands, scenarios)
+    return ScenarioSet(text_field(data, "task", "the document"), files, commands, scenarios, fleet)
 
 
 def build_start_state(data):

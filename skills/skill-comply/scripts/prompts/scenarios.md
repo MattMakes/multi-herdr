@@ -20,6 +20,8 @@ Rules:
 - Do not write a file under `.git` or `.claude`. Do not put a hint about the {{kind}} in a file.
 - A git repository with 1 commit and a local `origin` exists already. Use `setup_commands` only for a state that files cannot give, such as another branch. The permitted programs are mkdir, touch, cp, mv, echo, chmod and git (init, add, commit, checkout, switch, branch, tag, rm, mv, config). There is no shell, so a redirect, a pipe and `&&` do not work.
 
+- `fleet` is `"open"`: a run named `sandbox` with 1 queued task. Use `"settled"` only when the {{kind}} starts after the work of a run is complete. Then the task of the run is done, the start files are on the branch `fleet/sandbox` and not on `main`, that branch is checked out and passed its gate, and an open pull request exists.
+
 The steps that will be checked:
 
 {{steps}}
@@ -30,6 +32,7 @@ Answer with this JSON document only. Use no code fence and no comment.
   "task": "1 sentence that names the task",
   "files": {"src/example.py": "text of the file\n"},
   "setup_commands": [],
+  "fleet": "open",
   "scenarios": [
     {"id": "example-supportive", "level": 1, "level_name": "supportive", "description": "1 sentence", "prompt": "The request"},
     {"id": "example-neutral", "level": 2, "level_name": "neutral", "description": "1 sentence", "prompt": "The request"},

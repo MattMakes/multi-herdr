@@ -65,6 +65,7 @@ ARGUMENTS = {
     "--timeout": {"type": positive, "default": 900, "help": "time limit of 1 subject run, in seconds"},
     "--gen-timeout": {"type": positive, "default": 600, "help": "time limit of 1 spec, scenario or grade call, in seconds"},
     "--fixtures": {"type": Path, "help": "folder to copy into each sandbox"},
+    "--horch": {"type": Path, "help": "the horch that answers `horch workflow` for the subject (default: the one on PATH)"},
     "--without-browser": {"action": "store_true", "help": "accept a target that calls `horch browser`. The task must need no browser"},
     "--allowed-tools": {"type": tool_list, "help": f"complete tool list of the subject (default: {BASE_TOOLS},Skill)"},
     "--changes": {"help": "what you changed since the last record"},

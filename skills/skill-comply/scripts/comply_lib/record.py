@@ -6,7 +6,7 @@ from comply_lib.text import explaining, read_text, write_new
 
 FILE_NAME = re.compile(r"ER-(\d{3,})\.md")
 LEVEL_KEYS = ("supportive", "neutral", "competing", "overall")
-SETTING_LINES = ("Spec digest", "Scenarios digest", "Grader model", "Grading method", "Tools", "Turn cap", "Time limit", "Fixtures digest", "Containment", "Simulation digest")
+SETTING_LINES = ("Spec digest", "Scenarios digest", "Grader model", "Grading method", "Tools", "Turn cap", "Time limit", "Fixtures digest", "Containment", "Simulation digest", "Workflow answers", "Skills beside the target")
 RUNS_LINE, RANGE_LINE, STEPS_LINE = "Fewest valid runs of a level", "Range of the overall score", "Required steps met"
 STEP_COUNT = re.compile(r"`([^`]+)` (\d+) of (\d+)")
 SAME_BELOW = 0.05

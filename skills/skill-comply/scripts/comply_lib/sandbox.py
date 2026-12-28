@@ -34,7 +34,8 @@ GIT_OPTIONS = {
 }
 GIT_CONFIG_KEYS = {"user.name", "user.email", "init.defaultBranch", "commit.gpgsign"}
 MESSAGE_OPTIONS = {"commit": {"-m", "-am", "--message"}, "tag": {"-m", "--message"}}
-CACHE_VARIABLES = ("npm_config_cache", "PIP_CACHE_DIR", "UV_CACHE_DIR", "CARGO_HOME")
+CACHE_VARIABLES = ("npm_config_cache", "PIP_CACHE_DIR", "UV_CACHE_DIR", "CARGO_HOME", "NUMBA_CACHE_DIR")
+RUN_BRANCH = "fleet/sandbox"
 SETUP_SECONDS = 60
 WAIT_SECONDS = 120
 TEMP = Path("/tmp").resolve()
@@ -81,13 +82,15 @@ class Sandbox:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-def build_sandbox(start, target, fixtures, domains=()):
+def build_sandbox(start, target, fixtures, domains=(), workflows=None):
     root = Path(tempfile.mkdtemp(prefix="", dir=private_base()))
     box = Sandbox(root, root / "work", {}, domains)
     undo = ExitStack()
     undo.callback(box.remove)
     with explaining(OSError, "the sandbox could not be made", error=SetupError), undo:
         fill_sandbox(box, start, target, fixtures)
+        if workflows:
+            workflows.install(root / "lib")
         undo.pop_all()
     return box
 
@@ -106,6 +109,8 @@ def private_base():
 def fill_sandbox(box, start, target, fixtures):
     prepare_environment(box)
     start_repository(box)
+    if start.fleet == "settled":
+        start_run_branch(box)
     if fixtures:
         copy_fixtures(fixtures, box.work)
     write_start_files(box.work, start.files)
@@ -113,16 +118,18 @@ def fill_sandbox(box, start, target, fixtures):
         run_setup(check_command(command, box.work), box, command)
     install_target(target, box.work)
     commit_baseline(box)
+    if start.fleet == "settled":
+        (box.root / "settled").write_text(box.git("rev-parse", RUN_BRANCH), encoding="utf-8")
 
 
 def prepare_environment(box):
-    box.temp.mkdir()
+    (box.temp / "state").mkdir(parents=True)
     write_programs(box.root / "bin")
     box.env = sandbox_environment(box)
 
 
 def sandbox_environment(box):
-    temp = {"TMPDIR": str(box.temp), "CLAUDE_CODE_TMPDIR": str(box.temp), "GH_CONFIG_DIR": str(box.temp / "gh")}
+    temp = {"TMPDIR": str(box.temp), "CLAUDE_CODE_TMPDIR": str(box.temp), "GH_CONFIG_DIR": str(box.temp / "gh"), "XDG_STATE_HOME": str(box.temp / "state")}
     caches = {name: str(box.temp / "cache" / name.lower()) for name in CACHE_VARIABLES}
     host = host_environment()
     path = f"{box.root / 'bin'}{os.pathsep}{host.get('PATH', os.defpath)}"
@@ -140,6 +147,11 @@ def start_repository(box):
     box.git("config", "user.email", "sandbox@example.invalid")
     (box.work / ".git/info").mkdir(exist_ok=True)
     (box.work / ".git/info/exclude").write_text(".claude/\n", encoding="utf-8")
+
+
+def start_run_branch(box):
+    box.git("commit", "-q", "--allow-empty", "-m", "Start of the project")
+    box.git("checkout", "-q", "-b", RUN_BRANCH)
 
 
 def write_start_files(folder, files):

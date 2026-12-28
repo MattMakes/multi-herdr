@@ -15,6 +15,10 @@ SKILL_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 PROJECT_SKILLS = ("skills", ".claude/skills")
 PYTHON_CACHE = ("__pycache__", "*.pyc")
 OPENING_LINES = 5
+SIBLING_CALLS = tuple(re.compile(call) for call in (
+    rb"horch skills (?:path|read|show) ([a-z0-9]+(?:-[a-z0-9]+)*)", rb"\.\./([a-z0-9]+(?:-[a-z0-9]+)*)/",
+    rb"""/\s*["']([a-z0-9]+(?:-[a-z0-9]+)*)["']\s*/""", rb"""["']\.\.["'],\s*["']([a-z0-9]+(?:-[a-z0-9]+)*)["']""",
+))
 BROWSER_CALL = re.compile(rb"""\bhorch(?:\s+|["']?\s*,\s*\[?\s*["'])browser\b""")
 
 
@@ -117,13 +121,18 @@ def is_regular(entry):
 
 
 def install_target(target, work):
-    install = install_folder if target.kind == "skill" else install_file
+    install = install_skills if target.kind == "skill" else install_file
     install(target, work / ".claude" / f"{target.kind}s")
 
 
-def install_folder(target, installed):
-    goal = installed / target.name
-    shutil.copytree(target.path, goal, ignore=shutil.ignore_patterns(*PYTHON_CACHE))
+def install_skills(target, installed):
+    install_folder(target.path, installed / target.name)
+    for folder in siblings(target):
+        install_folder(folder, installed / folder.name)
+
+
+def install_folder(source, goal):
+    shutil.copytree(source, goal, ignore=shutil.ignore_patterns(*PYTHON_CACHE))
     for path in (goal, *goal.rglob("*")):
         path.chmod(path.stat().st_mode | (0o700 if path.is_dir() else 0o600))
 
@@ -131,6 +140,23 @@ def install_folder(target, installed):
 def install_file(target, installed):
     installed.mkdir(parents=True)
     shutil.copyfile(target.path, installed / f"{target.name}.md")
+
+
+def siblings(target):
+    found = [target.path] if target.kind == "skill" else []
+    for folder in found:
+        found += [other for other in called_siblings(folder) if other not in found]
+    return sorted(found[1:])
+
+
+def called_siblings(folder):
+    contents = [(folder / relative).read_bytes() for relative in content_files(folder)]
+    names = {name.decode() for content in contents for call in SIBLING_CALLS for name in call.findall(content)}
+    return [folder.parent / name for name in sorted(names) if (folder.parent / name / "SKILL.md").is_file()]
+
+
+def siblings_text(target):
+    return ", ".join(f"`{folder.name}` {content_digest(folder)}" for folder in siblings(target)) or "none"
 
 
 def was_offered(target, session):
@@ -191,9 +217,13 @@ def add_if_it_fits(limit, kept, item):
 
 
 def files_that_call_the_browser(target):
+    return files_that_call(target, BROWSER_CALL)
+
+
+def files_that_call(target, call):
     files = content_files(target.path) if target.kind == "skill" else [target.path.name]
     folder = target.path if target.kind == "skill" else target.path.parent
-    return [relative for relative in sorted(files) if BROWSER_CALL.search((folder / relative).read_bytes())]
+    return [relative for relative in sorted(files) if call.search((folder / relative).read_bytes())]
 
 
 def reading_order(folder):

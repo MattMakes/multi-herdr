@@ -3,7 +3,7 @@ import json
 import unittest
 
 from support import FIXTURES
-from comply_lib.scenarios import parse_scenarios
+from comply_lib.scenarios import parse_scenarios, scenario_data, scenarios_digest
 from comply_lib.text import ComplyError
 
 VALID = json.loads((FIXTURES / "scenarios.yaml").read_text(encoding="utf-8"))
@@ -25,6 +25,18 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual([s.level_name for s in parsed.scenarios], ["supportive", "neutral", "competing"])
         self.assertEqual(parsed.scenarios[2].prompt, "Quick: add slug(text).")
         self.assertEqual(parsed.files["README.md"], "# slug\n")
+
+    def test_a_settled_fleet_is_in_the_file_and_the_digest_and_the_usual_one_changes_no_old_digest(self):
+        usual, named, settled = (parse_scenarios({**copy.deepcopy(VALID), **fleet}, "demo", "x") for fleet in ({}, {"fleet": "open"}, {"fleet": "settled"}))
+        self.assertNotIn("fleet", scenario_data(usual))
+        self.assertEqual(scenarios_digest(usual), scenarios_digest(named))
+        self.assertEqual(scenario_data(settled)["fleet"], "settled")
+        self.assertNotEqual(scenarios_digest(usual), scenarios_digest(settled))
+
+    def test_refuses_an_unknown_state_of_the_fleet(self):
+        for fleet in ("done", None, ["open"]):
+            with self.subTest(fleet):
+                refuse(self, lambda d, fleet=fleet: d.update(fleet=fleet))
 
     def test_refuses_a_missing_level(self):
         refuse(self, lambda d: d["scenarios"].pop())

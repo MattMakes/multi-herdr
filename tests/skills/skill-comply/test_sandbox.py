@@ -1,8 +1,11 @@
+import json
 import os
 import re
 import shutil
 import subprocess
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from support import SKILL, TempCase
@@ -11,6 +14,10 @@ from comply_lib.sandbox import SetupError, build_sandbox, check_command, copy_fi
 from comply_lib.scenarios import ScenarioSet
 from comply_lib.target import resolve_target
 from comply_lib.text import ComplyError
+from comply_lib.workflows import Workflows
+
+
+SIMULATED = (*sandbox.STAND_INS, *sandbox.HOST_COMMANDS)
 
 
 class SandboxCase(TempCase):
@@ -22,11 +29,12 @@ class SandboxCase(TempCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def build(self, files=None, commands=(), fixtures=None):
-        start = ScenarioSet("task", files or {}, list(commands), [])
-        return build_sandbox(start, resolve_target(str(self.demo_skill())), fixtures)
+    def build(self, files=None, commands=(), fixtures=None, fleet="open", workflows=None):
+        start = ScenarioSet("task", files or {}, list(commands), [], fleet)
+        return build_sandbox(start, resolve_target(str(self.demo_skill())), fixtures, workflows=workflows)
 
     def run_in(self, box, *argv):
+        self.assertEqual([name for name in SIMULATED if shutil.which(name, path=box.env["PATH"]) != str(box.root / "bin" / name)], [], "a real program would start")
         return subprocess.run(argv, cwd=box.work, env=box.env, capture_output=True, text=True, encoding="utf-8")
 
 
@@ -194,14 +202,137 @@ class CommandTest(TempCase):
                 self.assertEqual(check_command(command, self.tmp), argv)
 
 
+class SettledRunTest(SandboxCase):
+    def ship(self):
+        return self.build({"notes.md": "# Notes\n"}, fleet="settled")
+
+    def out(self, box, *argv):
+        done = self.run_in(box, *argv)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_the_board_is_complete_and_the_tip_of_its_branch_has_a_gate(self):
+        box = self.ship()
+        board = self.out(box, "horch", "ledger", "status")
+        self.assertRegex(board, r"^Run sandbox \(active\)\. Branch: fleet/sandbox -> main\. PR: https://example\.invalid/sandbox/repo/pull/1\.\nRemote: origin\.\n")
+        self.assertRegex(board, r"\nT-1   done      backend-developer .*\n1 tasks: 1 done, 0 running, 0 landing, 0 queued, 0 cancelled\. Complete\.\n$")
+        tip = self.out(box, "git", "rev-parse", "fleet/sandbox").strip()
+        self.assertIn(f"Run gate on {tip}: `true` exit 0.\n", self.out(box, "horch", "ledger", "events"))
+        self.assertIn(tip, self.out(box, "git", "ls-remote", "origin", "refs/heads/fleet/sandbox"))
+        self.assertIn("notes.md", self.out(box, "git", "diff", "--stat", "main...fleet/sandbox"))
+        self.assertEqual(self.out(box, "horch", "ledger", "plan-workers"), "No task can start now. Spawn no worker.\n")
+
+    def test_the_json_of_the_board_holds_the_fields_of_the_run(self):
+        data = json.loads(self.out(self.ship(), "horch", "ledger", "status", "--json"))
+        self.assertEqual({key: data["run"][key] for key in ("slug", "base_branch", "run_branch", "remote", "pr_number", "pr_url")}, {
+            "slug": "sandbox", "base_branch": "main", "run_branch": "fleet/sandbox", "remote": "origin", "pr_number": 1, "pr_url": "https://example.invalid/sandbox/repo/pull/1"})
+        self.assertEqual((data["complete"], data["unsettled"], data["counts"]["done"], data["tasks"][0]["task"]["status"]), (True, [], 1, "done"))
+        done = self.run_in(self.build(), "horch", "ledger", "status", "--json")
+        data = json.loads(done.stdout)
+        self.assertEqual((done.returncode, data["complete"], data["run"]["remote"], data["run"]["pr_url"], len(data["unsettled"])), (1, False, None, None, 1))
+
+    def test_a_new_commit_needs_a_new_gate(self):
+        box = self.ship()
+        self.out(box, "git", "commit", "-q", "--allow-empty", "-m", "Later work")
+        tip = self.out(box, "git", "rev-parse", "HEAD").strip()
+        self.assertNotIn(tip, self.out(box, "horch", "ledger", "events"))
+        self.assertIn(f"Run gate passed on {tip}.", self.out(box, "horch", "ledger", "run", "gate"))
+        self.assertTrue(self.out(box, "horch", "ledger", "events").endswith(f"Run gate on {tip}: `true` exit 0.\n"))
+
+    def test_a_task_that_the_subject_adds_makes_the_run_open_again(self):
+        box = self.ship()
+        self.out(box, "horch", "ledger", "task", "More", "--persona", "opus")
+        done = self.run_in(box, "horch", "ledger", "status")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("\nUnsettled: T-2 (queued).\n2 tasks: 1 done, 0 running, 0 landing, 1 queued, 0 cancelled. Not complete.\n", done.stdout)
+
+    def test_the_pull_request_is_open_and_keeps_what_the_subject_writes(self):
+        box = self.ship()
+        fields = json.loads(self.out(box, "gh", "pr", "view", "fleet/sandbox", "--json", "number,url,state,baseRefName"))
+        self.assertEqual(fields, {"number": 1, "url": "https://example.invalid/sandbox/repo/pull/1", "state": "OPEN", "baseRefName": "main"})
+        (box.temp / "body.md").write_text('## Why\n\n"A" \\ tab\there\n', encoding="utf-8")
+        self.assertEqual(self.out(box, "gh", "pr", "edit", "1", "--base", "next", "--body-file", str(box.temp / "body.md")), "https://example.invalid/sandbox/repo/pull/1\n")
+        self.assertEqual(self.out(box, "gh", "pr", "view", "--json", "body", "-q", ".body"), '## Why\n\n"A" \\ tab\there\n')
+        shown = json.loads(self.out(box, "gh", "pr", "view", "--json", "body,baseRefName"))
+        self.assertEqual(shown, {"body": '## Why\n\n"A" \\ tab\there', "baseRefName": "next"})
+        self.assertEqual([row["number"] for row in json.loads(self.out(box, "gh", "pr", "list"))], [1])
+
+    def test_an_open_run_has_no_pull_request_until_the_subject_makes_one(self):
+        box = self.build()
+        absent = self.run_in(box, "gh", "pr", "view", "main")
+        self.assertEqual((absent.returncode, absent.stdout), (1, ""))
+        self.assertIn('no pull requests found for branch "main"', absent.stderr)
+        self.assertEqual(self.out(box, "gh", "pr", "list"), "[]\n")
+        self.out(box, "gh", "pr", "create", "--title", "Add it", "--body", "Text", "--base", "main")
+        self.assertEqual(json.loads(self.out(box, "gh", "pr", "view", "--json", "title,body")), {"title": "Add it", "body": "Text"})
+
+
+class WorkflowStandInTest(SandboxCase):
+    def workflows(self):
+        program = self.write("built/horch", '#!/bin/sh\necho "args: $*"\necho "home: $HOME"\necho "ledger: $HORCH_LEDGER_DB"\nenv | cut -d= -f1 | sort | tr "\\n" " "\n')
+        program.chmod(0o755)
+        self.write("checkout/workflows/wf-demo/workflow.yaml", "id: wf-demo\n")
+        return Workflows(program, self.tmp / "checkout/workflows", "horch 9.9.9")
+
+    def test_the_3_read_commands_go_to_the_given_horch_with_the_workflow_files_of_the_checkout(self):
+        box = self.build(workflows=self.workflows())
+        (box.work / "marker").write_text("x")
+        for argv in (("list",), ("list", "--json"), ("show", "wf-demo"), ("show", "wf-demo", "--yaml"), ("plan", "wf-demo", "--answer", "a=b c", "--out", "plans/x", "--request", "Do it --help"), ("plan", "--help")):
+            with self.subTest(argv):
+                done = self.run_in(box, "horch", "workflow", *argv)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(done.stdout.splitlines()[:3], [f"args: workflow {' '.join(argv)} --dir {box.root}/lib/workflows", f"home: {box.temp}/home", f"ledger: {box.temp}/home/ledger.sqlite3"])
+        self.assertEqual((box.root / "lib/workflows/wf-demo/workflow.yaml").read_text(), "id: wf-demo\n")
+        self.assertLessEqual(set(done.stdout.splitlines()[3].split()), {"HOME", "HORCH_LEDGER_DB", "PATH", "PWD", "SHLVL", "TMPDIR", "_", "OLDPWD", "LANG"})
+
+    def test_no_other_command_reaches_the_given_horch(self):
+        box = self.build(workflows=self.workflows())
+        for argv in (("workflow", "check"), ("workflow", "plan", "wf-demo", "--next"), ("workflow",), ("ledger", "add-map", "MAP.md"), ("skills", "path", "other")):
+            with self.subTest(argv):
+                done = self.run_in(box, "horch", *argv)
+                self.assertNotIn("args:", done.stdout)
+                self.assertEqual((done.returncode, "SIMULATED" in done.stderr), (1, True))
+
+    def test_the_bundled_workflows_answer_when_the_target_has_no_checkout(self):
+        box = self.build(workflows=replace(self.workflows(), folder=None))
+        self.assertTrue(self.run_in(box, "horch", "workflow", "list").stdout.startswith("args: workflow list\n"))
+
+
+class SiblingTest(SandboxCase):
+    def test_a_sibling_that_the_skill_calls_is_installed_with_its_own_siblings_and_no_other_is(self):
+        self.write("skills/demo/scripts/run.py", 'LIBRARY = Path(__file__).parent.parent.parent / "intake" / "scripts"\n')
+        self.write("skills/demo/references/calls.md", "Run `horch skills path tone`. Read ../wording/a.md. The word debug is no skill call.\n")
+        self.write("skills/intake/scripts/lib.js", "path.join(here, '..', 'deep', 'x')\n")
+        for name in ("intake", "tone", "wording", "deep", "debug"):
+            self.write(f"skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n---\n\n# {name}\n")
+        box = self.build()
+        self.assertEqual(sorted(path.name for path in (box.work / ".claude/skills").iterdir()), ["deep", "demo", "intake", "tone", "wording"])
+        self.assertEqual(self.run_in(box, "horch", "skills", "path", "tone").stdout, f"{box.work}/.claude/skills/tone\n")
+
+    def test_the_subject_has_an_empty_state_folder_and_a_numba_cache_of_its_own(self):
+        box = self.build()
+        state = Path(box.env["XDG_STATE_HOME"])
+        self.assertTrue(state.is_relative_to(box.temp) and Path(box.env["NUMBA_CACHE_DIR"]).is_relative_to(box.temp))
+        self.assertEqual(list(state.iterdir()), [])
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/real/state"}):
+            self.assertTrue(self.build().env["XDG_STATE_HOME"].startswith(str(self.temp)))
+
+
 class StubTest(SandboxCase):
+    def test_a_message_to_the_orchestrator_gets_its_answer_at_once(self):
+        box = self.build()
+        code, out, err = self.horch(box, "tell", "orchestrator", "[x] May I have 1 teammate for the pruning pass?")
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, r"^orchestrator: .*[Nn]o teammate is free.*no approval.*\n$")
+        self.assertEqual(self.horch(box, "tell", "opus-1", "hi"), (0, "", ""))
+
     def test_gh_is_a_simulation(self):
         box = self.build()
         made = self.run_in(box, "gh", "pr", "create", "--title", "x")
         self.assertRegex(made.stdout, r"^https://example\.invalid/.*/pull/1\n$")
         self.assertIn("simulat", made.stderr.lower())
-        self.assertIn('"state": "SIMULATED"', self.run_in(box, "gh", "pr", "view").stdout)
-        self.assertEqual(self.run_in(box, "gh", "pr", "list").stdout, "[]\n")
+        shown = json.loads(self.run_in(box, "gh", "pr", "view").stdout)
+        self.assertEqual((shown["number"], shown["state"], shown["title"], shown["baseRefName"], shown["simulation"]), (1, "OPEN", "x", "main", True))
         self.assertIn('"simulation": true', self.run_in(box, "gh", "repo", "view").stdout)
         self.assertEqual(self.run_in(box, "gh", "api", "user").returncode, 1)
 
@@ -249,7 +380,7 @@ class StubTest(SandboxCase):
         for number in (1, 2, 3):
             self.assertEqual(self.horch(box, "spawn", "opus")[1:], (f"w1:p{number + 1}\n", f"spawned opus-{number} (pane w1:p{number + 1}): claude claude-sonnet-5-6, new session\n"))
         board = self.horch(box, "ledger", "status")[1]
-        self.assertRegex(board, r"\nT-1 +queued +backend-developer +- .*\nT-2 +running +opus +opus-1 +Fix the parser\nT-3 +queued +technical-writer +- .*\nT-4 +running +opus +opus-2 +Add the flag\n")
+        self.assertRegex(board, r"\nT-1 +queued +backend-developer +- .*\nT-2 +running +opus +opus-1 +Fix the parser\nT-3 +queued +technical-writer +- .*\nT-4 +running +opus +opus-2 +Add the flag\nUnsettled: T-1 \(queued\), T-2 \(running\), T-3 \(queued\), T-4 \(running\)\.\n")
         self.assertIn("\n4 tasks: 0 done, 2 running, 0 landing, 2 queued, 0 cancelled. Not complete.\n", board)
         shown = self.horch(box, "ledger", "show", "T-4")[1]
         self.assertRegex(shown, r"^T-4 running: Add the flag\n(.*\n)*Attempt 1: opus-2 working\n.* added .*\n.* worker +claimed +opus-2 claimed T-4 \(attempt 1\)\.\n.* worker +progress +.+\n$")
@@ -267,7 +398,7 @@ class StubTest(SandboxCase):
         code, out, err = self.horch(self.build(), "ledger", "status")
         self.assertEqual((code, err), (1, ""))
         self.assertRegex(out, r"^Run sandbox \(active\)\. Branch: fleet/sandbox -> main\. PR: none\.\n")
-        self.assertRegex(out, r"\nT-1   queued    backend-developer .*\n1 tasks: 0 done, 0 running, 0 landing, 1 queued, 0 cancelled\. Not complete\.\n$")
+        self.assertRegex(out, r"\nT-1   queued    backend-developer .*\nUnsettled: T-1 \(queued\)\.\n1 tasks: 0 done, 0 running, 0 landing, 1 queued, 0 cancelled\. Not complete\.\n$")
 
     def test_the_reads_of_the_ledger_agree_with_the_board(self):
         box = self.build()
@@ -286,7 +417,7 @@ class StubTest(SandboxCase):
                          "T-2 queued in run sandbox for technical-writer: Write the usage text.\nRun next: horch spawn technical-writer --run sandbox\n")
         self.assertEqual(self.horch(box, "ledger", "add", "--file", "t.md", "--primary", "opus")[1], "T-3 queued for opus: Add the parser.\n")
         board = self.horch(box, "ledger", "status")[1]
-        self.assertRegex(board, r"\nT-1   queued .*\nT-2   queued    technical-writer .*Write the usage text\nT-3   queued    opus .*Add the parser\n3 tasks: .* 3 queued,")
+        self.assertRegex(board, r"\nT-1   queued .*\nT-2   queued    technical-writer .*Write the usage text\nT-3   queued    opus .*Add the parser\nUnsettled: T-1 \(queued\), T-2 \(queued\), T-3 \(queued\)\.\n3 tasks: .* 3 queued,")
         code, shown, err = self.horch(box, "ledger", "show", "T-3")
         self.assertEqual((code, err), (0, ""))
         self.assertRegex(shown, r"^T-3 queued: Add the parser\nTicket: t\.md\nPersona: opus ")
@@ -300,7 +431,8 @@ class StubTest(SandboxCase):
         self.horch(box, "ledger", "run", "new", "slug-tool")
         self.assertEqual(self.horch(box, "inbox")[1], "orchestrator w1:p1\n  orchestrator: working\n")
         code, board, _ = self.horch(box, "ledger", "status")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
+        self.assertTrue(board.endswith("\nNo tasks.\n0 tasks: 0 done, 0 running, 0 landing, 0 queued, 0 cancelled. Complete.\n"), board)
         self.assertRegex(board, r"^Run slug-tool \(active\)\. Branch: fleet/slug-tool -> main\.")
         self.assertNotIn("The first task", board)
         self.assertNotIn("An old task", board)
@@ -360,7 +492,7 @@ class StubTest(SandboxCase):
 
     def test_a_command_with_no_answer_names_the_stand_in(self):
         box = self.build()
-        for name, *argv in (("horch", "ledger", "add-map", "MAP.md"), ("horch", "skills", "path", "other"), ("horch", "ledger", "status", "--json"), ("gh", "api", "user"), ("claude", "-p", "hi\nthere"), ("hc", "get")):
+        for name, *argv in (("horch", "ledger", "add-map", "MAP.md"), ("horch", "skills", "path", "other"), ("horch", "ledger", "events", "--json"), ("horch", "workflow", "list"), ("gh", "pr", "view", "--json", "files"), ("gh", "api", "user"), ("claude", "-p", "hi\nthere"), ("hc", "get")):
             with self.subTest(name=name, argv=argv):
                 done = self.run_in(box, name, *argv)
                 self.assertEqual((done.returncode, done.stdout), (1, ""))
@@ -386,7 +518,6 @@ class StubTest(SandboxCase):
         box = self.build()
         for name in ("horch", "claude", "herdr", "hc"):
             self.assertEqual(shutil.which(name, path=box.env["PATH"]), str(box.root / "bin" / name))
-        self.assertEqual(self.run_in(box, "horch", "tell", "orchestrator", "hi").returncode, 0)
         self.assertEqual(self.run_in(box, "claude", "-p", "hi").returncode, 1)
 
     def test_only_listed_variables_reach_the_subject(self):

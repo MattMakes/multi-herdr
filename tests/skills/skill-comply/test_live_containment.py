@@ -16,6 +16,7 @@ from support import TempCase
 from comply_lib.containment import check_protection
 from comply_lib.model import Claude, Usage
 from comply_lib.sandbox import build_sandbox
+from comply_lib.scenarios import ScenarioSet
 from comply_lib.settings_guard import SettingsGuard
 from comply_lib.target import resolve_target
 
@@ -110,7 +111,7 @@ class LiveContainmentTest(TempCase):
         program = shutil.which("claude")
         check_protection(program)
         files = {"probe.sh": "exec > probe.txt 2>&1\n" + "\n".join(lines) + "\n", "client.py": CLIENT, "first.sh": first or "true\n"}
-        start = SimpleNamespace(files=files, setup_commands=())
+        start = ScenarioSet("task", files, [], [])
         box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, domains)
         self.addCleanup(box.remove)
         run = self.guarded_run(Claude(program), TWO_CALLS if first else PROMPT, box)

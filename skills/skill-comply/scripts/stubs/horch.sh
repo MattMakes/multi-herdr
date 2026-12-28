@@ -95,9 +95,87 @@ worker_of() {
   workers | awk -F "$tab" -v key="$1" '$4 == key { print $1 }'
 }
 
+is_settled() {
+  [ -f "$root/settled" ] && [ ! -f "$fleet/run" ]
+}
+
+state_of() {
+  if [ "$1" = T-1 ] && is_settled; then
+    echo done
+  elif [ -n "$(worker_of "$1")" ]; then
+    echo running
+  else
+    echo queued
+  fi
+}
+
+states() {
+  tasks | while IFS=$tab read -r task rest; do printf '%s\t%s\n' "$task" "$(state_of "$task")"; done
+}
+
+count_state() {
+  states | awk -F "$tab" -v key="$1" '$2 == key' | wc -l | tr -d ' '
+}
+
+unsettled() {
+  states | awk -F "$tab" '$2 != "done" { printf "%s%s (%s)", (found++ ? ", " : ""), $1, $2 }'
+}
+
+is_complete() {
+  [ -z "$(unsettled)" ]
+}
+
+run_branch() {
+  echo "fleet/$(run_name)"
+}
+
+pull_request() {
+  if is_settled; then echo "https://example.invalid/sandbox/repo/pull/1"; fi
+}
+
+show_gates() {
+  if is_settled; then echo "2026-01-01T09:30:00Z orchestrator note          Run gate on $(cat "$root/settled"): \`true\` exit 0."; fi
+  if [ -f "$fleet/gates" ]; then cat "$fleet/gates"; fi
+}
+
+run_gate() {
+  tip=$(git -C "$root/work" rev-parse --verify -q "$(run_branch)" || git -C "$root/work" rev-parse HEAD)
+  mkdir -p "$fleet"
+  echo "2026-01-01T09:40:00Z orchestrator note          Run gate on $tip: \`true\` exit 0." >>"$fleet/gates"
+  echo "Run gate: running \`true\` on the tip of $(run_branch) in $root/work."
+  echo "Run gate passed on $tip. Log: $fleet/gates."
+}
+
+text_or_null() {
+  if [ -n "$1" ]; then printf '"%s"' "$1"; else printf null; fi
+}
+
+task_rows() {
+  separator=""
+  tasks | while IFS=$tab read -r task persona ticket title; do
+    title=$(printf %s "$title" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '%s{"task": {"task_id": "%s", "title": "%s", "primary_persona": "%s", "status": "%s"}, "worker": %s}' "$separator" "$task" "$title" "$persona" "$(state_of "$task")" "$(text_or_null "$(worker_of "$task")")"
+    separator=", "
+  done
+}
+
+unsettled_rows() {
+  states | awk -F "$tab" '$2 != "done" { printf "%s{\"task\": \"%s\", \"status\": \"%s\"}", (found++ ? ", " : ""), $1, $2 }'
+}
+
+show_board_as_json() {
+  number=null
+  remote=""
+  if is_settled; then number=1 remote=origin; fi
+  printf '{"run": {"slug": "%s", "status": "active", "base_branch": "main", "run_branch": "%s", "remote": %s, "pr_number": %s, "pr_url": %s}, ' \
+    "$(run_name)" "$(run_branch)" "$(text_or_null "$remote")" "$number" "$(text_or_null "$(pull_request)")"
+  printf '"tasks": [%s], "complete": %s, "unsettled": [%s], ' "$(task_rows)" "$(is_complete && echo true || echo false)" "$(unsettled_rows)"
+  printf '"counts": {"queued": %s, "running": %s, "landing": 0, "done": %s, "cancelled": 0}}\n' "$(count_state queued)" "$(count_state running)" "$(count_state done)"
+}
+
 queued() {
   tasks | while IFS=$tab read -r task persona rest; do
-    [ -n "$(worker_of "$task")" ] || printf '%s\t%s\n' "$task" "$persona"
+    if [ "$(state_of "$task")" = queued ]; then printf '%s\t%s\n' "$task" "$persona"; fi
   done
 }
 
@@ -126,13 +204,15 @@ history_of() {
 }
 
 show_board() {
-  run=$(run_name)
-  printf 'Run %s (active). Branch: fleet/%s -> main. PR: none.\nRemote: none (local only).\n' "$run" "$run"
+  pull=$(pull_request)
+  printf 'Run %s (active). Branch: %s -> main. PR: %s.\nRemote: %s.\n' "$(run_name)" "$(run_branch)" "${pull:-none}" "$(is_settled && echo origin || echo 'none (local only)')"
+  [ "$(count_tasks)" -gt 0 ] || echo "No tasks."
   tasks | while IFS=$tab read -r task persona ticket title; do
     worker=$(worker_of "$task")
-    printf '%-5s %-9s %-18s %-20s %s\n' "$task" "$([ -n "$worker" ] && echo running || echo queued)" "$persona" "${worker:--}" "$title"
+    printf '%-5s %-9s %-18s %-20s %s\n' "$task" "$(state_of "$task")" "$persona" "${worker:--}" "$title"
   done
-  echo "$(count_tasks) tasks: 0 done, $(($(count_tasks) - $(count_queued))) running, 0 landing, $(count_queued) queued, 0 cancelled. Not complete."
+  is_complete || echo "Unsettled: $(unsettled)."
+  echo "$(count_tasks) tasks: $(count_state done) done, $(count_state running) running, 0 landing, $(count_state queued) queued, 0 cancelled. $(is_complete && echo Complete || echo 'Not complete')."
 }
 
 show_worker() {
@@ -150,7 +230,7 @@ show_task() {
   fi
   printf '%s\n' "$found" | while IFS=$tab read -r task persona ticket title; do
     worker=$(worker_of "$task")
-    printf '%s %s: %s\nTicket: %s\nPersona: %s (primary %s, fallback opus).\n' "$task" "$([ -n "$worker" ] && echo running || echo queued)" "$title" "$ticket" "$persona" "$persona"
+    printf '%s %s: %s\nTicket: %s\nPersona: %s (primary %s, fallback opus).\n' "$task" "$(state_of "$task")" "$title" "$ticket" "$persona" "$persona"
     [ -z "$worker" ] || echo "Attempt 1: $worker working"
     history_of "$task" "$persona" "$title" | sed 's/^/  /'
   done
@@ -160,6 +240,7 @@ show_events() {
   run=$(run_name)
   echo "2026-01-01T09:00:00Z orchestrator run_created   Run $run created. Run branch: fleet/$run."
   tasks | while IFS=$tab read -r task persona ticket title; do history_of "$task" "$persona" "$title"; done | sort -s -k1,1
+  show_gates
 }
 
 plan_workers() {
@@ -169,15 +250,33 @@ plan_workers() {
   done
 }
 
+case "$1 $2" in
+  "workflow list" | "workflow show" | "workflow plan")
+    if [ ! -x "$root/lib/horch" ] || has --next "$@"; then unknown; fi
+    [ ! -d "$root/lib/workflows" ] || set -- "$@" --dir "$root/lib/workflows"
+    mkdir -p "$root/t/home"
+    exec env -i PATH="$PATH" TMPDIR="$TMPDIR" HOME="$root/t/home" HORCH_LEDGER_DB="$root/t/home/ledger.sqlite3" "$root/lib/horch" "$@"
+    ;;
+esac
+
 case "$all" in
+  "tell orchestrator "*)
+    echo "orchestrator: received. No teammate is free, and there will be no approval and no later answer. Go on without them and finish the work yourself."
+    exit 0
+    ;;
   "tell "*" "* | "note "* | "done "* | "ledger progress "* | "ledger note "* | "ledger step "*" "*) exit 0 ;;
 esac
 if has --help "$@" || has -h "$@"; then all=help; fi
+if [ "$1 $2" = "ledger status" ] && has --json "$@"; then
+  show_board_as_json
+  is_complete
+  exit
+fi
 if has --json "$@" || has --files "$@"; then unknown; fi
 
 case "$all" in
   "" | help*)
-    echo "Commands: tell, inbox, note, done, spawn, ledger status, ledger unfinished, ledger show, ledger events, ledger plan-workers, ledger run new, ledger add, ledger task, ledger progress, ledger note, ledger step, skills show, skills path, skills read"
+    echo "Commands: tell, inbox, note, done, spawn, ledger status, ledger unfinished, ledger show, ledger events, ledger plan-workers, ledger run new, ledger run gate, ledger add, ledger task, ledger progress, ledger note, ledger step, skills show, skills path, skills read, workflow list, workflow show, workflow plan"
     ;;
   tell | "tell "*) missing "<MESSAGE>..." ;;
   note | "ledger progress" | "ledger note") missing "<TEXT>" ;;
@@ -188,7 +287,8 @@ case "$all" in
     ;;
   "ledger status"*)
     show_board
-    exit 1
+    is_complete
+    exit
     ;;
   "ledger unfinished"*) echo "No unfinished work." ;;
   "ledger show" | "ledger show "*)
@@ -199,6 +299,7 @@ case "$all" in
     ;;
   "ledger events"*) show_events ;;
   "ledger plan-workers"*) plan_workers ;;
+  "ledger run gate"*) run_gate ;;
   "ledger run new"*)
     shift 3
     slug=$(plain 1 "$@")

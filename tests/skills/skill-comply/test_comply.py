@@ -327,11 +327,80 @@ class StandInTest(ComplyCase):
         shown = " ".join(str(SKILL / "scripts/stubs" / name) for name in ("horch.sh", "gh.sh"))
         self.assertNotIn("limited by the stand-in", self.measure([f"cat {shown} $(command -v claude)"], {}))
 
+    def test_the_state_of_the_fleet_in_the_scenarios_reaches_the_subject(self):
+        with mock.patch(f"{__name__}.SCENARIOS", json.dumps({**json.loads(SCENARIOS), "fleet": "settled"})):
+            text = self.measure(["horch ledger status; echo board $?", "gh pr view --json state"], {"ledger-status": [1]})
+        saved = "".join(path.read_text(encoding="utf-8") for path in (self.tmp / "state").rglob("trace.jsonl"))
+        self.assertEqual((saved.count("board 0"), saved.count("OPEN")), (3, 3))
+        self.assertNotIn("limited by the stand-in", text)
+
     def test_other_stand_ins_give_no_delta(self):
         self.measure(["horch ledger status"], {"ledger-status": [1]})
         with mock.patch.object(comply, "simulation_digest", return_value="sha256:other"):
             self.assertEqual(self.run_comply(), 0)
         self.assertIn("Simulation digest", self.record(2).split("## Decision")[1])
+
+
+class WorkflowTargetTest(ComplyCase):
+    def setUp(self):
+        super().setUp()
+        self.write("skills/demo/SKILL.md", DEMO_SKILL + "\nRun `horch workflow show wf-demo`.\n")
+        self.write("skills/intake/SKILL.md", "---\nname: intake\ndescription: d\n---\n\n# Intake\n")
+        self.write("skills/demo/scripts/a.sh", "horch skills path intake\n")
+        self.write("workflows/wf-demo/workflow.yaml", "id: wf-demo\n")
+
+    def horch(self, name, help_text):
+        program = self.write(name, f'#!/bin/sh\ncase "$*" in --version) echo "horch 9.9.9" ;; *--help*) echo "{help_text}" ;; *) echo "ANSWER $*" ;; esac\n')
+        program.chmod(0o755)
+        return str(program)
+
+    def test_an_old_horch_is_refused_before_any_model_call(self):
+        self.plan_run()
+        self.assertEqual(self.run_comply("--horch", self.horch("old/horch", "Usage: horch workflow")), 1)
+        self.assertEqual(self.calls(), [])
+        self.assertRegex(self.stderr, r"old/horch: .*--horch <path>\. No subject started")
+
+    def test_the_named_horch_answers_and_the_record_names_it_and_each_sibling(self):
+        subject = [{"stream": [init(), result()], "runs": ["horch workflow show wf-demo"]}]
+        self.plan_run(labels="{}", supportive=subject, neutral=subject, competing=subject)
+        self.assertEqual(self.run_comply("--horch", self.horch("new/horch", "--dir <PATH>")), 0, self.stderr)
+        text = self.record()
+        self.assertIn("ANSWER workflow show wf-demo --dir /sandbox/lib", text)
+        self.assertIn(f"- Workflow answers: horch 9.9.9, {content_digest(self.tmp / 'workflows')}\n", text)
+        self.assertIn(f"- Skills beside the target: `intake` {content_digest(self.tmp / 'skills/intake')}\n", text)
+        self.write("skills/intake/SKILL.md", "---\nname: intake\ndescription: d\n---\n\n# Other\n")
+        self.assertEqual(self.run_comply("--horch", str(self.tmp / "new/horch")), 0, self.stderr)
+        self.assertIn("differ in: Skills beside the target.", self.record(2))
+
+
+class OpenDomainTest(ComplyCase):
+    def named_spec(self, domain):
+        return str(self.write("named.yaml", json.dumps({**json.loads(SPEC), "domains": [domain]})))
+
+    def test_the_record_names_the_open_domains_and_only_they_reach_the_subject(self):
+        self.plan_run()
+        checked = mock.Mock()
+        with mock.patch.object(comply, "check_domains", checked):
+            self.assertEqual(self.run_comply("--spec", self.named_spec("docs.example.com")), 0)
+        checked.assert_called_once_with(("docs.example.com",))
+        argv = self.subject_calls()[0]["argv"]
+        self.assertEqual(json.loads(argv[argv.index("--settings") + 1])["sandbox"]["network"]["allowedDomains"], ["docs.example.com"])
+        self.assertIn("- Open domains: docs.example.com\n", self.record())
+        self.assertEqual(self.run_comply(), 0)
+        self.assertIn("- Open domains: none\n", self.record(2))
+
+    def test_a_domain_that_leads_to_this_computer_starts_no_subject(self):
+        self.plan_run()
+        with mock.patch.object(containment.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
+            self.assertEqual(self.run_comply("--spec", self.named_spec("docs.example.com")), 1)
+        self.assertEqual(self.subject_calls(), [])
+        self.assertRegex(self.stderr, r"docs\.example\.com .*127\.0\.0\.1.*No subject started")
+
+    def test_a_model_that_opens_a_domain_in_its_spec_is_sent_back(self):
+        self.plan((SPEC_CALL, [{"text": json.dumps({**json.loads(SPEC), "domains": ["docs.example.com"]})}, {"text": SPEC}]), (SCENARIO_CALL, [{"text": SCENARIOS}]))
+        self.assertEqual(self.run_comply("--dry-run"), 0)
+        self.assertNotIn("domains", (self.out / "spec.yaml").read_text())
+        self.assertRegex(self.calls()[1]["prompt"].split("Your last answer was refused")[1], "leave domains out")
 
 
 class GradedContentTest(ComplyCase):
@@ -691,7 +760,7 @@ class PreflightTest(ComplyCase):
 
     def test_a_bad_option_exits_with_2_and_starts_no_model(self):
         for options in (["--gen-timeout", "0"], ["--gen-timeout", "-5"], ["--timeout", "x"], ["--max-turns", "0"], ["--jobs", "3"], ["--repeats", "0"],
-                        ["--allowed-tools", ""], ["--allowed-tools", " , "], ["--model", "gpt"], ["--gen-model", "x y"], ["--grade-model", ""], ["--regrade"],
+                        ["--allowed-tools", ""], ["--allowed-tools", " , "], ["--allowed-tools", "Read,WebFetch"], ["--allowed-tools", "WebFetch(domain:example.com)"], ["--model", "gpt"], ["--gen-model", "x y"], ["--grade-model", ""], ["--regrade"],
                         ["--model", "fable"], ["--model", "claude-fable-5-2"], ["--gen-model", "claude-nothing-9"], ["--grade-model", "claude-astra-1"],
                         ["--new-spec", "--resume", str(self.tmp)]):
             with self.subTest(options):

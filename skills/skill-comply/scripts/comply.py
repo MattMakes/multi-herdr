@@ -28,9 +28,10 @@ from comply_lib.scenarios import LEVELS, load_scenarios, save_scenarios, scenari
 from comply_lib.settings_guard import SettingsGuard
 from comply_lib.spec import Spec, Step, load_spec, save_spec, spec_digest
 from comply_lib.stand_in import unknown_calls
-from comply_lib.target import files_that_call_the_browser, loads_on_demand, material, resolve_target, was_loaded, was_offered
+from comply_lib.target import files_that_call_the_browser, loads_on_demand, material, resolve_target, siblings_text, was_loaded, was_offered
 from comply_lib.text import ComplyError, catching, explaining, head_tail, json_object, read_text, redact, require, require_none, system_reason, write_new
 from comply_lib.trace import load_trace, save_trace
+from comply_lib.workflows import find_workflows
 
 MATERIAL_LIMIT = 120_000
 START_FILES_LIMIT = 60_000
@@ -87,6 +88,7 @@ def preflight(options, target):
     check_output_folder(options.out, target)
     if not options.dry_run:
         check_protection(program)
+        options.workflows = find_workflows(target, options.horch)
     return program
 
 
@@ -215,6 +217,7 @@ class Evaluation:
             "Grading method": method_digest(),
             "Tools": options.allowed_tools, "Turn cap": str(options.max_turns), "Time limit": f"{options.timeout} seconds, {WAIT_SECONDS} for 1 command or for the wait at the end",
             "Fixtures digest": fixtures_digest(options.fixtures), "Containment": CONTAINMENT, "Simulation digest": simulation_digest(),
+            "Workflow answers": options.workflows.text if options.workflows else "none", "Skills beside the target": siblings_text(self.target),
         }
 
     def run_all(self):
@@ -233,7 +236,7 @@ class Evaluation:
         self.check_settings()
         place.mkdir()
         building = catching(ComplyError)
-        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, self.spec.domains)
+        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, self.spec.domains, self.options.workflows)
         if box is None:
             return save_run(place, run_facts("failed", str(building.error)), [], "")
         cleanup = nullcontext() if self.options.keep_sandbox else removing(box)

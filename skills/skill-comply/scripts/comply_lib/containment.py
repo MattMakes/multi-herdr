@@ -19,7 +19,7 @@ PROGRAM_PLACES = (
     ".local/bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".nvm/versions/node/*/bin", ".nvm/versions/node/*/lib",
     ".local/share/uv/python", ".local/share/uv/tools/*/bin", ".local/share/uv/tools/*/lib", ".local/share/uv/tools/*/pyvenv.cfg",
     ".rustup/settings.toml", ".rustup/toolchains", "Library/Python/*/bin", "Library/Python/*/lib",
-    "miniconda3/bin", "miniconda3/lib", "miniconda3/ssl",
+    ".local/state/hark/venv", "miniconda3/bin", "miniconda3/lib", "miniconda3/ssl",
     ".pyenv/bin", ".pyenv/libexec", ".pyenv/shims", ".pyenv/version", ".pyenv/versions/*/bin", ".pyenv/versions/*/lib",
     ".rbenv/bin", ".rbenv/libexec", ".rbenv/shims", ".rbenv/version", ".rbenv/versions/*/bin", ".rbenv/versions/*/lib",
     ".volta/bin", ".volta/tools/user", ".volta/tools/image/*/*/bin", ".volta/tools/image/*/*/lib",
