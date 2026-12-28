@@ -2431,6 +2431,28 @@ mod tests {
         assert!(none.is_none());
     }
 
+    #[test]
+    fn only_a_pane_with_a_person_goes_on_without_the_trust() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let workdir = tmp.path().join("project");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&workdir).unwrap();
+        let ctx = RuntimeContext::from_env(
+            &crate::runtime::MapEnv::new(&workdir).with("HOME", &home.to_string_lossy()),
+        )
+        .unwrap();
+        let trust = |harness, attended| trust_workdir(&ctx, harness, &workdir, attended);
+
+        trust(HarnessKind::Claude, true).unwrap();
+        let refused = trust(HarnessKind::Claude, false).unwrap_err().to_string();
+        assert!(
+            refused.contains("$CLAUDE_CONFIG_DIR/.claude.json does not exist"),
+            "{refused}"
+        );
+        trust(HarnessKind::Pi, false).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn arc_29_launch_trusts_the_workdir_before_the_agent_starts() {
