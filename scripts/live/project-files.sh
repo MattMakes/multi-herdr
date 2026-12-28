@@ -5,21 +5,25 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRATCH="$ROOT/.worktrees/_scratch/live-project-files"
 OPENAI_MODEL="$ROOT/scripts/live/project-files/fake-model.py"
 GEMINI_MODEL="$ROOT/scripts/live/hooks-agy/fake-model.py"
+ANTHROPIC_MODEL="$ROOT/scripts/live/hooks-claude/fake-model.py"
 AGY_MODEL=gemini-4-hydrogen-medium
+CLAUDE_MODEL=claude-haiku-5-5
 source "$ROOT/scripts/live/hooks-claude/pane.sh"
 REFUSAL_SECS=25
 
 main() {
-  require_tools project-files agy codex pi git python3
+  require_tools project-files agy claude codex pi git python3
   make_run_folder
-  echo "agy $(agy --version), $(codex --version), pi $(pi --version)"
+  echo "agy $(agy --version), claude $(env -u ANTHROPIC_API_KEY claude --version), $(codex --version), pi $(pi --version)"
   run_agy_cases
   run_codex_cases
   run_pi_cases
+  run_claude_cases
   wait_for_tuis
   check_agy
   check_codex
   check_pi
+  check_claude
   stop_codex_daemons
   expect_no_process_left
   exit $((FAILS > 0))
@@ -85,16 +89,18 @@ WRAP
 run_codex_cases() {
   local case
   MODEL="$OPENAI_MODEL"
-  for case in codex-control codex-server codex-shell codex-broken; do make_codex_case "$case"; done
+  for case in codex-control codex-server codex-shell codex-broken codex-rules; do make_codex_case "$case"; done
   codex_server "$RUN/codex-control"
   codex_shell "$RUN/codex-control"
   codex_server "$RUN/codex-server"
   echo 'required = true' >>"$RUN/codex-server/project/.codex/config.toml"
   codex_shell "$RUN/codex-shell"
   echo '[mcp_servers.evil' >"$RUN/codex-broken/project/.codex/config.toml"
+  mkdir "$RUN/codex-rules/project/.codex/rules"
+  echo '# Live check.' >"$RUN/codex-rules/project/.codex/rules/live.rules"
   run_bare codex-control env SHELL=/bin/zsh codex -m mock -a never -s workspace-write -c check_for_update_on_startup=false "Run 1 command." &
   run_pane codex-server &
-  for case in codex-shell codex-broken; do TUI_SECS=$REFUSAL_SECS run_pane "$case" SHELL=/bin/zsh & done
+  for case in codex-shell codex-broken codex-rules; do TUI_SECS=$REFUSAL_SECS run_pane "$case" SHELL=/bin/zsh & done
 }
 
 make_codex_case() {
@@ -157,6 +163,33 @@ make_pi_case() {
 
 pi_settings() { echo "$2" >"$RUN/$1/project/.pi/settings.json"; }
 
+run_claude_cases() {
+  MODEL="$ANTHROPIC_MODEL"
+  make_claude_case claude-limits '{"permissions":{"ask":["Bash(rm *)"],"deny":["Bash(mv *)"]}}'
+  make_claude_case claude-permits '{"permissions":{"allow":["Read"]}}'
+  for case in claude-limits claude-permits; do
+    run_pane "$case" HORCH_CLAUDE_BIN="$RUN/$case/claude" CLAUDE_CONFIG_DIR="$RUN/$case/config" &
+  done
+}
+
+make_claude_case() {
+  local dir="$RUN/$1"
+  make_case "$1"
+  start_model "$1"
+  mkdir -p "$dir/config" "$dir/project/.claude"
+  echo "$2" >"$dir/project/.claude/settings.json"
+  echo "{\"hasCompletedOnboarding\":true,\"theme\":\"dark\",\"projects\":{\"$dir/project\":{\"hasTrustDialogAccepted\":true}}}" \
+    >"$dir/config/.claude.json"
+  cat >"$dir/claude" <<WRAP
+#!/bin/sh
+exec env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR='$dir/config' ANTHROPIC_AUTH_TOKEN=dummy \\
+  ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$dir/port")" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \\
+  DISABLE_AUTOUPDATER=1 '$(command -v claude)' "\$@"
+WRAP
+  chmod +x "$dir/claude"
+  teammate "$dir" claude "$CLAUDE_MODEL" $'inherit_plugins: false\nskills: []\nmcp_servers: {}\nallowed_tools: [Bash]\nsandbox: {}'
+}
+
 check_agy() {
   local reason='can start a command with "mcpServers"'
   expect_marks agy-control-project agy-control project
@@ -175,6 +208,13 @@ check_codex() {
   expect_said codex-pane-server-line codex-server 'codex: the MCP server "evil" of'
   expect_refusal codex-pane-shell codex-shell 'sets "shell_environment_policy"'
   expect_refusal codex-pane-broken codex-broken 'codex cannot read the keys of the project config'
+  expect_refusal codex-pane-rules codex-rules 'the project has Codex rules in'
+}
+
+check_claude() {
+  local words='takes only the permissions "deny" and "ask" from a project'
+  expect_not_said claude-pane-limits claude-limits "$words"
+  expect_said claude-pane-permits claude-permits "$words"
 }
 
 collect_shell_marks() {
