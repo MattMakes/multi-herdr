@@ -23,6 +23,9 @@ script, on 2026-12-27.
   and it blocked the command by itself. From 03:40:47Z auto-spawn refused
   task 3 with `pool_pace: claude at limit 1.5x: pace 1.5x` until the pace limit
   was raised.
+- Trial 4 keeps `Verdict: fail`. Rule 5 changed after its result was known: a
+  prompt that closes by itself in 5 minutes is now no fault. No verdict is
+  changed later. A new fire runs with the final rule (T-888).
 - Trial 4, from 04:30:14Z: the operator allowed the quota, so I set
   `auto_spawn_max_pace` 3 in the `policy.json` of its private state folder. It
   ran with the limit 1.5 before that time. The section of trial 4 names only

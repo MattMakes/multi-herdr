@@ -85,6 +85,12 @@ scripts/live/workflow.sh --self-test
 - `--self-test` runs the cases with a stub in place of the model and of
   herdr. It costs nothing.
 - Exit 3 prints `SKIP <program>`. Exit 4 means that 2 fires already run.
+- A permission prompt of a fleet pane that closes by itself in 5 minutes, with
+  no answer, is no fault. The Run table lists each one with its task,
+  teammate, command and seconds. It is a fault when it stays open longer, when
+  1 phase has more than 3, or when the script types into its pane.
+- A question to the operator that no gate of the workflow names is a fault,
+  after the tasks are queued. The questions before that are the interview.
 - Exit 5 and `Verdict: held by quota`: the fire reached its limit while
   `horch` refused a worker for the pace or the usage of a pool, and no worker
   ran. This is no failure of the workflow. Run it again later.
