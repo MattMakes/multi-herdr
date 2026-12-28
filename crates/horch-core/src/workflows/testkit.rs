@@ -1,10 +1,8 @@
-use std::path::Path;
 use std::sync::OnceLock;
 
 use super::catalog::{WorkflowCatalog, FINAL_FILE};
 use super::schema::{FinalSteps, Workflow};
 use crate::roster::Roster;
-use crate::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use crate::skills::SkillCatalog;
 
 pub(super) const EXAMPLE: &str = "wf-new-feature";
@@ -44,21 +42,5 @@ pub(super) fn roster() -> &'static Roster {
 
 pub(super) fn skills() -> &'static SkillCatalog {
     static SKILLS: OnceLock<SkillCatalog> = OnceLock::new();
-    SKILLS.get_or_init(|| {
-        let dir = tempfile::tempdir().unwrap();
-        let bundled = SkillCatalog::bundled().unwrap();
-        for id in bundled.entries().map(|e| e.id.as_str()).chain(["ui-demo"]) {
-            write_skill(dir.path(), id);
-        }
-        Inputs::load(SkillsFrom::Dir(dir.path()), TeammatesFrom::Roster(roster()))
-            .unwrap()
-            .catalog
-    })
-}
-
-fn write_skill(dir: &Path, id: &str) {
-    let folder = dir.join(id);
-    std::fs::create_dir_all(&folder).unwrap();
-    let text = format!("---\nname: {id}\ndescription: The skill {id}.\n---\n# {id}\n");
-    std::fs::write(folder.join("SKILL.md"), text).unwrap();
+    SKILLS.get_or_init(|| SkillCatalog::bundled().unwrap())
 }

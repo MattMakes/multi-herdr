@@ -59,7 +59,7 @@ fn the_defaults_plan_the_standard_change_and_are_named() {
     assert_eq!(ticket(&plan, "05").blocked_by, ["02"]);
     assert_eq!(ticket(&plan, "10").blocked_by, ["06", "02", "08", "09"]);
     assert_eq!(ticket(&plan, "10").wave, 6);
-    assert_eq!(plan.toolchain, ["node", "chrome", "ffmpeg"]);
+    assert_eq!(plan.toolchain, ["node", "chrome", "ffmpeg", "python3"]);
 }
 
 #[test]

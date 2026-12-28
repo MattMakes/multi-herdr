@@ -24,15 +24,15 @@ release-check:
 demo:
   title: Record a demo video of the changes
   teammate: { primary: frontend-developer, fallback: landing-page-builder }
-  skills: [ui-demo]
-  toolchain: [node, chrome, ffmpeg]
+  skills: [video-capture]
+  toolchain: [node, chrome, ffmpeg, python3]
   artifact: docs/demo/README.md
   edits: artifact
   checks: [artifacts]
   gate: { ask: "Create a demo video of the changes?", default: yes, timeout_s: 30 }
-  goal: Record the changed flows as a person uses them, and check the finished video.
-  rule: Use seeded data only. Show no secret and no personal data. Upload nothing.
-  done_when: The rehearsal passed, the video plays and shows each changed flow, and the README gives its path and length.
+  goal: Record each changed flow as a person uses it, as 1 video plate for each flow, and check each plate.
+  rule: Make docs/demo/ the video project, with a timeline.json that has 1 capture scene for each changed flow. Use seeded data only. Show no secret and no personal data. Upload nothing. Put each caption in the page as text, and keep it on screen long enough to read, at most 17 characters for each second.
+  done_when: The plate gate of each scene passed, each changed flow shows in a plate, and the README gives the path and length of each plate.
 
 run-gate:
   title: Run the gate of the run
