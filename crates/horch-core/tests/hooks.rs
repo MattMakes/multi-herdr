@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use horch_core::execution::legacy::Record;
@@ -538,7 +539,7 @@ impl Launched {
         teammate.hooks = teammate_hooks;
         let mailbox = Mailbox::under(self.world.root.join("mail"), "ws");
         let workdir = self.world.host.workdir.to_string_lossy().into_owned();
-        launch::run_flow(
+        let code = launch::run_flow(
             &self.ctx,
             LaunchRequest {
                 role: "opus-1",
@@ -560,6 +561,7 @@ impl Launched {
             },
         )
         .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
     }
 
     fn worker(&self, record_id: Option<&str>) -> Worker {

@@ -810,7 +810,10 @@ mod tests {
                 argv.extend(["--check", c]);
             }
             let a = Cli::try_parse_from(argv).unwrap().a;
-            super::new_run_cmd(&ctx, &mut store, &root, a).unwrap();
+            assert_eq!(
+                super::new_run_cmd(&ctx, &mut store, &root, a).unwrap(),
+                ExitCode::SUCCESS
+            );
             let run = runs::of_project(store.conn(), &root)
                 .unwrap()
                 .into_iter()
@@ -947,20 +950,32 @@ mod tests {
     fn trf_20_run_close_passes_with_a_merged_pr_and_without_gh() {
         let dir = tempfile::tempdir().unwrap();
         let (t, mut store, run) = gated_world(dir.path(), "MERGED");
-        super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
-        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        assert_eq!(
+            super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap(),
+            ExitCode::SUCCESS
+        );
         assert_eq!(status_of(&store, &run), "done");
 
         let dir = tempfile::tempdir().unwrap();
         let (mut t, mut store, run) = gated_world(dir.path(), "OPEN");
         t.gh = dir.path().join("no-such-gh");
-        super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
+        assert_eq!(
+            super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap(),
+            ExitCode::SUCCESS
+        );
         let pr = finish::pr::pr_check(&t.gh, &t.git, &run).unwrap();
         assert!(
             matches!(&pr, runs::PrCheck::NotApplicable(w) if w.contains("gh is not installed")),
             "{pr:?}"
         );
-        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        assert_eq!(
+            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap(),
+            ExitCode::SUCCESS
+        );
         assert_eq!(status_of(&store, &run), "done");
     }
 
@@ -1002,7 +1017,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap(),
+            ExitCode::SUCCESS
+        );
         let err = super::new_run_cmd(&ctx, &mut store, &root, new_run_args("next"))
             .unwrap_err()
             .to_string();
@@ -1016,7 +1034,10 @@ mod tests {
             .collect();
         assert_eq!(slugs, ["plan"]);
         let (other, mut store) = task_world(dir.path(), &root, Some("w8"));
-        super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap(),
+            ExitCode::SUCCESS
+        );
     }
 
     fn parsed_run_args(argv: &[&str]) -> Result<super::NewRunArgs, clap::Error> {
@@ -1040,7 +1061,11 @@ mod tests {
         let (ctx, mut store) = task_world(dir, root, Some(ws));
         let mut full = vec!["run-new"];
         full.extend_from_slice(argv);
-        super::new_run_cmd(&ctx, &mut store, root, parsed_run_args(&full).unwrap())?;
+        let args = parsed_run_args(&full).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&ctx, &mut store, root, args)?,
+            ExitCode::SUCCESS
+        );
         Ok(runs::of_project(store.conn(), root)?
             .into_iter()
             .find(|r| r.slug == argv[0])
@@ -1130,12 +1155,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (outside, mut store) = task_world(dir.path(), &root, None);
-        super::new_run_cmd(&outside, &mut store, &root, new_run_args("loose")).unwrap();
-        super::new_run_cmd(&outside, &mut store, &root, new_run_args("loose2")).unwrap();
+        for slug in ["loose", "loose2"] {
+            let code = super::new_run_cmd(&outside, &mut store, &root, new_run_args(slug));
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{slug}");
+        }
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        task_cmd(&ctx, &mut store, task_args("t", None, None)).unwrap();
-        super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap();
-        task_cmd(&ctx, &mut store, task_args("t2", None, None)).unwrap();
+        let code = task_cmd(&ctx, &mut store, task_args("t", None, None));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        let code = super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan"));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        let code = task_cmd(&ctx, &mut store, task_args("t2", None, None));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
         assert_eq!(runs::of_project(store.conn(), &root).unwrap().len(), 4);
     }
 
@@ -1162,7 +1192,8 @@ mod tests {
             "refs/heads/main"
         );
         for readable in ["fix-0123456789a", "abcdefabcdef", "r-123456-789abc"] {
-            super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable)).unwrap();
+            let code = super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable));
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{readable}");
         }
     }
 
@@ -1197,7 +1228,8 @@ mod tests {
         existing.branch = Some("fleet/had".into());
         for (args, commit) in [(new_run_args("fresh"), main), (existing, had)] {
             let slug = args.slug.clone();
-            super::new_run_cmd(&ctx, &mut store, &root, args).unwrap();
+            let code = super::new_run_cmd(&ctx, &mut store, &root, args);
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{slug}");
             let run = runs::resolve(store.conn(), &root, Some(&slug), None)
                 .unwrap()
                 .0;

@@ -37,7 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: 1.100.1
-          components: rustfmt
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.part }}
@@ -50,6 +50,8 @@ jobs:
           cargo build --workspace --locked --bins
           cargo test --workspace --locked --lib --bins
           cargo test --workspace --locked --doc
+      - if: matrix.part == 'unit' && matrix.os == 'ubuntu-latest'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - if: matrix.part == 'integration'
         run: cargo test --workspace --locked --test '*'
 

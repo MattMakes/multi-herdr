@@ -14,7 +14,13 @@ prints `GATE GREEN` at the end. On a full machine it takes about 4 minutes.
 
 The first line is a warning when the local `rustc` is not the version in
 `rust-toolchain.toml`. CI uses that version, so a clippy result can differ. A
-`rustc` from Homebrew ignores the file. The gate goes on.
+`rustc` from Homebrew ignores the file. The gate goes on. `rustup run` does not
+help, because cargo then still starts the clippy of Homebrew. To run the clippy
+of the pinned version, put its folder first on `PATH`:
+
+```bash
+PATH="$(dirname "$(rustup which rustc)"):$PATH" cargo clippy --workspace --all-targets -- -D warnings
+```
 
 Warning: never run the gate or a test under `git rebase -x`, or from a git
 hook. Rebase first, then run the gate as its own command. On 2026-10-03 a gate
@@ -38,7 +44,7 @@ of defence. Do not depend on it.
 | 6 | `cargo fmt --all --check` | the formatting differs | run `cargo fmt --all` |
 | 7 | `cargo build --workspace --all-targets` | code or a test does not compile | the first `error[...]` in the output |
 | 8 | `cargo build --workspace --bins` | a binary does not compile (the e2e tests need all of them) | the same |
-| 9 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error | the first `warning:` in the output |
+| 9 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error. CI runs this step in the job `test (ubuntu-latest, unit)` | the first `warning:` in the output |
 | 10 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 9; `just install` builds release | the first `warning:` in the output |
 | 11 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
 | 12 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |

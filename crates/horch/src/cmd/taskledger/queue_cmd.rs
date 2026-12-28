@@ -827,6 +827,7 @@ pub(super) const READS: &[&str] = &["plan-workers"];
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::process::ExitCode;
 
     use horch_core::runtime::RuntimeContext;
     use horch_core::taskledger::finish;
@@ -917,7 +918,8 @@ mod tests {
             refused.to_string().contains("requeue T-1 --same"),
             "{refused:#}"
         );
-        requeue(RequeueWhy::Same("host restart".into())).unwrap();
+        let repeated = requeue(RequeueWhy::Same("host restart".into())).unwrap();
+        assert_eq!(repeated, ExitCode::SUCCESS);
         let t = &tasks::of_run(store.conn(), &run.run_id).unwrap()[0];
         assert_eq!((t.status.as_str(), &t.held_reason), ("queued", &None));
     }
@@ -934,9 +936,9 @@ mod tests {
             args.skills = skills.iter().map(|s| s.to_string()).collect();
             super::task_cmd(&ctx, &mut store, args)
         };
-        queue(None, &["trace"]).unwrap();
-        queue(Some(&ticket), &[]).unwrap();
-        queue(Some(&ticket), &["check"]).unwrap();
+        assert_eq!(queue(None, &["trace"]).unwrap(), ExitCode::SUCCESS);
+        assert_eq!(queue(Some(&ticket), &[]).unwrap(), ExitCode::SUCCESS);
+        assert_eq!(queue(Some(&ticket), &["check"]).unwrap(), ExitCode::SUCCESS);
         let err = queue(None, &["no-such-skill"]).unwrap_err().to_string();
         assert!(err.contains("'no-such-skill'"), "{err}");
         let run = runs::active_solo(store.conn(), &root, "w7")
@@ -956,13 +958,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::task_cmd(
-            &ctx,
-            &mut store,
-            task_args("fix a typo", None, Some("true")),
-        )
-        .unwrap();
-        super::task_cmd(&ctx, &mut store, task_args("bump a dep", None, None)).unwrap();
+        let typo = task_args("fix a typo", None, Some("true"));
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, typo).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, task_args("bump a dep", None, None)).unwrap(),
+            ExitCode::SUCCESS
+        );
         let all = runs::of_project(store.conn(), &root).unwrap();
         assert_eq!(all.len(), 1, "1 solo run: {all:?}");
         let run = &all[0];
@@ -994,7 +998,10 @@ mod tests {
         .unwrap();
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
         let file = root.join("tickets/t.md");
-        super::task_cmd(&ctx, &mut store, task_args("t", Some(&file), None)).unwrap();
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, task_args("t", Some(&file), None)).unwrap(),
+            ExitCode::SUCCESS
+        );
         let run = runs::active_solo(store.conn(), &root, "w7")
             .unwrap()
             .unwrap();
@@ -1073,8 +1080,15 @@ mod tests {
         git_in(&root, &["commit", "-qm", "a"]);
         let root = root.canonicalize().unwrap();
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::task_cmd(&ctx, &mut store, task_args("no check", None, None)).unwrap();
-        super::task_cmd(&ctx, &mut store, task_args("tidy", None, Some(" none "))).unwrap();
+        for args in [
+            task_args("no check", None, None),
+            task_args("tidy", None, Some(" none ")),
+        ] {
+            assert_eq!(
+                super::task_cmd(&ctx, &mut store, args).unwrap(),
+                ExitCode::SUCCESS
+            );
+        }
         let run = runs::active_solo(store.conn(), &root, "w7")
             .unwrap()
             .unwrap();

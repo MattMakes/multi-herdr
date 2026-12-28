@@ -549,6 +549,8 @@ fn ledger_role_state(ctx: &RuntimeContext, workspace: &str, role: &str) -> Strin
 
 #[cfg(test)]
 mod tests {
+    use std::process::ExitCode;
+
     use super::*;
 
     fn register_ctx(dir: &std::path::Path) -> (RuntimeContext, std::path::PathBuf) {
@@ -687,9 +689,15 @@ mod tests {
             })
             .unwrap();
 
-        note(&both, "step one").unwrap();
-        note_as(&both, "milestone", EventKind::Progress).unwrap();
-        note_as(&ctx(None, Some(&wid)), "ledger only", EventKind::Progress).unwrap();
+        assert_eq!(note(&both, "step one").unwrap(), ExitCode::SUCCESS);
+        assert_eq!(
+            note_as(&both, "milestone", EventKind::Progress).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            note_as(&ctx(None, Some(&wid)), "ledger only", EventKind::Progress).unwrap(),
+            ExitCode::SUCCESS
+        );
         let err = note(&ctx(None, None), "x").unwrap_err();
         assert!(format!("{err:#}").contains("HORCH_RECORD_ID"), "{err:#}");
 
