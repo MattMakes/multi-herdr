@@ -1234,6 +1234,7 @@ esac
         let mut courier = super::Courier::new(ctx, "w1", mail.clone(), lock);
         let (_, role_mail) = courier.read_mail().unwrap();
         courier.deliver_roles(&role_mail);
+        courier.lock.unlock().unwrap();
         let worker_box = Mail::to_role(&ctx.paths.state_root, "w1", "sonnet-1");
         worker_box.pending().unwrap().len()
     }
