@@ -799,6 +799,7 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
 }
 
 const REDELIVERY_GAPS: [u64; 6] = [30, 60, 120, 240, 300, 300];
+pub const REDELIVERY_LIMIT: usize = REDELIVERY_GAPS.len();
 
 pub fn redelivery_offset(attempt: usize) -> Option<Duration> {
     if attempt == 0 {

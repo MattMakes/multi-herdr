@@ -1,16 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
+use horch_core::ids::WorkspaceId;
 use horch_core::messaging::channel;
 use horch_core::messaging::delivery;
 use horch_core::messaging::mail::{
-    digest_line, is_note, redelivery_due, Id, Mail, Message, DIGEST_FIRST, DIGEST_GAP,
+    self, digest_line, is_note, redelivery_due, Id, Mail, Message, DIGEST_FIRST, DIGEST_GAP,
+    REDELIVERY_LIMIT,
 };
 use horch_core::messaging::mailbox::Mailbox;
-use horch_core::messaging::post::check_login;
+use horch_core::messaging::post::{self, check_login, CourierFailure, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
 use horch_core::workspace::PaneHost;
 
@@ -36,6 +38,7 @@ struct Courier<'a> {
     socket: PathBuf,
     poll: Duration,
     attempts: Attempts,
+    given_up: HashSet<Id>,
     orchestrator: OrchestratorPush,
 }
 
@@ -85,6 +88,7 @@ impl<'a> Courier<'a> {
             socket: channel::socket_path(&ctx.paths.state_root, workspace),
             poll: test_duration("HORCH_TEST_MAIL_POLL_MS", POLL),
             attempts: HashMap::new(),
+            given_up: HashSet::new(),
             orchestrator: OrchestratorPush::default(),
         }
     }
@@ -184,7 +188,7 @@ impl<'a> Courier<'a> {
         messages: &[Message],
     ) -> bool {
         let state_root = &self.ctx.paths.state_root;
-        let Some((_, pane)) = registered.iter().find(|(role, _)| {
+        let Some((role, pane)) = registered.iter().find(|(role, _)| {
             Mail::to_role(state_root, self.workspace, role).dir() == role_box.dir()
         }) else {
             if let Err(error) = role_box.ack_all() {
@@ -199,10 +203,46 @@ impl<'a> Courier<'a> {
             return false;
         };
         let idle = state.at_prompt();
-        redeliver_due(self.ctx, &mut self.attempts, messages, |_, line| {
+        let at_limit = redeliver_due(self.ctx, &mut self.attempts, messages, |_, line| {
             send_if_idle(&self.herdr, id, idle, line)
         });
+        for message in at_limit {
+            self.give_up(role, message);
+        }
         true
+    }
+
+    fn give_up(&mut self, role: &str, message: &Message) {
+        if self.given_up.contains(&message.id) {
+            return;
+        }
+        let text = format!(
+            "NOTE: {role} did not acknowledge mail #{} after {REDELIVERY_LIMIT} redeliveries, so horch types it no more. \
+             The mail stays unread, and {role} gets it with horch inbox.",
+            message.id.short()
+        );
+        let key = format!("redelivery-limit:{}", message.id.as_str());
+        match self.tell_orchestrator(&key, &text) {
+            Ok(()) => {
+                self.given_up.insert(message.id.clone());
+            }
+            Err(error) => eprintln!("horch: the redelivery limit was not reported: {error:#}"),
+        }
+    }
+
+    fn tell_orchestrator(&self, key: &str, text: &str) -> Result<()> {
+        let ctx = self
+            .ctx
+            .in_workspace(Some(WorkspaceId::new(self.workspace)?));
+        let line = Line {
+            from: Sender::Horch,
+            to: "orchestrator",
+            text,
+            event: EventBy::Post,
+        };
+        mail::keyed(key, || post::queue(&ctx, &line, CourierFailure::KeepMail))?
+            .leave_to_courier()?;
+        Ok(())
     }
 
     fn deliver_due(&mut self, pending: &[Message], pane: Option<(String, bool)>, relay_live: bool) {
@@ -240,7 +280,13 @@ fn pending_role_mail(mail: &Mail) -> Vec<(String, Mail, Vec<Message>)> {
     out
 }
 
-type Attempts = HashMap<Id, (usize, Option<SystemTime>)>;
+type Attempts = HashMap<Id, Redelivery>;
+
+struct Redelivery {
+    next: usize,
+    due: Option<SystemTime>,
+    typed: usize,
+}
 
 #[derive(Default)]
 struct OrchestratorPush {
@@ -320,48 +366,62 @@ impl OrchestratorPush {
     }
 }
 
-fn redeliver_due(
+fn redeliver_due<'m>(
     ctx: &RuntimeContext,
     attempts: &mut Attempts,
-    messages: &[Message],
+    messages: &'m [Message],
     mut send: impl FnMut(&Message, &str) -> Push,
-) {
+) -> Vec<&'m Message> {
+    let mut at_limit = Vec::new();
     for message in messages {
-        let next = attempts.entry(message.id.clone()).or_insert_with(|| {
-            let attempt = first_attempt_after(message.created_at, mail_now(ctx));
-            (attempt, due_at(message.created_at, attempt))
-        });
         let now = mail_now(ctx);
-        let Some(due) = next.1 else {
-            continue;
-        };
-        if now < due {
+        let redelivery = attempts.entry(message.id.clone()).or_insert_with(|| {
+            let next = first_attempt_after(message.created_at, now);
+            Redelivery {
+                next,
+                due: due_at(message.created_at, next),
+                typed: 0,
+            }
+        });
+        if redelivery.due.is_none_or(|due| now < due) {
             continue;
         }
-        let latest_due = if due_at(message.created_at, 6).is_some_and(|due| due <= now) {
-            first_attempt_after(message.created_at, now)
-        } else {
-            (1..=6)
-                .rev()
-                .find(|n| due_at(message.created_at, *n).is_some_and(|due| due <= now))
-                .unwrap_or(1)
-        };
-        let attempt = next.0.max(latest_due);
+        if redelivery.typed >= REDELIVERY_LIMIT {
+            at_limit.push(message);
+            continue;
+        }
+        let attempt = redelivery
+            .next
+            .max(latest_due_attempt(message.created_at, now));
         let line = format!(
             "{} (redelivery {attempt}: not acknowledged; run horch inbox)",
             message.line()
         );
-        if send(message, &line) != Push::Held {
-            let following = attempt.saturating_add(1);
-            let gap = due_at(message.created_at, following)
-                .zip(due_at(message.created_at, attempt))
-                .and_then(|(after, before)| after.duration_since(before).ok());
-            *next = (
-                following,
-                gap.and_then(|gap| mail_now(ctx).checked_add(gap)),
-            );
+        let push = send(message, &line);
+        if push == Push::Held {
+            continue;
         }
+        let following = attempt.saturating_add(1);
+        let gap = due_at(message.created_at, following)
+            .zip(due_at(message.created_at, attempt))
+            .and_then(|(after, before)| after.duration_since(before).ok());
+        *redelivery = Redelivery {
+            next: following,
+            due: gap.and_then(|gap| mail_now(ctx).checked_add(gap)),
+            typed: redelivery.typed + usize::from(push == Push::Sent),
+        };
     }
+    at_limit
+}
+
+fn latest_due_attempt(created_at: SystemTime, now: SystemTime) -> usize {
+    if due_at(created_at, 6).is_some_and(|due| due <= now) {
+        return first_attempt_after(created_at, now);
+    }
+    (1..=6)
+        .rev()
+        .find(|n| due_at(created_at, *n).is_some_and(|due| due <= now))
+        .unwrap_or(1)
 }
 
 fn first_attempt_after(created_at: SystemTime, now: SystemTime) -> usize {
@@ -827,38 +887,70 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    const IDLE_PANE_HERDR: &str = r#"#!/bin/sh
+case "$1 $2" in
+'pane get') echo '{"result":{"pane":{"pane_id":"w1:p2","workspace_id":"w1","agent":"claude","agent_status":"idle"}}}' ;;
+'agent prompt') echo "$4" >> "${0%/*}/typed" ;;
+esac
+"#;
+
+    #[cfg(unix)]
     #[test]
-    fn a_worker_pane_keeps_its_per_message_redelivery() {
+    fn worker_mail_is_typed_6_times_and_then_the_orchestrator_hears_of_it_once() {
         use horch_core::runtime::{MapEnv, RuntimeContext};
         let tmp = tempfile::tempdir().unwrap();
+        let (_, mail, registry) = world_with_worker_mail(tmp.path());
+        std::fs::write(registry.join("sonnet-1.id"), "w1:p2").unwrap();
+        let herdr = tmp.path().join("herdr");
+        crate::test_support::write_warmed(&herdr, IDLE_PANE_HERDR, &["warm"]);
         let clock = tmp.path().join("clock");
         let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/").with("HORCH_TEST_MAIL_CLOCK_FILE", clock.to_str().unwrap()),
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", tmp.path().to_str().unwrap())
+                .with("TMPDIR", tmp.path().to_str().unwrap())
+                .with(
+                    "HORCH_LEDGER_DB",
+                    tmp.path().join("ledger").to_str().unwrap(),
+                )
+                .with("HORCH_HERDR_BIN", herdr.to_str().unwrap())
+                .with("HORCH_TEST_MAIL_CLOCK_FILE", clock.to_str().unwrap()),
         )
         .unwrap();
-        let mail = Mail::to_role(tmp.path(), "w1", "sonnet-1");
-        mail.enqueue("horch", "[horch] NOTE: the reviews are in")
-            .unwrap();
-        let messages = mail.pending().unwrap();
-        let created: chrono::DateTime<chrono::Utc> = messages[0].created_at.into();
-        let mut attempts = super::Attempts::new();
-        let mut sent = Vec::new();
-        for second in (0..=3600).step_by(5) {
-            let now = created + chrono::Duration::seconds(second);
-            std::fs::write(&clock, horch_core::clock::stamp(now)).unwrap();
-            super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
-                sent.push(line.to_string());
-                super::Push::Sent
-            });
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+        let mut role_mail = super::pending_role_mail(&mail);
+        role_mail[0].2[0].created_at = start;
+        let id = role_mail[0].2[0].id.short();
+        let lock = mail.lock_courier().unwrap().unwrap();
+        let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
+
+        for seconds in [0, 30, 90, 210, 450, 750, 1050, 1350, 1650, 3600] {
+            set_clock(&clock, start, seconds);
+            courier.deliver_roles(&role_mail);
         }
-        assert_eq!(sent.len(), 14, "{sent:?}");
-        let tag = format!(
-            "[horch #{}] NOTE: the reviews are in",
-            messages[0].id.short()
-        );
-        assert!(
-            sent[13].starts_with(&format!("{tag} (redelivery 14:")),
-            "{sent:?}"
+
+        let typed = std::fs::read_to_string(tmp.path().join("typed")).unwrap();
+        let expected: Vec<String> = (1..=6)
+            .map(|n| {
+                format!(
+                    "[horch #{id}] NOTE: the reviews are in (redelivery {n}: not acknowledged; run horch inbox)"
+                )
+            })
+            .collect();
+        assert_eq!(typed.lines().collect::<Vec<_>>(), expected);
+        assert_eq!(super::pending_role_mail(&mail).len(), 1, "it stays unread");
+        let told: Vec<String> = mail
+            .pending()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(
+            told,
+            [format!(
+                "[horch] NOTE: sonnet-1 did not acknowledge mail #{id} after 6 redeliveries, so horch types it no more. \
+                 The mail stays unread, and sonnet-1 gets it with horch inbox."
+            )]
         );
     }
 
