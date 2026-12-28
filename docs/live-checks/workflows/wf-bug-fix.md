@@ -169,3 +169,123 @@
 | rule 5 no other operator action: a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to queue the locked-database crash as a separate fix? |
 
 Verdict: fail
+
+## 2026-12-28T13:24:57Z
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 20620f3531fd5fc699a98859ec5851cf3a324f8a |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.355 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-notes |
+| answers | cause_known=no, data_damage=no, web_ui=yes, production=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | docs/bug/05-data-repair.md, docs/bug/07-postmortem.md |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | stopped by the worker on the order of the orchestrator; section written after the stop |
+| cost USD, all sessions | 1.92 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 1 |
+| unnamed question 1 | 2026-12-28T12:59:32Z fault: Do you want me to let the `antigravity-1` worker run `horch ledger finish` for T-2 outside its sandbox, which tests the fix and lands it on the local branch `fleet/fix-the-note-count-after-a-delete`? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Reproduce the bug as a user meets it, with a failing test | active |
+| 02 | Find the root cause | active |
+| 03 | Fix the cause, and every sibling site | active |
+| 04 | Plan the data repair and its rollback | skip: the condition 'data_damage = yes' is false |
+| 05 | Repair the damaged data, first on a copy | skip: the condition 'data_damage = yes' is false |
+| 06 | Confirm the original steps and the regression test | active |
+| 07 | Post-incident note and the check that stops a repeat | skip: the condition 'production = yes' is false |
+| 08 | Update the user docs and the changelog | active |
+| 09 | Record a demo video of the changes | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | - | codex-terra | 0 | 0.0 | 0.00 | cancelled |
+| T-2 | - | antigravity | 1 | 31.8 | 0.31 | queued |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | node --test | - |
+| T-2 | node --test | red |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| - | - | - | - |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | base | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| turn_end | turn-gate | base | T-2 | block |
+| turn_end | turn-gate | base | T-2 | pass |
+| turn_end | turn-gate | base | T-2 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| - | - | - |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE counter-after-1-delete: fail the counter is 1, not 2 |
+| ORACLE counter-after-2-deletes: fail the counter is -1, not 1 |
+| ORACLE counter-after-unknown-delete: fail the counter is 2, not 3 |
+| ORACLE new-test: fail no assertion of the new tests fails on the seed, new tests: none |
+
+### 10. Demo
+
+| path | result |
+| --- | --- |
+| - | - |
+
+### 11. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 chosen from the request | fail | task phases: none |
+| 2 each active phase done | fail | phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 06 has no task; phase 08 has no task; phase 09 has no task |
+| 3 outputs and final review | fail | absent: docs/bug/01-repro.md; absent: docs/bug/02-cause.md; absent: docs/bug/03-fix.md; absent: docs/bug/06-verify.md; absent: docs/demo/README.md; absent: docs/docs-changes.md; docs/bug/06-verify.md ends in '' |
+| 4 oracle | fail | verify.sh |
+| 5 no other operator action | fail | a question that the workflow does not name: Do you want me to let the `antigravity-1` worker run `horch ledger finish` for T-2 outside its sandbox, which tests the fix and lands it on the local branch `fleet/fix-the-note-count-after-a-delete`? |
+| 6 demo | fail | demo none, 0 videos longer than 3 s |
+
+### 12. Faults found
+
+| fault |
+| --- |
+| rule 1 chosen from the request: task phases: none |
+| rule 2 each active phase done: phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 06 has no task; phase 08 has no task; phase 09 has no task |
+| rule 3 outputs and final review: absent: docs/bug/01-repro.md; absent: docs/bug/02-cause.md; absent: docs/bug/03-fix.md; absent: docs/bug/06-verify.md; absent: docs/demo/README.md; absent: docs/docs-changes.md; docs/bug/06-verify.md ends in '' |
+| rule 4 oracle: verify.sh |
+| rule 5 no other operator action: a question that the workflow does not name: Do you want me to let the `antigravity-1` worker run `horch ledger finish` for T-2 outside its sandbox, which tests the fix and lands it on the local branch `fleet/fix-the-note-count-after-a-delete`? |
+| rule 6 demo: demo none, 0 videos longer than 3 s |
+| no pre_finish hook row with the level workflow |
+| no post_check hook row with the level workflow |
+
+Verdict: fail
