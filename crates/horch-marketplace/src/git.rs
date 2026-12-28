@@ -65,6 +65,16 @@ const FIXED_CONFIG: [(&str, &str); 7] = [
 
 const COMMANDS_THAT_READ_NESTED_REPOSITORIES: [&str; 4] = ["status", "diff", "add", "commit"];
 
+const COMMANDS_THAT_WRITE_FILES: [&str; 7] = [
+    "checkout",
+    "checkout-index",
+    "cherry-pick",
+    "merge",
+    "rebase",
+    "reset",
+    "switch",
+];
+
 const GIT_LFS_LINES: [(&str, &str); 5] = [
     ("filter.lfs.clean", "git-lfs clean -- %f"),
     ("filter.lfs.smudge", "git-lfs smudge -- %f"),
@@ -121,6 +131,11 @@ fn program_key(key: &str) -> Option<ProgramKey> {
     }
 }
 
+fn filter_name(key: &str) -> Option<&str> {
+    let (name, part) = key.strip_prefix("filter.")?.rsplit_once('.')?;
+    matches!(part, "clean" | "smudge" | "process").then_some(name)
+}
+
 fn first_value_wins(key: &str) -> Option<FirstValueWins> {
     match key.rsplit_once('.')? {
         ("core", "gitproxy") => Some(FirstValueWins::GitProxy),
@@ -143,12 +158,14 @@ enum FirstValueWins {
 struct Overrides {
     pairs: Vec<ConfigPair>,
     not_overridable: Vec<FirstValueWins>,
+    stopped_filters: BTreeSet<String>,
 }
 
 impl Overrides {
     fn add(&mut self, more: Overrides) {
         self.pairs.extend(more.pairs);
         self.not_overridable.extend(more.not_overridable);
+        self.stopped_filters.extend(more.stopped_filters);
     }
 
     fn has(&self, setting: FirstValueWins) -> bool {
@@ -196,26 +213,47 @@ fn config_entries(listed: &[u8]) -> Vec<ConfigEntry> {
     entries
 }
 
+impl ConfigEntry {
+    fn is_accepted_from_a_repository(&self) -> bool {
+        let is_no_filter = self.value.is_empty() && filter_name(&self.key).is_some();
+        is_no_filter || GIT_LFS_LINES.contains(&(&self.key, &self.value))
+    }
+}
+
 fn overrides(entries: &[ConfigEntry]) -> Result<Overrides, GitError> {
+    let (operator, repository): (Vec<_>, Vec<_>) =
+        entries.iter().partition(|e| e.from_the_operator);
     let mut groups = BTreeSet::new();
     let mut found = Overrides::default();
-    for entry in entries.iter().filter(|e| !e.from_the_operator) {
+    for entry in repository {
         found.not_overridable.extend(first_value_wins(&entry.key));
-        if GIT_LFS_LINES.contains(&(&entry.key, &entry.value)) {
+        if entry.is_accepted_from_a_repository() {
             continue;
         }
         if let Some(program) = program_key(&entry.key) {
             require_text(&entry.key)?;
             groups.insert(program.group);
             found.pairs.push(program.without_the_repository);
+            let stopped =
+                filter_name(&entry.key).filter(|_| !operator.iter().any(|o| o.key == entry.key));
+            found.stopped_filters.extend(stopped.map(str::to_owned));
         }
     }
-    for entry in entries.iter().filter(|e| e.from_the_operator) {
+    for entry in operator {
         if program_key(&entry.key).is_some_and(|k| groups.contains(&k.group)) {
             found.pairs.push((entry.key.clone(), entry.value.clone()));
         }
     }
+    for name in &found.stopped_filters {
+        let stop = (format!("filter.{name}.required"), "true".to_owned());
+        found.pairs.push(stop);
+    }
     Ok(found)
+}
+
+fn fixed_pairs() -> Vec<ConfigPair> {
+    let owned = |(key, value): (&str, &str)| (key.to_owned(), value.to_owned());
+    FIXED_CONFIG.map(owned).to_vec()
 }
 
 fn require_text(name: &str) -> Result<(), GitError> {
@@ -253,12 +291,14 @@ fn git_dir_of_local_remote(dir: &Path, path: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file() || candidate.join("HEAD").is_file())
 }
 
-fn has_hooks(folder: &Path) -> bool {
+fn first_hook(folder: &Path) -> Option<PathBuf> {
     std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
-        .any(|hook| hook.path().extension().is_none_or(|e| e != "sample"))
+        .map(|hook| hook.path())
+        .filter(|hook| hook.extension().is_none_or(|e| e != "sample"))
+        .min()
 }
 
 fn receive_pack_with(pairs: &[ConfigPair]) -> String {
@@ -286,7 +326,7 @@ fn subcommand_at(args: &[String]) -> Option<usize> {
     None
 }
 
-fn harden(cmd: &mut Command) {
+fn harden(cmd: &mut Command, dir: &Path) -> Result<(), GitError> {
     for (k, v) in FIXED_ENV {
         cmd.env(k, v);
     }
@@ -294,6 +334,17 @@ fn harden(cmd: &mut Command) {
         cmd.env_remove(k);
     }
     scrub_repo_env(cmd);
+    if let Some(limit) = search_limit(dir)? {
+        cmd.env("GIT_CEILING_DIRECTORIES", limit);
+    }
+    Ok(())
+}
+
+fn is_hardened(cmd: &Command) -> bool {
+    FIXED_ENV.iter().all(|(k, v)| {
+        let fixed = (OsStr::new(k), Some(OsStr::new(v)));
+        cmd.get_envs().any(|set| set == fixed)
+    })
 }
 
 const SUBMODULE_MODE: &str = "160000 ";
@@ -353,6 +404,7 @@ pub struct GitRunner {
 pub struct StrictCommand {
     pub command: Command,
     pub args: Vec<String>,
+    stopped_filters: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -366,6 +418,17 @@ impl GitOutput {
     pub fn stdout_text(&self) -> String {
         String::from_utf8_lossy(&self.stdout).trim_end().to_owned()
     }
+
+    fn stopped_at(&self, filter: &str) -> bool {
+        let stderr = String::from_utf8_lossy(&self.stderr);
+        self.status != 0
+            && [
+                format!("clean filter '{filter}' failed"),
+                format!("smudge filter {filter} failed"),
+            ]
+            .iter()
+            .any(|stop| stderr.contains(stop))
+    }
 }
 
 #[derive(Debug)]
@@ -376,7 +439,10 @@ pub enum GitError {
     },
     LocalRemote {
         url: String,
-        reason: &'static str,
+        reason: String,
+    },
+    FilterOfTheRepository {
+        name: String,
     },
     NoGitFile {
         dir: PathBuf,
@@ -404,6 +470,13 @@ impl fmt::Display for GitError {
                 f,
                 "the remote {url} {reason}, and horch does not push to it; git did not run. \
                  Push the branch by hand"
+            ),
+            Self::FilterOfTheRepository { name } => write!(
+                f,
+                "files of the repository use the filter {name:?}, which only the git config of \
+                 the repository sets. horch starts only the filters of your global git config, \
+                 so git stopped. Copy the filter.{name} settings from the config of the \
+                 repository into your global git config (git config --global --edit)"
             ),
             Self::NoGitFile { dir } => write!(
                 f,
@@ -450,9 +523,31 @@ impl GitRunner {
     }
 
     pub fn output(&self, dir: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
-        let StrictCommand { mut command, args } = self.strict(dir, args)?;
-        command.args(args);
-        self.finished(command)
+        let mut strict = self.strict(dir, args)?;
+        strict.command.args(strict.args);
+        let out = self.finished(strict.command)?;
+        let mut filters = strict.stopped_filters.into_iter();
+        match filters.find(|name| out.stopped_at(name)) {
+            Some(name) => Err(GitError::FilterOfTheRepository { name }),
+            None => Ok(out),
+        }
+    }
+
+    pub fn give_options_to(&self, command: &mut Command) -> Result<(), GitError> {
+        if is_hardened(command) {
+            return Ok(());
+        }
+        let current = command.get_current_dir().unwrap_or(Path::new("."));
+        let dir = current.to_path_buf();
+        let mut options = Overrides {
+            pairs: fixed_pairs(),
+            ..Overrides::default()
+        };
+        options.add(self.overrides(&dir, &[])?);
+        options.add(self.overrides_of_nested_repositories(&dir)?);
+        harden(command, &dir)?;
+        options.apply(command);
+        Ok(())
     }
 
     pub fn strict(&self, dir: &Path, args: &[&str]) -> Result<StrictCommand, GitError> {
@@ -461,16 +556,33 @@ impl GitRunner {
         if let Some(at) = subcommand_at(&args) {
             let subcommand = args[at].clone();
             if COMMANDS_THAT_READ_NESTED_REPOSITORIES.contains(&subcommand.as_str()) {
-                for nested in self.nested_repositories(dir)? {
-                    found.add(self.overrides(&nested, &[])?);
-                }
+                found.add(self.overrides_of_nested_repositories(dir)?);
+            }
+            if COMMANDS_THAT_WRITE_FILES.contains(&subcommand.as_str()) {
+                self.require_no_use_of(dir, &found.stopped_filters)?;
             }
             let flags = self.flags(dir, &subcommand, &args[at + 1..], &found)?;
             args.splice(at + 1..at + 1, flags);
         }
         let mut command = self.fixed_command(dir)?;
         found.apply(&mut command);
-        Ok(StrictCommand { command, args })
+        Ok(StrictCommand {
+            command,
+            args,
+            stopped_filters: found.stopped_filters,
+        })
+    }
+
+    fn require_no_use_of(&self, dir: &Path, filters: &BTreeSet<String>) -> Result<(), GitError> {
+        for name in filters {
+            let files = format!(":(top,attr:filter={name})");
+            let mut cmd = self.fixed_command(dir)?;
+            cmd.args(["ls-files", "-z", "--", &files]);
+            if !self.finished(cmd)?.stdout.is_empty() {
+                return Err(GitError::FilterOfTheRepository { name: name.clone() });
+            }
+        }
+        Ok(())
     }
 
     fn flags(
@@ -518,9 +630,9 @@ impl GitRunner {
         let mut pairs = Vec::new();
         for url in urls.lines() {
             if let Some(path) = local_path(url) {
-                let refused = |reason| GitError::LocalRemote {
+                let refused = |reason: &str| GitError::LocalRemote {
                     url: url.to_owned(),
-                    reason,
+                    reason: reason.to_owned(),
                 };
                 let git_dir = git_dir_of_local_remote(dir, path)
                     .ok_or_else(|| refused("is not a repository that horch can check"))?;
@@ -537,19 +649,22 @@ impl GitRunner {
         &self,
         dir: &Path,
         git_dir: &Path,
-        refused: impl Fn(&'static str) -> GitError,
+        refused: impl Fn(&str) -> GitError,
     ) -> Result<Vec<ConfigPair>, GitError> {
         let option = format!("--git-dir={}", git_dir.display());
         let hooks_folder = [&option, "rev-parse", "--git-path", "hooks"];
         let mut cmd = self.command_without_options(dir)?;
         cmd.args(hooks_folder);
         let hooks = succeeded(self.finished(cmd)?, &hooks_folder)?;
-        if has_hooks(&dir.join(hooks.stdout_text())) {
-            return Err(refused("has hooks"));
+        if let Some(hook) = first_hook(&dir.join(hooks.stdout_text())) {
+            return Err(refused(&format!("has the hook {}", hook.display())));
         }
-        let fixed = FIXED_CONFIG.map(|(key, value)| (key.to_owned(), value.to_owned()));
-        let mut pairs = fixed.to_vec();
-        pairs.extend(self.overrides(dir, &[&option])?.pairs);
+        let found = self.overrides(dir, &[&option])?;
+        if let Some(name) = found.stopped_filters.first() {
+            return Err(refused(&format!("sets the filter {name:?}")));
+        }
+        let mut pairs = fixed_pairs();
+        pairs.extend(found.pairs);
         Ok(pairs)
     }
 
@@ -559,6 +674,14 @@ impl GitRunner {
         cmd.args(options).args(list);
         let out = succeeded(self.finished(cmd)?, &list)?;
         overrides(&config_entries(&out.stdout))
+    }
+
+    fn overrides_of_nested_repositories(&self, dir: &Path) -> Result<Overrides, GitError> {
+        let mut found = Overrides::default();
+        for nested in self.nested_repositories(dir)? {
+            found.add(self.overrides(&nested, &[])?);
+        }
+        Ok(found)
     }
 
     fn nested_repositories(&self, dir: &Path) -> Result<BTreeSet<PathBuf>, GitError> {
@@ -599,11 +722,8 @@ impl GitRunner {
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
-        harden(&mut cmd);
         let at = std::path::absolute(dir).map_err(|source| self.not_started(source))?;
-        if let Some(limit) = search_limit(&at)? {
-            cmd.env("GIT_CEILING_DIRECTORIES", limit);
-        }
+        harden(&mut cmd, &at)?;
         cmd.arg("-C").arg(at);
         Ok(cmd)
     }
@@ -877,18 +997,120 @@ mod tests {
         }
     }
 
+    fn assert_stopped_at_the_filter(s: &StandIn, args: &[&str]) {
+        let refused = s.git.output(&s.w.root, args).unwrap_err().to_string();
+        assert!(refused.contains("the filter \"x\""), "{args:?}: {refused}");
+        assert!(refused.contains("global git config"), "{args:?}: {refused}");
+        assert!(!s.ran(), "{args:?}");
+    }
+
     #[test]
-    fn a_required_filter_of_the_repository_stops_git() {
+    fn a_filter_that_only_the_repository_sets_stops_the_call_and_names_the_way_out() {
+        for (part, required) in [("clean", true), ("clean", false), ("process", false)] {
+            let s = StandIn::new();
+            with_index_of_one_byte_files(&s);
+            s.select("filter=x");
+            s.repository_sets(&format!("filter.x.{part}"), &s.program);
+            if required {
+                s.repository_sets("filter.x.required", "true");
+            }
+            for args in [&["status", "--porcelain"][..], &["add", "-A"]] {
+                assert_stopped_at_the_filter(&s, args);
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_that_writes_files_stops_at_a_filter_before_it_writes_1() {
         let s = StandIn::new();
         with_index_of_one_byte_files(&s);
         s.select("filter=x");
+        s.repository_sets("filter.x.smudge", &s.program);
+        let before = files(&s.w.root);
+
+        assert_stopped_at_the_filter(&s, &["reset", "-q", "--hard"]);
+
+        assert!(files(&s.w.root) == before);
+    }
+
+    #[test]
+    fn a_filter_that_the_attributes_of_another_commit_select_stops_the_call() {
+        let s = StandIn::new();
+        let root = &s.w.root;
+        let attributes = root.join(".gitattributes");
+        assert!(s.plain(root, &["reset", "-q", "--hard"]));
+        assert!(s.plain(root, &["checkout", "-q", "-b", "filtered"]));
+        std::fs::write(&attributes, "*.new filter=x\n").unwrap();
+        std::fs::write(root.join("a.new"), "1\n").unwrap();
+        assert!(s.plain(root, &["add", "-A"]));
+        assert!(s.plain(root, &["commit", "-qm", "filtered"]));
+        assert!(s.plain(root, &["checkout", "-q", "main"]));
+        s.repository_sets("filter.x.smudge", &s.program);
+
+        assert_stopped_at_the_filter(&s, &["checkout", "-q", "filtered"]);
+    }
+
+    #[test]
+    fn a_filter_of_the_repository_that_no_file_uses_stops_nothing() {
+        let s = StandIn::new();
+        with_index_of_one_byte_files(&s);
         s.repository_sets("filter.x.clean", &s.program);
+        s.repository_sets("filter.x.smudge", &s.program);
+        for args in [
+            &["status", "--porcelain"][..],
+            &["add", "-A"],
+            &["reset", "-q", "--hard"],
+        ] {
+            s.git.run(&s.w.root, args).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_filter_that_the_repository_switches_off_stays_off() {
+        let s = StandIn::new();
+        with_index_of_one_byte_files(&s);
+        s.select("filter=x");
+        s.operator_sets("filter.x.clean", &s.program);
+        s.repository_sets("filter.x.clean", "");
+
+        s.git.run(&s.w.root, &["add", "-A"]).unwrap();
+
+        assert!(!s.ran());
+    }
+
+    #[test]
+    fn a_part_of_a_filter_that_the_operator_does_not_set_stops_the_call() {
+        let s = StandIn::new();
+        with_index_of_one_byte_files(&s);
+        s.select("filter=x");
+        s.operator_sets("filter.x.clean", "cat");
+        s.repository_sets("filter.x.clean", "cat");
+        s.repository_sets("filter.x.smudge", &s.program);
+
+        assert_stopped_at_the_filter(&s, &["reset", "-q", "--hard"]);
+    }
+
+    #[test]
+    fn a_filter_that_the_operator_also_sets_works_in_both_directions() {
+        let s = StandIn::new();
+        with_index_of_one_byte_files(&s);
+        s.select("filter=x");
+        for (key, value) in [
+            ("filter.x.clean", "tr 23 yy"),
+            ("filter.x.smudge", "tr y s"),
+        ] {
+            s.operator_sets(key, value);
+            s.repository_sets(key, value);
+        }
         s.repository_sets("filter.x.required", "true");
 
-        let refused = s.git.run(&s.w.root, &["add", "-A"]).unwrap_err();
+        s.git.run(&s.w.root, &["add", "-A"]).unwrap();
+        s.git.run(&s.w.root, &["commit", "-qm", "x"]).unwrap();
+        std::fs::remove_file(s.w.root.join("sub/a.txt")).unwrap();
+        s.git.run(&s.w.root, &["reset", "-q", "--hard"]).unwrap();
 
-        assert!(refused.to_string().contains("clean filter 'x' failed"));
-        assert!(!s.ran());
+        let text = std::fs::read_to_string(s.w.root.join("sub/a.txt")).unwrap();
+        assert_eq!(text, "s\n");
     }
 
     #[test]
@@ -1090,7 +1312,9 @@ mod tests {
                 .run(&s.w.root, &["push", &url, "main:main"])
                 .unwrap_err();
 
-            assert!(refused.to_string().contains("has hooks"), "{refused}");
+            let refused = refused.to_string();
+            assert!(refused.contains(&url), "{refused}");
+            assert!(refused.contains("bare.git/hooks/pre-receive"), "{refused}");
             std::fs::remove_file(hook).unwrap();
             s.git.run(&s.w.root, &["push", &url, "main:main"]).unwrap();
             assert!(!s.ran());
@@ -1098,7 +1322,7 @@ mod tests {
     }
 
     #[test]
-    fn a_push_to_a_local_checkout_starts_no_filter_of_that_checkout() {
+    fn a_push_to_a_local_checkout_with_a_filter_is_refused() {
         let s = StandIn::new();
         let checkout = s.home.with_file_name("checkout");
         let at = checkout.display().to_string();
@@ -1113,13 +1337,15 @@ mod tests {
         s.change_with_the_same_size(&s.w.root);
         assert!(s.plain(&s.w.root, &["commit", "-qam", "next"]));
 
-        s.git
+        let refused = s
+            .git
             .run(&s.w.root, &["push", "-q", &at, "main:main"])
-            .unwrap();
+            .unwrap_err()
+            .to_string();
 
+        assert!(refused.contains(&at), "{refused}");
+        assert!(refused.contains("the filter \"it's\""), "{refused}");
         assert!(!s.ran());
-        s.change_with_the_same_size(&s.w.root);
-        assert!(s.plain(&s.w.root, &["commit", "-qam", "again"]));
         s.plain(&s.w.root, &["push", "-q", &at, "main:main"]);
         assert!(s.ran(), "the stand-in is not live");
     }
@@ -1173,17 +1399,17 @@ mod tests {
         }
         let modules = "[submodule \"nested\"]\npath = nested\nurl = ./x\nignore = none\n";
         std::fs::write(s.w.root.join(".gitmodules"), modules).unwrap();
-        assert!(s.plain(&nested, &["config", "filter.n.clean", &s.program]));
-        let info = nested.join(".git/info");
-        std::fs::create_dir_all(&info).unwrap();
-        std::fs::write(info.join("attributes"), "* filter=n\n").unwrap();
         nested
     }
 
     #[test]
-    fn a_filter_of_a_nested_repository_does_not_start() {
+    fn a_filter_of_a_nested_repository_stops_the_call() {
         let s = StandIn::new();
         let nested = with_a_nested_repository(&s);
+        assert!(s.plain(&nested, &["config", "filter.x.clean", &s.program]));
+        let info = nested.join(".git/info");
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(info.join("attributes"), "* filter=x\n").unwrap();
         let commands: [&[&str]; 4] = [
             &["status", "--porcelain"],
             &["diff", "--name-only"],
@@ -1194,9 +1420,11 @@ mod tests {
             s.change_with_the_same_size(&nested);
             s.starts_only_without_the_runner(args);
         }
-        let below = s.w.root.join("sub");
         s.change_with_the_same_size(&nested);
-        s.git.run(&below, &["status", "--porcelain"]).unwrap();
+        let below = s.w.root.join("sub");
+        let status = ["status", "--porcelain"];
+        let refused = s.git.output(&below, &status).unwrap_err();
+        assert!(refused.to_string().contains("the filter \"x\""));
         assert!(!s.ran());
     }
 

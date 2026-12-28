@@ -99,10 +99,10 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
     let StrictCommand {
         mut command,
         args: strict_args,
+        ..
     } = match runner.strict(dir, args) {
         Ok(strict) => strict,
-        Err(e @ GitError::Spawn { .. }) => return Err(e.into()),
-        Err(refused) => return Ok(did_not_run(&refused)),
+        Err(refused) => return did_not_run(refused),
     };
     for c in stall_config(&configured) {
         command.arg("-c").arg(c);
@@ -129,15 +129,21 @@ fn without_the_ssh_command_of_the_repository(scoped: &str) -> String {
         .collect()
 }
 
-fn did_not_run(refused: &GitError) -> GitOutput {
-    GitOutput {
-        status: -1,
-        stdout: Vec::new(),
-        stderr: refused.to_string().into_bytes(),
+fn did_not_run(refused: GitError) -> anyhow::Result<GitOutput> {
+    match refused {
+        GitError::Spawn { .. } => Err(refused.into()),
+        _ => Ok(GitOutput {
+            status: -1,
+            stdout: Vec::new(),
+            stderr: refused.to_string().into_bytes(),
+        }),
     }
 }
 
 pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
+    if let Err(refused) = GitRunner::new("git").give_options_to(&mut cmd) {
+        return did_not_run(refused);
+    }
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -255,6 +261,103 @@ mod tests {
         for line in plain.lines().filter(|l| l.starts_with("arg ")) {
             assert!(network.lines().any(|n| n == line), "{line}");
         }
+    }
+
+    #[cfg(unix)]
+    struct Repository {
+        tmp: tempfile::TempDir,
+        root: std::path::PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Repository {
+        fn new() -> Repository {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("repo");
+            std::fs::create_dir(&root).unwrap();
+            let r = Repository { tmp, root };
+            r.git(&["init", "--quiet", "-b", "main"]);
+            std::fs::write(r.root.join("a.txt"), "1\n").unwrap();
+            r.git(&["add", "a.txt"]);
+            r
+        }
+
+        fn git(&self, args: &[&str]) {
+            GitRunner::new("git").run(&self.root, args).unwrap();
+        }
+
+        fn program(&self, name: &str, body: &str) -> String {
+            let at = self.tmp.path().join(name);
+            std::fs::write(&at, format!("#!/bin/sh\n{body}\n")).unwrap();
+            process::make_executable(&at).unwrap();
+            at.display().to_string()
+        }
+
+        fn stand_in(&self) -> (String, std::path::PathBuf) {
+            let ran = self.tmp.path().join("ran");
+            let body = format!("touch '{}'\nexit 1", ran.display());
+            (self.program("stand-in", &body), ran)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_not_git_gives_the_strict_options_to_its_git_calls() {
+        let r = Repository::new();
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "core.fsmonitor", &stand_in]);
+        let gh = r.program("gh", "git status --porcelain && git config core.hooksPath");
+        Command::new(&gh).current_dir(&r.root).output().unwrap();
+        assert!(std::fs::remove_file(&ran).is_ok(), "the stand-in is live");
+        let mut cmd = Command::new(&gh);
+        cmd.current_dir(&r.root);
+
+        let out = bounded(cmd, &["pr", "create"]).unwrap();
+
+        assert_eq!(out.stdout_text(), "A  a.txt\n/dev/null");
+        assert!(!ran.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_not_git_gets_the_stop_at_a_filter_of_the_repository() {
+        let r = Repository::new();
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "filter.x.clean", &stand_in]);
+        std::fs::write(r.root.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+        std::fs::write(r.root.join("a.txt"), "2\n").unwrap();
+        let mut cmd = Command::new(r.program("gh", "git status --porcelain"));
+        cmd.current_dir(&r.root);
+
+        let out = bounded(cmd, &["pr", "create"]).unwrap();
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("clean filter 'x' failed"), "{stderr}");
+        assert!(!ran.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_ssh_command_of_the_operator_starts() {
+        let r = Repository::new();
+        r.git(&["remote", "add", "origin", "ssh://127.0.0.1:1/x"]);
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "core.sshCommand", &stand_in]);
+        let home = r.tmp.path().join("gitconfig");
+        std::fs::write(&home, "").unwrap();
+        let at = home.display();
+        let git = r.program(
+            "git-of-a-user",
+            &format!("GIT_CONFIG_GLOBAL='{at}' exec git \"$@\""),
+        );
+        let fetch = || output(Path::new(&git), &r.root, &["fetch", "origin"]).unwrap();
+
+        assert_ne!(fetch().status, 0);
+        assert!(!ran.exists());
+
+        std::fs::write(&home, format!("[core]\nsshCommand = {stand_in}\n")).unwrap();
+        assert_ne!(fetch().status, 0);
+        assert!(ran.exists());
     }
 
     #[cfg(debug_assertions)]

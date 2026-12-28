@@ -23,7 +23,7 @@ fn fake_git(dir: &Path) -> PathBuf {
     git
 }
 
-fn record_one_call(child: &str) -> String {
+fn record_calls(child: &str) -> Vec<String> {
     let tmp = tempfile::tempdir().unwrap();
     fake_git(tmp.path());
     let decoy = tmp.path().join("decoy.git");
@@ -45,7 +45,7 @@ fn record_one_call(child: &str) -> String {
         "{child}: {stdout}{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let calls: Vec<PathBuf> = std::fs::read_dir(tmp.path())
+    std::fs::read_dir(tmp.path())
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| {
@@ -54,9 +54,16 @@ fn record_one_call(child: &str) -> String {
                 .to_string_lossy()
                 .starts_with("call-")
         })
-        .collect();
-    assert_eq!(calls.len(), 1, "{child}: 1 git call");
-    std::fs::read_to_string(&calls[0]).unwrap()
+        .map(|call| std::fs::read_to_string(call).unwrap())
+        .collect()
+}
+
+fn assert_each_call_has_the_runner_env(layer: &str, calls: &[String], command: &str) {
+    let named = |call: &&String| call.lines().next().unwrap().ends_with(command);
+    assert_eq!(calls.iter().filter(named).count(), 1, "{layer}: {calls:?}");
+    for call in calls {
+        assert_runner_env(layer, call);
+    }
 }
 
 fn assert_runner_env(layer: &str, call: &str) {
@@ -91,9 +98,8 @@ fn child_setup() -> (PathBuf, PathBuf) {
 
 #[test]
 fn task_ledger_git_gets_the_runner_env() {
-    let call = record_one_call("w3_vcs_fsx_git_env::task_ledger_git_child");
-    assert!(call.starts_with("ARGS ") && call.lines().next().unwrap().ends_with(" status"));
-    assert_runner_env("taskledger::git::Git", &call);
+    let calls = record_calls("w3_vcs_fsx_git_env::task_ledger_git_child");
+    assert_each_call_has_the_runner_env("taskledger::git::Git", &calls, " status");
 }
 
 #[test]
@@ -106,8 +112,8 @@ fn task_ledger_git_child() {
 
 #[test]
 fn dataset_git_cli_gets_the_runner_env() {
-    let call = record_one_call("w3_vcs_fsx_git_env::dataset_git_cli_child");
-    assert_runner_env("vcs::git::GitCli", &call);
+    let calls = record_calls("w3_vcs_fsx_git_env::dataset_git_cli_child");
+    assert_each_call_has_the_runner_env("vcs::git::GitCli", &calls, " HEAD");
 }
 
 #[test]
@@ -119,8 +125,9 @@ fn dataset_git_cli_child() {
 
 #[test]
 fn landing_git_gets_the_runner_env() {
-    let call = record_one_call("w3_vcs_fsx_git_env::landing_git_child");
-    assert_runner_env("vcs::landing::Landing", &call);
+    let calls = record_calls("w3_vcs_fsx_git_env::landing_git_child");
+    let listed = " worktree list --porcelain";
+    assert_each_call_has_the_runner_env("vcs::landing::Landing", &calls, listed);
 }
 
 #[test]

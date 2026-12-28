@@ -1,6 +1,6 @@
 #![cfg(all(unix, debug_assertions))]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -18,14 +18,26 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(st.success(), "git {args:?}");
 }
 
-fn stalled_repo(tmp: &Path) -> std::path::PathBuf {
-    let ssh = tmp.join("stall-ssh");
-    std::fs::write(&ssh, "#!/bin/sh\nexec sleep 600\n").unwrap();
-    horch_core::runtime::process::make_executable(&ssh).unwrap();
+fn script(at: PathBuf, body: &str) -> PathBuf {
+    std::fs::write(&at, format!("#!/bin/sh\n{body}\n")).unwrap();
+    horch_core::runtime::process::make_executable(&at).unwrap();
+    at
+}
+
+fn git_of_a_user_with_a_stalled_ssh(tmp: &Path) -> PathBuf {
+    let ssh = script(tmp.join("stall-ssh"), "exec sleep 600");
+    let config = tmp.join("gitconfig");
+    std::fs::write(&config, format!("[core]\nsshCommand = {}\n", ssh.display())).unwrap();
+    script(
+        tmp.join("git"),
+        &format!("GIT_CONFIG_GLOBAL='{}' exec git \"$@\"", config.display()),
+    )
+}
+
+fn repo_with_a_remote(tmp: &Path) -> PathBuf {
     let repo = tmp.join("repo");
     std::fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "--quiet", "-b", "main"]);
-    git(&repo, &["config", "core.sshCommand", ssh.to_str().unwrap()]);
     git(
         &repo,
         &[
@@ -47,21 +59,23 @@ fn stalled_repo(tmp: &Path) -> std::path::PathBuf {
 #[test]
 fn a_stalled_remote_fails_within_the_bound() {
     let tmp = tempfile::tempdir().unwrap();
-    let repo = stalled_repo(tmp.path());
+    let repo = repo_with_a_remote(tmp.path());
+    let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path());
     for args in [
         &["fetch", "origin", "main"][..],
         &["ls-remote", "origin", "refs/heads/main"][..],
         &["push", "origin", "main:main"][..],
     ] {
         let (tx, rx) = mpsc::channel();
-        let (r, a) = (
+        let (bin, r, a) = (
+            user_git.clone(),
             repo.clone(),
             args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         );
         std::thread::spawn(move || {
             horch_core::vcs::network::set_test_bound(Duration::from_millis(1500));
             let a: Vec<&str> = a.iter().map(String::as_str).collect();
-            let _ = tx.send(Git::new("git").try_network(&r, &a));
+            let _ = tx.send(Git::new(bin).try_network(&r, &a));
         });
         let out = rx
             .recv_timeout(Duration::from_secs(30))
