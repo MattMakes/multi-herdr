@@ -251,12 +251,18 @@ const RESEARCH: &[&str] = &[
 const RESEARCHER: &[&str] = &[
     "agent-evaluation",
     "brainstorm",
+    "document-reading",
     "handoff",
+    "model-hub-lookup",
+    "paper-reading",
     "research-codebase",
     "schema-design-graph",
     "schema-design-nosql",
     "schema-design-relational",
+    "scholarly-search",
     "trace",
+    "web-evidence-search",
+    "wf-research",
 ];
 const IMPLEMENTATION: &[&str] = &[
     "check",

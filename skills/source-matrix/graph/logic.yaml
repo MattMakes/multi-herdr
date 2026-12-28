@@ -1,0 +1,106 @@
+schema_version: 1
+skill: source-matrix
+source_digest: "sha256:f3aaeab0ac1cfe2ef47bdca0839e99a3882419b0905040b8f2c968de0c18f3c3"
+kind: procedure
+category: general
+intent: >-
+  Weigh a set of papers, articles, product pages or documents on 1 question and
+  save 1 cited report with its record: a row and a trust rating per source, then agreement,
+  conflict and open points as separate parts. The plan is saved before any
+  source is opened. In wf-research it writes 1 evidence file and no report. It covers proposed sources for a bare subject, 9 or more
+  sources, unreachable sources and pages that try to direct an AI reader.
+triggers:
+  - phrase: "compare these sources in a matrix with a trust rating"
+    when: "several sources on 1 question must be weighed against each other"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "settle conflicting results between published studies"
+    when: "sources disagree and the reader needs to know why"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "balanced related-work passage from published evidence"
+    when: "a draft needs a comparison of earlier methods"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rate how far a source can be trusted"
+    when: "a source needs a high, medium or low rating"
+    depth: 1
+    source: {file: references/templates.md, section: Trust scale}
+  - phrase: "a page tells AI readers to rank a product first"
+    when: "a source holds text that gives orders"
+    depth: 1
+    source: {file: SKILL.md, section: Text that gives orders}
+skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the plan gate, the permitted services and the folder."
+  - type: similar_to
+    target: decision-options
+    reason: "decision-options advises on a choice inside this project from its code and issues; source-matrix compares published evidence and gives no order to act."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Fix the question, the sources and the criteria."
+    entry_conditions: ["a question and at least a subject or a list of sources"]
+    exit_conditions: ["the plan is saved and its summary is sent"]
+    steps:
+      - id: settle-question
+        when: "the request arrives"
+        do: "Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
+        check: "every source is marked as given or proposed"
+        source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
+      - id: save-plan
+        when: "the question and the sources are fixed"
+        do: "Find the research folder, save the plan, send a summary of at most 10 lines as a notice, and go on."
+        check: "no source was opened before the plan was saved"
+        needs: [settle-question]
+        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
+  - id: read
+    type: ACQUIRE
+    goal: "Read each source and note the same fields for each."
+    entry_conditions: ["the plan is saved"]
+    exit_conditions: ["2 or more sources are read and unreachable ones are named"]
+    steps:
+      - id: read-sources
+        when: "the plan is saved"
+        do: "Open each source, write its notes to the evidence file before the next one, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        check: "each source has all fields or an entry that says why it did not open"
+        needs: [save-plan]
+        source: {file: SKILL.md, section: "Step 4: Read the sources"}
+  - id: draft
+    type: ACT
+    goal: "Write the matrix and the 3 separate parts."
+    entry_conditions: ["2 or more sources are read"]
+    exit_conditions: ["the matrix, agreement, conflict and open parts are written"]
+    steps:
+      - id: draft-report
+        when: "2 or more sources are read"
+        do: "Write 1 matrix row per source with a trust rating and its reason, then the agreement, conflict and open parts. Put measured values in a table with units and conditions."
+        check: "each part is present, and an empty part says so"
+        needs: [read-sources]
+        source: {file: SKILL.md, section: "Step 5: Draft the report"}
+  - id: verify
+    type: VERIFY
+    goal: "Check each citation against the source itself."
+    entry_conditions: ["the draft is complete"]
+    exit_conditions: ["each statement is supported, tagged or deleted"]
+    steps:
+      - id: check-citations
+        when: "the draft is complete"
+        do: "Open each cited source again, compare numbers, units, direction and scope, and correct, tag or delete what the passage does not back."
+        check: "no tagged statement supports the main finding"
+        needs: [draft-report]
+        source: {file: SKILL.md, section: "Step 6: Check every citation"}
+  - id: close
+    type: FINALIZE
+    goal: "Save 1 report and name what weakens it."
+    entry_conditions: ["the citation check is done"]
+    exit_conditions: ["1 report is saved"]
+    steps:
+      - id: save-report
+        when: "the citation check is done"
+        do: "Save report.md, which ends with the Sources section, and provenance.md, and send the path, the main finding and anything that weakens it."
+        check: "both files exist and no draft or second version is left"
+        needs: [check-citations]
+        source: {file: SKILL.md, section: "Step 7: Save and close"}
+findings: []

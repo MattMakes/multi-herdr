@@ -69,6 +69,18 @@ impl Session {
         &self.last
     }
 
+    pub fn wait_for_line(&mut self, text: &str) -> &Observation {
+        let began = Instant::now();
+        while !lines(&self.last.state).iter().any(|line| line == text) {
+            assert!(began.elapsed() < POLL_LIMIT, "no line {text:?}");
+            self.last = self
+                .driver
+                .observe_after(Duration::from_millis(50))
+                .expect("observe the terminal");
+        }
+        &self.last
+    }
+
     pub fn until_line(&mut self, text: &str) -> &Observation {
         self.until(|observation| lines(&observation.state).iter().any(|line| line == text))
     }

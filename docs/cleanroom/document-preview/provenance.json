@@ -1,0 +1,41 @@
+{
+  "task_id": "20261227-163439-eae74d",
+  "fetched_at": "2026-12-27T16:34:39+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1C-write",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "d9f8807979e8ffdcd6cba85ede51178b9f9ee6af6cb5090d411d1311db360d0e",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "document-preview",
+      "renamed_from": null,
+      "sha256": "22c59d6810ef58fd03e3875c02e2391fda339bb692942895626fc2dc52ce0eb3"
+    },
+    {
+      "name": "research-manuscript",
+      "renamed_from": null,
+      "sha256": "bc606876792839586b2dd2757f62af07a55d5ce7d60287c789796922acb397b7"
+    },
+    {
+      "name": "research-records",
+      "renamed_from": null,
+      "sha256": "52c7d13854f876eea9e0bc2b640b11e5322772b5ca70e1022f3dea13f37faa07"
+    },
+    {
+      "name": "session-lookup",
+      "renamed_from": null,
+      "sha256": "ee45b3cd00b477c759bfa84f628a83934e8259e6e424b840c778875e311434e4"
+    }
+  ],
+  "gate2": "pass"
+}

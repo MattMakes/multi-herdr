@@ -1,0 +1,141 @@
+schema_version: 1
+skill: research-quality-evals
+source_digest: "sha256:051e6b5976281ff497c3bbc1ee906500f50650b61da68301f9be08a36f676c66"
+kind: procedure
+category: general
+intent: >-
+  Benchmark the citations of a literature-research agent on 12 bundled questions
+  with counting rules and registry lookups, and no model as a judge. It runs the
+  questions in isolated folders, scores completion, validity, title agreement and
+  recall, and writes a result file with a summary. It also scores the saved
+  reports of a past run again, compares 2 runs, and deletes 1 run folder after a
+  yes.
+triggers:
+  - phrase: "benchmark the citations of a research agent"
+    when: "the operator asks for a run of the 12 questions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "compare citation quality before and after a prompt or model change"
+    when: "2 runs of the benchmark must be judged against each other"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rescore the saved reports of a past benchmark run"
+    when: "the scoring rules changed, or the scores of an old run are in doubt"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "isolated work and settings folder for each benchmark question"
+    when: "a question is about to be launched"
+    depth: 1
+    source: {file: references/running.md, section: [Folder layout, Launch one question]}
+  - phrase: "share of identifiers that resolve and of titles that match"
+    when: "a report must be scored"
+    depth: 1
+    source: {file: references/scoring.md, section: [4. Validity, 5. Title agreement]}
+  - phrase: "delete the run folder of a benchmark"
+    when: "the kept reports and transcripts of a run are no longer needed"
+    depth: 1
+    source: {file: SKILL.md, section: Clean up}
+skill_links:
+  - type: similar_to
+    target: claim-source-check
+    reason: "claim-source-check repairs the citations of 1 draft; research-quality-evals scores the citations of an agent over a fixed set of questions."
+  - type: composes_with
+    target: wf-research
+    class: informational
+    reason: "wf-research is a research run whose reports this benchmark can score."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the job, the settings and the agreement."
+    entry_conditions: ["the operator asks for a benchmark, a rescore, a comparison or a cleanup"]
+    exit_conditions: ["the job is known, and a new run has the agreement of the operator"]
+    steps:
+      - id: pick-job
+        when: "the request arrives"
+        do: "Choose between a run, a rescore, a comparison and a cleanup. For any other request, do that work and launch nothing."
+        check: "an edit of a prompt, a tool or a model alone started no benchmark"
+        source: {file: SKILL.md, section: Pick the job}
+      - id: collect-settings
+        when: "the job is a new run"
+        do: "Take the launch command, model, mode, question ids, limits and folders from the task, and ask 1 time for all that are absent."
+        check: "no setting was guessed, and each question id exists"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Collect the settings}
+      - id: get-agreement
+        when: "the settings of a new run are complete"
+        do: "Send the settings, the cost in model usage, the automatic approval of the plan-first mode and the unchecked titles, and wait."
+        check: "nothing is launched before the operator agrees"
+        needs: [collect-settings]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Get agreement}
+  - id: run
+    type: ACT
+    goal: "Run the questions in isolation."
+    entry_conditions: ["the operator agreed to the run"]
+    exit_conditions: ["each question ended or was stopped at its limit"]
+    steps:
+      - id: run-questions
+        when: "the operator agreed"
+        do: "Launch the first question alone, confirm the isolation, then run the others within the agreed limits and record time, tokens and cost."
+        check: "each question has its own folder, and only processes that this run started were stopped"
+        needs: [get-agreement]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/running.md, section: [Launch one question, Modes, Time limit, Usage]}
+  - id: score
+    type: REASON
+    goal: "Score the reports by the rules."
+    entry_conditions: ["the saved reports exist"]
+    exit_conditions: ["each question has scores or a reason for none"]
+    steps:
+      - id: score-reports
+        when: "the job is a run or a rescore"
+        do: "Extract the identifiers, look them up at arXiv, Crossref and the DOI resolver, and compute the scores by the rules. A rescore never launches the agent."
+        check: "a failed lookup is listed as unchecked and never as nonexistent"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scoring.md}
+      - id: compare-runs
+        when: "the job is a comparison"
+        do: "Confirm the same model and mode, use only the shared question ids, rescore both runs when the rules changed, and list the failures that appeared or went away."
+        check: "the number of runs on each side is stated, with a warning for a single run"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Compare}
+  - id: report
+    type: FINALIZE
+    goal: "Save the results and report the failures."
+    entry_conditions: ["the job is done"]
+    exit_conditions: ["the paths, the failures and the kept folder are reported"]
+    steps:
+      - id: write-results
+        when: "a run or a rescore has scores"
+        do: "Write the result file and the summary to the results folder under free names, and check them for credentials."
+        check: "no older file was overwritten, and unknown values are null and not 0"
+        needs: [score-reports]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/results.md, section: [Record, Summary]}
+      - id: report-outcome
+        when: "the job is done"
+        do: "Give the paths, the failures by question, and the run folder with its size. Explain a low title score by its listed lines."
+        check: "each path exists, and the run folder is still there"
+        needs: [pick-job]
+        source: {file: SKILL.md, section: 5. Write and report}
+      - id: clean-up
+        when: "the operator wants the data of a run deleted"
+        do: "Name the exact folder, its size and what will be lost. After a yes, confirm the run id in run.json and delete only that folder."
+        check: "the folder is gone, and the result files are still there"
+        needs: [pick-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Clean up}
+findings:
+  - code: other
+    severity: medium
+    detail: "Nobody has looked up the titles and identifiers of references/questions.txt, and the scoring rules have not been compared with a saved report. SKILL.md asks a person to do both before the first run."

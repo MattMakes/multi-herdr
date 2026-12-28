@@ -127,6 +127,7 @@ FETCH_ARGS = ("fetch", "--depth", "1", "--no-tags", "--no-recurse-submodules", "
 RAW_COMMIT = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 GIT_TIMEOUT = 600
 POLL_SECONDS = 0.2
+EXIT_SECONDS = 5
 GIT_ISOLATION = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1"}
 LINK_TEXT_MAX = 4096
 TREE_RECORD_MAX = 64 * 1024
@@ -175,9 +176,11 @@ def _stop_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
-    except PermissionError:
-        if proc.poll() is None:
-            raise
+    except PermissionError as refused:
+        try:
+            proc.wait(timeout=EXIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise refused from None
     proc.wait()
 
 

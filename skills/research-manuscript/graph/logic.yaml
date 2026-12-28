@@ -1,0 +1,128 @@
+schema_version: 1
+skill: research-manuscript
+source_digest: "sha256:ae53048d2b994df7e5ce5b308a4bf7a40c011df6baeaadabb4e416efbc4480c9"
+kind: procedure
+category: general
+intent: >-
+  Turn research that exists already into 1 academic-style Markdown paper or
+  report: the outline of the plan, the body with a source id per claim, and an
+  audit. In wf-research it writes the draft and answers the review findings, and
+  citation-verifier does the citation pass. Without the workflow it does that
+  pass too, and it revises, expands or reorders an earlier report in place. Missing values stay visible as gap markers, and a
+  plotting script is saved but not run.
+triggers:
+  - phrase: "write up these findings as a paper"
+    when: "the research exists and a paper or technical report must be drafted from it"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "draft a technical report from notes"
+    when: "notes and data must become 1 structured document"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "revise or reorder a paper draft"
+    when: "a manuscript exists and its text or its sections must change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "wording for preliminary, inferred or conflicting evidence"
+    when: "a claim has weaker support than a plain statement needs"
+    depth: 1
+    source: {file: references/drafting.md, section: Wording and strength}
+  - phrase: "gap marker for a missing value or image"
+    when: "the research holds no value for a needed statement"
+    depth: 1
+    source: {file: references/drafting.md, section: Gap marker}
+  - phrase: "plot from real research data"
+    when: "a chart helps the reader to judge the evidence"
+    depth: 1
+    source: {file: references/drafting.md, section: Plots}
+  - phrase: "medical notice and evidence classes in a health paper"
+    when: "the draft is about disease, treatment, diagnosis or public health"
+    depth: 1
+    source: {file: SKILL.md, section: Health subjects}
+skill_links:
+  - type: composes_with
+    target: wf-research
+    class: informational
+    reason: "wf-research runs this skill for the draft and for the fixes after the peer review."
+  - type: composes_with
+    target: evidence-investigation
+    reason: "evidence-investigation gathers and checks the evidence that the manuscript is written from."
+  - type: composes_with
+    target: claim-source-check
+    reason: "in wf-research, claim-source-check does the citation pass; it opens the links and asks the paper indexes, which the pass of this skill does not do."
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the shared rules, labels, severity levels and folder."
+  - type: composes_with
+    target: literature-survey
+    reason: "literature-survey holds the health rules that a draft on a health subject follows."
+scenes:
+  - id: outline
+    type: PREPARE
+    goal: "Fix the inputs, the folder and the outline."
+    entry_conditions: ["a topic and research on it"]
+    exit_conditions: ["the outline is in plan.md"]
+    steps:
+      - id: check-inputs
+        when: "the task arrives"
+        do: "Ask for the topic or the research when 1 is absent. Take the slug and look for earlier files in its folder."
+        check: "no file is created before both inputs exist, and no file is replaced without a yes"
+        source: {file: SKILL.md, section: Write a draft}
+      - id: take-outline
+        when: "the inputs are complete"
+        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline and the claim table, send a summary as a notice, and go on."
+        check: "plan.md has the outline; with no workflow, each claim has a status and points to a place in a file"
+        needs: [check-inputs]
+        source: {file: references/drafting.md, section: Claim table}
+  - id: write
+    type: ACT
+    goal: "Write or revise the body."
+    entry_conditions: ["the outline is in plan.md"]
+    exit_conditions: ["the draft holds every part, or each finding has an answer"]
+    steps:
+      - id: write-body
+        when: "the outline is in plan.md"
+        do: "Write the parts of the outline with a source id for each claim, group results by question, and put a gap marker where a value or an image is absent. For a requested revision, edit the report in place."
+        check: "each claim has a source id, and no copy of the draft exists"
+        needs: [take-outline]
+        source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Health subjects, Evidence rules, Revise a draft]}
+      - id: fix-findings
+        when: "phase 10 of wf-research gives a review"
+        do: "Copy cited.md to revised.md, answer the findings from Critical to Minor, and write 1 row per finding in fixes.md."
+        check: "fixes.md has 1 row for each finding, and no Critical finding is open"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Fix the findings of a review}
+  - id: verify
+    type: VERIFY
+    goal: "Tie each claim to its source and audit the text."
+    entry_conditions: ["the body is complete"]
+    exit_conditions: ["the audit questions are answered from the text"]
+    steps:
+      - id: citation-pass
+        when: "the body is complete and the task has no workflow"
+        do: "Go through the claims in reading order, open the supporting passage again, and add a number, rewrite or cut. Build the Sources list by first use."
+        check: "each claim has a citation, and each source is cited"
+        needs: [write-body]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/drafting.md, section: Citation pass}
+      - id: audit
+        when: "the text is complete"
+        do: "Answer each audit question by reading the text, fix each fault and, with no workflow, complete the checklist of claims.md."
+        check: "no fault or checklist item is open without a mention in the final report"
+        needs: [write-body]
+        source: {file: references/drafting.md, section: Audit}
+  - id: report
+    type: FINALIZE
+    goal: "Hand over the draft with its gaps."
+    entry_conditions: ["the audit is complete"]
+    exit_conditions: ["the paths, gaps and open questions are reported"]
+    steps:
+      - id: report-paths
+        when: "the audit is complete"
+        do: "Give the paths of the files written and any unrun plotting script, and list the gaps and unsettled questions."
+        check: "each named file exists"
+        needs: [audit]
+        source: {file: SKILL.md, section: Write a draft}
+findings: []

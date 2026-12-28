@@ -1,0 +1,126 @@
+schema_version: 1
+skill: literature-survey
+source_digest: "sha256:428c6e2d638ee9de1197a2a92270ebd68e07eaa290ea129755e824d4efddaceb"
+kind: procedure
+category: general
+intent: >-
+  Survey what scholars have published on a subject, or what 1 scientist or lab
+  has published, as a cited Markdown survey with a provenance record. In
+  wf-research it only gathers the evidence of 1 researcher. It screens the request first: no subject, details of a real patient,
+  a decision on 1 person's care, a health subject (PICO, evidence classes,
+  notice) and a person or group (identity, catalogue, research lines).
+triggers:
+  - phrase: "review the literature on this topic"
+    when: "the request asks where a field agrees, argues and has open questions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what has this lab or scientist published"
+    when: "the subject of the survey is a person or a group"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "sum up the clinical evidence for research"
+    when: "the survey is about a health subject"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "PICO question and selection rules"
+    when: "a survey of a treatment, an exposure or a diagnosis starts"
+    depth: 1
+    source: {file: references/health.md, section: Fix the question before you search}
+  - phrase: "two researchers share the same name"
+    when: "the identity of the author or group is not clear"
+    depth: 1
+    source: {file: references/people-and-groups.md, section: 1. Settle the identity}
+  - phrase: "citation pass and critical pass on a survey draft"
+    when: "the draft of a survey is complete"
+    depth: 1
+    source: {file: references/checks.md}
+skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the plan gate, the permitted services, the severity levels and the folder."
+  - type: composes_with
+    target: source-matrix
+    reason: "source-matrix goes deeper on the few papers that a survey shows to disagree."
+scenes:
+  - id: screen
+    type: PREPARE
+    goal: "Screen the request, find the folder and save the plan."
+    entry_conditions: ["a request for a survey of published work"]
+    exit_conditions: ["the plan is saved and its path is chosen"]
+    steps:
+      - id: screen-request
+        when: "the request arrives and nothing is written or searched"
+        do: "Go through the 5 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health or the people reference when it applies."
+        check: "no patient detail is in a query, a file, a slug or a reply"
+        source: {file: SKILL.md, section: 1. Screen the request}
+      - id: save-plan
+        when: "the request passes the screen"
+        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules."
+        check: "the plan exists before the first search"
+        needs: [screen-request]
+        source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
+      - id: propose-helpers
+        when: "the subject is broad and the run has no workflow"
+        do: "Name the helper tasks in the plan summary, and go on with the first question."
+        check: "no helper starts before a clear yes"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Plan}
+  - id: collect
+    type: ACQUIRE
+    goal: "Search, open and note the sources."
+    entry_conditions: ["the plan is saved"]
+    exit_conditions: ["each question is answered, unanswerable or replaced"]
+    steps:
+      - id: save-catalogue
+        when: "the subject is a person or a group"
+        do: "Settle the identity, then save the catalogue of publications with its known holes before any interpretation. The researcher that saved it writes the research lines and the turning points."
+        check: "the catalogue file exists, 1 identity is recorded with its evidence, and 1 role wrote the interpretation"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue, 3. Interpret]}
+      - id: search-and-note
+        when: "the plan is saved"
+        do: "Take each question in turn, open the sources, note finding, method and weak points, and look for papers that disagree. For health, search PubMed first."
+        check: "each question has a state and each cited source was opened"
+        needs: [save-plan]
+        source: {file: SKILL.md, section: 4. Search and take notes}
+  - id: draft
+    type: ACT
+    goal: "Write the draft."
+    entry_conditions: ["the notes are complete"]
+    exit_conditions: ["settled, disputed and unanswered findings have their own sections"]
+    steps:
+      - id: write-draft
+        when: "the notes are complete"
+        do: "Write settled findings, disputed findings and unanswered questions as separate sections. Label each proposal as a proposal."
+        check: "the 3 sections exist, and a health survey has the notice near the top"
+        needs: [search-and-note]
+        source: {file: SKILL.md, section: 5. Write the draft}
+  - id: verify
+    type: VERIFY
+    goal: "Check the draft in 2 passes."
+    entry_conditions: ["the draft is complete"]
+    exit_conditions: ["both passes are done and no Critical problem is open"]
+    steps:
+      - id: two-passes
+        when: "the draft is complete"
+        do: "Do the citation pass, then the critical pass. After a fix of a Critical problem, do the critical pass 1 more time."
+        check: "the result of both passes is ready for the provenance record"
+        needs: [write-draft]
+        source: {file: references/checks.md, section: [Citation pass, Critical pass]}
+  - id: deliver
+    type: FINALIZE
+    goal: "Save the survey and the record of the method."
+    entry_conditions: ["both passes are done"]
+    exit_conditions: ["report.md and provenance.md are on disk"]
+    steps:
+      - id: save-survey-and-record
+        when: "both passes are done"
+        do: "Save the survey and the provenance record, confirm that both exist, and send the paths, a short answer and every check that was not done."
+        check: "both files exist, or the run is reported as incomplete"
+        needs: [two-passes]
+        source: {file: SKILL.md, section: 7. Deliver}
+findings: []

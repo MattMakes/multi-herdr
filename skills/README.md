@@ -69,6 +69,7 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [tdd](tdd/SKILL.md) | adapted |
 | [trace](trace/SKILL.md) | adapted |
 | [wf-release-readiness](wf-release-readiness/SKILL.md) | own text |
+| [wf-research](wf-research/SKILL.md) | own text |
 | [wf-trust-the-tests](wf-trust-the-tests/SKILL.md) | own text |
 
 ## Design skills
@@ -594,4 +595,90 @@ Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its trig
 - Its bytes do not count in the size budget, and its `.yaml` files pass the text-only rule.
 - It is outside `content_digest`, so editing it never makes the graph stale. It is inside `digest`, and the build still compiles it into the binary and every materialized bundle.
 - `horch teammates --check` fails on a bundled skill that no built-in teammate links.
+
+## Clean-room intake: evidence-investigation
+
+`evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/).
+
+| Skill | Kind |
+| --- | --- |
+| [evidence-investigation](evidence-investigation/SKILL.md) | own text (clean-room) |
+| [literature-survey](literature-survey/SKILL.md) | own text (clean-room) |
+| [long-text-digest](long-text-digest/SKILL.md) | own text (clean-room) |
+| [plain-explanation](plain-explanation/SKILL.md) | own text (clean-room) |
+| [research-ground-rules](research-ground-rules/SKILL.md) | own text (clean-room) |
+| [source-matrix](source-matrix/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: claim-source-check
+
+`claim-source-check` and `paper-code-check` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/).
+
+| Skill | Kind |
+| --- | --- |
+| [claim-source-check](claim-source-check/SKILL.md) | own text (clean-room) |
+| [paper-code-check](paper-code-check/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: document-preview
+
+`document-preview`, `research-manuscript`, `research-records` and `session-lookup` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/).
+
+| Skill | Kind |
+| --- | --- |
+| [document-preview](document-preview/SKILL.md) | own text (clean-room) |
+| [research-manuscript](research-manuscript/SKILL.md) | own text (clean-room) |
+| [research-records](research-records/SKILL.md) | own text (clean-room) |
+| [session-lookup](session-lookup/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: research-critique
+
+`research-critique` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/).
+
+| Skill | Kind |
+| --- | --- |
+| [research-critique](research-critique/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: experiment-reproduction
+
+`experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/).
+
+| Skill | Kind |
+| --- | --- |
+| [experiment-reproduction](experiment-reproduction/SKILL.md) | own text (clean-room) |
+| [isolated-experiment-runs](isolated-experiment-runs/SKILL.md) | own text (clean-room) |
+| [metric-search-loop](metric-search-loop/SKILL.md) | own text (clean-room) |
+| [training-recipe-finder](training-recipe-finder/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: document-reading
+
+`document-reading`, `model-hub-lookup`, `paper-reading`, `scholarly-search` and `web-evidence-search` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-reading/](../docs/cleanroom/document-reading/).
+
+| Skill | Kind |
+| --- | --- |
+| [document-reading](document-reading/SKILL.md) | own text (clean-room) |
+| [model-hub-lookup](model-hub-lookup/SKILL.md) | own text (clean-room) |
+| [paper-reading](paper-reading/SKILL.md) | own text (clean-room) |
+| [scholarly-search](scholarly-search/SKILL.md) | own text (clean-room) |
+| [web-evidence-search](web-evidence-search/SKILL.md) | own text (clean-room) |
+
+## Clean-room intake: research-quality-evals
+
+`research-quality-evals` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-quality-evals/](../docs/cleanroom/research-quality-evals/).
+
+| Skill | Kind |
+| --- | --- |
+| [research-quality-evals](research-quality-evals/SKILL.md) | own text (clean-room) |
 

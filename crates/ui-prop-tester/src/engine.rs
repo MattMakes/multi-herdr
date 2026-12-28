@@ -17,6 +17,8 @@ use crate::trace::{
 };
 use crate::{Io, EXIT_ERROR, EXIT_OK, EXIT_VIOLATION};
 
+const PAUSE_AFTER_WALK: Duration = Duration::from_millis(200);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Browser(BrowserConfig),
@@ -342,7 +344,6 @@ fn drive(
     let started = Instant::now();
     let deadline = plan.time_limit.map(|limit| started + limit);
     let mut action: Option<Action> = None;
-    let mut replayed = 0usize;
     loop {
         let index = report.trace.states.len() as u64;
         fill_cells(runtime, driver, &observation)?;
@@ -388,18 +389,22 @@ fn drive(
         {
             return Ok(Ending::TimeLimit);
         }
-        if plan
-            .actions_max
-            .is_some_and(|limit| report.actions >= limit)
-        {
-            return Ok(Ending::ActionLimit);
+        if let Some(ending) = walk_end(plan, report.actions) {
+            if !runtime
+                .awaits_deadline(timestamp_ms)
+                .map_err(Failure::Error)?
+            {
+                return Ok(ending);
+            }
+            runtime.end_walk().map_err(Failure::Error)?;
+            observation = driver
+                .observe_after(PAUSE_AFTER_WALK)
+                .map_err(driver_failure)?;
+            continue;
         }
         let next = match plan.replay {
             Some(recorded) => {
-                let Some(wanted) = recorded.get(replayed) else {
-                    return Ok(Ending::ReplayDone);
-                };
-                replayed += 1;
+                let wanted = &recorded[report.actions as usize];
                 let offered = runtime.offered().map_err(Failure::Error)?;
                 match driver.match_recorded(wanted, &offered) {
                     Some(matched) => matched,
@@ -420,6 +425,15 @@ fn drive(
         report.actions += 1;
         action = Some(next);
     }
+}
+
+fn walk_end(plan: &RunPlan<'_>, actions: u64) -> Option<Ending> {
+    if plan.actions_max.is_some_and(|limit| actions >= limit) {
+        return Some(Ending::ActionLimit);
+    }
+    plan.replay
+        .is_some_and(|recorded| actions >= recorded.len() as u64)
+        .then_some(Ending::ReplayDone)
 }
 
 fn attach_cells(mut action: Action, runtime: &mut SpecRuntime) -> Result<Action, Failure> {

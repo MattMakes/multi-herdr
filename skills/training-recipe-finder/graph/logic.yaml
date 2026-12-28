@@ -1,0 +1,117 @@
+schema_version: 1
+skill: training-recipe-finder
+source_digest: "sha256:033f3fa1331b6dfb375d97a4ee8f294291b85c6940f8ce42c0298a5c80712da5"
+kind: procedure
+category: general
+intent: >-
+  Research which model training or fine-tuning setup to try first and write a
+  ranked brief from published scores, with checks of the datasets and the code.
+  It starts no training. It covers a narrow question about 1 paper, a broad
+  survey under a source limit, a goal with no scored candidate, and private or
+  gated resources that need consent.
+triggers:
+  - phrase: "which hyperparameters and dataset fit this fine-tuning goal"
+    when: "a model must be trained and the setup is not chosen"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "turn a training paper into an implementation plan"
+    when: "a paper describes a method that someone wants to train with"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which training setup earned this benchmark score"
+    when: "a leaderboard score must be traced to its run"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "splits, columns and record shape of a training dataset"
+    when: "a candidate needs a dataset"
+    depth: 1
+    source: {file: references/dataset-checks.md}
+  - phrase: "a gated dataset or model needs the user's token"
+    when: "the hub refuses anonymous access"
+    depth: 1
+    source: {file: SKILL.md, section: Private and gated resources}
+skill_links:
+  - type: composes_with
+    target: experiment-reproduction
+    reason: "experiment-reproduction can test the score that the first choice rests on."
+  - type: composes_with
+    target: model-hub-lookup
+    reason: "model-hub-lookup reports the access state, the declared columns and splits, and the files of a hub dataset or model."
+  - type: similar_to
+    target: literature-survey
+    reason: "literature-survey maps a field; this skill ranks scored training runs for 1 goal."
+scenes:
+  - id: scope
+    type: PREPARE
+    goal: "Name the run, save the plan and settle the scope."
+    entry_conditions: ["a paper or a training goal"]
+    exit_conditions: ["the plan is saved and the orchestrator knows the scope"]
+    steps:
+      - id: save-plan
+        when: "the task arrives"
+        do: "Take the slug of the research run, or make one, and save the plan with goal, target, places to look, constraints and tasks. Ask when neither a paper nor a goal is given."
+        check: "unknown constraints are written as assumptions"
+        source: {file: SKILL.md, section: [1. Name the run, 2. Save the plan]}
+      - id: send-broad-scope
+        when: "papers and repositories must be surveyed"
+        do: "Send goal, source types, constraints and the candidate limit as a notice, and carry on. Put a correction into the plan when it arrives."
+        check: "the notice is sent, and each correction is in the plan"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Settle the scope}
+  - id: collect
+    type: ACQUIRE
+    goal: "Collect scored runs, their data and their code."
+    entry_conditions: ["the scope is settled"]
+    exit_conditions: ["the notes hold every candidate, also the rejected ones"]
+    steps:
+      - id: collect-scores
+        when: "the scope is settled"
+        do: "Start from scores and trace each one back to its exact run. Record the settings of that run, and write not reported for a missing value."
+        check: "score and settings of each candidate come from the same run"
+        needs: [save-plan]
+        source: {file: SKILL.md, section: "4. Collect evidence, results first"}
+      - id: check-datasets
+        when: "the candidates are known"
+        do: "For each dataset, with model-hub-lookup when it is on the hub, check access, splits, columns and record shape against the method, and give it a status label."
+        check: "a dataset whose access or shape was not seen is unverified or blocked"
+        needs: [collect-scores]
+        source: {file: references/dataset-checks.md}
+      - id: find-implementation
+        when: "the candidates are known"
+        do: "Find current documentation or code for each candidate, with path, commit, launch shape and last activity. Then write the notes."
+        check: "the notes file exists before the brief"
+        needs: [collect-scores]
+        source: {file: SKILL.md, section: [6. Find the implementation, 7. Write the notes]}
+  - id: verify
+    type: VERIFY
+    goal: "Test the front-runner."
+    entry_conditions: ["the notes are saved"]
+    exit_conditions: ["the first choice has working links or a stated block"]
+    steps:
+      - id: test-front-runner
+        when: "the notes are saved"
+        do: "Open the paper, the dataset and the code file of the first choice again and compare them with the notes. Decide again after a failure."
+        check: "the outcome of each of the 3 links is in the notes"
+        needs: [check-datasets, find-implementation]
+        source: {file: SKILL.md, section: 8. Test the front-runner}
+  - id: brief
+    type: FINALIZE
+    goal: "Write the brief and the evidence file."
+    entry_conditions: ["the front-runner is tested"]
+    exit_conditions: ["the 4 files exist"]
+    steps:
+      - id: write-brief
+        when: "the front-runner is tested"
+        do: "Write the brief in its fixed order and rank by fit of the score, strength of evidence and constraints. Say first when no candidate has a score."
+        check: "each strong claim has a check of this run behind it"
+        needs: [test-front-runner]
+        source: {file: SKILL.md, section: 9. Write the brief}
+      - id: close-evidence
+        when: "the brief is saved"
+        do: "Save the evidence file and report the first choice, its label, the largest gap and the 4 paths."
+        check: "all 4 files are on disk"
+        needs: [write-brief]
+        source: {file: SKILL.md, section: 10. Close with the evidence file}
+findings: []

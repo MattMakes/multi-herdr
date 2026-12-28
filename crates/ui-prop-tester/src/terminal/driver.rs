@@ -343,6 +343,13 @@ impl Driver for TerminalDriver {
         Ok(self.observe())
     }
 
+    fn observe_after(&mut self, pause: Duration) -> Result<Observation, DriverError> {
+        self.last_action = None;
+        self.pty()?.wait_readable(false, pause)?;
+        self.settle()?;
+        Ok(self.observe())
+    }
+
     fn shutdown(&mut self) -> Result<(), DriverError> {
         if let Some(mut pty) = self.pty.take() {
             pty.terminate();

@@ -1,0 +1,51 @@
+{
+  "task_id": "20261227-163440-7cefe9",
+  "fetched_at": "2026-12-27T16:34:40+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1A-investigate",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "d48787b8d1892c3df752c956f0eb07840283a12aac2f5d11ea766b289c65c6bb",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "evidence-investigation",
+      "renamed_from": null,
+      "sha256": "ea61792c0651c3781ebff9831c2f3990f1a6509d3795cac05720a9cb53ed6fd6"
+    },
+    {
+      "name": "literature-survey",
+      "renamed_from": null,
+      "sha256": "ed5d264c8e7dd5d14cc03a397dfe9dec19a81af1bb944078930d166bcadd3190"
+    },
+    {
+      "name": "long-text-digest",
+      "renamed_from": null,
+      "sha256": "336d830682dce3b96b4251ba5f988ec9136f7b989d03b61cb037b52a71b72334"
+    },
+    {
+      "name": "plain-explanation",
+      "renamed_from": null,
+      "sha256": "72b08f1bfaa41b7a8da63a3a7343abcc60158982c8e300c05f5f8624712f6014"
+    },
+    {
+      "name": "research-ground-rules",
+      "renamed_from": null,
+      "sha256": "4d7d3dffa6a822a8e4561e1ad26faffd629316aee6c0eb5b6f7297c418f22285"
+    },
+    {
+      "name": "source-matrix",
+      "renamed_from": null,
+      "sha256": "dc7193a79b1df09fa085743aecc55a12f1c731c9ddf91e36dc890a7e89993dad"
+    }
+  ],
+  "gate2": "pass"
+}

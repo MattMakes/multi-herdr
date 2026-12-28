@@ -1,0 +1,132 @@
+schema_version: 1
+skill: metric-search-loop
+source_digest: "sha256:9075110de858e16c55d88f25bc2ea53017c0158e71766fe70056342c6af442cb"
+kind: procedure
+category: general
+intent: >-
+  Raise or lower 1 number through a bounded series of logged attempts under an
+  approved plan. The scorer is frozen, a winning edit stays and every other edit
+  is rolled back. It also continues, switches off or wipes an earlier session
+  from its state files, repeats a surprising win, and cleans up a hosted
+  machine.
+triggers:
+  - phrase: "improve a benchmark score by trial and error"
+    when: "a command prints a score that must go up or down"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "tune prompts or hyperparameters against a metric"
+    when: "several settings must be tried under limits"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continue or wipe the previous experiment loop"
+    when: "the workspace holds experiment-loop state files"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "roll back a losing attempt without git reset"
+    when: "an attempt ties, loses or fails"
+    depth: 1
+    source: {file: SKILL.md, section: Roll back}
+  - phrase: "fields of the attempt log"
+    when: "a record is appended or limits are computed from the log"
+    depth: 1
+    source: {file: references/state-files.md, section: experiment-loop.jsonl}
+  - phrase: "limited docker run command for a scoring command"
+    when: "the loop runs in a local container"
+    depth: 1
+    source: {file: references/plan-and-locations.md, section: The container command}
+  - phrase: "hourly price and spending limit of a hosted machine"
+    when: "the loop runs on Modal or RunPod"
+    depth: 1
+    source: {file: references/plan-and-locations.md, section: The paid gate}
+skill_links:
+  - type: similar_to
+    target: experiment-reproduction
+    reason: "experiment-reproduction tests a published number against fixed criteria; this skill changes the project to move a number."
+  - type: similar_to
+    target: perf-triage
+    reason: "perf-triage finds the cause of slow code from measurements; this skill tries ideas against any scored command."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Settle an earlier session and complete the plan."
+    entry_conditions: ["a goal with a number that a command can print"]
+    exit_conditions: ["each item of the plan has an approved value"]
+    steps:
+      - id: find-session
+        when: "the task arrives"
+        do: "Look for the state files. When both exist, continue or start over as the task says, and ask when it does not say. Ask for the next move when 1 is absent."
+        check: "no state file is replaced without an answer"
+        source: {file: SKILL.md, section: "Step 1: look for a previous session"}
+      - id: complete-plan
+        when: "the state of the earlier session is settled"
+        do: "Take goal, scorer, metric, files, limits and location from the approved plan or the task, and ask for all missing items in 1 message. Suggest a local container. Save the plan, send it as a notice and go on. A hosted location passes the paid gate first."
+        check: "nothing is edited or measured before each item is approved, and nothing is billed before a yes to its expected cost"
+        needs: [find-session]
+        source: {file: SKILL.md, section: "Step 2: complete the plan"}
+  - id: baseline
+    type: ACQUIRE
+    goal: "Make a restore point and measure the untouched project."
+    entry_conditions: ["the plan is complete"]
+    exit_conditions: ["attempt 0 is logged with a score"]
+    steps:
+      - id: make-restore-point
+        when: "a new session starts with a complete plan"
+        do: "Check git status of the in-scope files or copy them to a restore folder outside the edited locations. Stop when the user has unsaved work there."
+        check: "the original version of each in-scope file can be restored"
+        needs: [complete-plan]
+        source: {file: SKILL.md, section: "Step 3: make a restore point"}
+      - id: take-baseline
+        when: "the restore point exists"
+        do: "Create the 3 state files, run the frozen runner 1 time and log attempt 0."
+        check: "the log holds a baseline with a readable score"
+        needs: [make-restore-point]
+        source: {file: SKILL.md, section: "Step 4: take the baseline"}
+  - id: loop
+    type: ACT
+    goal: "Try 1 idea at a time inside the limits."
+    entry_conditions: ["the baseline is logged"]
+    exit_conditions: ["a limit is reached or the requester stops the loop"]
+    steps:
+      - id: run-attempt
+        when: "no limit is reached"
+        do: "Write 1 hypothesis, save the files, make 1 small edit, measure in the foreground, decide against baseline and best kept, and append the record."
+        check: "each attempt has 1 log line, also after a crash"
+        needs: [take-baseline]
+        source: {file: SKILL.md, section: "Step 5: run attempts"}
+      - id: roll-back
+        when: "an attempt is rejected or failed"
+        do: "Compare the files with the after copy, stop when someone else changed them, and copy the before versions back."
+        check: "the touched files equal the before copy"
+        needs: [run-attempt]
+        optional: true
+        report_skip_reason: false
+        source: {file: SKILL.md, section: Roll back}
+      - id: repeat-win
+        when: "a win is surprising and the plan leaves room"
+        do: "Run the same settings with a different seed and log it as a repeat."
+        check: "the repeat counts as 1 attempt and names the attempt it repeats"
+        needs: [run-attempt]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Repeat a surprising win}
+  - id: stop
+    type: FINALIZE
+    goal: "Stop, clean up and report every attempt."
+    entry_conditions: ["a limit, an interruption or a request ends the loop"]
+    exit_conditions: ["the report is sent and no hosted resource is in doubt"]
+    steps:
+      - id: clean-up-host
+        when: "a hosted resource was created"
+        do: "Stop the resource by its recorded id and confirm the state with the provider. Warn at once when the removal cannot be confirmed."
+        check: "the provider lists the resource as gone or stopped, or the warning is sent"
+        needs: [run-attempt]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/plan-and-locations.md, section: Clean up}
+      - id: write-closing-report
+        when: "the loop has ended"
+        do: "Build the report from the log with 1 row for each record, the exact stop cause, the spread and the confidence."
+        check: "the table has as many rows as the log has lines"
+        needs: [run-attempt]
+        source: {file: references/report.md, section: [Template, Rules]}
+findings: []

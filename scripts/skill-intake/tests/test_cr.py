@@ -580,6 +580,38 @@ class CliTests(Base):
         self.assertEqual(r.returncode, 1)
         self.assertFalse(json.loads(r.stdout)["results"][0]["passed"])
 
+    def scan_result(self, path: Path) -> tuple[subprocess.CompletedProcess, dict]:
+        r = self.run_intake("cr", "scan", "--task", str(self.task.c), str(path))
+        return r, json.loads(r.stdout)["results"][0]
+
+    def test_scan_reports_the_handoff_schema_fault_of_a_draft(self):
+        spec = copy.deepcopy(GOOD_SPEC)
+        spec["replace_or_remove"][0]["finding"] = "AUD-01#1"
+        path = self.draft(spec)
+        r, result = self.scan_result(path)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["findings"], [])
+        self.assertIn("$.replace_or_remove[0].finding", result["fault"])
+        self.assertIn(f"{result['path']}: FAULT schema: ", r.stderr)
+        self.assertNotIn("LEAK", r.stderr)
+        self.assertIn(result["fault"], handoff.handoff(self.task, [str(path)])[1][0])
+
+    def test_scan_reports_a_draft_that_is_not_json(self):
+        path = self.task.d / "drafts" / "spec-manifest-parse.json"
+        path.write_text('{"spec_id": \n', encoding="utf-8")
+        r, result = self.scan_result(path)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertFalse(result["passed"])
+        self.assertIn("not JSON", result["fault"])
+
+    def test_scan_checks_the_spec_schema_on_drafts_only(self):
+        path = self.task.k / "notes.json"
+        write_json(path, {"note": "plain words"})
+        r, result = self.scan_result(path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("fault", result)
+
     def test_scan_refuses_contaminated_paths(self):
         r = self.run_intake("cr", "scan", "--task", str(self.task.c), str(self.task.c / "skills.json"))
         self.assertEqual(r.returncode, 2)
