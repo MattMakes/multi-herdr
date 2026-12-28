@@ -178,7 +178,8 @@ fn a_goal_with_a_time_limit_still_starts_a_wait_after_the_last_action() {
     for goal in [
         format!("eventually({stays_ready}).within(1, \"seconds\")"),
         format!("not(always(not({stays_ready})).within(1, \"seconds\"))"),
-        format!("eventually(not(always(not({stays_ready})).within(1, \"seconds\"))).within(1, \"seconds\")"),
+        format!("eventually(not(always(not({stays_ready})).within(0, \"seconds\"))).within(1, \"seconds\")"),
+        format!("eventually(implies(always(not({stays_ready})).within(0, \"seconds\"), () => false)).within(1, \"seconds\")"),
     ] {
         let (outcome, _) =
             open_as_last_action(LOADING_PAGE, &format!("export const settles = {goal};"));

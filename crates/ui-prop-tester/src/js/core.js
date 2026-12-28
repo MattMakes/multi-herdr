@@ -218,92 +218,85 @@ function callPredicate(fn, ctx) {
 }
 
 function evaluate(formula, ctx, trail) {
-  switch (formula.op) {
-    case "now": {
-      const here = trail.push("now");
-      const { result, reads } = callPredicate(formula.args[0], ctx);
-      const after = here.withReads(reads);
-      if (result === true) {
-        return holds(after);
-      }
-      if (result === false) {
-        return fails(after, ctx, "the predicate returned false");
-      }
-      if (isFormula(result) || typeof result === "function") {
-        return evaluate(toFormula(result, "now()"), ctx, after);
-      }
-      throw new TypeError(`a now() callback must return a boolean or a formula, got ${describe(result)}`);
-    }
-    case "next":
-      return pending(new NextObligation(formula.args[0], trail.push("next")));
-    case "always": {
-      const obligation = new AlwaysObligation(formula.args[0], trail.push(label(formula)), deadline(formula, ctx), formula.bound);
-      return obligation.step(ctx);
-    }
-    case "eventually": {
-      const obligation = new EventuallyObligation(formula.args[0], trail.push(label(formula)), deadline(formula, ctx), formula.bound);
-      return obligation.step(ctx);
-    }
-    case "and": {
-      const residuals = [];
-      for (let i = 0; i < formula.args.length; i += 1) {
-        const outcome = evaluate(formula.args[i], ctx, trail.push(`and[${i}]`));
-        if (outcome.verdict === false) {
-          return outcome;
-        }
-        if (outcome.verdict === null) {
-          residuals.push(outcome.residual);
-        }
-      }
-      return residuals.length === 0 ? holds(trail) : pending(new AndObligation(residuals, trail));
-    }
-    case "or": {
-      const residuals = [];
-      const failures = [];
-      for (let i = 0; i < formula.args.length; i += 1) {
-        const outcome = evaluate(formula.args[i], ctx, trail.push(`or[${i}]`));
-        if (outcome.verdict === true) {
-          return outcome;
-        }
-        if (outcome.verdict === false) {
-          failures.push(outcome.failure);
-        } else {
-          residuals.push(outcome.residual);
-        }
-      }
-      if (residuals.length === 0) {
-        return combineFailures(failures, trail, ctx);
-      }
-      return pending(new OrObligation(residuals, failures, trail));
-    }
-    case "not": {
-      const here = trail.push("not");
-      const outcome = evaluate(formula.args[0], underNegation(ctx), here);
-      return negate(outcome, here, ctx);
-    }
-    case "implies": {
-      const here = trail.push("implies");
-      const antecedent = evaluate(formula.args[0], underNegation(ctx), here.push("if"));
-      if (antecedent.verdict === false) {
-        return holds(trail);
-      }
-      const thenTrail = antecedent.verdict === true ? here.withReads(antecedent.trail.reads.slice(here.reads.length)) : here;
-      const consequent = evaluate(formula.args[1], ctx, thenTrail.push("then"));
-      if (antecedent.verdict === true || consequent.verdict === true) {
-        return consequent;
-      }
-      const residuals = [new NotObligation(antecedent.residual, here.push("if"))];
-      const failures = [];
-      if (consequent.verdict === null) {
-        residuals.push(consequent.residual);
-      } else {
-        failures.push(consequent.failure);
-      }
-      return pending(new OrObligation(residuals, failures, here));
-    }
-    default:
-      throw new TypeError(`unknown formula operator ${formula.op}`);
+  return EVALUATORS[formula.op](formula, ctx, trail);
+}
+
+const EVALUATORS = {
+  now: evaluateNow,
+  next: (formula, ctx, trail) => pending(new NextObligation(formula.args[0], trail.push("next"))),
+  always: (formula, ctx, trail) => startObligation(AlwaysObligation, formula, ctx, trail),
+  eventually: (formula, ctx, trail) => startObligation(EventuallyObligation, formula, ctx, trail),
+  and: evaluateAnd,
+  or: evaluateOr,
+  not: evaluateNot,
+  implies: evaluateImplies,
+};
+
+function evaluateNow(formula, ctx, trail) {
+  const here = trail.push("now");
+  const { result, reads } = callPredicate(formula.args[0], ctx);
+  const after = here.withReads(reads);
+  if (result === true) {
+    return holds(after);
   }
+  if (result === false) {
+    return fails(after, ctx, "the predicate returned false");
+  }
+  if (isFormula(result) || typeof result === "function") {
+    return evaluate(toFormula(result, "now()"), ctx, after);
+  }
+  throw new TypeError(`a now() callback must return a boolean or a formula, got ${describe(result)}`);
+}
+
+function startObligation(Obligation, formula, ctx, trail) {
+  const obligation = new Obligation(formula.args[0], trail.push(label(formula)), deadline(formula, ctx), formula.bound);
+  return obligation.step(ctx);
+}
+
+function evaluateAnd(formula, ctx, trail) {
+  const outcomes = evaluateUntil(false, formula, ctx, trail);
+  if (outcomes.at(-1)?.verdict === false) {
+    return outcomes.at(-1);
+  }
+  const residuals = residualsOf(outcomes);
+  return residuals.length === 0 ? holds(trail) : pending(new AndObligation(residuals, trail));
+}
+
+function evaluateOr(formula, ctx, trail) {
+  const outcomes = evaluateUntil(true, formula, ctx, trail);
+  if (outcomes.at(-1)?.verdict === true) {
+    return outcomes.at(-1);
+  }
+  return new OrObligation([], [], trail).settle(outcomes, ctx);
+}
+
+function evaluateUntil(decisive, formula, ctx, trail) {
+  const outcomes = [];
+  for (let i = 0; i < formula.args.length && outcomes.at(-1)?.verdict !== decisive; i += 1) {
+    outcomes.push(evaluate(formula.args[i], ctx, trail.push(`${formula.op}[${i}]`)));
+  }
+  return outcomes;
+}
+
+function evaluateNot(formula, ctx, trail) {
+  const here = trail.push("not");
+  const outcome = evaluate(formula.args[0], underNegation(ctx), here);
+  return negate(outcome, here, ctx);
+}
+
+function evaluateImplies(formula, ctx, trail) {
+  const here = trail.push("implies");
+  const antecedent = evaluate(formula.args[0], underNegation(ctx), here.push("if"));
+  if (antecedent.verdict === false) {
+    return holds(trail);
+  }
+  if (antecedent.verdict === true) {
+    const afterAntecedent = here.withReads(antecedent.trail.reads.slice(here.reads.length));
+    return evaluate(formula.args[1], ctx, afterAntecedent.push("then"));
+  }
+  const consequent = evaluate(formula.args[1], ctx, here.push("then"));
+  const unlessAntecedent = pending(new NotObligation(antecedent.residual, here.push("if")));
+  return new OrObligation([], [], here).settle([unlessAntecedent, consequent], ctx);
 }
 
 function label(formula) {
