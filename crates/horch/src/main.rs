@@ -580,7 +580,8 @@ mod tests {
     fn a_write_that_the_codex_sandbox_refuses_names_the_plain_command() {
         use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem};
         let failed = |kind| anyhow::Error::from(std::io::Error::from(kind)).context("horch tell");
-        let command = plain_command(&["horch", "tell", "orchestrator", "it is red"].map(String::from));
+        let command =
+            plain_command(&["horch", "tell", "orchestrator", "it is red"].map(String::from));
         for kind in [PermissionDenied, ReadOnlyFilesystem] {
             let hint = refused_write_hint(&failed(kind), Some("seatbelt"), &command).unwrap();
             assert!(
