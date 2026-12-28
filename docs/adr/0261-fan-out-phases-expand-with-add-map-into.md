@@ -13,6 +13,11 @@ already done, when the map is empty, when a primary or a fallback is not in
 and the command has no `--answer "<text>"`. A second run of the same command is
 therefore safe.
 
+A cancelled T-n expands too, because the operator can change the decision. When
+a refused gate cancelled it, the command needs `--answer`, so that no refusal is
+passed by. A T-n on an operator hold is refused until `horch ledger requeue`
+releases it.
+
 `--answer` holds the words of the operator. horch records the question and the
 answer as an event on each new ticket, and the claim shows both as a limit on
 the work. An answer can approve only a part, such as "only F1 and F3", and the

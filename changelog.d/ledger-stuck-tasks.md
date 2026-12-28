@@ -9,3 +9,5 @@
   works.
 - `horch ledger add-map <MAP.md> --into T-n` also expands a cancelled fan-out
   task. When its gate was refused, the command needs `--answer`.
+- `horch ledger add-map <MAP.md> --into T-n` refuses a task on an operator hold
+  and names `horch ledger requeue`, which now releases a held fan-out task.

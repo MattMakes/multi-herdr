@@ -106,6 +106,15 @@ fn refuse_placeholder(conn: &Connection, task: &Task, facts: &TicketFacts) -> Re
             "{short} is {other}; only a queued or cancelled task expands. Nothing was queued."
         ),
     }
+    if let Some(held) = task
+        .held_reason
+        .as_ref()
+        .filter(|_| task.is_operator_hold())
+    {
+        bail!(
+            "{short} is held: {held}. Release it first with horch ledger requeue {short} \"<reason>\". Nothing was queued."
+        );
+    }
     let open: Vec<String> = blockers(conn, &task.task_id)?
         .iter()
         .filter(|b| b.status != TaskStatus::Done.as_str())
@@ -278,6 +287,9 @@ fn group_left_to_land<'a>(conn: &Connection, ended: &'a Task) -> Result<Option<&
 }
 
 pub(super) fn refuse_requeue(conn: &Connection, task: &Task) -> Result<()> {
+    if task.is_operator_hold() {
+        return Ok(());
+    }
     let ticket = task.ticket_snapshot.as_deref().unwrap_or_default();
     let Some(fan_out) = map::ticket_facts(ticket).fan_out else {
         return Ok(());
@@ -299,7 +311,7 @@ mod tests {
     use crate::taskledger::runs::Run;
     use crate::taskledger::tasks::tests::{queue, store_with_run};
     use crate::taskledger::tasks::{
-        add, blockers, cancel, get, of_run, repeat_by_operator, requeue_by_operator, resolve,
+        add, blockers, cancel, get, hold, of_run, repeat_by_operator, requeue_by_operator, resolve,
         startable, GateSpec, NewTask,
     };
     use crate::taskledger::Store;
@@ -663,6 +675,25 @@ mod tests {
             );
         }
         assert!(get(store.conn(), &task.task_id).unwrap().is_gate_hold());
+    }
+
+    #[test]
+    fn a_placeholder_on_an_operator_hold_expands_only_after_a_requeue() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let placeholder = w.placeholder.clone();
+        w.store
+            .immediate(|tx| hold(tx, &placeholder, "wait for legal"))
+            .unwrap();
+
+        let refused = w.refusal(two_items());
+
+        assert!(refused.contains("operator: wait for legal"), "{refused}");
+        assert!(refused.contains("horch ledger requeue T-1"), "{refused}");
+        let held = get(w.store.conn(), &placeholder.task_id).unwrap();
+        w.store
+            .immediate(|tx| requeue_by_operator(tx, &held, "legal agreed"))
+            .unwrap();
+        w.expand(two_items()).unwrap();
     }
 
     #[test]
