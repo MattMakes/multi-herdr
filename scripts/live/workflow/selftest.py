@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -14,12 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
-from host import environments, wait_until
-from ledger import jsonl
+from host import environments, signal_process, wait_until
+from ledger import Ledger, jsonl
 from quota import claude_hold
 from rules import names_input
-from runfolder import Places, git
+from runfolder import Places, RunFolder, git
 from workflow_spec import Cli, phase_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -70,6 +72,11 @@ for file in docs/stub/01.md docs/stub/02.md; do
 done
 echo "ORACLE made: pass"
 """
+ANSWERS = ""
+HANGS = "time.sleep(600)\n"
+HANGS_WITH_A_CHILD = f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n{HANGS}"
+HUNG_LIMIT_SECS = 3
+HUNG_STOP_SECS = 60
 failures = []
 
 
@@ -558,6 +565,60 @@ def check_signal_in_cleanup(case: Case) -> None:
     check("a signal during the cleanup of a fire does not abandon it", clean, f"{left} {done.stdout[-2000:]}")
 
 
+def stand_in(path: Path, body: str) -> None:
+    write(path, f"#!{sys.executable}\nimport subprocess, sys, time\nif sys.argv[1:] == ['warm']:\n    sys.exit()\n{body}", 0o755)
+    subprocess.run([str(path), "warm"], check=True)
+
+
+def hung_fire(folder: Path, herdr: str, horch: str) -> host.Host:
+    run = RunFolder(base=folder, state=folder / "state", session=folder.name)
+    run.logs.mkdir(parents=True)
+    run.project.mkdir()
+    stand_in(run.horch, horch)
+    stand_in(folder / "herdr", herdr)
+    given = {"HORCH_STATE_DIR": str(run.state), "HORCH_HERDR_BIN": str(folder / "herdr")}
+    return host.Host(run, {**os.environ, **given})
+
+
+def stop_into(fire: host.Host, returned: list) -> None:
+    with contextlib.suppress(sqlite3.DatabaseError):
+        returned.append(fire.stop(Ledger(fire.run.ledger)))
+
+
+def stop_within_limits(fire: host.Host) -> bool:
+    returned = []
+    stopping = threading.Thread(target=stop_into, args=(fire, returned), daemon=True)
+    limits = (host.WAIT_SECS, host.HORCH_LIMIT_SECS)
+    host.WAIT_SECS = host.HORCH_LIMIT_SECS = HUNG_LIMIT_SECS
+    stopping.start()
+    stopping.join(HUNG_STOP_SECS)
+    host.WAIT_SECS, host.HORCH_LIMIT_SECS = limits
+    return bool(returned)
+
+
+def check_stop_of(case: str, fire: host.Host, returns: bool = True) -> None:
+    agent = idle_process(str(fire.run.state))
+    fire.server = fire.spawn_server()
+    wait_until(lambda: agent.pid in fire.marked_pids(), HUNG_STOP_SECS)
+    returned = stop_within_limits(fire)
+    wait_until(lambda: not fire.marked_pids(), 5)
+    left = fire.marked_pids()
+    check(case, returned == returns and not left, f"stop returned: {returned}, processes left: {left}")
+    for pid in left:
+        signal_process(pid, signal.SIGKILL)
+    agent.wait()
+
+
+def check_hung_cleanup(base: Path) -> None:
+    herdr_hangs = hung_fire(base / "m", HANGS, ANSWERS)
+    check_stop_of("a herdr that hangs leaves no process of the fire", herdr_hangs)
+    horch_hangs = hung_fire(base / "n", ANSWERS, HANGS_WITH_A_CHILD)
+    check_stop_of("a horch that hangs does not hold the cleanup", horch_hangs)
+    unreadable = hung_fire(base / "o", ANSWERS, ANSWERS)
+    write(unreadable.run.ledger, "this is no database, and it is long enough to have a bad header\n" * 4)
+    check_stop_of("a ledger that cannot be read leaves no process of the fire", unreadable, returns=False)
+
+
 def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "stub")
     make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
@@ -892,6 +953,7 @@ def check_rules(base: Path) -> None:
 def run_cases(base: Path) -> None:
     check_rules(base / "rules")
     check_places(base)
+    check_hung_cleanup(base)
     make_fixtures(base)
     check_refusals(base)
     foreign = idle_process(str(base / "other-fleet"))

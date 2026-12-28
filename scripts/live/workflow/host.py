@@ -8,6 +8,7 @@ import shutil
 import signal
 import sqlite3
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -18,6 +19,8 @@ WAIT_SECS = 60
 SEND_TRIES = 3
 SEND_WAIT_SECS = 20
 STOP_WAIT_SECS = 10
+HORCH_LIMIT_SECS = 300
+EXIT_NO_ANSWER = 124
 CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I am using this for local development")
 PROBE_SCRIPT = "p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; command -v horch; horch --version; printenv UI_PROP_TESTER_BIN; echo end"
 
@@ -33,6 +36,26 @@ def wait_until(done, seconds: float, pause: float = 0.5) -> bool:
     while not met and time.monotonic() < deadline:
         met = paused(done, pause)
     return met
+
+
+def exit_within(command: list, seconds: float, out, err, **options) -> int:
+    try:
+        return subprocess.run(command, stdout=out, stderr=err, timeout=seconds, **options).returncode
+    except subprocess.TimeoutExpired:
+        err.write(f"no answer in {seconds} s\n")
+        return EXIT_NO_ANSWER
+
+
+def written_in(file) -> str:
+    file.seek(0)
+    return file.read()
+
+
+def bounded_run(command: list, seconds: float, **options) -> subprocess.CompletedProcess:
+    scratch = functools.partial(tempfile.TemporaryFile, "w+", errors="replace")
+    with scratch() as out, scratch() as err:
+        code = exit_within(command, seconds, out, err, **options)
+        return subprocess.CompletedProcess(command, code, written_in(out), written_in(err))
 
 
 def listed_processes(*flags: str) -> dict:
@@ -96,7 +119,7 @@ class Host:
         self.bin = env.get("HORCH_HERDR_BIN") or shutil.which("herdr", path=env["PATH"])
 
     def run_herdr(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([self.bin, *args], env=self.env, capture_output=True, text=True, timeout=WAIT_SECS)
+        return bounded_run([self.bin, *args], WAIT_SECS, env=self.env)
 
     def herdr(self, *args: str) -> str:
         done = self.run_herdr(*args)
@@ -111,9 +134,8 @@ class Host:
         return json.loads(self.herdr(*args).strip())["result"]
 
     def horch(self, *args: str) -> subprocess.CompletedProcess:
-        done = subprocess.run(
-            [str(self.run.horch), *args], env=self.env, cwd=self.run.project, capture_output=True, text=True
-        )
+        command = [str(self.run.horch), *args]
+        done = bounded_run(command, HORCH_LIMIT_SECS, env=self.env, cwd=self.run.project)
         text = f"$ horch {shlex.join(args)}\n{done.stdout}{done.stderr}[exit {done.returncode}]\n"
         append_text(self.run.logs / "horch.log", text)
         return done
@@ -232,8 +254,14 @@ class Host:
         return found
 
     def stop(self, ledger: Ledger) -> list:
-        self.stop_workers(ledger)
-        self.stop_server()
+        try:
+            self.stop_workers(ledger)
+            self.stop_server()
+        finally:
+            stopped = self.end_marked()
+        return stopped
+
+    def end_marked(self) -> list:
         stopped = self.signal_marked(signal.SIGTERM)
         if not wait_until(lambda: not self.marked_pids(), STOP_WAIT_SECS):
             self.signal_marked(signal.SIGKILL)
