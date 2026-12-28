@@ -1458,10 +1458,15 @@ impl Rulings {
         let answers_path = dir.join("answers.md");
         let before = carried_answers(dir, state.round.saturating_sub(1));
         let mut answers = carried_answers(dir, state.round);
-        let is_unchanged = |id: &str| answers.iter().any(|a| a.0 == id && before.contains(a));
+        let is_last = state.round >= max_rounds(review_mode(cx.task));
+        let is_judged = |id: &str| {
+            before
+                .iter()
+                .any(|a| a.0 == id && (!is_last || answers.contains(a)))
+        };
         let rejected: Vec<Rejection> = verdicts
             .iter()
-            .filter(|v| is_unchanged(&v.id))
+            .filter(|v| is_judged(&v.id))
             .filter_map(|v| {
                 Some(Rejection {
                     id: v.id.clone(),
@@ -1505,6 +1510,7 @@ struct Judgement<'a> {
     unreadable: Vec<&'static str>,
     critical: Vec<&'a Finding>,
     open_important: Vec<&'a Finding>,
+    rejected: Vec<&'a Finding>,
 }
 
 fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
@@ -1515,6 +1521,8 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
             .collect()
     };
     let critical = blocking("Critical");
+    let open_important = blocking("Important");
+    let is_rejected = |f: &&Finding| r.rejection(&f.id).is_some();
     let overall = if !critical.is_empty() || g.missing || !g.unreadable.is_empty() {
         "FAIL"
     } else if g
@@ -1530,7 +1538,8 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
         overall,
         missing: g.missing,
         unreadable: g.unreadable.iter().map(|u| u.reviewer).collect(),
-        open_important: blocking("Important"),
+        rejected: open_important.iter().copied().filter(is_rejected).collect(),
+        open_important,
         critical,
     }
 }
@@ -1675,8 +1684,16 @@ impl Judgement<'_> {
                 bound.asks_the_orchestrator(&findings)
             )
         } else {
+            let rejected = if self.rejected.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ". A reviewer rejected the answer to {}: only a fix or a waiver of the orchestrator settles it",
+                    ids(&self.rejected)
+                )
+            };
             format!(
-                "{findings}. Fix each one and commit (the change is reviewed again), or answer it in {answers} as `F<n>: <reason>`. Then run finish again. Report: {report}"
+                "{findings}. Fix each one and commit (the change is reviewed again), or answer it in {answers} as `F<n>: <reason>`. Then run finish again. Report: {report}{rejected}"
             )
         }
     }
@@ -3011,6 +3028,33 @@ mod tests {
             ),
             "{report}"
         );
+    }
+
+    #[test]
+    fn a_new_wording_does_not_settle_a_rejected_answer_before_the_next_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[MEH]);
+        let answer = |w: &World, round: u32, text: &str| {
+            std::fs::write(round_folder(w, round).join("answers.md"), text).unwrap();
+        };
+        answer(&w, 1, "F1: the caller checks it\n");
+        assert!(w.finish().complete);
+        let rejection = "## Critical\n- none\n## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: it does not\n";
+        next_round_in(&mut w, "second.txt", &[rejection]);
+        answer(&w, 2, "F1: the caller really checks it\n");
+        let r = w.finish();
+        assert!(!r.complete, "{}", note(&r));
+        assert!(
+            note(&r).starts_with("1 Important findings without an answer (F1)")
+                && note(&r).ends_with(
+                    " A reviewer rejected the answer to F1: only a fix or a waiver of the orchestrator settles it"
+                ),
+            "{}",
+            note(&r)
+        );
+        let r = next_round_in(&mut w, "third.txt", &[]);
+        assert!(r.complete, "{}", note(&r));
     }
 
     #[test]
