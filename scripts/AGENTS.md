@@ -11,7 +11,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs all of it. The CI job `scripts` runs its parts `other`, `skill-intake` and `app-recreate` in parallel
 - `changelog/tests/`: the unit tests of `check-changelog-fragments.sh` and `release-prepare.sh`
 - `comments/`: the comment lint, its baseline and its tests
-- `deadcode/`: the dead-code check `dead_lint.py`, its keep file `keep.json` and its tests
+- `deadcode/`: the dead-code check `dead_lint.py`, its reader of Rust items and uses `rust_uses.py`, its keep file `keep.json` and its tests
 - `skill-evals/evals.py`: the check of the evaluation records in `eval-results/`, the path of the next record and the score trend. The gate and the CI job `scripts` run `check`. Its tests are in `tests/skills/skill-evals/`
 - `godot/`: the checks of the `skills/godot-*` skills and their tests
 - `skill-intake/tests/`: the tests of the `skill-intake` skill's tool

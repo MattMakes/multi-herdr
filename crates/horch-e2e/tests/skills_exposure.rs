@@ -234,6 +234,14 @@ fn git(h: &Harness, dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?} failed: {}", text(&out));
 }
 
+fn pass_repo_env_to_horch(h: &mut Harness) {
+    for key in ["GIT_DIR", "GIT_WORK_TREE"] {
+        if let Ok(value) = std::env::var(key) {
+            h.set(key, value);
+        }
+    }
+}
+
 #[test]
 fn skl_06_e2e_marketplace_offline() {
     let mut h = world("skl06m", "skl-market", "claude", "sonnet", &["tdd"]).with_git();
@@ -264,6 +272,7 @@ fn skl_06_e2e_marketplace_offline() {
         &work,
         &["push", "--quiet", bare.to_str().unwrap(), "main:main"],
     );
+    pass_repo_env_to_horch(&mut h);
     let source = format!("file://{}@main", bare.display());
     let out = h.run(&["skills", "install", &source, "--path", "skills/demo"]);
     assert!(out.status.success(), "install: {}", text(&out));

@@ -33,7 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from rust_uses import Item, Source, Uses
+from rust_uses import Item, Uses, sources_of
 
 ROOT = Path(__file__).resolve().parents[2]
 KEEP = Path(__file__).resolve().parent / "keep.json"
@@ -76,6 +76,11 @@ TEXT_SUFFIXES = {
     "", ".rs", ".py", ".gd", ".js", ".mjs", ".sh", ".md", ".toml", ".json", ".jsonl", ".yml",
     ".yaml", ".html", ".css", ".txt", ".cfg", ".tscn", ".tres", ".cs", ".ps1", ".gdshader",
 }
+
+ADVICE = (
+    "dead-lint: delete each item, or give it a caller. Only when it must stay "
+    "unused, add it to scripts/deadcode/keep.json with the reason."
+)
 
 
 @dataclass(frozen=True, order=True)
@@ -155,71 +160,85 @@ def library_source(path: str, files: dict[str, str]) -> bool:
     return f"crates/{parts[1]}/src/lib.rs" in files
 
 
+def test_files(blanked: dict[str, str]) -> set[str]:
+    named = [t for path, text in blanked.items() for t in test_modules(path, text)]
+    folders = tuple(t for t in named if t.endswith("/"))
+    return {p for p in blanked if in_tests_dir(p) or p in named or p.startswith(folders)}
+
+
+def marked(length: int, spans: list[tuple[int, int]]) -> bytearray:
+    flags = bytearray(length + 1)
+    for a, b in spans:
+        flags[a:b] = b"\x01" * (b - a)
+    return flags
+
+
+def test_flags(blanked: dict[str, str]) -> dict[str, bytearray]:
+    """Return for each file 1 flag per character: whether only a test build holds it."""
+    only_tests = test_files(blanked)
+    return {
+        p: marked(len(text), [(0, len(text) + 1)] if p in only_tests else test_spans(text)) for p, text in blanked.items()
+    }
+
+
+def item_of(path: str, blanked: str, m: re.Match) -> Item:
+    at = m.start("name")
+    return Item(path, blanked.count("\n", 0, at) + 1, m.group("name"), m.group("kind"), m.start(), at)
+
+
+def is_public(m: re.Match) -> bool:
+    return (m.group("vis") or "").strip() == "pub" and m.group("name") not in CALLED_BY_NAME
+
+
+def finding_of(rule: str, item: Item) -> Finding:
+    return Finding(rule, item.path, item.name, item.line)
+
+
 class RustIndex:
     def __init__(self, files: dict[str, str]):
         self.files = {p: s for p, s in files.items() if p.endswith(".rs")}
         self.blanked = {p: blank_rust(s) for p, s in self.files.items()}
-        test_paths = [t for p, b in self.blanked.items() for t in test_modules(p, b)]
-        self.test_file = {
-            p: in_tests_dir(p) or any(p == t or (t.endswith("/") and p.startswith(t)) for t in test_paths)
-            for p in self.files
-        }
-        self.spans = {p: ([] if self.test_file[p] else test_spans(b)) for p, b in self.blanked.items()}
-        self.live = Counter()
-        self.tested = Counter()
-        self.tests: dict[str, bytearray] = {}
-        self.under_allow: list[tuple[str, int, str]] = []
+        self.tests = test_flags(self.blanked)
+        self.mentions = Counter()
+        self.under_allow: list[Item] = []
         self.judged: list[Item] = []
         for path in self.files:
-            self._index(path)
+            self._count_words(path)
+            self._read_items(path)
 
-    def _index(self, path: str) -> None:
-        src, blanked = self.files[path], self.blanked[path]
-        test = bytearray(len(src) + 1)
-        if self.test_file[path]:
-            test = bytearray(b"\x01") * (len(src) + 1)
-        for a, b in self.spans[path]:
-            test[a:b] = b"\x01" * (b - a)
-        header = bytearray(len(src) + 1)
-        for m in IMPL_LINE.finditer(blanked):
-            header[m.start() : m.end()] = b"\x01" * (m.end() - m.start())
-        for m in WORD.finditer(src):
-            if not header[m.start()]:
-                (self.tested if test[m.start()] else self.live)[m.group(0)] += 1
-        self.tests[path] = test
-        blanket = bool(BLANKET.search(blanked))
-        library = library_source(path, self.files)
-        for m in RUST_ITEM.finditer(blanked):
-            name, at = m.group("name"), m.start("name")
-            (self.tested if test[at] else self.live)[name] -= 1
-            public = (m.group("vis") or "").strip() == "pub"
-            line = blanked.count("\n", 0, at) + 1
-            if blanket:
-                self.under_allow.append((path, line, name))
-            elif library and public and not test[at] and name not in CALLED_BY_NAME:
-                self.judged.append(Item(path, line, name, m.group("kind"), m.start(), at))
+    def _count_words(self, path: str) -> None:
+        src = self.files[path]
+        header = marked(len(src), [m.span() for m in IMPL_LINE.finditer(self.blanked[path])])
+        self.mentions.update(m.group() for m in WORD.finditer(src) if not header[m.start()])
+
+    def _read_items(self, path: str) -> None:
+        blanked = self.blanked[path]
+        found = {item_of(path, blanked, m): is_public(m) for m in RUST_ITEM.finditer(blanked)}
+        self.mentions.subtract(item.name for item in found)
+        if BLANKET.search(blanked):
+            self.under_allow += found
+        elif library_source(path, self.files):
+            self.judged += [i for i, public in found.items() if public and not self.tests[path][i.name_at]]
 
     def findings(self, keep: list[dict]) -> list[Finding]:
-        out = [
-            Finding("rust-unused", path, name, line)
-            for path, line, name in self.under_allow
-            if self.live[name] + self.tested[name] <= 0
+        uses = Uses(sources_of(self.files, self.blanked), self.judged, self.tests)
+        live = self.live(uses, keep)
+        dead = [i for i in self.judged if id(i) not in live]
+        return self.unused_under_allow() + [
+            finding_of("rust-test-only" if id(i) in uses.tested else "rust-unused", i) for i in dead
         ]
-        sources = {p: Source(p, src, self.blanked[p]) for p, src in self.files.items()}
+
+    def unused_under_allow(self) -> list[Finding]:
+        return [finding_of("rust-unused", i) for i in self.under_allow if self.mentions[i.name] <= 0]
+
+    def live(self, uses: Uses, keep: list[dict]) -> set[int]:
+        """Return the ids of the items that the product or a kept item reaches, and in a test crate also a test."""
         kept = {(entry.get("path"), entry.get("name")) for entry in keep}
-        roots = [i for i in self.judged if (i.path, i.name) in kept or (i.path, "*") in kept]
-        uses = Uses(sources, self.judged, self.tests)
+        roots = [i for i in self.judged if kept & {(i.path, i.name), (i.path, "*")}]
         kept_and_dead = {id(i) for i in roots} - uses.reached_from([])
-        live = uses.reached_from(roots) - kept_and_dead
         of_test_crates = [i for i in self.judged if i.path.startswith(TEST_CRATES)]
         used_by_tests = uses.reached_from([i for i in of_test_crates if id(i) in uses.tested])
-        live |= used_by_tests & {id(i) for i in of_test_crates}
-        for item in self.judged:
-            in_tests = id(item) in uses.tested
-            if id(item) in live:
-                continue
-            out.append(Finding("rust-test-only" if in_tests else "rust-unused", item.path, item.name, item.line))
-        return out
+        return uses.reached_from(roots) - kept_and_dead | used_by_tests & {id(i) for i in of_test_crates}
 
     def suppressions(self) -> list[Finding]:
         out = []
@@ -405,16 +424,12 @@ def cmd_check(args) -> int:
     found = all_findings(read_tracked(Path(args.root)), keep)
     open_findings, problems = judge(found, keep)
     print(f"dead-lint: {len(found)} findings, {len(found) - len(open_findings)} kept in {keep_path.name}")
-    for f in open_findings:
-        print(f"FAIL dead-lint: {show(f)}")
-    for p in problems:
-        print(f"FAIL dead-lint: {p}")
+    failures = [*map(show, open_findings), *problems]
+    for failure in failures:
+        print(f"FAIL dead-lint: {failure}")
     if open_findings:
-        print(
-            "dead-lint: delete each item, or give it a caller. Only when it must stay "
-            "unused, add it to scripts/deadcode/keep.json with the reason."
-        )
-    return 1 if open_findings or problems else 0
+        print(ADVICE)
+    return int(bool(failures))
 
 
 def cmd_list(args) -> int:
