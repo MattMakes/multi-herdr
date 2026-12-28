@@ -649,19 +649,20 @@ QUESTION_CASES = (
 )
 
 
+def is_listed(facts: Facts) -> bool:
+    return any(EXTRA_QUESTION in str(value) for _, value in run_rows(facts))
+
+
 def check_rule_question(folder: Path, case: str, expected: str, tables: dict) -> None:
     facts = judged_run(folder, **tables)
-    found = rule_operator(facts)
-    rows = run_rows(facts)
-    listed = any(EXTRA_QUESTION in str(value) for _, value in rows)
-    check(case, found[0] == expected and listed, f"{found}; rows {rows}")
+    result, detail = rule_operator(facts)
+    check(case, result == expected and is_listed(facts), f"{result}: {detail}; rows {run_rows(facts)}")
 
 
 def check_rule_questions(base: Path) -> None:
-    numbered = enumerate(QUESTION_CASES)
-    named = "question"
-    for number, question in numbered:
-        check_rule_question(base / f"{named}-{number}", *question)
+    folders = base / "questions"
+    for number, question in enumerate(QUESTION_CASES):
+        check_rule_question(folders / str(number), *question)
 
 
 def check_rules(base: Path) -> None:
