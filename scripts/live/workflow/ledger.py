@@ -17,6 +17,8 @@ class Ledger:
             return []
         with contextlib.closing(sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)) as conn:
             conn.row_factory = sqlite3.Row
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'workers'").fetchone():
+                return []
             return [dict(row) for row in conn.execute(sql)]
 
     def run(self) -> dict:
