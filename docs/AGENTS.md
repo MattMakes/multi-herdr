@@ -7,7 +7,7 @@ The contributor handbook and the project's records: where each concern lives, th
 ## Ownership
 
 - `README.md`, `architecture.md`, `command-flow.md`, `testing-and-gates.md`, `fleet-workflow.md`: the handbook
-- `skills-and-teams.md`, `phase-skills.md`, `runtime-skill-checks.md`: reference pages
+- `skills-and-teams.md`, `phase-skills.md`, `runtime-skill-checks.md`, `ledger-schema-change.md`: reference pages
 - `recipes/`: step-by-step changes (add a harness, a skill, a teammate, a command)
 - `adr/`: 1 file per decision, with the index `adr/README.md`
 - `specs/`: 1 spec per feature. `specs/mutation-tests/`: 1 file per mutation area, under the rules of `specs/mutation-tests.md`. `tickets/<slug>/`: the tickets and the map of a spec

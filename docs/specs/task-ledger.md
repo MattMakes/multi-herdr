@@ -59,7 +59,8 @@ One SQLite file for every project on the machine:
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
 - `PRAGMA user_version` holds the schema version. horch migrates forward
-  on open.
+  on open. `horch ledger step-back` sets it 1 version back and keeps every
+  row ([ADR 0274](../adr/0274-the-ledger-can-go-1-schema-back.md)).
 
 All timestamps are RFC 3339 UTC text, taken from the writer's clock at the
 moment of the write ("now"). All ids are UUID text unless stated.
@@ -1323,6 +1324,7 @@ All under `horch ledger`. `--json` on every read command.
 | `checkin` | `horch worker` (internal) | write `last_checkin_at = now` |
 | `watch` | the watchdog (internal) | the check loop of 5.3 |
 | `import [--dry-run]` | operator, once | section 11 |
+| `step-back` | operator | set the ledger from schema 16 to 15 for horch 0.7.16 and keep every record; it refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
 | `unfinished [--json]` | orchestrator | open findings: work that never landed |
 | `reopen <finding> --file <ticket> --primary <p>` | orchestrator | queue a task for a finding |
 | `dismiss <finding> "<reason>" [--cleanup]` | orchestrator | close a finding |

@@ -205,7 +205,11 @@ fn a_step_back_waits_for_a_live_watchdog_of_this_horch() {
     let out = w.run(&["ledger", "step-back"]);
 
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
-    assert!(text(&out).contains(&format!("kill {pid}")), "{}", text(&out));
+    assert!(
+        text(&out).contains(&format!("kill {pid}")),
+        "{}",
+        text(&out)
+    );
     assert_eq!(w.version(), schema::VERSION);
 
     watchdog.end();
@@ -223,7 +227,11 @@ fn a_step_back_is_refused_while_this_horch_is_the_installed_one() {
     let out = w.run(&["ledger", "step-back"]);
 
     assert!(!out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("put the old horch back"), "{}", text(&out));
+    assert!(
+        text(&out).contains("put the old horch back"),
+        "{}",
+        text(&out)
+    );
     assert_eq!(w.version(), schema::VERSION);
 }
 
@@ -240,7 +248,11 @@ fn an_install_that_changes_the_schema_waits_for_a_live_worker_and_installs_nothi
     let out = w.run(&install);
 
     assert!(!out.status.success(), "{}", text(&out));
-    for part in ["the update waits", "worker dev-1 of run alpha", "Nothing was installed"] {
+    for part in [
+        "the update waits",
+        "worker dev-1 of run alpha",
+        "Nothing was installed",
+    ] {
         assert!(text(&out).contains(part), "{part}: {}", text(&out));
     }
     assert_eq!(names_in(&dir), ["horch"]);

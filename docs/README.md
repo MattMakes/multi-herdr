@@ -44,6 +44,8 @@ Each recipe names every file to change and the check for each step.
   sees skills, and context measurements.
 - [runtime-skill-checks.md](runtime-skill-checks.md): native skill discovery
   checked against the installed harnesses, with no model request.
+- [ledger-schema-change.md](ledger-schema-change.md): install a horch that
+  changes the ledger schema while 2 fleets run, and go back 1 schema.
 
 ## Specs
 

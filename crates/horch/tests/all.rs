@@ -40,6 +40,8 @@ mod hook_workflow_cli;
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
 mod ledger_facts;
+#[path = "ledger_step_back.rs"]
+mod ledger_step_back;
 #[path = "parallel_map_cli.rs"]
 mod parallel_map_cli;
 #[path = "quota_override_cli.rs"]
