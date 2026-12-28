@@ -42,6 +42,14 @@ fn load(dir: &Path) -> Roster {
     Roster::load_layered(None, None, Some(dir.to_str().unwrap())).unwrap()
 }
 
+fn load_as_operator_folder(dir: &Path) -> Roster {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config/horch");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::rename(dir, config.join("teammates")).unwrap();
+    Roster::load_layered(Some(home.path()), None, None).unwrap()
+}
+
 fn builtin() -> Roster {
     Roster::builtin().unwrap()
 }
@@ -279,7 +287,7 @@ fn check_refuses_a_window_set_outside_compact_window() {
             ),
         ),
     ]);
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     for name in ["in-env", "in-settings", "in-args"] {
         let errors = problems_with(
             &roster,

@@ -56,8 +56,19 @@ Each key was alone in a project file beside a control that ran. No other planted
 ### Known limits
 
 - **A file that appears after the start is loaded.** The check runs 1 time, before the launch. When a `git merge`, a checkout or another program brings an unsafe settings file into the project while the worker runs, Claude loads it and its commands run. The case `pane-late` shows this. A new launch finds the file.
-- The check finds skills in subfolders with git. It does not see such a folder when git ignores it, or when the project has no git repository.
+- The check finds skills in subfolders with git, also in a submodule and in another repository inside the project. It does not see such a folder when git ignores it, or when the project has no git repository.
 - `permissions.allow` of a project still applies, so a project can let the model run a command with no question.
+
+## 2026-12-27, a repository inside the project
+
+macOS (aarch64), Claude Code 2.1.355. 1 run of 3 more cases with the helpers and the fake model of this check. The cases are not in `scripts/live/hooks-claude.sh`. "Before" is the same run with the `horch` of commit `be197c9f3`.
+
+| step | claim it proves | before | now |
+|---|---|---|---|
+| control-nested | with no horch, Claude loads a skill of another repository inside the project after a read there, and its hook runs | PASS | PASS |
+| pane-nested, pane-nested-line | the hook does not run in a pane, and horch prints 1 line with the reason | FAIL | PASS |
+| pane-prompt | Claude uses `--append-system-prompt-file` and `--append-system-prompt` together: 1 request has the system prompt of the teammate and the list of instruction files | PASS | PASS |
+| no-process-left | the check leaves no process | PASS | PASS |
 
 ## 2026-12-27, the hooks of horch
 

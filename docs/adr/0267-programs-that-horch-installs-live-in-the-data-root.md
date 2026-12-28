@@ -31,5 +31,7 @@ hold content for a later pane are read-only in a Codex write pane.
   and horch checks the digest of a skill at each call.
 - A roster file outside `~/.config/horch/teammates` names only MCP servers
   that a built-in teammate has, with the same value, and no
-  `mcp_config_files`. horch does not load a file that breaks this rule, and
-  the warning names it. ADR 0258 has the same rule for `run` hooks.
+  `mcp_config_files`. Its `args`, also those of a harness default, are empty
+  or the same list that horch ships for that harness. horch does not load a
+  file that breaks this rule, and the warning names it. ADR 0258 has the same
+  rule for `run` hooks.
