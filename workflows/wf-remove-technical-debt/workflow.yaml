@@ -45,7 +45,7 @@ questions:
     ask: Which external APIs, databases, or queues does this service call in production?
     type: text
     required: true
-    informs: ["01", "07"]
+    informs: ["01", "07", "09"]
   - id: rewrite_or_split
     ask: Is a rewrite off the table, or are bounded-context splits acceptable later?
     type: text
@@ -69,7 +69,7 @@ checks:
     grep -q '## Layer Violations' docs/ARCHITECTURE.md
   budget_written: |-
     grep -q '## Debt Budget' docs/debt/06-habits.md
-  strategize_valid: 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step strategize'
+  strategize_valid: 'test -s ddd/01-understand/understand.json && test -s ddd/03-decompose/decompose.json && node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd --step strategize'
 
 phases:
   - id: "01"
@@ -85,12 +85,15 @@ phases:
     goal: Map change impact, pin existing behavior with characterization tests, and record the debt as a ranked list in which each row has 1 phase that pays it.
     rule: >-
       Start docs/TECH-DEBT.md with each answer in this ticket that the code or the git history contradicts, or with the words "no answer is wrong", because the operator reads this file at the next gate.
-      Read the code in scope for each class of debt and not only for the debt that the request names: a rule with copies, a dead flag or path, a module with unrelated jobs, an import cycle or a business rule that depends on outside details, a hidden error or another patch-around, and an outbound call with no limit.
-      Give each row an id, a path, the problem, the evidence of its cost, a priority, the phase from 02 to 07 that pays it, and the state open.
-      Give a row the state later, with a reason, only when its module is frozen, when it needs a decision of the operator, or when it is too large for this run.
-      Start docs/TESTING.md with the hash of HEAD before your first commit.
-      Characterization tests record the observed behavior and stay green, also where that behavior looks wrong. Each wanted bug fix is its own row with the state later, never a silent fix.
+      Read the code in scope for each class of debt and not only for the debt that the request names. The class sets the phase that pays the row: 02 for a rule with copies or another named smell, 03 for a dead flag, a dead path or code that is hard to read, 04 for a module with unrelated jobs or a layer that only passes calls on, 05 for an import cycle or a business rule that depends on outside details, 06 for a hidden error or another patch-around, and 07 for an outbound call with no limit.
+      Give each row an id, a path, the problem, the evidence of its cost, a priority, its 1 phase, and the state open.
+      Give a row the state later, with a reason, only when its module is frozen, when it needs a decision of the operator, when it is too large for this run, or when its phase is not in this run. The file MAP.md in the folder of the request lists the phases of this run.
+      Start docs/TESTING.md with the hash of HEAD before the first commit of this phase. A later attempt of this phase in the same run keeps that hash.
+      Characterization tests record the observed behavior and stay green, also where that behavior looks wrong. Each result that looks wrong is its own row with the state later, never a silent fix.
+      A hidden error is not such a row: phase 06 makes it visible and keeps the result, so its row names phase 06 and has the state open. Pin the result, and not the absence of a message.
       Pin through an entry point that stays, such as a command, a route or a public function. Where a rule has copies, pin each copy on both sides of each limit and each rounding, because copies can differ.
+      Send nothing to a real outside service or a production store. Use a local stand-in, and describe it in docs/TESTING.md, because the later phases use the same one.
+      When the repository has no test suite, write the first one with a tool that it has or that its language brings. The repository check must run each new test.
       Commit only tests that pass, use made data, and put no secret and no personal data in a file.
       Change product code only to open a seam, in its own commit, and list that commit in docs/TESTING.md.
       When 1 of the 2 files exists already, keep each section that this run does not own.
@@ -192,7 +195,7 @@ phases:
       When the code hides an error, report it where the operator of the app sees it, such as the log or the error stream, with the input that caused it, and keep each result that the app gives now. Ask the operator before a repair changes a result.
       Every debt-budget rule is backed by an existing lint or CI check. Mark the budget as a proposal, because only the operator can agree to it.
       Give each patch-around that you do not fix a row in docs/TECH-DEBT.md with the state later and a reason.
-      Change no frozen module and no expected value of a phase 01 test.
+      Change no frozen module. Change an expected value of a phase 01 test only when the operator approved the new result, in the commit of that change, and list the test and the answer in this report.
       Set each row that you pay to paid, with its commit.
     done_when: "`docs/debt/06-habits.md` holds the audit, and `## Debt Budget` with each rule and its check. Each row of phase 06 is paid, accepted or later with a reason, and `{repo_check}` passes."
   - id: "07"
@@ -210,8 +213,8 @@ phases:
     rule: >-
       Every external call has an explicit timeout and a bounded retry policy, and only a call that is safe to repeat has a retry.
       Each behavior that this phase changes gets a test that shows it against a slow or absent dependency that the test controls, and never against a real service.
-      When the app calls nothing outside, change no code and say so.
-      Change no frozen module and no expected value of a phase 01 test.
+      When the app calls nothing outside, change no code and say so. Put no secret and no private address in the report.
+      Change no frozen module. Change an expected value of a phase 01 test only when the operator approved the new result, in the commit of that change, and list the test and the answer in this report.
       When docs/RELIABILITY.md exists already, keep each section that this run does not own.
       Set each row that you pay to paid, with its commit.
     done_when: "`docs/RELIABILITY.md` documents every integration point, or says that none exists, and lists each behavior change with its test. Each row of phase 07 is paid, accepted or later with a reason, and `{repo_check}` passes."
@@ -220,7 +223,7 @@ phases:
     category: ddd
     teammate: { primary: ddd-strategize, fallback: opus }
     skills: [ddd-understand, ddd-decompose, ddd-strategize]
-    after: ["05"]
+    after: ["07"]
     when: contexts_entangled = yes
     inputs: [docs/TECH-DEBT.md, docs/ARCHITECTURE.md]
     artifact: ddd/04-strategize/strategize.json
@@ -230,7 +233,7 @@ phases:
     goal: Partition the entangled subsystems into bounded contexts with a core-domain chart.
     rule: >-
       Produce strategic artifacts only, and change no code; implementation waits for operator approval.
-      Run the 3 steps understand, decompose and strategize in this order in the workspace ddd/. Leave out the step discover, keep it pending in the manifest, and record the assumption that it was left out. The validator then gives a warning and no error.
+      Run the 3 steps understand, decompose and strategize in this order in the workspace ddd/, also when your briefing names only 1 of them. Leave out the step discover, keep it pending in the manifest, and record the assumption that it was left out. The validator then gives a warning and no error.
       Take the module names and the dependencies from the code and from docs/ARCHITECTURE.md, and name the present modules of each context.
       When ddd/ belongs to another system, write nothing and send a QUESTION. When it is there for this system, continue it.
       Leave each choice that nothing states as an open decision. Also write the Markdown of each step, and mark each step with the ddd CLI, which changes ddd/manifest.json and rebuilds the review page.
@@ -238,7 +241,7 @@ phases:
   - id: "09"
     title: Verify the paid debt against the ledger
     category: general
-    teammate: { primary: opus-architect, fallback: opus }
+    teammate: { primary: opus-hardening, fallback: opus }
     skills: [code-review, patch-around-audit]
     after: ["05", "06", "07", "08"]
     inputs:
@@ -258,15 +261,18 @@ phases:
     goal: Prove with commands that each paid row of docs/TECH-DEBT.md is gone from the code, that the behavior is the same, and that each part of the request is done.
     rule: >-
       Change no code of the repository. Trust no state in the ledger and no claim of an earlier report: read the code and run the commands again.
-      Export the start commit of docs/TESTING.md and the present code with `git archive` to 2 temporary folders, and delete both at the end.
+      Make 2 clones with `git clone` in temporary folders, 1 at the start commit of docs/TESTING.md and 1 at the present commit. Install in each what its tests need, and delete both at the end.
+      Send nothing to a real outside service or a production store: use the stand-ins of docs/TESTING.md.
       Give both copies the same inputs, those of the phase 01 tests and new ones at the limits of each rule. A difference is a finding, unless a report lists it as a decided change with its test.
       For each paid row, show the debt in the old copy and its absence in the present copy. For a rule that had copies, change its value in 1 place of the present copy and see each output follow.
       Debt that moved to another file, or that a guard, a flag or a wrapper hides, is not paid. Do the patch-around audit on the changes of the run.
       Compare the ledger with its first version in the git history. A row that is gone, or that changed to later or accepted with no reason or no answer of the operator, is a finding. So is a row that is still open.
       A row in a frozen module, or one that the operator accepted, is not a finding.
-      Look in the git history for an expected value of a phase 01 test that a later phase changed, and read each seam commit of docs/TESTING.md.
-      When phase 08 ran, compare the modules of each context with the present code, because phases 06 and 07 can change it at the same time. Put a difference under the heading "For the operator", and not as an open finding.
-      Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+      Look in the git history for a change of a frozen module, and for an expected value of a phase 01 test that a later phase changed. Such a value is a finding, unless the report of its phase lists it with the answer of the operator. Read each seam commit of docs/TESTING.md.
+      When phase 08 ran, compare the modules of each context with the present code. Put a difference under the heading "For the operator", and not as an open finding.
+      Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the row, the file, the command, what it shows, and an order to change the code, because the fix worker gets only these lines and the path of this report.
+      Under the heading "Limits of a fix", list the frozen modules and the stand-ins, and write that a fix changes no result and no expected value of a phase 01 test, sends nothing to a real service, sets the row in docs/TECH-DEBT.md, and updates the report of the phase that it corrects.
+      When no fix can close a finding, for example because the operator must decide, send a QUESTION before you write the verdict, and do not finish before the answer comes.
       Put what nobody can test here, such as a production setting, under the heading "Not tested", and not as an open finding.
       Keep each command, input and output in the report, so that a new session can repeat the round.
     done_when: "Each row of `docs/TECH-DEBT.md` and each part of the request has its state before, its state now and its proof, and the report gives the result of `{repo_check}`. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."

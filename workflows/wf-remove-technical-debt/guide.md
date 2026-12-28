@@ -34,11 +34,13 @@ The results of the system stay the same, except for changes that a report names.
 
 **Request.** Say which debt hurts and what must stay the same. You do not need a full list, because phase 01 looks for the debt in the modules in scope.
 
-**Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Rust, Godot or Swift package. For another repository, pass it with `--check`.
+**Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Rust, Godot or Swift package. For another repository, pass it with `--check`. When the repository has no tests, name the command that will run them, such as `npm test`. Phase 01 then writes the first tests, and its task is not done before the command passes.
 
 **Toolchain.** The host needs the tools that build and test the system. Only the split into contexts needs Node 18 or newer. Without that split, you can ignore a warning about `node`.
 
-**Access.** The git history, because the churn of the last 90 days shows where debt costs most. The run needs no account and no secret, and it sends nothing to a real service.
+**Access.** The git history, because the churn of the last 90 days shows where debt costs most. The run needs no account and no secret. It sends nothing to a real service or a production store: the workers use local stand-ins.
+
+**Private facts.** When the repository has a remote, horch pushes the run branch each time a task lands. Write no customer name, no secret and no private log line in the request or in an answer. To push nothing, let the orchestrator make the run with `horch ledger run new <name> --no-push`. That run opens no pull request.
 
 **Existing documents.** The run writes `docs/TESTING.md`, `docs/TECH-DEBT.md`, `docs/ARCHITECTURE.md` and `docs/RELIABILITY.md`. When 1 of them exists, `horch workflow plan` stops and names it. To extend your document, add `--keep-report <path>`. The run then keeps the sections that it does not own. When the file is from an earlier run, use the commands that `plan` prints to move it away.
 
@@ -63,11 +65,11 @@ Replace `my-debt-run` with a short name for the run. For a long request, write i
 
 To limit the paths that the run can change, add 1 `--scope <path>` for each path, and end a folder with `/`. Include the code, its tests, the user docs and `docs/`, because each phase updates the ledger in `docs/TECH-DEBT.md`.
 
-The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-debt-run/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
+The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-debt-run/MAP.md` in a run with the same check command, because the last gate of the run uses it. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
 
-**Cost.** This is a long run. The estimate for a small system without the split is 28 sessions and 90 USD at list price, with no fix round. A fix round adds about 15 USD, and the split adds about 4 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow.
+**Cost.** This is a long run. The estimate for a small system without the split is 28 sessions and 90 USD at list price, with no fix round. A fix round adds about 16 USD, and the split adds about 4 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
-**A shorter run.** Leave out a phase that does not fit with `--skip`, for example `--skip 07` for a program that calls no service. Do not leave out phase 01, because each later phase needs its tests and its ledger.
+**A shorter run.** Leave out a phase that does not fit with `--skip`, for example `--skip 07` for a program that calls no service. Debt of that class then stays in the ledger with the state `later`. Do not leave out phase 01, because each later phase needs its tests and its ledger. Do not leave out phase 02, because it writes your answer from the gate to the ledger.
 
 ## The phases
 
@@ -77,8 +79,8 @@ The phases that change code run one after the other, because they change the sam
 2. **Repair the structure (02, 03, 04, 05).** The work goes from small to large: copied rules, then dead and complex code, then modules, then the dependencies between them. Each step makes the next one easier to see and to review.
 3. **Stop new debt (06).** The audit runs on the repaired structure, so it finds only the patch-arounds and the hidden errors that are really left.
 4. **Harden the outside calls (07).** This phase changes how the system acts when another service is slow, so it comes after the structure is stable.
-5. **Plan a split (08).** It runs only with `contexts_entangled=yes`. It starts after phase 05, because the repaired dependencies show where the real lines are. It changes no code, so it can run next to 06 and 07.
-6. **Compare the result with the ledger (09).** A worker that wrote none of the changes looks for each paid row in the present code. Debt that only moved to another file is not paid.
+5. **Plan a split (08).** It runs only with `contexts_entangled=yes`. It starts after the last change of the code, so the strategy names the modules that you really have. It changes no code.
+6. **Compare the result with the ledger (09).** A worker that wrote none of the changes runs the old and the new version with the same inputs, and looks for each paid row in the present code. Debt that only moved to another file is not paid.
 
 ## Questions and gates
 
@@ -101,21 +103,21 @@ Read `docs/TECH-DEBT.md` and `docs/TESTING.md`, and check these points:
 
 You can approve and change rows in the same answer, for example "yes, but keep D4 and pay D7 first". Phase 02 writes your changes to the ledger.
 
-With the split there is a second gate, before phase 08: "Proceed with DDD strategic decomposition?" Read `docs/ARCHITECTURE.md` on the run branch first. Phases 06 and 07 continue while this question is open. The final review waits for your answer.
+With the split there is a second gate, before phase 08: "Proceed with DDD strategic decomposition?" Read `docs/ARCHITECTURE.md` on the run branch first. The code work is complete at that moment, and the final review waits for your answer. For a no, see "When it goes wrong".
 
-A worker can also ask you a question during a phase, for example before it deletes a flag that only production can set.
+A worker can also ask you a question during a phase, for example before it deletes a flag that only production can set, or before a repair changes a result. Decide it as the owner of the system.
 
 ## When it goes wrong
 
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
-- **An answer was wrong.** Say no at the gate and tell the orchestrator the right answer. It cancels the tasks that wait, plans again into a new folder, and queues the new map. To keep the finished tests and the ledger, the new plan needs `--skip 01`. The question of the gate stays.
+- **An answer was wrong.** Say no at the gate and tell the orchestrator the right answer. It cancels the tasks that wait, plans again into a new folder, and queues the new map. To keep the finished tests and the ledger, the new plan needs `--skip 01`. The question of the gate stays. When the answer `modules` was wrong, do not skip phase 01, because the other modules have no tests yet.
 - **A test shows a real bug.** The test keeps the present behavior, and the ledger gets a row with the state `later`. Start `wf-bug-fix` after the run.
 - **2 copies of a rule give different results.** The run keeps both results and adds a row for you. Decide after the run which one is right.
-- **A pinned test fails after a change.** The worker undoes the change. Never approve a new expected value to make a test pass.
+- **A pinned test fails after a change.** The worker undoes the change. Never approve a new expected value to make a test pass. The only exception is a changed result that you approved in phase 06 or 07.
 - **The team changes the same files during the run.** Agree which modules are in scope, and freeze the others for this run. The run branch then gets fewer conflicts.
-- **You say no to the split.** Tell the orchestrator to cancel phase 08. The debt that is paid does not depend on it.
+- **You say no to the split.** Tell the orchestrator to cancel phase 08, and then to run `horch ledger unblock` for the final review with `--from` and the task of phase 08. Without the second step, the final review waits for ever. The debt that is paid does not depend on the split.
 - **The final review asks for changes.** horch adds a fix and a new review. It stops after 2 reviews and asks you if the run continues. Read the open lines `- [ ]` of `docs/debt/09-result.md` first. A yes starts the docs step with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue the fix and a new review.
-- **You want to undo 1 change after the merge.** Each refactoring is its own commit, and its row in the ledger names that commit.
+- **You want to undo 1 change after the merge.** Each refactoring is its own commit, and its row in the ledger names that commit. This works only when you merge the pull request with a merge commit. A squash merge joins all commits into 1.
 - **The debt comes back.** Look at `docs/debt/06-habits.md`. A rule with no lint and no CI check does not hold.
 
 ## Next workflow
