@@ -139,6 +139,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "research-critique",
     "research-ground-rules",
     "research-manuscript",
+    "research-quality-evals",
     "research-records",
     "retro",
     "rust-async",

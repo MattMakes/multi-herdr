@@ -672,3 +672,13 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/doc
 | [scholarly-search](scholarly-search/SKILL.md) | own text (clean-room) |
 | [web-evidence-search](web-evidence-search/SKILL.md) | own text (clean-room) |
 
+## Clean-room intake: research-quality-evals
+
+`research-quality-evals` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-quality-evals/](../docs/cleanroom/research-quality-evals/).
+
+| Skill | Kind |
+| --- | --- |
+| [research-quality-evals](research-quality-evals/SKILL.md) | own text (clean-room) |
+

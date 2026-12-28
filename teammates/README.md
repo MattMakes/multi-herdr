@@ -687,7 +687,7 @@ It carries `document-preview`, `research-manuscript`, `research-records` and `se
 |---|---|---|---|---|
 | `research-reviewer` | research | claude, sonnet, medium | `codex-sol` | Peer review of a paper or research report: severity-ranked findings on method, evidence and claims. Never edits. |
 
-It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it does the peer review. It is offered in every project.
+It carries `research-critique`, written clean-room with `skill-intake` (see [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it does the peer review. It can also load `research-quality-evals` (see [docs/cleanroom/research-quality-evals/](../docs/cleanroom/research-quality-evals/)) to measure the citations of a research agent. It is offered in every project.
 
 ## The experiment-runner teammate
 
