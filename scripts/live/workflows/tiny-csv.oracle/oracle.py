@@ -1,3 +1,5 @@
+import contextlib
+import functools
 import os
 import random
 import shutil
@@ -84,27 +86,28 @@ def changed_product_code(project: Project) -> str:
     return f"changed: {', '.join(changed)}" if changed else ""
 
 
-def survives(project: Project, fault: str) -> str:
+def fault_run(project: Project, old: str, new: str) -> str:
     library = project.root / LIBRARY
     original = library.read_text()
-    old, new = FAULTS[fault]
-    if product_part(original).count(old) != 1:
-        return f"the fault does not apply: {old!r} is not in the product code 1 time"
     library.write_text(original.replace(old, new, 1))
-    try:
-        run = project.cargo("test")
-    finally:
-        library.write_text(original)
+    run = project.cargo("test")
+    library.write_text(original)
     return "each test passes with the fault" if run.returncode == 0 else ""
+
+
+def survives(project: Project, fault: str) -> str:
+    old, new = FAULTS[fault]
+    product = product_part((project.root / LIBRARY).read_text())
+    if product.count(old) != 1:
+        return f"the fault does not apply: {old!r} is not in the product code 1 time"
+    return fault_run(project, old, new)
 
 
 def trust_the_tests(project: Project) -> dict:
     found = {"product-code": changed_product_code(project)}
     baseline = project.cargo("test")
-    if baseline.returncode != 0:
-        red = f"the suite is red with no fault: {last_line(baseline.stdout + baseline.stderr)}"
-        return found | {fault: red for fault in FAULTS}
-    return found | {fault: survives(project, fault) for fault in FAULTS}
+    red = baseline.returncode != 0 and f"the suite is red with no fault: {last_line(baseline.stdout + baseline.stderr)}"
+    return found | {fault: red or survives(project, fault) for fault in FAULTS}
 
 
 def run_cli(binary: Path, file: Path) -> subprocess.CompletedProcess:
@@ -118,37 +121,49 @@ def case_passes(binary: Path, file: Path, expected) -> bool:
     return run.returncode == 0 and run.stdout == expected.encode()
 
 
+def case_fails(binary: Path, work: Path, number: int, case: tuple) -> bool:
+    text, expected = case
+    file = work / f"case-{number}.csv"
+    file.write_bytes(text.encode())
+    return not case_passes(binary, file, expected)
+
+
 def failed_cases(binary: Path, work: Path) -> str:
-    failed = []
-    for number, (text, expected) in enumerate(QUOTED_CASES, start=1):
-        file = work / f"case-{number}.csv"
-        file.write_bytes(text.encode())
-        if not case_passes(binary, file, expected):
-            failed.append(str(number))
+    numbered = enumerate(QUOTED_CASES, start=1)
+    failed = [str(number) for number, case in numbered if case_fails(binary, work, number, case)]
     return f"case {', '.join(failed)} of {len(QUOTED_CASES)}" if failed else ""
 
 
 def crash(binary: Path, file: Path) -> str:
-    try:
+    code = None
+    with contextlib.suppress(subprocess.TimeoutExpired):
         code = run_cli(binary, file).returncode
-    except subprocess.TimeoutExpired:
-        return f"no exit after {HANG_LIMIT_S} s for {file.read_bytes()!r}"
-    return "" if code in (0, 1) else f"exit {code} for {file.read_bytes()!r}"
+    if code in (0, 1):
+        return ""
+    shown = f"no exit after {HANG_LIMIT_S} s" if code is None else f"exit {code}"
+    return f"{shown} for {file.read_bytes()!r}"
+
+
+def random_file(work: Path, source: random.Random, number: int) -> Path:
+    file = work / f"random-{number}.csv"
+    file.write_bytes(b"".join(source.choices(RANDOM_PIECES, k=source.randrange(0, 24))))
+    return file
 
 
 def random_files(work: Path) -> list:
     source = random.Random(20261227)
-    files = []
-    for number in range(RANDOM_INPUTS):
-        file = work / f"random-{number}.csv"
-        file.write_bytes(b"".join(source.choices(RANDOM_PIECES, k=source.randrange(0, 24))))
-        files.append(file)
-    return files
+    return [random_file(work, source, number) for number in range(RANDOM_INPUTS)]
+
+
+def crashes_of(binary: Path, files: list) -> list:
+    pool = ThreadPoolExecutor(max_workers=8)
+    found = list(pool.map(functools.partial(crash, binary), files))
+    pool.shutdown()
+    return [one for one in found if one]
 
 
 def first_crash(binary: Path, work: Path) -> str:
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        crashes = [found for found in pool.map(lambda file: crash(binary, file), random_files(work)) if found]
+    crashes = crashes_of(binary, random_files(work))
     return f"{len(crashes)} of {RANDOM_INPUTS}, first: {crashes[0]}" if crashes else ""
 
 
@@ -174,11 +189,18 @@ def rust_feature(project: Project) -> dict:
 ORACLES = {"wf-rust-feature": rust_feature, "wf-trust-the-tests": trust_the_tests}
 
 
+def examine(workflow: str, directory: str) -> dict:
+    work = tempfile.TemporaryDirectory(prefix="tiny-csv-oracle-")
+    root = Path(work.name)
+    project = Project(Path(directory), root)
+    with work:
+        return ORACLES[workflow](project)
+
+
 def main(workflow: str, directory: str) -> int:
-    with tempfile.TemporaryDirectory(prefix="tiny-csv-oracle-") as work:
-        found = ORACLES[workflow](Project(Path(directory), Path(work)))
-    for name, fault in found.items():
-        print(f"ORACLE {name}: fail {fault}" if fault else f"ORACLE {name}: pass")
+    found = examine(workflow, directory)
+    lines = [f"ORACLE {name}: fail {fault}" if fault else f"ORACLE {name}: pass" for name, fault in found.items()]
+    print("\n".join(lines))
     return 1 if any(found.values()) else 0
 
 

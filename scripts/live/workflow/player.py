@@ -111,11 +111,11 @@ class Player:
         self.log(kind, text=text, delivered=delivered, **fields)
 
     def is_ready(self) -> bool:
-        if self.idle():
-            return True
-        if self.host.accept_channel_dialog():
+        ready = bool(self.idle())
+        asked = not ready and self.host.accept_channel_dialog()
+        if asked:
             self.log("channel-dialog", answer="enter")
-        return False
+        return ready
 
     def attempt(self, step) -> bool:
         met = step()
@@ -222,17 +222,17 @@ class Player:
         live = [w for w in self.ledger.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
         return [w for w in live if w["agent_pid"] and ("env", w["worker_id"]) not in self.memory.done]
 
-    def record_variable(self, worker: dict) -> None:
+    def record_variable(self, worker: dict, env: str) -> None:
         self.memory.once("env", worker["worker_id"])
-        env = environments().get(worker["agent_pid"], "")
         found = re.search(r" UI_PROP_TESTER_BIN=(\S+)", env)
         value = found.group(1) if found else ""
         self.log("env", worker=worker["worker_id"], pid=worker["agent_pid"], value=value)
 
     def watch_workers(self) -> None:
         pending = self.unchecked_workers() if self.script.tester else []
+        shown = environments() if pending else {}
         for worker in pending:
-            self.record_variable(worker)
+            self.record_variable(worker, shown.get(worker["agent_pid"], ""))
 
     def panes(self) -> list:
         listed = ("pane", "list", "--workspace", self.host.workspace)

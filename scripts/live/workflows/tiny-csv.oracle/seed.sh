@@ -12,16 +12,21 @@ for program in "${programs[@]}"; do
   fi
 done
 
-cd "$dir"
-if [ -d .git ]; then
+dir="$(cd "$dir" && pwd -P)"
+temp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+case "$dir/" in
+  */.worktrees/_scratch/*/ | "$temp"/*) ;;
+  *)
+    echo "seed.sh: $dir is not below a scratch folder" >&2
+    exit 1
+    ;;
+esac
+if [ -d "$dir/.git" ]; then
   exit 0
 fi
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
 export GIT_AUTHOR_DATE=2026-01-05T09:00:00Z GIT_COMMITTER_DATE=2026-01-05T09:00:00Z
-git init -q -b main
-git config user.name fixture
-git config user.email fixture@example.invalid
-git config commit.gpgsign false
-git add -A
-git -c core.hooksPath=/dev/null commit -qm "Add tiny-csv"
+git -C "$dir" init -q -b main
+git -C "$dir" add -A
+git -C "$dir" -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm "Add tiny-csv"

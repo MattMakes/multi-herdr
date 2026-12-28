@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import functools
 import json
 import os
 import re
@@ -9,12 +10,14 @@ import uuid
 from pathlib import Path
 
 from ledger import Ledger, append_text, jsonl
+from runfolder import require_below
 
 LIFE_SECS = 150
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
 DIALOG = "Loading development channels\nChannels: server:horch\n\u276f 1. I am using this for local development"
+IDENTITY = ["-c", "user.name=stub", "-c", "user.email=stub@example.invalid", "-c", "commit.gpgsign=false"]
 MAP_HEAD = ["# Map", "", "| # | Title | Blocked by | Wave | Gate |", "|---|---|---|---|---|"]
 
 
@@ -151,12 +154,10 @@ class Orchestrator:
         horch("ledger", "add-map", "tickets/MAP.md")
 
     def act(self, text: str) -> None:
-        if self.heard == 2:
-            self.queue(text)
-        elif "demo video" in text:
-            answer_demo(text)
-        else:
-            answer_gate(text, self.plan["expected"])
+        gate = functools.partial(answer_gate, expected=self.plan["expected"])
+        answer = answer_demo if "demo video" in text else gate
+        action = self.queue if self.heard == 2 else answer
+        action(text)
 
     def hear(self, text: str) -> None:
         self.session.user(text)
@@ -167,10 +168,10 @@ class Orchestrator:
 
     def write_late_file(self, ledger: Ledger) -> None:
         late = project() / self.plan["late"]
-        if late.is_file() or not held_gate(ledger):
-            return
-        self.late_due = self.late_due or time.monotonic() + WORK_SECS
-        if time.monotonic() >= self.late_due:
+        waiting = not late.is_file() and bool(held_gate(ledger))
+        self.late_due = self.late_due or (time.monotonic() + WORK_SECS if waiting else 0.0)
+        due = waiting and time.monotonic() >= self.late_due
+        if due:
             write_file(late, "late\n")
             report("late file written")
 
@@ -194,13 +195,18 @@ class Orchestrator:
             time.sleep(0.3)
         self.show("")
 
+    def progress(self) -> None:
+        ledger = scratch_ledger()
+        self.write_late_file(ledger)
+        self.spawn_ready(ledger)
+
     def turn(self) -> None:
-        for text in self.messages():
+        fresh = self.messages()
+        for text in fresh:
             self.hear(text)
-        if self.heard > 1:
-            ledger = scratch_ledger()
-            self.write_late_file(ledger)
-            self.spawn_ready(ledger)
+        working = self.heard > 1
+        if working:
+            self.progress()
         time.sleep(0.3)
 
     def run(self) -> None:
@@ -234,12 +240,17 @@ def claimed_phase() -> str:
     return task["phase"].rpartition("/")[2]
 
 
+def git_in(folder: Path, *args: str) -> None:
+    require_below(folder, Path(os.environ["HOME"]).parent)
+    subprocess.run(["git", "-C", str(folder.resolve()), *IDENTITY, *args], check=True)
+
+
 def committed_worktree(phase: str, owned: str) -> Path:
     made = horch("ledger", "worktree", "new", f"stub-{phase}")
     worktree = Path(re.search(r"(?m)^path: (.+)$", made)[1])
     write_file(worktree / owned, f"# Phase {phase}\n\nVerdict: accept\n")
-    subprocess.run(["git", "-C", str(worktree), "add", owned], check=True)
-    subprocess.run(["git", "-C", str(worktree), "commit", "--quiet", "-m", f"phase {phase}"], check=True)
+    git_in(worktree, "add", owned)
+    git_in(worktree, "commit", "--quiet", "-m", f"phase {phase}")
     return worktree
 
 
@@ -266,21 +277,21 @@ def work(session: Session) -> None:
     phase = claimed_phase()
     if phase:
         deliver(phase)
-        session.reply("Done.")
+    session.reply("Done.")
 
 
 def start_session() -> None:
     session = Session()
-    if role() == "orchestrator":
-        Orchestrator(session).run()
-    else:
-        work(session)
+    orchestrates = role() == "orchestrator"
+    action = Orchestrator(session).run if orchestrates else functools.partial(work, session)
+    action()
 
 
 def main() -> None:
-    if "--version" in sys.argv:
-        print("2.1.284 (Claude Code)")
-    elif option("--session-id"):
+    version = "--version" in sys.argv
+    session = option("--session-id")
+    print("2.1.284 (Claude Code)" if version else "")
+    if session and not version:
         start_session()
 
 

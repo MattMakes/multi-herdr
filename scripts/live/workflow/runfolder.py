@@ -168,17 +168,13 @@ def guarded_claim(folder: Path, workflow: str, needs_engine: bool) -> list:
         return claim_locks(folder, workflow, needs_engine)
 
 
-def release(locks: list) -> None:
-    for lock in locks:
-        lock.unlink(missing_ok=True)
-
-
 @contextlib.contextmanager
 def slot(places: Places, workflow: str, toolchain: list):
     folder = places.scratch / "live-workflow-slots"
     needs_engine = bool(ENGINES & set(toolchain))
     cleanup = contextlib.ExitStack()
-    cleanup.callback(release, guarded_claim(folder, workflow, needs_engine))
+    for lock in guarded_claim(folder, workflow, needs_engine):
+        cleanup.callback(lock.unlink, missing_ok=True)
     with cleanup:
         yield
 
@@ -187,6 +183,13 @@ def seed_failure(seeded: subprocess.CompletedProcess) -> Exception:
     absent = seeded.stdout.strip().removeprefix("SKIP ")
     failed = Refused(f"seed.sh exits {seeded.returncode}: {seeded.stderr.strip()}")
     return Skip(absent) if seeded.returncode == 3 else failed
+
+
+def require_below(path: Path, folder: Path) -> None:
+    below = path.resolve().is_relative_to(folder.resolve())
+    refusal = Refused(f"{path} is not below the scratch folder {folder}")
+    if not below:
+        raise refusal
 
 
 def run_seed(seed: Path, workflow: str, project: Path) -> None:
@@ -205,6 +208,7 @@ def require_local_repository(project: Path) -> None:
 
 
 def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:
+    require_below(run.project, places.scratch)
     shutil.copytree(places.fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
     run_seed(places.oracle(fixture) / "seed.sh", workflow, run.project)
     require_local_repository(run.project)
@@ -254,6 +258,7 @@ def fire_variables(run: RunFolder) -> dict:
         "HERDR_SESSION": run.session,
         "HORCH_STATE_DIR": str(run.state),
         "HORCH_LEDGER_DB": str(run.ledger),
+        "HORCH_DATA_DIR": str(run.base / "data"),
         "HORCH_PROJECT_DIR": str(run.project),
         "HORCH_TEAMMATES_DIR": str(run.base / "teammates"),
         "HORCH_NO_UPDATE": "1",

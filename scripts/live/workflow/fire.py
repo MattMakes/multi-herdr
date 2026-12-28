@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import json
 import os
 import signal
@@ -117,12 +118,18 @@ def commit_of(root: Path) -> str:
     return runfolder.git(root, "rev-parse", "HEAD") + dirty
 
 
-def facts_of_run(job: Job, stage: Stage) -> dict:
+def versions_of(stage: Stage) -> dict:
     claude = stage.env.get("HORCH_CLAUDE_BIN") or "claude"
     return {
-        "commit": commit_of(job.places.root),
         "horch_version": version_of([str(stage.run.horch), "--version"], stage.env),
         "harness": f"claude {version_of([claude, '--version'], stage.env)}",
+    }
+
+
+def facts_of_run(job: Job, stage: Stage) -> dict:
+    return {
+        "commit": commit_of(job.places.root),
+        **versions_of(stage),
         "base": str(stage.run.base),
         "state": str(stage.run.state),
         "session": stage.run.session,
@@ -162,15 +169,30 @@ def script_for(job: Job, stage: Stage, tester: str) -> Script:
     return Script(stage.spec, operator, tester, pace_of(job.places))
 
 
+def stop_fire(host: Host, stage: Stage, fire: dict) -> None:
+    fire["stopped_pids"] = host.stop(Ledger(stage.run.ledger))
+
+
+def observe(job: Job, stage: Stage, fire: dict, host: Host) -> None:
+    fire["model"] = start_orchestrator(host, fire["tester"], stage.spec["id"])
+    player = Player(host, stage.run, script_for(job, stage, fire["tester"]))
+    fire["outcome"] = player.play(job.args.limit * 60)
+
+
 def play(job: Job, stage: Stage, fire: dict) -> None:
     fire["tester"] = tester_for(job, stage)
     host = Host(stage.run, stage.env)
-    try:
-        fire["model"] = start_orchestrator(host, fire["tester"], stage.spec["id"])
-        player = Player(host, stage.run, script_for(job, stage, fire["tester"]))
-        fire["outcome"] = player.play(job.args.limit * 60)
-    finally:
-        fire["stopped_pids"] = host.stop(Ledger(stage.run.ledger))
+    cleanup = contextlib.ExitStack()
+    cleanup.callback(stop_fire, host, stage, fire)
+    with cleanup:
+        observe(job, stage, fire, host)
+
+
+def announce(job: Job, stage: Stage, text: str) -> int:
+    passed = text.rstrip().endswith("Verdict: pass")
+    word = "PASS" if passed else "FAIL"
+    print(f"{word} {job.args.workflow}: {evidence_file(job)}; raw logs in {stage.run.base}")
+    return 0 if passed else 1
 
 
 def record(job: Job, stage: Stage, fire: dict) -> int:
@@ -179,18 +201,20 @@ def record(job: Job, stage: Stage, fire: dict) -> int:
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = section(Facts(fire), job.places.oracle(stage.spec["fixture"]) / "verify.sh")
     append(evidence_file(job), job.args.workflow, text)
-    passed = text.rstrip().endswith("Verdict: pass")
-    word = "PASS" if passed else "FAIL"
-    print(f"{word} {job.args.workflow}: {evidence_file(job)}; raw logs in {stage.run.base}")
-    return 0 if passed else 1
+    return announce(job, stage, text)
+
+
+def fired(job: Job, stage: Stage) -> int:
+    fire = facts_of_run(job, stage)
+    play(job, stage, fire)
+    return record(job, stage, fire)
 
 
 def fire_workflow(job: Job) -> int:
     stage = prepare(job)
-    with runfolder.slot(job.places, job.args.workflow, stage.spec["toolchain"]):
-        fire = facts_of_run(job, stage)
-        play(job, stage, fire)
-        return record(job, stage, fire)
+    held = runfolder.slot(job.places, job.args.workflow, stage.spec["toolchain"])
+    with held:
+        return fired(job, stage)
 
 
 def verify_workflow(job: Job) -> int:
@@ -211,17 +235,23 @@ def interrupt(*_) -> None:
     raise KeyboardInterrupt
 
 
+def stopped(why: Exception) -> int:
+    word, code = STOPS[type(why)]
+    print(f"{word} {why}")
+    return code
+
+
 def run_job(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
     job = Job(runfolder.Places.of(ROOT), args)
     action = verify_workflow if args.verify else fire_workflow
+    code = 1
     try:
-        return action(job)
+        code = action(job)
     except tuple(STOPS) as why:
-        word, code = STOPS[type(why)]
-        print(f"{word} {why}")
-        return code
+        code = stopped(why)
+    return code
 
 
 def usage() -> int:

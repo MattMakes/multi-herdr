@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import json
 import os
 import shlex
@@ -20,13 +21,17 @@ CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I a
 PROBE_SCRIPT = "p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; command -v horch; horch --version; printenv UI_PROP_TESTER_BIN; echo end"
 
 
+def paused(done, pause: float) -> bool:
+    time.sleep(pause)
+    return done()
+
+
 def wait_until(done, seconds: float, pause: float = 0.5) -> bool:
     deadline = time.monotonic() + seconds
-    while not done():
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(pause)
-    return True
+    met = done()
+    while not met and time.monotonic() < deadline:
+        met = paused(done, pause)
+    return met
 
 
 def listed_processes(*flags: str) -> dict:
@@ -47,8 +52,11 @@ def environments() -> dict:
 
 
 def session_records(db: Path) -> list:
-    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)) as conn:
-        return [json.loads(row[0]) for row in conn.execute("SELECT record_json FROM session_records")]
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+    wanted = "SELECT record_json FROM session_records"
+    with contextlib.closing(conn):
+        rows = conn.execute(wanted).fetchall()
+    return [json.loads(row[0]) for row in rows]
 
 
 def ended(process: subprocess.Popen) -> None:
@@ -60,8 +68,15 @@ def ended(process: subprocess.Popen) -> None:
 
 
 def signal_process(pid: int, sent: int) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, sent)
+    subprocess.run(["kill", f"-{int(sent)}", str(pid)], capture_output=True)
+
+
+def has_report(report: Path) -> bool:
+    return report.is_file() and report.read_text().endswith("end\n")
+
+
+def has_new_entry(transcript: Transcript, before: int) -> bool:
+    return transcript.user_count() > before
 
 
 class Host:
@@ -74,17 +89,17 @@ class Host:
         self.session = ""
         self.bin = env.get("HORCH_HERDR_BIN") or shutil.which("herdr", path=env["PATH"])
 
+    def run_herdr(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([self.bin, *args], env=self.env, capture_output=True, text=True, timeout=WAIT_SECS)
+
     def herdr(self, *args: str) -> str:
-        done = subprocess.run([self.bin, *args], env=self.env, capture_output=True, text=True, timeout=WAIT_SECS)
+        done = self.run_herdr(*args)
         if done.returncode != 0:
             raise Refused(f"herdr {' '.join(args[:2])} exits {done.returncode}: {done.stderr.strip()}")
         return done.stdout
 
     def answers(self, *args: str) -> bool:
-        with contextlib.suppress(Refused, subprocess.TimeoutExpired):
-            self.herdr(*args)
-            return True
-        return False
+        return self.run_herdr(*args).returncode == 0
 
     def result(self, *args: str) -> dict:
         return json.loads(self.herdr(*args).strip())["result"]
@@ -100,15 +115,16 @@ class Host:
     def spawn_server(self) -> subprocess.Popen:
         log = (self.run.logs / "herdr-server.log").open("a")
         output = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log}
-        with contextlib.closing(log):
-            return subprocess.Popen(
-                [self.bin, "server"], env=self.env, cwd=self.run.base, start_new_session=True, **output
-            )
+        command = [self.bin, "server"]
+        server = subprocess.Popen(command, env=self.env, cwd=self.run.base, start_new_session=True, **output)
+        log.close()
+        return server
 
     def start_server(self) -> None:
         self.server = self.spawn_server()
-        if not wait_until(lambda: self.answers("workspace", "list"), WAIT_SECS):
-            raise Refused(f"the herdr server of {self.run.session} did not answer in {WAIT_SECS} s")
+        silent = f"the herdr server of {self.run.session} did not answer in {WAIT_SECS} s"
+        if not wait_until(functools.partial(self.answers, "workspace", "list"), WAIT_SECS):
+            raise Refused(silent)
 
     def probe_command(self, report: Path) -> str:
         path = shlex.quote(f"{self.run.horch.parent}:")
@@ -118,7 +134,7 @@ class Host:
         report = self.run.logs / "probe.txt"
         made = self.result("workspace", "create", "--label", "probe", "--cwd", str(self.run.project), "--no-focus")
         self.herdr("pane", "run", made["root_pane"]["pane_id"], self.probe_command(report))
-        finished = wait_until(lambda: report.is_file() and report.read_text().endswith("end\n"), WAIT_SECS)
+        finished = wait_until(functools.partial(has_report, report), WAIT_SECS)
         self.herdr("workspace", "close", made["workspace"]["workspace_id"])
         if not finished:
             raise Refused(f"the probe pane wrote no report: {report}")
@@ -131,10 +147,13 @@ class Host:
 
     def check_probe(self, seen: list, tester) -> None:
         version = subprocess.run([str(self.run.horch), "--version"], capture_output=True, text=True).stdout.strip()
-        if seen[:2] != [str(self.run.horch), version]:
-            raise Refused(f"the pane runs another horch: {seen[:2]}, not {self.run.horch} {version}")
+        expected = [str(self.run.horch), version]
+        other = f"the pane runs another horch: {seen[:2]}, not {self.run.horch} {version}"
+        unseen = f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[2:]}"
+        if seen[:2] != expected:
+            raise Refused(other)
         if tester and seen[2:] != [str(tester)]:
-            raise Refused(f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[2:]}")
+            raise Refused(unseen)
 
     def orchestrator_record(self) -> dict:
         db = self.run.state / "ledger.sqlite3"
@@ -158,10 +177,8 @@ class Host:
         return Transcript(Path(config), self.session)
 
     def screen(self, pane: str) -> str:
-        shown = ""
-        with contextlib.suppress(Refused, subprocess.TimeoutExpired):
-            shown = self.herdr("pane", "read", pane, "--source", "visible")
-        return shown
+        shown = self.run_herdr("pane", "read", pane, "--source", "visible")
+        return "" if shown.returncode else shown.stdout
 
     def press_enter(self) -> None:
         self.herdr("pane", "send-keys", self.pane, "enter")
@@ -175,7 +192,7 @@ class Host:
 
     def entered(self, transcript: Transcript, before: int) -> bool:
         self.press_enter()
-        return wait_until(lambda: transcript.user_count() > before, SEND_WAIT_SECS)
+        return wait_until(functools.partial(has_new_entry, transcript, before), SEND_WAIT_SECS)
 
     def send(self, text: str) -> bool:
         transcript = self.transcript()

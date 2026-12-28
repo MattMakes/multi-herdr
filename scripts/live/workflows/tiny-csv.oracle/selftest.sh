@@ -3,7 +3,7 @@ set -euo pipefail
 
 ORACLE="$(cd "$(dirname "$0")" && pwd)"
 SEED="$ORACLE/../tiny-csv"
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/tiny-csv.XXXXXX")"
 FAILS=0
 
 main() {

@@ -14,11 +14,16 @@ def append_text(path: Path, text: str) -> None:
     path.write_text(previous + text)
 
 
+def rows_of(conn: sqlite3.Connection, sql: str) -> list:
+    tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
+    return [dict(row) for row in conn.execute(sql)] if tables else []
+
+
 def query(db: Path, sql: str) -> list:
-    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)) as conn:
-        conn.row_factory = sqlite3.Row
-        tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
-        return [dict(row) for row in conn.execute(sql)] if tables else []
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+    conn.row_factory = sqlite3.Row
+    with contextlib.closing(conn):
+        return rows_of(conn, sql)
 
 
 class Ledger:
@@ -63,9 +68,10 @@ def is_held(task: dict) -> bool:
 
 
 def parsed(line: str) -> list:
+    found = []
     with contextlib.suppress(json.JSONDecodeError):
-        return [json.loads(line)]
-    return []
+        found.append(json.loads(line))
+    return found
 
 
 def jsonl(path: Path) -> list:

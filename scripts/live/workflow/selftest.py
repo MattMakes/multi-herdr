@@ -19,10 +19,9 @@ TESTER = str(ROOT / "target/debug/ui-prop-tester")
 GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
 SEED = """#!/bin/sh
 set -eu
-cd "$2"
-git init -q -b main
-git add .
-git -c user.name=seed -c user.email=seed@example.invalid commit -qm seed
+git -C "$2" init -q -b main
+git -C "$2" add .
+git -C "$2" -c user.name=seed -c user.email=seed@example.invalid commit -qm seed
 """
 VERIFY = """#!/bin/sh
 for file in docs/stub/01.md docs/stub/02.md; do
@@ -132,12 +131,16 @@ def home_variables(folder: Path) -> dict:
     }
 
 
+def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
+    write(folder / "h/.gitconfig", GITCONFIG)
+    write(folder / "spec.json", json.dumps(spec(fixture, demo)))
+    write(folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
+
+
 class Case:
     def __init__(self, base: Path, name: str, demo: str, fixture: str = "stub", foreign: int = 0):
         self.folder = base / name
-        write(self.folder / "h/.gitconfig", GITCONFIG)
-        write(self.folder / "spec.json", json.dumps(spec(fixture, demo)))
-        write(self.folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
+        write_inputs(self.folder, fixture, demo, foreign)
         given = {**home_variables(self.folder), **live_variables(base, self.folder)}
         self.env = {**os.environ, **given, **fake_variables(self.folder)}
         self.evidence = self.folder / "evidence/trial.md"
@@ -292,7 +295,7 @@ def check_marks_are_environment_only(base: Path) -> None:
 
 def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "stub")
-    make_fixture(base / "fixtures", "remote", "git remote add origin https://example.invalid/stub.git\n")
+    make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
 
 
 def check_refusals(base: Path) -> None:

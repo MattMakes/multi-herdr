@@ -64,9 +64,8 @@ def moment(stamp: str) -> datetime:
 
 
 def minutes(worker: dict) -> float:
-    if not worker["claimed_at"] or not worker["ended_at"]:
-        return 0.0
-    return (moment(worker["ended_at"]) - moment(worker["claimed_at"])).total_seconds() / 60
+    start, end = worker["claimed_at"], worker["ended_at"]
+    return (moment(end) - moment(start)).total_seconds() / 60 if start and end else 0.0
 
 
 def files_under(local: Path) -> list:
@@ -135,16 +134,19 @@ class Facts:
         return found
 
 
+def answers_line(facts: Facts) -> str:
+    return ", ".join(f"{key}={value}" for key, value in facts.spec["answers"].items()) or "none"
+
+
 def fixed_rows(facts: Facts) -> list:
     fire = facts.fire
-    answers = ", ".join(f"{key}={value}" for key, value in facts.spec["answers"].items())
     return [
         ("commit of the branch", fire["commit"]),
         ("horch --version", fire["horch_version"]),
         ("harness versions", fire["harness"]),
         ("model of the orchestrator", fire["model"]),
         ("fixture", facts.spec["fixture"]),
-        ("answers", answers or "none"),
+        ("answers", answers_line(facts)),
         ("folder of the raw logs", facts.run.base),
         ("path of the scratch ledger", facts.run.ledger),
     ]
@@ -273,12 +275,17 @@ def clone_of(facts: Facts, copy: Path) -> None:
     subprocess.run(["git", "-C", str(copy), "remote", "remove", "origin"], check=True)
 
 
+def verified(facts: Facts, verify: Path, copy: Path) -> subprocess.CompletedProcess:
+    clone_of(facts, copy)
+    command = ["bash", str(verify), facts.spec["id"], str(copy)]
+    return subprocess.run(command, capture_output=True, text=True)
+
+
 def verified_clone(facts: Facts, verify: Path) -> subprocess.CompletedProcess:
-    with tempfile.TemporaryDirectory(prefix="oracle-", dir=facts.run.base) as folder:
-        copy = Path(folder) / "project"
-        clone_of(facts, copy)
-        command = ["bash", str(verify), facts.spec["id"], str(copy)]
-        return subprocess.run(command, capture_output=True, text=True)
+    folder = tempfile.TemporaryDirectory(prefix="oracle-", dir=facts.run.base)
+    copy = Path(folder.name) / "project"
+    with folder:
+        return verified(facts, verify, copy)
 
 
 def run_oracle(facts: Facts, verify: Path) -> tuple:
@@ -317,9 +324,10 @@ def is_refused_demo(task: dict) -> bool:
 
 
 def demo_rows(facts: Facts) -> list:
-    if is_refused_demo(demo_task(facts)):
-        return [("-", "cancelled, operator: no")]
-    return [(path, f"{duration(path):.1f} s") for path in videos(facts)]
+    refused = is_refused_demo(demo_task(facts))
+    found = [] if refused else videos(facts)
+    rows = [(path, f"{duration(path):.1f} s") for path in found]
+    return rows + ([("-", "cancelled, operator: no")] if refused else [])
 
 
 def rule_workflow(facts: Facts) -> tuple:
@@ -344,12 +352,15 @@ def teammate_fault(facts: Facts, phase: dict, task: dict) -> list:
     return [f"phase {phase['id']}: {task['name']} ran as {', '.join(other)}"] if other else []
 
 
-def phase_faults(facts: Facts, phase: dict) -> list:
-    tasks = facts.tasks_of(phase["id"])
-    if not tasks:
-        return [f"phase {phase['id']} has no task"] if phase.get("primary") else []
+def task_faults(facts: Facts, phase: dict, tasks: list) -> list:
     checks = (state_fault, teammate_fault)
     return [fault for task in tasks for check in checks for fault in check(facts, phase, task)]
+
+
+def phase_faults(facts: Facts, phase: dict) -> list:
+    tasks = facts.tasks_of(phase["id"])
+    untasked = [f"phase {phase['id']} has no task"] if phase.get("primary") and not tasks else []
+    return untasked + task_faults(facts, phase, tasks)
 
 
 def is_changed_check(event: dict) -> bool:
@@ -469,21 +480,24 @@ def judged_tables(facts: Facts, verify: Path) -> tuple:
 
 
 def rows_for(facts: Facts, name: str, built: dict) -> list:
-    if name in built:
-        return built[name]
-    return demo_rows(facts) if name == "Demo" else BUILDERS[name](facts)
+    builders = {**BUILDERS, "Demo": demo_rows}
+    return built[name] if name in built else builders[name](facts)
+
+
+def numbered_tables(facts: Facts, built: dict) -> list:
+    numbered = enumerate(names_for(facts), 1)
+    return [f"### {number}. {name}\n\n{table(name, rows_for(facts, name, built))}" for number, name in numbered]
 
 
 def section(facts: Facts, verify: Path) -> str:
     built, found = judged_tables(facts, verify)
-    numbered = enumerate(names_for(facts), 1)
-    parts = [f"### {number}. {name}\n\n{table(name, rows_for(facts, name, built))}" for number, name in numbered]
-    return "\n\n".join([f"## {now()}", *parts, f"Verdict: {passed(not found)}"]) + "\n"
+    parts = [f"## {now()}", *numbered_tables(facts, built), f"Verdict: {passed(not found)}"]
+    return "\n\n".join(parts) + "\n"
 
 
-def collect_logs(base: Path, state: Path) -> None:
-    for path in (state / "telemetry").glob("hook-runs-*.jsonl"):
-        shutil.copy2(path, base / "logs" / path.name)
+def collect_logs(base: Path, state: Path) -> list:
+    logs = (state / "telemetry").glob("hook-runs-*.jsonl")
+    return [shutil.copy2(path, base / "logs" / path.name) for path in logs]
 
 
 def save_cost(run: RunFolder, env: dict, since: str) -> None:
