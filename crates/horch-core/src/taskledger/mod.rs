@@ -28,6 +28,7 @@ pub mod schema;
 pub mod searches;
 pub mod sql_words;
 pub mod status;
+pub mod step_back;
 pub mod stop;
 pub mod store;
 pub mod supervisor;

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use horch_core::runtime::{process, RuntimeContext};
+use horch_core::taskledger::step_back;
 
 pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     if cfg!(windows) {
@@ -27,6 +28,9 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .context("the running binary has no file name")?;
     let target = dir.join(file_name);
 
+    if let Some(refusal) = step_back::update_refusal(&ctx.paths.ledger_db)? {
+        bail!(refusal);
+    }
     place_horch(&source, &dir, &target)?;
     let herdr = horch_core::workspace::PaneHost::of(ctx);
     if let Err(e) = super::telemetry::restart_if_stale(ctx, &herdr, &target) {
