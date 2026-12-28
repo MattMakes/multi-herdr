@@ -666,7 +666,13 @@ fn render_prior(prior: &[tasks::PriorAttempt], out: &mut String) {
 
 pub(super) fn progress(ctx: &RuntimeContext, kind: EventKind, text: &str) -> Result<ExitCode> {
     worker_id(ctx)?;
-    messaging::note_as(ctx, text, kind)
+    let exit = messaging::note_as(ctx, text, kind)?;
+    if kind == EventKind::Progress && workers::mentions_an_unrecorded_wait(text) {
+        output::println(
+            "NOTE: horch recorded no wait. If you wait, run: horch ledger progress \"waiting: <what>\"",
+        );
+    }
+    Ok(exit)
 }
 
 pub fn progress_from_worker(ctx: &RuntimeContext, kind: EventKind, text: &str) -> Result<bool> {

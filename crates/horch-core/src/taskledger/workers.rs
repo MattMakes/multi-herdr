@@ -421,6 +421,15 @@ pub fn progress(
     util::event(conn, &w.about(), actor, kind, text)
 }
 
+pub fn mentions_an_unrecorded_wait(text: &str) -> bool {
+    let is_wait_word = |word: &str| {
+        ["waits", "waiting", "awaits", "awaiting"]
+            .iter()
+            .any(|wait| word.eq_ignore_ascii_case(wait))
+    };
+    wait_reason(text).is_none() && text.split(|c: char| !c.is_alphanumeric()).any(is_wait_word)
+}
+
 fn wait_reason(text: &str) -> Option<&str> {
     text.to_ascii_lowercase()
         .match_indices("waiting:")

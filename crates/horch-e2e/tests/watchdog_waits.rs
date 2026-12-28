@@ -453,6 +453,27 @@ fn a_worker_that_names_its_wait_after_a_sentence_is_not_stopped_as_idle() {
 }
 
 #[test]
+fn a_progress_text_that_only_says_it_waits_prints_the_form_that_records_a_wait() {
+    let (h, _store, _run, worker, _agent) = pinned_worker("t915-wait-hint");
+    let printed = |text: &str| {
+        let out = h
+            .horch(&["ledger", "progress", text])
+            .env("HORCH_WORKER_ID", &worker)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    assert_eq!(
+        printed("Ready to finish, waits for the merge pause"),
+        "NOTE: horch recorded no wait. If you wait, run: horch ledger progress \"waiting: <what>\"\n"
+    );
+    assert_eq!(printed("Tests pass. waiting: the merge pause"), "");
+    assert_eq!(printed("The waiter test passes"), "");
+}
+
+#[test]
 fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
     let (mut h, _store, run, _worker, _agent) = pinned_worker("t177-unknown-orchestrator");
     h.set("HORCH_NO_WAKE", "0");
