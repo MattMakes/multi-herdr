@@ -193,7 +193,7 @@ fn a_hook_listing_that_never_answers_turns_all_hooks_off() {
     all_hooks_are_off(
         "hookhang",
         "hooks_hang",
-        "codex app-server did not answer hooks/list in 5 s",
+        "codex app-server did not answer hooks/list in 30 s",
     );
 }
 

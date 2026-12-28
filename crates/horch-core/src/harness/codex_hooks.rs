@@ -18,7 +18,7 @@ use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 
 pub(crate) const BYPASS_HOOK_TRUST: &str = "--dangerously-bypass-hook-trust";
 
-const LIST_LIMIT: Duration = Duration::from_secs(5);
+const LIST_LIMIT: Duration = Duration::from_secs(30);
 const CONFIG_LIMIT: Duration = Duration::from_secs(20);
 const STDERR_LIMIT: Duration = Duration::from_secs(1);
 const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
