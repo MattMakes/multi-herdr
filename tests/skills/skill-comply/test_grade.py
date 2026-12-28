@@ -7,6 +7,7 @@ from support import FIXTURES
 from comply_lib.grade import GradeError, grade_sequence, majority, parse_judgement, parse_labels, score, score_with_withdrawn
 from comply_lib.prompts import label_prompt
 from comply_lib.spec import load_spec, parse_spec
+from comply_lib.text import ComplyError
 from comply_lib.trace import Event, load_trace
 
 SPEC = load_spec(FIXTURES / "test_first.spec.yaml")
@@ -59,6 +60,13 @@ class OrderTest(unittest.TestCase):
     def test_a_missing_later_step_puts_no_limit_on_before(self):
         spec = make_spec(("a", True, {"before_step": "b"}), ("b", True, {}))
         self.assertEqual(detected(spec, {"a": [4]}), {"a"})
+
+    def test_before_compares_with_the_first_event_of_the_other_step_in_any_declaration_order(self):
+        rows = [("r", True, {}), ("i", True, {"after_step": "r"}), ("t", True, {"before_step": "i"})]
+        for order in itertools.permutations(rows):
+            results = {row.step_id: row for row in grade_events(make_spec(*order), {"r": [2], "i": [1, 5], "t": [4]})}
+            self.assertEqual({step: row.detected for step, row in results.items()}, {"r": True, "i": True, "t": False})
+            self.assertEqual(results["t"].reason, "event 4 is not earlier than event 1 of i")
 
     def test_a_failed_later_step_still_limits_before(self):
         spec = make_spec(("b", True, {"after_step": "c"}), ("a", True, {"before_step": "b"}), ("c", True, {}))
@@ -123,9 +131,11 @@ class ScoreTest(unittest.TestCase):
         spec = make_spec(("a", True, {}), ("b", True, {}), ("c", True, {}), ("d", False, {}))
         self.assertAlmostEqual(score(spec, grade_events(spec, {"a": [0], "d": [1]})), 1 / 3)
 
-    def test_no_required_step_gives_1_and_an_empty_trace_gives_0(self):
-        optional = make_spec(("a", False, {}))
-        self.assertEqual(score(optional, grade_events(optional, {})), 1.0)
+    def test_a_spec_with_no_required_step_is_refused(self):
+        with self.assertRaisesRegex(ComplyError, "1 or more steps must be required"):
+            make_spec(("a", False, {}), ("b", False, {}))
+
+    def test_an_empty_trace_gives_0(self):
         self.assertEqual(score(SPEC, grade_events(SPEC, {})), 0.0)
 
 
@@ -231,6 +241,25 @@ class JudgementTest(unittest.TestCase):
         for quote in ("return add_all(values)", "def total(values):\n    return add_all(values)", "checked = tuple(values)", "+"):
             with self.subTest(quote):
                 self.assertFalse(self.holds(quote))
+
+    def test_a_very_short_quote_proves_nothing_and_the_reason_says_so(self):
+        for quote in ("D", "Done.", "+    c", "   sum(   "):
+            with self.subTest(quote):
+                self.assertFalse(self.holds(quote))
+        self.assertIn("8 characters", self.judge(quote="risk")[1].reason)
+
+    def test_a_quote_that_only_unchanged_lines_hold_is_no_proof(self):
+        for quote in ("def total(values):", " def total(values):", "@@ -1,3 +1,4 @@", "--- a/n.py", "diff --git a/n.py b/n.py", "<changed_files>"):
+            with self.subTest(quote):
+                self.assertFalse(self.holds(quote))
+        self.assertTrue(self.holds("def total(values):", self.DIFF.replace("Done.", "I kept def total(values): as it was.")))
+
+    def test_an_unchanged_list_item_is_no_proof_and_the_same_words_in_a_new_line_are(self):
+        unchanged = "<final_text>\nDone.\n</final_text>\n\n<changed_files>\n - retries are capped\n+- other words\n</changed_files>"
+        for quote in ("- retries are capped", "retries are capped"):
+            with self.subTest(quote):
+                self.assertFalse(self.holds(quote, unchanged))
+                self.assertTrue(self.holds(quote, unchanged.replace("other words", "retries are capped")))
 
     LIST_DIFF = "<final_text>\nDone.\n</final_text>\n\n<changed_files>\n # Rules\n-- retries are capped\n--old - deep\n-The old line\n+- one new - point\n</changed_files>"
 

@@ -4,7 +4,7 @@ from statistics import fmean as mean
 
 from comply_lib.grade import place_text
 from comply_lib.prompts import needed
-from comply_lib.record import RANGE_LINE, RUNS_FOR_A_VERDICT, RUNS_LINE, STEPS_LINE, percent, quote, table
+from comply_lib.record import LIMITED_LINE, RANGE_LINE, RUNS_FOR_A_VERDICT, RUNS_LINE, STEPS_LINE, UNLOADED_LINE, percent, quote, table
 from comply_lib.scenarios import LEVELS
 from comply_lib.text import head_tail
 
@@ -25,8 +25,9 @@ NO_OVERALL = "none, because a level has no valid run"
 LIMITS = (
     "Limit: GitHub, horch and nested agents were simulated, and `origin` was a local folder. This record proves no real pull request.",
     "Containment: the subject could write only in its sandbox folder, and could read only the `Permitted home paths` of the home folder.",
-    "Limit: the network was closed to the subject, except the `Open domains`. On macOS it could start no server. The files outside the home folder were open for reads.",
+    "Limit: the network was closed to the subject, except the `Open domains`. On macOS it could start no server. It could read the files outside the home folder, and on macOS not the shared temp folder.",
 )
+REPLACED_RUN = "Failed run that a later command replaced, not in any score: {} ({}). {}"
 WEAK_RULES = "Weak rules: the result met each of these rules in too few runs. A hook cannot check them, so change the text of the target."
 NOT_LOADED = {
     "skill": "The subject did not load the target in: {}. A score there is no proof for or against its steps. Look at the description first.",
@@ -35,6 +36,7 @@ NOT_LOADED = {
 }
 UNKNOWN_LOAD = "The program cannot tell if the rule was loaded in: {}. A score there says nothing about the rule. Look in the timeline for a file that its `paths` cover."
 NO_LOAD_SEEN = "no load of the target seen at {}"
+PART_LOADED = "target loaded in only {} of {} runs at {}"
 DESCRIPTION_FIRST = ". The target was not loaded in {} of {} runs, so correct its description first"
 LIMITED = "limited by the stand-in"
 LIMITED_RUN = "Limited by the stand-in: {} called {}, and the simulated program has no answer for it. A low score there says nothing about the steps."
@@ -68,8 +70,12 @@ def score_with_withdrawn(runs):
     return mean([mean(values) for values in values_by_level(runs, "score_with_withdrawn").values() if values])
 
 
-def run_facts(spec, runs):
-    return {RUNS_LINE: fewest_runs(runs), RANGE_LINE: overall_range(runs), STEPS_LINE: steps_met(spec, runs)}
+def run_facts(spec, runs, kind):
+    limited = [run for run in with_score(runs) if is_limited(run)]
+    return {
+        RUNS_LINE: fewest_runs(runs), RANGE_LINE: overall_range(runs), STEPS_LINE: steps_met(spec, runs),
+        UNLOADED_LINE: ", ".join(levels_with_no_load(runs, kind)) or "none", LIMITED_LINE: len(limited),
+    }
 
 
 def fewest_runs(runs):
@@ -122,20 +128,31 @@ def summary(evaluation):
 def overall_text(evaluation):
     if evaluation["overall"] is None:
         return NO_OVERALL
-    unseen = ", ".join(levels_with_no_load(evaluation))
-    score = marked_score(evaluation["overall"], with_score(evaluation["runs"]))
-    return f"{score}, {NO_LOAD_SEEN.format(unseen)}" if unseen else score
+    unseen = ", ".join(levels_with_no_load(evaluation["runs"], evaluation["kind"]))
+    score = marked_score(evaluation["overall"], with_score(evaluation["runs"]), required_steps(evaluation["spec"]))
+    return ", ".join([score, *([NO_LOAD_SEEN.format(unseen)] if unseen else []), *partly_loaded(evaluation)])
 
 
-def levels_with_no_load(evaluation):
-    loaded = levels_of([run for run in with_score(evaluation["runs"]) if run["loaded"]])
-    return [] if evaluation["kind"] == "agent" else [level for level in LEVELS.values() if level not in loaded]
+def required_steps(spec):
+    count = sum(step.required for step in spec.steps)
+    return f" of {count} required step{'s' if count > 1 else ''}"
 
 
-def marked_score(score, runs):
+def levels_with_no_load(runs, kind):
+    loaded = levels_of([run for run in with_score(runs) if run["loaded"]])
+    return [] if kind == "agent" else [level for level in LEVELS.values() if level not in loaded]
+
+
+def partly_loaded(evaluation):
+    groups = {level: [run["loaded"] is True for run in with_score(evaluation["runs"]) if run["level"] == level] for level in LEVELS.values()}
+    partly = {level: loads for level, loads in groups.items() if any(loads) and not all(loads)}
+    return [PART_LOADED.format(sum(loads), len(loads), level) for level, loads in partly.items()] if evaluation["kind"] != "agent" else []
+
+
+def marked_score(score, runs, counted=""):
     withdrawn = f"{percent(score_with_withdrawn(runs))} with the withdrawn steps"
     marks = {withdrawn: causes(runs), LIMITED: limited_runs(runs), SPEC_LIMITED: spec_limited_runs(runs)}
-    return ", ".join([percent(score), *(mark for mark, limited in marks.items() if limited)])
+    return ", ".join([percent(score) + counted, *(mark for mark, limited in marks.items() if limited)])
 
 
 def causes(runs):
@@ -196,7 +213,8 @@ def notices(evaluation):
     few = [FEW_RUNS] if fewest_runs(runs) < RUNS_FOR_A_VERDICT else []
     unfinished = named_runs("Turn cap: these runs were graded on an unfinished trace", capped)
     failed = named_runs("Failed runs, not in any score", without_score(runs))
-    return [*LIMITS, *few, *unfinished, *failed]
+    replaced = [REPLACED_RUN.format(run["key"], run["state"], head_tail(run["reason"], 300, 0)) for run in evaluation["replaced"]]
+    return [*LIMITS, *few, *unfinished, *failed, *replaced]
 
 
 def named_runs(text, runs):

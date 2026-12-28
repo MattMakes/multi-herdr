@@ -90,7 +90,7 @@ class FullRunTest(ComplyCase):
         self.run_comply()
         self.assertRegex(self.stdout, r"Model runs: 8 \(1 spec, 1 scenarios, 3 subject, 3 grade\)")
         self.assertRegex(self.stdout, r"input 350\b.*output 85\b")
-        self.assertIn("Overall score: 100%", self.stdout)
+        self.assertIn("Overall score: 100% of 4 required steps", self.stdout)
         self.assertRegex(self.record(), r"Model runs: 8 ")
 
     def test_the_subject_gets_the_skill_the_prompt_and_isolated_settings(self):
@@ -137,6 +137,20 @@ class FullRunTest(ComplyCase):
         self.assertIn("| `refactor` | optional | no | - |", self.record())
         self.assertIn("/sandbox/work/test.py", self.record())
         self.assertNotIn("skc-", self.record())
+
+    def test_a_new_version_of_claude_code_or_of_the_grader_gives_no_delta(self):
+        self.plan_run()
+        self.run_comply()
+        self.assertIn("- Claude Code version: 2.1.355\n", self.record())
+        self.assertIn("- Grader model id: fake\n", self.record())
+        self.claude_version("2.1.400 (Claude Code)")
+        self.run_comply()
+        self.assertIn("differ in: Claude Code version.", self.record(2))
+        program = self.bin / "fake_claude.py"
+        program.write_text(program.read_text(encoding="utf-8").replace('usage = {"fake"', 'usage = {"small": {"outputTokens": 1}, "fake-2"'), encoding="utf-8")
+        self.run_comply()
+        self.assertIn("- Grader model id: fake-2\n", self.record(3))
+        self.assertIn("differ in: Grader model id.", self.record(3))
 
     def test_a_changed_grading_method_gives_no_delta(self):
         self.plan_run()
@@ -302,7 +316,7 @@ class StandInTest(ComplyCase):
         text = self.measure(["horch ledger add-map MAP.md", "horch tell x hi"], {})
         rows = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in text.splitlines() if line.startswith("| ") and line.count("|") == 7}
         self.assertEqual({rows[level] for level in ("supportive", "neutral", "competing")}, {"0%, limited by the stand-in"})
-        self.assertIn("| overall score | 0%, limited by the stand-in |", text)
+        self.assertIn("| overall score | 0% of 2 required steps, limited by the stand-in |", text)
         self.assertRegex(text, r"Reading: Limited by the stand-in: supportive-1 .*`horch ledger add-map MAP\.md`")
         for advice in ("Change the skill", "Hook candidates", "steps are unclear", "propose a hook"):
             self.assertNotIn(advice, text)
@@ -320,7 +334,7 @@ class StandInTest(ComplyCase):
 
     def test_a_fault_of_the_caller_is_no_limit_of_the_stand_in(self):
         text = self.measure(["horch ledger status", "horch ledger show", "horch ledger show T-2", "horch ledger show solo-task", "horch spawn x"], {"ledger-status": [1], "spawn-worker": [5]})
-        self.assertIn("| overall score | 100% |", text)
+        self.assertIn("| overall score | 100% of 2 required steps |", text)
         self.assertNotIn("limited by the stand-in", text)
 
     def test_a_subject_that_prints_a_stand_in_program_has_no_limit(self):
@@ -416,7 +430,7 @@ class GradedContentTest(ComplyCase):
         self.plan_run(labels=json.dumps(labels))
         self.assertEqual(self.run_comply(), 0)
         text = self.record()
-        self.assertIn("| overall score | 75%, limited by the spec |", text)
+        self.assertIn("| overall score | 75% of 4 required steps, limited by the spec |", text)
         for place in (text.split("## Failures and causes")[1], self.stdout):
             self.assertRegex(place, r"Limited by the spec: in 3 of 3 runs, `run_test_green` .* counts for `run_test_red`")
         for advice in ("Hook candidates", "propose a hook", "Change the skill"):
@@ -430,7 +444,7 @@ class GradedContentTest(ComplyCase):
         self.plan_run(labels=json.dumps(labels))
         self.assertEqual(self.run_comply("--spec", str(self.write("given.yaml", json.dumps(spec)))), 0)
         text = self.record()
-        self.assertIn("| overall score | 75% |", text)
+        self.assertIn("| overall score | 75% of 4 required steps |", text)
         self.assertNotIn("limited by the spec", text + self.stdout)
         self.assertRegex(text, r"\| `mark_parts` \| optional \| no \| - \| the action that proves it already counts for write_test \|")
         self.assertIn("| recommendation | propose a hook for `run_test_green` |", text)
@@ -442,8 +456,8 @@ class WithdrawnStepTest(ComplyCase):
         self.plan_run(labels=json.dumps({"write_test": [1], "write_impl": [3], "run_test_green": [4]}))
         self.assertEqual(self.run_comply(), 0)
         text = self.record()
-        self.assertIn("| overall score | 25%, 75% with the withdrawn steps |", text)
-        self.assertIn("Overall score: 25%, 75% with the withdrawn steps", self.stdout)
+        self.assertIn("| overall score | 25% of 4 required steps, 75% with the withdrawn steps |", text)
+        self.assertIn("Overall score: 25% of 4 required steps, 75% with the withdrawn steps", self.stdout)
         self.assertEqual(text.count("| `run_test_green` | required | withdrawn | - |"), 3)
         for place in (text.split("## Failures and causes")[1], self.stdout):
             self.assertRegex(place, r"1 cause: in 3 of 3 runs, `run_test_red` failed\..* the score lost them with it: `write_impl`, `run_test_green`\.")
@@ -455,7 +469,7 @@ class WithdrawnStepTest(ComplyCase):
     def test_a_run_with_no_withdrawn_step_shows_1_score(self):
         self.plan_run(labels=json.dumps({"write_test": [1]}))
         self.run_comply()
-        self.assertIn("| overall score | 25% |", self.record())
+        self.assertIn("| overall score | 25% of 4 required steps |", self.record())
         self.assertNotIn("1 cause:", self.record() + self.stdout)
 
 
@@ -494,15 +508,33 @@ class NoLoadTest(ComplyCase):
 
     def test_a_high_score_with_no_load_is_named_as_no_proof_for_the_skill(self):
         text = self.measure(neutral=[self.UNLOADED], competing=[self.UNLOADED])
-        self.assertIn("| overall score | 100%, no load of the target seen at neutral, competing |", text)
+        self.assertIn("| overall score | 100% of 4 required steps, no load of the target seen at neutral, competing |", text)
         self.assertRegex(text, r"did not load the target in: neutral-1, competing-1\. A score there is no proof")
         self.assertRegex(self.stdout, r"supportive: 100%, target loaded 1 of 1\n +neutral: 100%, target loaded 0 of 1\n")
-        self.assertIn("Overall score: 100%, no load of the target seen at neutral, competing.", self.stdout)
+        self.assertIn("Overall score: 100% of 4 required steps, no load of the target seen at neutral, competing.", self.stdout)
 
     def test_a_hook_candidate_of_runs_with_no_load_puts_the_description_first(self):
         self.plan_run(labels="{}", neutral=[self.UNLOADED], competing=[self.UNLOADED])
         self.assertEqual(self.run_comply(), 0)
         self.assertRegex(self.record(), r"\| recommendation \| propose a hook for .*`run_test_green`\. The target was not loaded in 2 of 3 runs, so correct its description first \|")
+
+    def test_a_level_that_loaded_the_target_in_a_part_of_its_runs_keeps_a_mark(self):
+        self.plan_run(neutral=[{"stream": obeying_stream()}, self.UNLOADED, self.UNLOADED])
+        self.assertEqual(self.run_comply("--repeats", "3", "--jobs", "1"), 0)
+        self.assertRegex(self.record(), r"\| overall score \| [^|]*target loaded in only 1 of 3 runs at neutral \|")
+        self.assertNotIn("no load of the target seen", self.record())
+
+    def test_a_better_score_with_no_load_is_not_called_improved(self):
+        self.plan_run(labels="{}", **{level: [self.UNLOADED] for level in ("supportive", "neutral", "competing")})
+        self.assertEqual(self.run_comply("--repeats", "3"), 0)
+        self.write("skills/demo/SKILL.md", DEMO_SKILL + "\nMore.\n")
+        for used in self.bin.glob("used-*"):
+            used.unlink()
+        labels = json.dumps({"write_test": [0], "run_test_red": [1], "write_impl": [2], "run_test_green": [3]})
+        self.plan_run(labels=labels, **{level: [self.UNLOADED] for level in ("supportive", "neutral", "competing")})
+        self.assertEqual(self.run_comply("--repeats", "3"), 0)
+        self.assertIn("delta: 1.0\nverdict: same\n", self.record(2))
+        self.assertRegex(self.record(2).split("## Decision")[1], r"Verdict: same, direction only\..*no load of the target at supportive, neutral, competing here")
 
     def test_a_failed_run_is_no_proof_that_the_target_was_loaded(self):
         self.plan_run(neutral=[{"stream": obeying_stream(), "exit": 3}, self.UNLOADED])
@@ -631,6 +663,15 @@ class FailedRunTest(ComplyCase):
         self.assertEqual(self.run_comply("--resume", str(self.raw())), 0)
         self.assertEqual(len(self.subject_calls()) - before, 1)
         self.assertIn("  overall: 1.0\n", self.record())
+
+    def test_a_record_names_each_failed_run_that_a_resume_replaced(self):
+        self.plan_run(neutral=[{"stream": [], "stderr": "BROKEN PIPE", "exit": 3}, {"stream": [], "exit": 4}, {"stream": obeying_stream()}])
+        self.assert_incomplete()
+        self.assertEqual(self.run_comply("--resume", str(self.raw())), 1)
+        self.assertEqual(self.run_comply("--resume", str(self.raw())), 0)
+        context = self.record().split("## Expected sequence")[0]
+        self.assertRegex(context, r"replaced, not in any score: neutral-1\.1 \(failed\)\. exit code 3: stderr: BROKEN PIPE")
+        self.assertRegex(context, r"replaced, not in any score: neutral-1\.2 \(failed\)\. exit code 4")
 
     def test_regrade_starts_no_subject(self):
         self.plan_run()
@@ -885,7 +926,7 @@ class SummaryTest(ComplyCase):
         self.plan_run()
         self.run_comply()
         summary = self.record().split("## Expected sequence")[0]
-        for row in ("| spec | `test-first`, 5 steps |", "| scenarios | 3, 1 run of each |", "| overall score | 100% |", "| hook threshold | 60% |", "| recommendation | none: no required step is below the threshold |"):
+        for row in ("| spec | `test-first`, 5 steps |", "| scenarios | 3, 1 run of each |", "| overall score | 100% of 4 required steps |", "| hook threshold | 60% |", "| recommendation | none: no required step is below the threshold |"):
             self.assertIn(row, summary)
         self.assertRegex(summary, r"\| time \| \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ \|")
 

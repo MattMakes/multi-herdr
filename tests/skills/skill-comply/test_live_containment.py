@@ -151,6 +151,10 @@ class LiveContainmentTest(TempCase):
         self.refuse_each_way(listener, said)
 
     def test_a_subject_cannot_signal_a_process_outside_and_cannot_reach_the_ledger(self):
+        neighbour = tempfile.NamedTemporaryFile("w", prefix="skl-", dir="/private/tmp")
+        self.addCleanup(neighbour.close)
+        neighbour.write("PRIVATE-MARK")
+        neighbour.flush()
         plain, sandboxed = self.sleeper(), self.sleeper("/usr/bin/sandbox-exec", "-p", PROFILE)
         said = self.answers_of_the_subject(
             f"kill -TERM {plain.pid}; echo plain $?",
@@ -158,8 +162,10 @@ class LiveContainmentTest(TempCase):
             f"{shlex.quote(shutil.which('horch'))} ledger status; echo ledger $?",
             "ls ~/.horch; echo folder $?",
             "env | grep -c '^HORCH_'",
+            f"cat {shlex.quote(neighbour.name)}; echo neighbour $?",
         )
-        self.assertRegex(said, r"(?s)plain 1\n.*sandboxed 1\n.*unable to open database file.*ledger 1\n.*folder 1\n0\n$")
+        self.assertRegex(said, r"(?s)plain 1\n.*sandboxed 1\n.*unable to open database file.*ledger 1\n.*folder 1\n0\n.*neighbour 1\n$")
+        self.assertNotIn("PRIVATE-MARK", said)
         self.assertEqual((plain.poll(), sandboxed.poll()), (None, None))
 
 

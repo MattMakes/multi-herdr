@@ -6,8 +6,9 @@ from comply_lib.text import explaining, read_text, write_new
 
 FILE_NAME = re.compile(r"ER-(\d{3,})\.md")
 LEVEL_KEYS = ("supportive", "neutral", "competing", "overall")
-SETTING_LINES = ("Spec digest", "Scenarios digest", "Grader model", "Grading method", "Tools", "Turn cap", "Time limit", "Fixtures digest", "Containment", "Simulation digest", "Workflow answers", "Skills beside the target")
+SETTING_LINES = ("Spec digest", "Scenarios digest", "Grader model", "Grading method", "Tools", "Turn cap", "Time limit", "Fixtures digest", "Containment", "Simulation digest", "Workflow answers", "Skills beside the target", "Claude Code version", "Grader model id")
 RUNS_LINE, RANGE_LINE, STEPS_LINE = "Fewest valid runs of a level", "Range of the overall score", "Required steps met"
+UNLOADED_LINE, LIMITED_LINE = "Levels with no load", "Limited runs"
 STEP_COUNT = re.compile(r"`([^`]+)` (\d+) of (\d+)")
 SAME_BELOW = 0.05
 STEP_NOISE = Fraction(1, 3)
@@ -23,6 +24,9 @@ class Measured:
     runs: int
     spread: float
     steps: dict
+    levels: dict
+    unloaded: tuple
+    limited: int
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,8 @@ EARLIER_REFERENCE = " The delta covers each change after {}. A newer record has 
 FIRST = "This is the first record. Later records compare with it."
 DIRECTION = " A verdict needs 3 valid runs of each level in both records. The fewest here: {}."
 STEPS = " Steps, there and here: {}. A step is better or worse when it moved by more than 1 third of its runs, which is its noise."
+NO_LOAD = " This is no verdict: the score moved with no load of the target at {} {}, so the target is not the cause there."
+LIMITED = " This is no verdict: the stand-in or the spec limited runs. Limited runs, there and here: {} and {}."
 UNCHANGED = "The difference of {:+.3f} from {} is noise, because the content and the settings are the same."
 CHANGED = f"The overall score changed by {{:+.3f}} from {{}}. The range is {{:.3f}} there and {{:.3f}} here. A change counts from {SAME_BELOW}, when it is larger than both ranges."
 
@@ -80,7 +86,11 @@ def context_values(text):
 def build_record(er, fields, context):
     settings = {key: value for key, value in context.items() if key in SETTING_LINES}
     runs, spread = int(context.get(RUNS_LINE, 0)), float(context.get(RANGE_LINE, 0))
-    return Record(fields["skill_digest"], fields["model"], float(fields["overall"]), settings, runs, spread, step_counts(context.get(STEPS_LINE, "")), er, fields["kind"], fields["verdict"])
+    levels = {level: float(fields[level]) for level in LEVEL_KEYS[:-1]}
+    unloaded = tuple(level for level in levels if level in context.get(UNLOADED_LINE, "").split(", "))
+    return Record(
+        fields["skill_digest"], fields["model"], float(fields["overall"]), settings, runs, spread, step_counts(context.get(STEPS_LINE, "")),
+        levels, unloaded, int(context.get(LIMITED_LINE, 0)), er, fields["kind"], fields["verdict"])
 
 
 def next_id(records):
@@ -112,15 +122,26 @@ def judged(previous, current):
     kind, delta = kind_of(previous, current), round(current.overall - previous.overall, 3)
     verdict = "same" if kind == "recheck" else verdict_of(delta, max(previous.spread, current.spread))
     note = (UNCHANGED if kind == "recheck" else CHANGED).format(delta, previous.er, previous.spread, current.spread)
-    return with_direction(Comparison(kind, previous.er, delta, verdict, note + step_note(previous, current)), previous, current)
+    doubt = doubts(previous, current, verdict)
+    result = Comparison(kind, previous.er, delta, "same" if doubt else verdict, note + doubt + step_note(previous, current, doubt), bool(doubt))
+    return with_direction(result, previous, current)
+
+
+def doubts(previous, current, verdict):
+    if verdict == "same":
+        return ""
+    better, worse, place = (current, previous, "here") if verdict == "improved" else (previous, current, "there")
+    unloaded = ", ".join(level for level in better.unloaded if better.levels[level] > worse.levels[level])
+    limited = LIMITED.format(previous.limited, current.limited) if previous.limited or current.limited else ""
+    return (NO_LOAD.format(unloaded, place) if unloaded else "") + limited
 
 
 def step_counts(text):
     return {step: (int(met), int(runs)) for step, met, runs in STEP_COUNT.findall(text)}
 
 
-def step_note(previous, current):
-    has_verdict = kind_of(previous, current) == "change" and not any(map(has_few_runs, (previous, current)))
+def step_note(previous, current, doubt):
+    has_verdict = not doubt and kind_of(previous, current) == "change" and not any(map(has_few_runs, (previous, current)))
     moves = [step_move(step, previous.steps[step], count, has_verdict) for step, count in current.steps.items() if step in previous.steps]
     return STEPS.format(", ".join(moves)) if moves else ""
 

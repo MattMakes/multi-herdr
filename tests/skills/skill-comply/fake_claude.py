@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -59,6 +60,9 @@ def command_events(reply):
 
 
 def run_command(call_id, command):
+    real = [name for name in ("horch", "gh", "claude", "herdr", "hc") if shutil.which(name) != str(Path.cwd().parent / "bin" / name)]
+    if real:
+        raise SystemExit(f"a real program would start: {real}")
     done = subprocess.run(["sh", "-c", command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     call = {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": command}}
     answer = {"type": "tool_result", "tool_use_id": call_id, "content": done.stdout}

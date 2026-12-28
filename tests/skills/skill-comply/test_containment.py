@@ -4,6 +4,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from ipaddress import ip_address
 from pathlib import Path
@@ -103,7 +104,11 @@ class HomeFolderTest(TempCase):
         change = mock.patch.dict(os.environ, {"HOME": str(self.home)})
         change.start()
         self.addCleanup(change.stop)
-        box = SimpleNamespace(temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
+        self.root, self.neighbour = (Path(tempfile.mkdtemp(prefix="skl-", dir="/tmp")).resolve() for _ in range(2))
+        for folder in (self.root, self.neighbour):
+            self.addCleanup(shutil.rmtree, folder)
+            (folder / "file.txt").write_text("marker\n", encoding="utf-8")
+        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
         self.rules = containment.filesystem_settings(box)
 
     def is_readable(self, path):
@@ -123,21 +128,43 @@ class HomeFolderTest(TempCase):
                 self.assertTrue(self.is_readable(self.home / relative))
 
     def test_each_permitted_path_is_named(self):
-        self.assertEqual(self.rules["allowRead"], containment.permitted_home_paths())
+        self.assertEqual(self.rules["allowRead"], [*containment.permitted_home_paths(), str(self.root)])
+
+    def test_a_call_of_a_host_program_by_its_full_path_is_refused(self):
+        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
+        denied = json.loads(containment.settings_text(box))["permissions"]["deny"]
+        for path in ("/usr/sbin/sendmail", "/usr/bin/mail", "/usr/bin/mailx", "/bin/launchctl", "/usr/bin/at", "/usr/bin/crontab"):
+            with self.subTest(path):
+                self.assertIn(f"Bash({path}:*)", denied)
 
     @unittest.skipUnless(sys.platform == "darwin", "sandbox-exec is a program of macOS")
     def test_the_system_enforces_the_read_rules(self):
-        denied, permitted = (" ".join(f'(subpath "{place}")' for place in self.rules[key]) for key in ("denyRead", "allowRead"))
-        profile = f"(version 1)(allow default)(deny file-read* {denied})(allow file-read* {permitted})"
+        profile = self.profile()
         paths = [self.home / relative for relative in (*self.PRIVATE, *self.PROGRAMS)]
         script = 'for path; do cat "$path" >/dev/null 2>&1 && echo "$path"; done; true'
         done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", script, "sh", *map(str, paths)], capture_output=True, text=True)
         self.assertEqual(done.stdout.splitlines(), [str(self.home / relative) for relative in self.PROGRAMS])
 
+    def profile(self):
+        denied, permitted = (" ".join(f'(subpath "{place}")' for place in places) for places in (self.rules["denyRead"], self.rules["allowRead"]))
+        return f"(version 1)(allow default)(deny file-read* {denied})(allow file-read* {permitted})"
+
+    def run_contained(self, *argv):
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", self.profile(), *argv], capture_output=True, text=True, cwd="/")
+
+    @unittest.skipUnless(sys.platform == "darwin", "sandbox-exec is a program of macOS")
+    def test_a_file_of_another_session_in_the_shared_temp_folder_is_closed_and_the_own_sandbox_is_open(self):
+        self.assertEqual(self.run_contained("/bin/cat", str(self.root / "file.txt")).stdout, "marker\n")
+        for path in (self.neighbour / "file.txt", Path("/tmp") / self.neighbour.name / "file.txt"):
+            with self.subTest(path):
+                refused = self.run_contained("/bin/cat", str(path))
+                self.assertEqual((refused.returncode, refused.stdout), (1, ""))
+                self.assertIn("Operation not permitted", refused.stderr)
+
 
 class NetworkTest(TempCase):
     def network(self, *domains):
-        return json.loads(containment.settings_text(SimpleNamespace(temp=self.tmp, origin=self.tmp, domains=domains)))["sandbox"]["network"]
+        return json.loads(containment.settings_text(SimpleNamespace(root=self.tmp, temp=self.tmp, origin=self.tmp, domains=domains)))["sandbox"]["network"]
 
     def resolved_to(self, *addresses):
         found = [(None, None, None, "", (address, 443)) for address in addresses]

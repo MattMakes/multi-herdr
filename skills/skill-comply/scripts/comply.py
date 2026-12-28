@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -20,7 +21,7 @@ from itertools import count
 from pathlib import Path
 
 from comply_lib import grade, prompts, record, report
-from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, check_protection, permitted_home_paths
+from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, claude_version, check_protection, permitted_home_paths
 from comply_lib.model import TOKEN_KEYS, Claude, Usage
 from comply_lib.options import BASE_TOOLS, parse_options
 from comply_lib.sandbox import STUBS, WAIT_SECONDS, build_sandbox, fixture_entries
@@ -37,6 +38,7 @@ MATERIAL_LIMIT = 120_000
 START_FILES_LIMIT = 60_000
 BROWSER = "{}: this calls `horch browser`, and no browser can start in the sandbox. For a task that needs no browser, use --without-browser"
 HARNESS = "claude"
+REPLACED = re.compile(rf"(?:{'|'.join(LEVELS.values())})-\d+\.\d+")
 GRADER_SETTINGS = ("Grader model", "Grading method")
 CALL_PURPOSES = ("spec", "scenarios", "subject", "grade")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -163,8 +165,8 @@ class Evaluation:
         save_scenarios(self.scenario_path, chosen)
         return chosen
 
-    def ask(self, model, purpose, prompt):
-        return self.claude.ask(prompt, model, self.options.gen_timeout, purpose, self.usage)
+    def ask(self, model, purpose, prompt, heard=None):
+        return self.claude.ask(prompt, model, self.options.gen_timeout, purpose, self.usage, heard)
 
     def show_plan(self):
         print(plan_text(self.spec, self.scenarios, self.options.out))
@@ -217,6 +219,7 @@ class Evaluation:
             "Grading method": method_digest(),
             "Tools": options.allowed_tools, "Turn cap": str(options.max_turns), "Time limit": f"{options.timeout} seconds, {WAIT_SECONDS} for 1 command or for the wait at the end",
             "Fixtures digest": fixtures_digest(options.fixtures), "Containment": CONTAINMENT, "Simulation digest": simulation_digest(),
+            "Claude Code version": claude_version(self.claude.program),
             "Workflow answers": options.workflows.text if options.workflows else "none", "Skills beside the target": siblings_text(self.target),
         }
 
@@ -266,32 +269,33 @@ class Evaluation:
     def new_grade(self, scenario, path, saved):
         archive(path)
         grading = catching(ComplyError)
-        outcome = grading(self.judge if self.spec.mode == "rubric" else self.label)(scenario, saved)
+        heard = set()
+        outcome = grading(self.judge if self.spec.mode == "rubric" else self.label)(scenario, saved, partial(self.ask_grader, heard))
         if outcome is None:
             return {**no_grade(), "reason": f"not graded: {grading.error}"}
-        return self.save_grade(path, *outcome)
+        return self.save_grade(path, *outcome, heard)
 
-    def save_grade(self, path, labels, results):
+    def save_grade(self, path, labels, results, heard):
         scores = {"score": grade.score(self.spec, results), "score_with_withdrawn": grade.score_with_withdrawn(self.spec, results)}
-        graded = {**scores, "results": redact([asdict(row) for row in results]), "labels": labels}
+        graded = {**scores, "results": redact([asdict(row) for row in results]), "labels": labels, "graders": sorted(heard)}
         write_new(path, json.dumps(graded, indent=2, ensure_ascii=False) + "\n")
         return graded
 
-    def judge(self, scenario, saved):
+    def judge(self, scenario, saved, ask):
         evidence = head_tail(saved["evidence"], *prompts.EVIDENCE_LIMIT)
         prompt = prompts.judge_prompt(self.spec, scenario.prompt, evidence, start_files(self.scenarios.files, self.options.fixtures, START_FILES_LIMIT))
         parse = partial(grade.parse_judgement, spec=self.spec, evidence=evidence)
-        return {}, prompts.ask_judges(self.ask_grader, prompt, parse)
+        return {}, prompts.ask_judges(ask, prompt, parse)
 
-    def label(self, _scenario, saved):
+    def label(self, _scenario, saved, ask):
         events = saved["events"]
         parse = partial(grade.parse_labels, spec=self.spec, event_count=len(events))
         prompt = prompts.label_prompt(self.spec, events, saved["evidence"])
-        labels, owners = prompts.ask_grade(self.ask_grader, prompt, parse) if events else ({}, {})
+        labels, owners = prompts.ask_grade(ask, prompt, parse) if events else ({}, {})
         return labels, grade.grade_sequence(self.spec, labels, owners)
 
-    def ask_grader(self, prompt):
-        return self.ask(self.options.grade_model, "grade", prompt)
+    def ask_grader(self, heard, prompt):
+        return self.ask(self.options.grade_model, "grade", prompt, heard)
 
     def summarize(self, arguments, runs):
         scores = report.level_scores(runs)
@@ -299,8 +303,8 @@ class Evaluation:
         return {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "spec": self.spec, "scenarios": self.scenarios, "runs": runs, "kind": self.target.kind,
             "scores": scores, "overall": math.fsum(scores.values()) / len(LEVELS) if is_complete else None,
-            "facts": {**self.facts(arguments, runs), **report.run_facts(self.spec, runs)}, "repeats": self.repeats, "folder": redact(str(self.folder)),
-            "changes": stated_changes(self.options.changes),
+            "facts": {**self.facts(arguments, runs), **report.run_facts(self.spec, runs, self.target.kind)}, "repeats": self.repeats, "folder": redact(str(self.folder)),
+            "changes": stated_changes(self.options.changes), "replaced": replaced_runs(self.folder),
         }
 
     def facts(self, arguments, runs):
@@ -312,6 +316,7 @@ class Evaluation:
             "Subject model": f"{self.subject_model(runs)} (asked for: {options.model})",
             "Generation model": options.gen_model,
             **self.conditions(),
+            "Grader model id": grader_ids(runs),
             "Permitted home paths": home_paths_text(),
             "Open domains": ", ".join(self.spec.domains) or "none",
             **usage_facts(self.usage),
@@ -336,7 +341,10 @@ class Evaluation:
         facts = summary["facts"]
         settings = {key: facts[key] for key in record.SETTING_LINES}
         overall = measured["scores"]["overall"]
-        return record.compare(records, record.Measured(self.target.digest, measured["model"], overall, settings, facts[record.RUNS_LINE], facts[record.RANGE_LINE], record.step_counts(facts[record.STEPS_LINE])))
+        unloaded = tuple(report.levels_with_no_load(summary["runs"], self.target.kind))
+        return record.compare(records, record.Measured(
+            self.target.digest, measured["model"], overall, settings, facts[record.RUNS_LINE], facts[record.RANGE_LINE], record.step_counts(facts[record.STEPS_LINE]),
+            measured["scores"], unloaded, facts[record.LIMITED_LINE]))
 
     def measured_fields(self, summary):
         scores = {level: round(value, 3) for level, value in summary["scores"].items()}
@@ -427,11 +435,25 @@ def removing(box):
 
 
 def load_run(place):
-    saved = json_object(read_text(place / "run.json")) if (place / "run.json").is_file() else {}
+    saved = saved_facts(place)
     has_result = saved.get("state") in report.GRADED_STATES
     if not has_result:
         archive(place)
     return {**saved, "events": load_trace(place / "trace.jsonl"), "evidence": read_text(place / "result.md")} if has_result else None
+
+
+def replaced_runs(folder):
+    places = sorted(path for path in folder.iterdir() if REPLACED.fullmatch(path.name))
+    return [{"key": place.name, "state": "stopped", "reason": "It left no result.", **saved_facts(place)} for place in places]
+
+
+def saved_facts(place):
+    path = place / "run.json"
+    return json_object(read_text(path)) if path.is_file() else {}
+
+
+def grader_ids(runs):
+    return ", ".join(sorted({model for run in runs for model in run.get("graders", [])})) or "unknown"
 
 
 def run_facts(state, reason, seconds=0.0, model="", loaded=False):
@@ -446,7 +468,7 @@ def save_run(place, facts, events, evidence):
 
 
 def no_grade():
-    return {"score": None, "results": [], "labels": {}}
+    return {"score": None, "results": [], "labels": {}, "graders": []}
 
 
 def target_text(target):

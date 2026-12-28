@@ -26,7 +26,7 @@ PROGRAM_PLACES = (
 )
 HOST_PROGRAMS = (
     "/usr/bin/security", "/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at",
-    "/usr/bin/systemd-run", "/usr/bin/systemctl", "/usr/bin/secret-tool",
+    "/usr/sbin/sendmail", "/usr/lib/sendmail", "/usr/bin/mail", "/usr/bin/mailx", "/usr/bin/systemd-run", "/usr/bin/systemctl", "/usr/bin/secret-tool",
 )
 
 
@@ -35,7 +35,7 @@ def settings_text(box):
         "disableAllHooks": True,
         "disableSkillShellExecution": True,
         "autoMemoryEnabled": False,
-        "permissions": {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True},
+        "permissions": {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True, "deny": [f"Bash({path}:*)" for path in HOST_PROGRAMS]},
         "sandbox": sandbox_settings(box),
     })
 
@@ -56,13 +56,17 @@ def filesystem_settings(box):
     return {
         "allowWrite": [str(box.temp), str(box.origin)],
         "denyWrite": [*shared_temp_folders(), "~/.npm"],
-        "allowRead": permitted_home_paths(),
-        "denyRead": [str(Path.home()), *(path for path in HOST_PROGRAMS if Path(path).exists())],
+        "allowRead": [*permitted_home_paths(), str(box.root)],
+        "denyRead": [str(Path.home()), *closed_temp_folders(), *(path for path in HOST_PROGRAMS if Path(path).exists())],
     }
 
 
 def permitted_home_paths():
     return sorted(str(path) for place in PROGRAM_PLACES for path in Path.home().glob(place))
+
+
+def closed_temp_folders():
+    return ["/tmp", "/private/tmp"] if sys.platform == "darwin" else []
 
 
 def shared_temp_folders():
@@ -103,12 +107,25 @@ def is_own_address(address):
 
 
 def check_version(program):
-    run = explaining((OSError, subprocess.TimeoutExpired), f"{program} --version")(subprocess.run)
-    done = run([program, "--version"], env=host_environment(), capture_output=True, encoding="utf-8", errors="replace", timeout=PROOF_SECONDS)
-    found = re.match(r"(\d+)\.(\d+)\.(\d+)", done.stdout)
-    is_new_enough = found and tuple(map(int, found.groups())) >= OLDEST_CLAUDE
+    done = version_answer(program)
+    found = version_of(done.stdout)
+    is_new_enough = found and tuple(map(int, found.split("."))) >= OLDEST_CLAUDE
     needed = ".".join(map(str, OLDEST_CLAUDE))
     require(is_new_enough, f"Claude Code {needed} or later is necessary to contain the subject, and this one says:\n{(done.stdout + done.stderr).strip()}\nNo subject started")
+
+
+def claude_version(program):
+    return version_of(version_answer(program).stdout) or "unknown"
+
+
+def version_of(text):
+    found = re.match(r"\d+\.\d+\.\d+", text)
+    return found[0] if found else ""
+
+
+def version_answer(program):
+    run = explaining((OSError, subprocess.TimeoutExpired), f"{program} --version")(subprocess.run)
+    return run([program, "--version"], env=host_environment(), capture_output=True, encoding="utf-8", errors="replace", timeout=PROOF_SECONDS)
 
 
 def check_folder(folder):

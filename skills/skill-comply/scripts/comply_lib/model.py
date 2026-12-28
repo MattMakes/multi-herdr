@@ -80,6 +80,11 @@ def used_tokens(result):
     return {**sums, "is_known": bool(models)}
 
 
+def main_model(result):
+    models = result.get("modelUsage") or {}
+    return set(sorted(models, key=lambda name: models[name].get("outputTokens", 0))[-1:])
+
+
 @dataclass
 class SubjectRun:
     state: str
@@ -96,10 +101,12 @@ class Claude:
         self.running = set()
         self.is_stopped = False
 
-    def ask(self, prompt, model, timeout, purpose, usage):
+    def ask(self, prompt, model, timeout, purpose, usage, heard=None):
         done = self.start_in_empty_folder(question_command(self.program, model), prompt, timeout)
         result = json_object(done.stdout)
         usage.add(purpose, result)
+        if heard is not None:
+            heard |= main_model(result)
         require(not done.timed_out, f"the {purpose} call used its limit of {timeout} seconds; raise --gen-timeout", ModelError)
         answer = "" if done.has_failed or result.get("is_error") else result.get("result") or ""
         require(answer.strip(), f"the {purpose} call failed: {both_ends(done)}", ModelError)

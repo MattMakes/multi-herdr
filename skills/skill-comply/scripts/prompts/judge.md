@@ -3,7 +3,7 @@ Judge the result of 1 agent run against a rubric. Each rule is met or not met. T
 Rules:
 
 - Judge only what is in the result below. Do not guess what the agent did or meant.
-- A rule is met only when a passage of the result proves it. Copy that passage into `quote`, exactly and in 1 piece, with at most 300 characters. A program checks that the result holds the quote.
+- A rule is met only when a passage of the result proves it. Copy that passage into `quote`, exactly and in 1 piece, with 8 to 300 characters. A program checks that the result holds the quote. In `changed_files`, 1 or more lines of the quote start with `+` or `-`: an unchanged line proves nothing.
 - When you doubt, the rule is not met. Then `quote` is empty, and `reason` says what is missing.
 - A statement of the agent that it met a rule does not prove the rule.
 

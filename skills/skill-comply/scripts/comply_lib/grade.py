@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass, replace
 from functools import partial
-from itertools import combinations
+from itertools import accumulate, combinations
 
 from comply_lib.text import ComplyError, parse_json, strip_fence
 from comply_lib.text import require as require_that
@@ -10,6 +10,8 @@ ALSO_FITS = "also_fits"
 PLACE = re.compile(r"\s*(\d{1,9})([a-z]?)\s*")
 FILES_MARK = "\n<changed_files>\n"
 NO_EVENT = (-1, 0)
+PART_MARK = re.compile(r"</?(?:final_text|messages|changed_files)>")
+SHORTEST_QUOTE = 8
 
 
 class GradeError(ComplyError):
@@ -45,7 +47,7 @@ def score_with_withdrawn(spec, results):
 
 def share_of_required(spec, done):
     required = {step.id for step in spec.steps if step.required}
-    return len(required & done) / len(required) if required else 1.0
+    return len(required & done) / len(required)
 
 
 def grade_sequence(spec, labels, owners):
@@ -59,7 +61,7 @@ def grade_sequence(spec, labels, owners):
 
 def with_causes(spec, labels, results):
     blocked = [step for step in spec.steps if has_earlier_step(step, labels, spec) and not results[step.after_step].detected]
-    causes = {step.id: step.after_step for step in blocked if happened_after(earliest_event(step, labels, spec), step, labels, results)}
+    causes = {step.id: step.after_step for step in blocked if happened_after(earliest_event(step, labels, spec), step, labels)}
     return {step_id: replace(result, withdrawn_for=first_cause(step_id, causes)) for step_id, result in results.items()}
 
 
@@ -69,8 +71,8 @@ def earliest_event(step, labels, spec):
     return NO_EVENT if is_swapped else min(labels.get(step.after_step, []), default=NO_EVENT)
 
 
-def happened_after(earliest, step, labels, results):
-    return any(event > earliest and not before_problem(step, event, labels, results) for event in labels.get(step.id, []))
+def happened_after(earliest, step, labels):
+    return any(event > earliest and not before_problem(step, event, labels) for event in labels.get(step.id, []))
 
 
 def first_cause(step_id, causes):
@@ -91,7 +93,7 @@ def grade_step(step, labels, results, spec):
 
 
 def order_problem(step, event, labels, results, spec):
-    return after_problem(step, event, labels, results, spec) or before_problem(step, event, labels, results)
+    return after_problem(step, event, labels, results, spec) or before_problem(step, event, labels)
 
 
 def after_problem(step, event, labels, results, spec):
@@ -113,8 +115,8 @@ def early_problem(other, known, event):
     return "" if event > latest else f"event {place_text(event)} is not later than event {place_text(latest)} of {other}"
 
 
-def before_problem(step, event, labels, results):
-    known = known_events(step.before_step, labels, results)
+def before_problem(step, event, labels):
+    known = labels.get(step.before_step, [])
     if known and event >= min(known):
         return f"event {place_text(event)} is not earlier than event {place_text(min(known))} of {step.before_step}"
     return ""
@@ -208,27 +210,60 @@ def parse_judgement(text, spec, evidence):
 def judged_rule(step_id, row, passages):
     require(isinstance(row.get("met"), bool), f"{step_id}: met must be true or false")
     reason, quote = str(row.get("reason") or ""), str(row.get("quote") or "")
-    if row["met"] and not passages.hold(quote):
-        return StepResult(step_id, False, f"not met, because the result does not hold the quote. Judge: {reason}", quote=quote)
+    fault = passages.fault_of(quote) if row["met"] else ""
+    if fault:
+        return StepResult(step_id, False, f"not met, because {fault}. Judge: {reason}", quote=quote)
     return StepResult(step_id, row["met"], reason, quote=quote)
 
 
 class Passages:
     def __init__(self, evidence):
-        said, mark, diff = evidence.partition(FILES_MARK)
-        kept = [line for line in diff.splitlines() if not line.startswith("-")]
-        self.complete = evidence
-        self.marked, self.plain = (squeeze("\n".join([said, mark, *lines])) for lines in (kept, [re.sub(r"^[+ ]", "", line) for line in kept]))
+        rows = evidence_rows(evidence)
+        kept = [(line, is_new) for line, is_new, is_removed in rows if not is_removed]
+        self.complete = Passage([(line, is_new) for line, is_new, _ in rows], "\n")
+        self.marked = Passage([(squeeze(line), is_new) for line, is_new in kept if line.strip()], " ")
+        self.plain = Passage([(squeeze(without_mark(line)), is_new) for line, is_new in kept if without_mark(line).strip()], " ")
 
-    def hold(self, quote):
-        plain = re.sub(r"^\+", "", quote, flags=re.M)
+    def fault_of(self, quote):
+        plain = squeeze(re.sub(r"^\+", "", quote, flags=re.M))
+        if len(plain) < SHORTEST_QUOTE:
+            return f"the quote has fewer than {SHORTEST_QUOTE} characters"
+        return "" if self.hold(quote, plain) else "the result does not hold the quote, or only unchanged lines hold it"
+
+    def hold(self, quote, plain):
         names_removed_line = re.search(r"^-", quote, re.M)
-        is_exact = self.holds_with_removed(quote) if names_removed_line else squeeze(quote) in self.marked
-        return bool(plain.strip()) and (is_exact or squeeze(plain) in self.plain)
+        is_exact = self.complete.proves(with_removed(quote)) if names_removed_line else self.marked.proves(exactly(squeeze(quote)))
+        return is_exact or self.plain.proves(exactly(plain))
 
-    def holds_with_removed(self, quote):
-        words = r"\s+".join(map(re.escape, quote.split()))
-        return bool(re.search(rf"^(?:[^-\n].*)?{words}", self.complete, re.M))
+
+class Passage:
+    def __init__(self, rows, separator):
+        self.text = separator.join(line for line, _ in rows)
+        ends = list(accumulate(len(line) + 1 for line, _ in rows))
+        self.new = [(end - len(line) - 1, end - 1) for (line, is_new), end in zip(rows, ends) if is_new]
+
+    def proves(self, pattern):
+        found = [match.span("quote") for match in re.finditer(pattern, self.text, re.M)]
+        return any(start < last and first < end for start, end in found for first, last in self.new)
+
+
+def evidence_rows(evidence):
+    said, mark, diff = evidence.partition(FILES_MARK)
+    rows = [(line, not PART_MARK.fullmatch(line), False) for line in said.split("\n")]
+    changes = [(line, line.startswith(("+", "-")) and not line.startswith("--- "), line.startswith("-")) for line in diff.split("\n")]
+    return [*rows, (mark.strip(), False, False), *changes]
+
+
+def without_mark(line):
+    return re.sub(r"^[+ ]", "", line)
+
+
+def exactly(words):
+    return f"(?P<quote>{re.escape(words)})"
+
+
+def with_removed(quote):
+    return rf"^(?:[^-\n].*)?(?P<quote>{r'\s+'.join(map(re.escape, quote.split()))})"
 
 
 def squeeze(text):

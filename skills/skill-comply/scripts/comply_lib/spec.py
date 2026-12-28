@@ -85,6 +85,7 @@ def build_steps(data):
     require(isinstance(rows, list) and rows, "steps must be a list with 1 or more entries")
     require(data.get("mode") in MODES, f"mode must be 1 of {', '.join(MODES)}")
     steps = tuple(build_step(row, f"steps[{index}]") for index, row in enumerate(rows))
+    require(any(step.required for step in steps), "1 or more steps must be required, because the score counts only required steps")
     check_order_limits(steps, data["mode"])
     return steps
 

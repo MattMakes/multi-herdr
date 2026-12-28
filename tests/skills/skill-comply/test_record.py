@@ -14,18 +14,22 @@ def record(number=1, overall=0.5, digest="sha256:1", model="m", kind="baseline",
             "scores": {"supportive": 1.0, "neutral": 0.5, "competing": 0.0, "overall": overall}, "previous": None, "delta": None, "verdict": verdict}
 
 
-def body(settings, runs=3, spread=0.0, steps=""):
-    lines = {**settings, "Fewest valid runs of a level": runs, "Range of the overall score": spread, "Required steps met": steps}
+def body(settings, runs=3, spread=0.0, steps="", **facts):
+    lines = {**settings, **{FACTS[name]: value for name, value in facts.items()}, "Fewest valid runs of a level": runs, "Range of the overall score": spread, "Required steps met": steps}
     return "## Context\n\n" + "".join(f"- {k}: {v}\n" for k, v in lines.items())
 
 
-def measured(digest="sha256:2", model="m", overall=0.5, settings=SETTINGS, runs=3, spread=0.0, steps=""):
-    return Measured(digest, model, overall, settings, runs, spread, step_counts(steps))
+FACTS = {"unloaded": "Levels with no load", "limited": "Limited runs"}
+LEVELS = {"supportive": 1.0, "neutral": 0.5, "competing": 0.0}
+
+
+def measured(digest="sha256:2", model="m", overall=0.5, settings=SETTINGS, runs=3, spread=0.0, steps="", levels=LEVELS, unloaded=(), limited=0):
+    return Measured(digest, model, overall, settings, runs, spread, step_counts(steps), levels, unloaded, limited)
 
 
 class RecordFileTest(TempCase):
-    def put(self, number, settings=SETTINGS, runs=3, spread=0.0, steps="", **changes):
-        self.write(f"ER-{number:03d}.md", front_matter(record(number, **changes)) + body(settings, runs, spread, steps))
+    def put(self, number, settings=SETTINGS, runs=3, spread=0.0, steps="", unloaded="none", limited=0, **changes):
+        self.write(f"ER-{number:03d}.md", front_matter(record(number, **changes)) + body(settings, runs, spread, steps, unloaded=unloaded, limited=limited))
 
     def test_a_line_of_a_later_section_is_not_a_setting(self):
         self.write("ER-001.md", front_matter(record()) + body(SETTINGS) + "\n## Changes made\n\n- Grader model: opus\n")
@@ -98,6 +102,33 @@ class RecordFileTest(TempCase):
                 result = compare(load_records(self.tmp), measured(overall=0.9, runs=after))
                 self.assertEqual((result.delta, result.verdict, result.label), (0.4, "same", "same, direction only"))
                 self.assertIn("+0.400", result.note)
+
+    def test_a_gain_in_a_level_that_never_loaded_the_target_is_no_verdict(self):
+        self.put(1, steps="`order` 0 of 9")
+        better = {**LEVELS, "competing": 0.9}
+        for unloaded, verdict, label, step in ((("competing",), "same", "same, direction only", "`order` 0 of 9 to 7 of 9."), (("neutral",), "improved", "improved", "(better)"), ((), "improved", "improved", "(better)")):
+            with self.subTest(unloaded):
+                result = compare(load_records(self.tmp), measured(overall=0.8, levels=better, unloaded=unloaded, steps="`order` 7 of 9"))
+                self.assertEqual((result.delta, result.verdict, result.label), (0.3, verdict, label))
+                self.assertIn(step, result.note)
+        self.assertNotIn("no load", result.note)
+        self.assertRegex(compare(load_records(self.tmp), measured(overall=0.8, levels=better, unloaded=("competing",))).note, r"no load of the target at competing here")
+
+    def test_a_loss_counts_only_when_the_older_version_was_loaded_there(self):
+        worse = {**LEVELS, "supportive": 0.1}
+        for unloaded, verdict in (("supportive", "same"), ("neutral, competing", "regressed"), ("none", "regressed")):
+            with self.subTest(unloaded):
+                self.put(1, unloaded=unloaded)
+                result = compare(load_records(self.tmp), measured(overall=0.2, levels=worse, unloaded=("supportive",)))
+                self.assertEqual((result.delta, result.verdict), (-0.3, verdict))
+
+    def test_a_limited_run_in_1_of_the_records_gives_a_direction_and_no_verdict(self):
+        for before, after in ((1, 0), (0, 2)):
+            with self.subTest((before, after)):
+                self.put(1, limited=before)
+                result = compare(load_records(self.tmp), measured(overall=0.9, limited=after))
+                self.assertEqual((result.verdict, result.label), ("same", "same, direction only"))
+                self.assertIn(f"Limited runs, there and here: {before} and {after}.", result.note)
 
     def test_equal_content_with_equal_settings_is_always_the_same(self):
         for overall in (0.0, 0.5, 1.0):
