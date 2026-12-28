@@ -48,24 +48,18 @@ def read_chunk(fd):
     return chunk
 
 
-def turn_ended(case_dir):
+def end_time(case_dir, deadline):
     transcripts = case_dir.glob("config/projects/*/*.jsonl")
-    return any(TURN_END in transcript.read_bytes() for transcript in transcripts)
-
-
-def end_time(case_dir, end, deadline):
-    first_sight = end == deadline and turn_ended(case_dir)
-    return min(deadline, time.time() + AFTER_TURN_SECS) if first_sight else end
+    ended = (path.stat().st_mtime for path in transcripts if TURN_END in path.read_bytes())
+    return min(deadline, next(ended, deadline) + AFTER_TURN_SECS)
 
 
 def read_screen(fd, case_dir, deadline):
     screen = b""
     chunk = b""
-    end = deadline
-    while chunk is not None and time.time() < end:
+    while chunk is not None and time.time() < end_time(case_dir, deadline):
         screen += chunk
         chunk = read_chunk(fd)
-        end = end_time(case_dir, end, deadline)
     screen += chunk or b""
     return screen
 
