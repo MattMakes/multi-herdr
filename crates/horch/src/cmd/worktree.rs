@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::git::Git;
+use horch_core::taskledger::status;
+use horch_core::taskledger::store::Store;
 use horch_core::taskledger::triage::{self, Measure};
 use horch_core::taskledger::wakes::Cause;
 use horch_core::vcs::landing::{ClaimState, Landing, Skipped, Unregistered};
@@ -13,22 +15,15 @@ use super::messaging;
 
 fn landing(ctx: &RuntimeContext) -> Landing {
     Landing::new(ctx.bins.harness.git.clone(), ctx.paths.state_root.clone())
-        .with_recorded_worktrees(recorded_worktrees(ctx))
 }
 
-pub fn recorded_worktrees(ctx: &RuntimeContext) -> Vec<PathBuf> {
-    if !ctx.paths.ledger_db.exists() {
-        return Vec::new();
+pub fn recorded_worktrees(ctx: &RuntimeContext) -> Result<Vec<PathBuf>> {
+    let db = &ctx.paths.ledger_db;
+    if !db.exists() {
+        return Ok(Vec::new());
     }
-    let paths = horch_core::taskledger::open(ctx)
-        .and_then(|store| horch_core::taskledger::status::worktree_paths(store.conn()));
-    match paths {
-        Ok(paths) => paths,
-        Err(error) => {
-            eprintln!("horch: could not read the task ledger's worktrees ({error:#})");
-            Vec::new()
-        }
-    }
+    Store::read_closed(db, |store| status::worktree_paths(store.conn()))
+        .with_context(|| format!("reading the worktrees in the task ledger {}", db.display()))
 }
 
 pub fn note_skipped(command: &str, skipped: &[Skipped]) {
@@ -101,7 +96,7 @@ pub fn land(ctx: &RuntimeContext, name: Option<&str>, check: Option<&str>) -> Re
 
 pub fn list(ctx: &RuntimeContext) -> Result<()> {
     let dir = ctx.paths.current_dir()?;
-    let landing = landing(ctx);
+    let landing = landing(ctx).with_recorded_worktrees(recorded_worktrees(ctx)?);
     for claim in landing.reconcile(&dir)? {
         let status = landing.status(&claim)?;
         println!(

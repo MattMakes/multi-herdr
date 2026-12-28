@@ -223,13 +223,11 @@ fn arc_31_e2e_list_ignores_the_operators_own_worktree() {
     assert!(stderr(&listed).is_empty(), "{}", stderr(&listed));
 }
 
-#[test]
-fn arc_31_e2e_a_ledger_worktree_is_not_unregistered() {
-    let h = ledger_world("arc31-ledger-wt");
+fn a_ledger_worktree(h: &Harness) -> String {
     std::fs::create_dir_all(h.project.join("tickets")).unwrap();
     std::fs::write(h.project.join("tickets/01-t.md"), "# 01: Ledger\n").unwrap();
-    git(&h, &h.project, &["add", "tickets/01-t.md"]);
-    git(&h, &h.project, &["commit", "--quiet", "-m", "a ticket"]);
+    git(h, &h.project, &["add", "tickets/01-t.md"]);
+    git(h, &h.project, &["commit", "--quiet", "-m", "a ticket"]);
 
     let mut run = h.horch(&["ledger", "run", "new", "gamma"]);
     let o = run.output().unwrap();
@@ -269,11 +267,119 @@ fn arc_31_e2e_a_ledger_worktree_is_not_unregistered() {
         .unwrap_or_else(|| panic!("no worktree path: {made}"))
         .to_string();
     let worktree = std::path::PathBuf::from(&path);
-    commit_work(&h, &worktree);
+    commit_work(h, &worktree);
+    path
+}
+
+#[test]
+fn arc_31_e2e_a_ledger_worktree_is_not_unregistered() {
+    let h = ledger_world("arc31-ledger-wt");
+    let path = a_ledger_worktree(&h);
 
     let listed = h.run(&["worktree", "list"]);
     assert!(listed.status.success(), "{}", stderr(&listed));
     let out = stdout(&listed);
     assert!(out.contains("unregistered: none"), "{out}");
     assert!(!out.contains(&path), "{out}");
+}
+
+fn closed_ledger_folder(h: &mut Harness) -> std::path::PathBuf {
+    let folder = h.root.join("ledger");
+    std::fs::create_dir(&folder).unwrap();
+    h.set(
+        "HORCH_LEDGER_DB",
+        folder.join("ledger.sqlite3").to_string_lossy(),
+    );
+    folder
+}
+
+#[test]
+fn a_ledger_worktree_is_not_unregistered_when_the_pane_cannot_write_the_ledger() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = ledger_world("closed-ledger-wt");
+    let folder = closed_ledger_folder(&mut h);
+    let path = a_ledger_worktree(&h);
+    let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    mode(0o500).unwrap();
+    let listed = h.run(&["worktree", "list"]);
+    mode(0o700).unwrap();
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    assert!(stderr(&listed).is_empty(), "{}", stderr(&listed));
+    let out = stdout(&listed);
+    assert!(out.contains("unregistered: none"), "{out}");
+    assert!(!out.contains(&path), "{out}");
+}
+
+#[test]
+fn worktree_list_fails_when_the_ledger_cannot_be_read() {
+    let mut h = worker_world("unreadable-ledger-wt");
+    let folder = closed_ledger_folder(&mut h);
+    std::fs::write(
+        folder.join("ledger.sqlite3"),
+        "not a database\n".repeat(100),
+    )
+    .unwrap();
+    let listed = h.run(&["worktree", "list"]);
+    assert!(!listed.status.success(), "{}", stdout(&listed));
+    assert!(!stdout(&listed).contains("unregistered: none"));
+    let note = stderr(&listed);
+    assert!(note.contains("the worktrees in the task ledger"), "{note}");
+}
+
+#[test]
+fn done_reports_when_the_ledger_cannot_be_read() {
+    let mut h = worker_world("unreadable-ledger-done");
+    prepare_done(&mut h);
+    let folder = closed_ledger_folder(&mut h);
+    std::fs::write(
+        folder.join("ledger.sqlite3"),
+        "not a database\n".repeat(100),
+    )
+    .unwrap();
+    let done = h.run(&["done", "the work is finished"]);
+    let note = stderr(&done);
+    assert!(done.status.success(), "{note}");
+    assert!(
+        note.contains("could not inspect unregistered worktrees"),
+        "{note}"
+    );
+    assert!(note.contains("the worktrees in the task ledger"), "{note}");
+    let calls = serde_json::to_string(&h.calls_of("herdr")).unwrap();
+    assert!(calls.contains("DONE: the work is finished"), "{calls}");
+}
+
+#[test]
+fn done_queues_the_report_when_the_session_records_cannot_be_read() {
+    let mut h = worker_world("unreadable-records-done");
+    prepare_done(&mut h);
+    for file in std::fs::read_dir(&h.state).unwrap().flatten() {
+        if file
+            .file_name()
+            .to_string_lossy()
+            .starts_with("ledger.sqlite3")
+        {
+            std::fs::remove_file(file.path()).unwrap();
+        }
+    }
+    std::fs::write(
+        h.state.join("ledger.sqlite3"),
+        "not a database\n".repeat(100),
+    )
+    .unwrap();
+    let done = h.run(&["done", "the work is finished"]);
+    let note = stderr(&done);
+    assert!(!done.status.success(), "{note}");
+    assert!(note.contains("the report is queued"), "{note}");
+    let read = h
+        .horch(&["inbox"])
+        .env_remove("HORCH_ROLE")
+        .env_remove("HORCH_RECORD_ID")
+        .output()
+        .unwrap();
+    assert!(
+        stdout(&read).contains("DONE: the work is finished"),
+        "{} {}",
+        stdout(&read),
+        stderr(&read)
+    );
 }

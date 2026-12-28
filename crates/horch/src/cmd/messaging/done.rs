@@ -218,7 +218,7 @@ impl CliDone<'_> {
             self.ctx.bins.harness.git.clone(),
             self.ctx.paths.state_root.clone(),
         )
-        .with_recorded_worktrees(worktree::recorded_worktrees(self.ctx))
+        .with_recorded_worktrees(worktree::recorded_worktrees(self.ctx)?)
         .unregistered(dir)
         .map(|scan| {
             worktree::note_skipped("done", &scan.skipped);
