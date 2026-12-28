@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from host import environments
@@ -151,8 +152,8 @@ class Case:
     def script(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", str(SCRIPT), *args], env=self.env, capture_output=True, text=True, timeout=170)
 
-    def fire(self) -> int:
-        done = self.script(WORKFLOW, "--trial", "--limit", "1.5")
+    def fire(self, limit: str = "1.5") -> int:
+        done = self.script(WORKFLOW, "--trial", "--limit", limit)
         self.output = done.stdout + done.stderr
         found = re.search(r"raw logs in (\S+)", self.output)
         self.base = Path(found[1]) if found else None
@@ -275,6 +276,29 @@ def check_demo_none(case: Case) -> None:
     check("demo: none gets the default of the watchdog", "| yes | default |" in text, report_of(case))
 
 
+def fast_quota() -> dict:
+    reset = (datetime.now(timezone.utc) + timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    window = {"name": "7d", "minutes": 10080, "used": 0.5, "resets_at": reset}
+    pools = ("claude", "codex", "google", "opencode-zen", "local")
+    return {"schema": 1, "pools": {pool: {"windows": [window]} for pool in pools}}
+
+
+def quota_case(base: Path) -> Case:
+    case = Case(base, "f", "none")
+    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    write(case.folder / "plan.json", json.dumps({**stub_plan("none", 0), "quota": True}))
+    case.env["HORCH_QUOTA_FILE"] = str(case.folder / "quota.json")
+    return case
+
+
+def check_quota(case: Case) -> None:
+    code = case.fire(limit="0.7")
+    said = case.evidence.is_file() and case.evidence.read_text().rstrip().endswith("Verdict: held by quota")
+    check("a fire held by the pace guard ends as held by quota", code == 5 and said, report_of(case))
+    done = case.script("--verify", WORKFLOW, "--trial")
+    check("--verify does not accept a held fire", done.returncode == 5, done.stdout + done.stderr)
+
+
 def check_remote(case: Case) -> None:
     code = case.fire()
     ok = code == 1 and "has a remote" in case.output
@@ -335,6 +359,7 @@ def check_fires(base: Path, foreign: subprocess.Popen) -> None:
     full = Case(base, "a", "yes", foreign=foreign.pid)
     check_two_at_once(full, Case(base, "b", "no"), foreign)
     check_demo_none(Case(base, "c", "none"))
+    check_quota(quota_case(base))
     if full.base:
         check_verify(full, base / "fixtures")
 

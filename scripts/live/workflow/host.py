@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ledger import LIVE_WORKERS, Ledger, Transcript, append_text
+from ledger import Ledger, Transcript, append_text
 from runfolder import Refused, RunFolder
 
 WAIT_SECS = 60
@@ -206,8 +206,7 @@ class Host:
 
     def stop_workers(self, ledger: Ledger) -> None:
         self.horch("fleet", "stop")
-        live = [w for w in ledger.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
-        for worker in live:
+        for worker in ledger.live_workers():
             self.horch("ledger", "stop", worker["worker_id"], "--run", worker["run_id"], "--reason", "the fire ended")
 
     def stop_server(self) -> None:

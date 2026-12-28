@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import runfolder
-from evidence import Facts, append, collect_logs, save_cost, section, verify_section
+from evidence import Facts, append, collect_logs, newest_section, save_cost, section, verify_section
 from host import Host
-from ledger import Ledger
+from ledger import HELD_BY_QUOTA, Ledger
 from player import Pace, Player, Script
 from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, uses_skill
 
@@ -21,6 +21,8 @@ NO_PUSH_WORKFLOWS = ("wf-security-audit",)
 DEFAULT_LIMIT_MINUTES = 240
 EXIT_SKIP = 3
 EXIT_BUSY = 4
+EXIT_HELD = 5
+VERDICTS = {"pass": ("PASS", 0), "fail": ("FAIL", 1), HELD_BY_QUOTA: ("HELD", EXIT_HELD)}
 USAGE = "usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>] | --verify <id> | --self-test"
 STOPS = {
     runfolder.Skip: ("SKIP", EXIT_SKIP),
@@ -189,11 +191,14 @@ def play(job: Job, stage: Stage, fire: dict) -> None:
         observe(job, stage, fire, host)
 
 
+def verdict_of(text: str) -> str:
+    return text.rstrip().rpartition("Verdict: ")[2]
+
+
 def announce(job: Job, stage: Stage, text: str) -> int:
-    passed = text.rstrip().endswith("Verdict: pass")
-    word = "PASS" if passed else "FAIL"
+    word, code = VERDICTS[verdict_of(text)]
     print(f"{word} {job.args.workflow}: {evidence_file(job)}; raw logs in {stage.run.base}")
-    return 0 if passed else 1
+    return code
 
 
 def record(job: Job, stage: Stage, fire: dict) -> int:
@@ -220,6 +225,9 @@ def fire_workflow(job: Job) -> int:
 
 def verify_workflow(job: Job) -> int:
     target = evidence_file(job)
+    if verdict_of(newest_section(target)) == HELD_BY_QUOTA:
+        print(f"HELD {job.args.workflow}: the newest fire of {target} was held by quota; run it again")
+        return EXIT_HELD
     oracle = job.places.oracle
     found = verify_section(target, lambda fixture: oracle(fixture) / "verify.sh", job.args.trial)
     lines = [f"FAIL {job.args.workflow}: {fault}" for fault in found]

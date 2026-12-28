@@ -84,6 +84,9 @@ scripts/live/workflow.sh --self-test
 - `--self-test` runs the cases with a stub in place of the model and of
   herdr. It costs nothing.
 - Exit 3 prints `SKIP <program>`. Exit 4 means that 2 fires already run.
+- Exit 5 and `Verdict: held by quota`: the fire reached its limit while
+  `horch` refused a worker for the pace or the usage of a pool, and no worker
+  ran. This is no failure of the workflow. Run it again later.
 - A fire writes its run folder under `.worktrees/_scratch/live-workflow-<id>/`
   of the main checkout and its state under `~/.local/state/hwf/`. Keep both
   until the result is accepted. `horch` also records trust for the scratch

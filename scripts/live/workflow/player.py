@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from host import Host, environments
-from ledger import GATE_PREFIX, LIVE_WORKERS, Ledger, append_text, jsonl
+from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -139,10 +139,13 @@ class Player:
         if ready:
             self.say("request", self.script.spec["request"])
         settled = ready and self.until(deadline, self.step)
-        outcome = "settled" if settled else "time limit"
+        outcome = "settled" if settled else self.unsettled()
         if not settled:
             self.log("stuck", screen=self.host.screen(self.host.pane))
         return outcome
+
+    def unsettled(self) -> str:
+        return HELD_BY_QUOTA if self.ledger.held_by_quota() else "time limit"
 
     def tick(self) -> None:
         self.watch_workers()
@@ -219,7 +222,7 @@ class Player:
             self.reply(text)
 
     def unchecked_workers(self) -> list:
-        live = [w for w in self.ledger.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
+        live = self.ledger.live_workers()
         return [w for w in live if w["agent_pid"] and ("env", w["worker_id"]) not in self.memory.done]
 
     def record_variable(self, worker: dict, env: str) -> None:

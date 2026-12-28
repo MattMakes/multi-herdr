@@ -150,7 +150,8 @@ class Orchestrator:
         report(f"answers: {text}")
         write_tickets(self.plan)
         horch("ledger", "run", "new", "stub", "--no-push", "--steps", "check,land,cleanup")
-        horch("ledger", "auto-spawn", "pause")
+        if not self.plan.get("quota"):
+            horch("ledger", "auto-spawn", "pause")
         horch("ledger", "add-map", "tickets/MAP.md")
 
     def act(self, text: str) -> None:
@@ -198,7 +199,8 @@ class Orchestrator:
     def progress(self) -> None:
         ledger = scratch_ledger()
         self.write_late_file(ledger)
-        self.spawn_ready(ledger)
+        if not self.plan.get("quota"):
+            self.spawn_ready(ledger)
 
     def turn(self) -> None:
         fresh = self.messages()

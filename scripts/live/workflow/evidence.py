@@ -498,7 +498,9 @@ def numbered_tables(facts: Facts, built: dict) -> list:
 
 def section(facts: Facts, verify: Path) -> str:
     built, found = judged_tables(facts, verify)
-    parts = [f"## {now()}", *numbered_tables(facts, built), f"Verdict: {passed(not found)}"]
+    held = facts.fire["outcome"] == HELD_BY_QUOTA
+    verdict = HELD_BY_QUOTA if held else passed(not found)
+    parts = [f"## {now()}", *numbered_tables(facts, built), f"Verdict: {verdict}"]
     return "\n\n".join(parts) + "\n"
 
 

@@ -5,6 +5,11 @@ from pathlib import Path
 
 FINISHED = ("done", "cancelled")
 LIVE_WORKERS = ("spawning", "starting", "claiming", "working")
+HELD_BY_QUOTA = "held by quota"
+QUOTA_WAITS = (
+    "SELECT task_id FROM task_waits WHERE reason = 'spawn_refused' "
+    "AND sub_reason IN ('pool_pace', 'usage_limit') AND ended_at IS NULL"
+)
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
 
@@ -57,6 +62,12 @@ class Ledger:
     def held_gates(self) -> list:
         skipped = self.blocked_tasks() | set(self.default_gates())
         return [task for task in self.tasks() if is_held(task) and task["task_id"] not in skipped]
+
+    def live_workers(self) -> list:
+        return [w for w in self.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
+
+    def held_by_quota(self) -> list:
+        return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
 
     def is_finished(self) -> bool:
         tasks = self.tasks()
