@@ -48,11 +48,27 @@ pub fn courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
     Courier::new(ctx, workspace, mail, lock).run()
 }
 
-fn send_if_idle(herdr: &PaneHost, id: &str, idle: bool, line: &str) -> bool {
-    if idle {
-        let _ = delivery::send_line(herdr, id, line);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Push {
+    Held,
+    Failed,
+    Sent,
+}
+
+impl Push {
+    fn of<E>(sent: std::result::Result<(), E>) -> Self {
+        match sent {
+            Ok(()) => Push::Sent,
+            Err(_) => Push::Failed,
+        }
     }
-    idle
+}
+
+fn send_if_idle(herdr: &PaneHost, id: &str, idle: bool, line: &str) -> Push {
+    if !idle {
+        return Push::Held;
+    }
+    Push::of(delivery::send_line(herdr, id, line))
 }
 
 type RoleMail = Vec<(String, Mail, Vec<Message>)>;
@@ -186,11 +202,13 @@ impl<'a> Courier<'a> {
         self.orchestrator
             .push(pending, now, |from, line| match &pane {
                 Some((id, idle)) => send_if_idle(&self.herdr, id, *idle, line),
-                None if relay_live => {
-                    let _ = channel::send(&self.socket, from, line, channel::SEND_TIMEOUT);
-                    true
-                }
-                None => false,
+                None if relay_live => Push::of(channel::send(
+                    &self.socket,
+                    from,
+                    line,
+                    channel::SEND_TIMEOUT,
+                )),
+                None => Push::Held,
             });
     }
 }
@@ -219,13 +237,14 @@ type Attempts = HashMap<Id, (usize, Option<SystemTime>)>;
 #[derive(Default)]
 struct OrchestratorPush {
     resends: HashMap<Id, Resend>,
-    last_digest: Option<SystemTime>,
+    next_digest: Option<SystemTime>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Resend {
     Missed,
     IfUnpushed,
+    Failed,
     Sent,
 }
 
@@ -246,7 +265,7 @@ impl OrchestratorPush {
         &mut self,
         messages: &[Message],
         now: SystemTime,
-        mut send: impl FnMut(&str, &str) -> bool,
+        mut send: impl FnMut(&str, &str) -> Push,
     ) {
         for message in messages {
             let Some(resend) = self.resends.get_mut(&message.id) else {
@@ -255,7 +274,7 @@ impl OrchestratorPush {
             let owes = match resend {
                 Resend::Missed => true,
                 Resend::IfUnpushed => !message.first_push,
-                Resend::Sent => false,
+                Resend::Failed | Resend::Sent => false,
             };
             let due = due_at(message.created_at, 1).is_some_and(|due| due <= now);
             if owes && due {
@@ -263,14 +282,16 @@ impl OrchestratorPush {
                     "{} (redelivery 1: not acknowledged; run horch inbox)",
                     message.line()
                 );
-                if send(&message.from, &line) {
-                    *resend = Resend::Sent;
+                match send(&message.from, &line) {
+                    Push::Held => {}
+                    Push::Failed => *resend = Resend::Failed,
+                    Push::Sent => *resend = Resend::Sent,
                 }
             }
         }
         let unread: Vec<Message> = messages
             .iter()
-            .filter(|m| !is_note(&m.text))
+            .filter(|m| !is_note(&m.text) || self.resends.get(&m.id) == Some(&Resend::Failed))
             .cloned()
             .collect();
         let Some(oldest) = unread.iter().map(|m| m.created_at).min() else {
@@ -279,12 +300,15 @@ impl OrchestratorPush {
         let first_due = oldest
             .checked_add(scaled(DIGEST_FIRST))
             .is_some_and(|due| due <= now);
-        let gap_over = self
-            .last_digest
-            .is_none_or(|last| now.duration_since(last).unwrap_or_default() >= scaled(DIGEST_GAP));
-        if first_due && gap_over && send("horch", &digest_line(&unread)) {
-            self.last_digest = Some(now);
+        if !first_due || self.next_digest.is_some_and(|due| now < due) {
+            return;
         }
+        let gap = match send("horch", &digest_line(&unread)) {
+            Push::Held => return,
+            Push::Failed => DIGEST_FIRST,
+            Push::Sent => DIGEST_GAP,
+        };
+        self.next_digest = now.checked_add(scaled(gap));
     }
 }
 
@@ -292,7 +316,7 @@ fn redeliver_due(
     ctx: &RuntimeContext,
     attempts: &mut Attempts,
     messages: &[Message],
-    mut send: impl FnMut(&Message, &str) -> bool,
+    mut send: impl FnMut(&Message, &str) -> Push,
 ) {
     for message in messages {
         let next = attempts.entry(message.id.clone()).or_insert_with(|| {
@@ -319,7 +343,7 @@ fn redeliver_due(
             "{} (redelivery {attempt}: not acknowledged; run horch inbox)",
             message.line()
         );
-        if send(message, &line) {
+        if send(message, &line) != Push::Held {
             let following = attempt.saturating_add(1);
             let gap = due_at(message.created_at, following)
                 .zip(due_at(message.created_at, attempt))
@@ -506,17 +530,17 @@ mod tests {
         let mut busy = 0;
         super::redeliver_due(&ctx, &mut attempts, &messages, |_, _| {
             busy += 1;
-            false
+            super::Push::Held
         });
         let mut sent = Vec::new();
         super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
             sent.push(line.to_string());
-            true
+            super::Push::Sent
         });
         let mut again = 0;
         super::redeliver_due(&ctx, &mut attempts, &messages, |_, _| {
             again += 1;
-            true
+            super::Push::Sent
         });
 
         assert_eq!(busy, 1);
@@ -628,10 +652,11 @@ mod tests {
         for second in (0..=3600).step_by(5) {
             let now = start + Duration::from_secs(second);
             push.push(messages, now, |_, line| {
-                if idle(second) {
-                    sent.push((second, line.to_string()));
+                if !idle(second) {
+                    return super::Push::Held;
                 }
-                idle(second)
+                sent.push((second, line.to_string()));
+                super::Push::Sent
             });
         }
         sent
@@ -784,7 +809,7 @@ mod tests {
         let mut sent = 0;
         push.push(&messages, at + Duration::from_secs(300), |_, _| {
             sent += 1;
-            true
+            super::Push::Sent
         });
         assert_eq!(sent, 1);
         for second in (300..=7200).step_by(5) {
@@ -815,7 +840,7 @@ mod tests {
             std::fs::write(&clock, horch_core::clock::stamp(now)).unwrap();
             super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
                 sent.push(line.to_string());
-                true
+                super::Push::Sent
             });
         }
         assert_eq!(sent.len(), 14, "{sent:?}");
@@ -849,7 +874,7 @@ mod tests {
             std::fs::write(&clock, horch_core::clock::stamp(at)).unwrap();
             super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
                 sent.push(line.to_string());
-                true
+                super::Push::Sent
             });
         }
 
@@ -875,5 +900,188 @@ mod tests {
         mail.ack_all().unwrap();
         let step = courier.next_step(&[], &Vec::new()).unwrap();
         assert!(matches!(step, super::Step::Stop));
+    }
+
+    #[cfg(unix)]
+    struct Relay {
+        _dir: tempfile::TempDir,
+        socket: std::path::PathBuf,
+        refusals_left: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        lines: std::sync::mpsc::Receiver<String>,
+    }
+
+    #[cfg(unix)]
+    impl Relay {
+        fn start() -> Self {
+            use std::io::{BufRead, BufReader, Write};
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let dir = tempfile::Builder::new()
+                .prefix("hm-")
+                .tempdir_in("/tmp")
+                .unwrap();
+            let socket = dir.path().join("relay.sock");
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let refusals_left = std::sync::Arc::new(AtomicUsize::new(0));
+            let refusals = refusals_left.clone();
+            let (seen, lines) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let mut request = String::new();
+                    BufReader::new(&stream).read_line(&mut request).unwrap();
+                    let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+                    let refused = request["text"].as_str().is_some_and(|text| {
+                        let _ = seen.send(text.to_string());
+                        let left = refusals.load(Ordering::SeqCst);
+                        refusals.store(left.saturating_sub(1), Ordering::SeqCst);
+                        left > 0
+                    });
+                    let answer: &[u8] = if refused {
+                        b"codex queue failed\n"
+                    } else {
+                        b"ok\n"
+                    };
+                    stream.write_all(answer).unwrap();
+                }
+            });
+            Self {
+                _dir: dir,
+                socket,
+                refusals_left,
+                lines,
+            }
+        }
+
+        fn refuse_next(&self, count: usize) {
+            self.refusals_left
+                .store(count, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        fn take_lines(&self) -> Vec<String> {
+            self.lines.try_iter().collect()
+        }
+    }
+
+    fn courier_with_clock(
+        tmp: &std::path::Path,
+    ) -> (
+        horch_core::runtime::RuntimeContext,
+        Mail,
+        std::path::PathBuf,
+    ) {
+        use horch_core::runtime::{MapEnv, RuntimeContext};
+        let clock = tmp.join("clock");
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", tmp.to_str().unwrap())
+                .with("HORCH_HERDR_BIN", "/usr/bin/false")
+                .with("HORCH_WORKSPACE_ID", "w1")
+                .with("HORCH_TEST_MAIL_CLOCK_FILE", clock.to_str().unwrap()),
+        )
+        .unwrap();
+        let mail = Mail::under(&ctx.paths.state_root, "w1");
+        mail.ensure_dir().unwrap();
+        (ctx, mail, clock)
+    }
+
+    fn set_clock(clock: &std::path::Path, start: SystemTime, seconds: u64) {
+        let at: chrono::DateTime<chrono::Utc> = (start + Duration::from_secs(seconds)).into();
+        std::fs::write(clock, horch_core::clock::stamp(at)).unwrap();
+    }
+
+    fn pending_since(mail: &Mail, start: SystemTime) -> Vec<horch_core::messaging::mail::Message> {
+        let mut pending = mail.pending().unwrap();
+        for message in &mut pending {
+            message.created_at = start;
+        }
+        pending
+    }
+
+    #[cfg(unix)]
+    fn courier_over<'a>(
+        ctx: &'a horch_core::runtime::RuntimeContext,
+        mail: &Mail,
+        relay: &Relay,
+        pending: &[horch_core::messaging::mail::Message],
+    ) -> super::Courier<'a> {
+        let lock = mail.lock_courier().unwrap().unwrap();
+        let mut courier = super::Courier::new(ctx, "w1", mail.clone(), lock);
+        courier.socket = relay.socket.clone();
+        courier.orchestrator.observe(pending, false);
+        courier
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_notice_that_the_relay_refused_is_named_in_the_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, clock) = courier_with_clock(tmp.path());
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+        let relay = Relay::start();
+        mail.enqueue("horch", "[horch] NOTE: Tasks can start: T-35")
+            .unwrap();
+        let pending = pending_since(&mail, start);
+        let mut courier = courier_over(&ctx, &mail, &relay, &pending);
+
+        relay.refuse_next(1);
+        set_clock(&clock, start, 31);
+        courier.deliver_due(&pending, None, true);
+        let refused = relay.take_lines();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(refused[0].contains("Tasks can start: T-35 (redelivery 1:"));
+
+        for seconds in [36, 301, 306] {
+            set_clock(&clock, start, seconds);
+            courier.deliver_due(&pending, None, true);
+        }
+        assert_eq!(
+            relay.take_lines(),
+            ["[horch] NOTE: 1 unread message (horch NOTE). Run horch inbox."]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_notice_that_the_pane_did_not_take_is_named_in_the_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, clock) = courier_with_clock(tmp.path());
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+        let relay = Relay::start();
+        mail.enqueue("horch", "[horch] NOTE: Tasks can start: T-35")
+            .unwrap();
+        let pending = pending_since(&mail, start);
+        let mut courier = courier_over(&ctx, &mail, &relay, &pending);
+
+        set_clock(&clock, start, 31);
+        courier.deliver_due(&pending, Some(("w1:p1".into(), true)), false);
+        set_clock(&clock, start, 301);
+        courier.deliver_due(&pending, None, true);
+
+        assert_eq!(
+            relay.take_lines(),
+            ["[horch] NOTE: 1 unread message (horch NOTE). Run horch inbox."]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_digest_that_was_refused_is_tried_again_after_5_minutes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, clock) = courier_with_clock(tmp.path());
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+        let relay = Relay::start();
+        let id = mail.enqueue("sonnet-1", "[sonnet-1] DONE: all").unwrap();
+        mail.mark_pushed(&id).unwrap();
+        let pending = pending_since(&mail, start);
+        let mut courier = courier_over(&ctx, &mail, &relay, &pending);
+
+        relay.refuse_next(1);
+        let mut digests = Vec::new();
+        for seconds in (0..=1600).step_by(5) {
+            set_clock(&clock, start, seconds);
+            courier.deliver_due(&pending, None, true);
+            digests.extend(relay.take_lines().iter().map(|_| seconds));
+        }
+        assert_eq!(digests, [300, 600, 1500]);
     }
 }
