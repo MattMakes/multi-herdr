@@ -752,7 +752,16 @@ fn a_cancelled_task_and_an_operator_hold_are_requeued_without_a_change() {
     assert_waits_for(&s, &t, "opus");
 }
 
-const TO_VERSION_2: &str = "DROP TABLE task_loops;
+const TO_VERSION_2: &str = "DROP INDEX workers_by_run;
+         DROP INDEX workers_by_task;
+         DROP INDEX workers_by_target;
+         DROP INDEX workers_by_role;
+         DROP INDEX workers_by_status;
+         DROP INDEX checks_by_worker;
+         DROP INDEX tasks_by_parent;
+         DROP INDEX worktrees_by_task;
+         DROP INDEX outbox_by_run;
+         DROP TABLE task_loops;
          DROP TABLE task_gates;
          DROP TABLE task_commits;
          DROP TABLE worktree_group_tasks;

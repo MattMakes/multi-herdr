@@ -5,6 +5,15 @@ use horch_core::taskledger::store::{self, migrate_refusal, Store};
 use rusqlite::Connection;
 
 const DOWNGRADE_V7_TO_V6: &str = "
+DROP INDEX workers_by_run;
+DROP INDEX workers_by_task;
+DROP INDEX workers_by_target;
+DROP INDEX workers_by_role;
+DROP INDEX workers_by_status;
+DROP INDEX checks_by_worker;
+DROP INDEX tasks_by_parent;
+DROP INDEX worktrees_by_task;
+DROP INDEX outbox_by_run;
 DROP TABLE task_loops;
 DROP TABLE task_gates;
 DROP TABLE task_commits;
