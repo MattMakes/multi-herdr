@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{check_ran_tests, keep_landed_work, rust_format, turn_gate, Call, Ended};
 use crate::roster::hooks::{BuiltinHook, HookEntry, HookEvent};
@@ -22,12 +22,12 @@ pub fn about(hook: BuiltinHook) -> (HookEvent, &'static str) {
 }
 
 pub(super) fn run(hook: BuiltinHook, call: &Call<'_>, entry: &HookEntry) -> Ended {
+    let limit = Instant::now() + Duration::from_secs(u64::from(entry.timeout_s));
+    let deadline = call.ends_at.map_or(limit, |end| limit.min(end));
     match hook {
-        BuiltinHook::TurnGate => turn_gate::run(call),
-        BuiltinHook::KeepLandedWork => keep_landed_work::run(call),
-        BuiltinHook::CheckRanTests => check_ran_tests::run(call),
-        BuiltinHook::RustFormat => {
-            rust_format::run(call, Duration::from_secs(u64::from(entry.timeout_s)))
-        }
+        BuiltinHook::TurnGate => turn_gate::run(call, deadline),
+        BuiltinHook::KeepLandedWork => keep_landed_work::run(call, deadline),
+        BuiltinHook::CheckRanTests => check_ran_tests::run(call, deadline),
+        BuiltinHook::RustFormat => rust_format::run(call, deadline),
     }
 }

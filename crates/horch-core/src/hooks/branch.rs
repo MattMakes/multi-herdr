@@ -1,8 +1,12 @@
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
-use horch_marketplace::git::GitRunner;
+use horch_marketplace::git::{GitRunner, StrictCommand};
 
+use super::command;
+use super::text::quoted;
 use super::Call;
 
 const NO_FILE: &str = "000000";
@@ -10,20 +14,21 @@ const SYMLINK: &str = "120000";
 const SUBMODULE: &str = "160000";
 
 pub(super) struct Branch {
-    git: GitRunner,
-    dir: PathBuf,
+    git: PathBuf,
+    worktree: PathBuf,
     run_branch: Option<String>,
+    deadline: Instant,
 }
 
 impl Branch {
-    pub(super) fn of(call: &Call<'_>) -> Branch {
-        let task = call.session.task.as_ref();
-        let worktree = task.and_then(|task| task.worktree.clone());
-        Branch {
-            git: GitRunner::new(&call.host.git),
-            dir: worktree.unwrap_or_else(|| call.session.spec.workdir.clone()),
-            run_branch: task.and_then(|task| task.run_branch.clone()),
-        }
+    pub(super) fn of_worktree(call: &Call<'_>, deadline: Instant) -> Option<Branch> {
+        let task = call.session.task.as_ref()?;
+        Some(Branch {
+            git: call.host.git.clone(),
+            worktree: task.worktree.clone()?,
+            run_branch: task.run_branch.clone(),
+            deadline,
+        })
     }
 
     pub(super) fn fork_point(&self) -> Result<String> {
@@ -31,7 +36,11 @@ impl Branch {
             .run_branch
             .as_deref()
             .context("the run has no run branch")?;
-        self.text(&["merge-base", "HEAD", run_branch])
+        self.common_ancestor("HEAD", run_branch)
+    }
+
+    pub(super) fn common_ancestor(&self, one: &str, other: &str) -> Result<String> {
+        self.text(&["merge-base", one, other])
     }
 
     pub(super) fn top(&self) -> Result<PathBuf> {
@@ -66,20 +75,64 @@ impl Branch {
         self.bytes(&["cat-file", "blob", &file.blob])
     }
 
+    pub(super) fn line_changes(&self, from: &FileState, to: &FileState) -> Result<String> {
+        let diff = self.bytes(&[
+            "diff",
+            "--unified=0",
+            "--inter-hunk-context=0",
+            "--diff-algorithm=myers",
+            "--no-color",
+            &from.blob,
+            &to.blob,
+        ])?;
+        Ok(String::from_utf8_lossy(&diff).into_owned())
+    }
+
     fn text(&self, args: &[&str]) -> Result<String> {
         let bytes = self.bytes(args)?;
         Ok(String::from_utf8_lossy(&bytes).trim_end().to_string())
     }
 
     fn bytes(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let done = self.git.output(&self.dir, args)?;
+        let name = args[0];
         ensure!(
-            done.status == 0,
-            "git {} failed: {}",
-            args[0],
-            String::from_utf8_lossy(&done.stderr).trim_end()
+            self.worktree.join(".git").exists(),
+            "{} is not the top of a git worktree",
+            quoted(&self.worktree)
         );
-        Ok(done.stdout)
+        let StrictCommand {
+            mut command,
+            args: strict_args,
+            ..
+        } = self.strict(args)?;
+        command.args(strict_args);
+        let ran = command::feed_with_its_env(command, Vec::new(), self.deadline, usize::MAX)?;
+        let status = ran
+            .status
+            .with_context(|| format!("git {name} reached the time limit"))?;
+        ensure!(
+            status.success(),
+            "git {name} failed: {}",
+            ran.errors.trim_end()
+        );
+        ensure!(ran.is_whole, "the output of git {name} is not complete");
+        Ok(ran.output)
+    }
+
+    fn strict(&self, args: &[&str]) -> Result<StrictCommand> {
+        let runner = GitRunner::new(&self.git);
+        let worktree = self.worktree.clone();
+        let owned: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let args: Vec<&str> = owned.iter().map(String::as_str).collect();
+            drop(send.send(runner.strict(&worktree, &args)));
+        });
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        let strict = receive
+            .recv_timeout(left)
+            .with_context(|| format!("git {} reached the time limit", args[0]))?;
+        Ok(strict?)
     }
 }
 
@@ -129,6 +182,10 @@ impl FileState {
 
     pub(super) fn exists(&self) -> bool {
         self.mode != NO_FILE
+    }
+
+    pub(super) fn has_content_of(&self, other: &FileState) -> bool {
+        self.blob == other.blob
     }
 
     pub(super) fn is_regular(&self) -> bool {

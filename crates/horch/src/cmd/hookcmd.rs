@@ -5,15 +5,17 @@ use anyhow::Result;
 use clap::Subcommand;
 use horch_core::hooks::builtin;
 use horch_core::hooks::spec::RunLimit;
-use horch_core::hooks::switch::{Switch, ALL};
+use horch_core::hooks::switch::{no_effect, Switch, ALL};
 use horch_core::hooks::{self, Host, LeveledHook};
 use horch_core::roster::hooks::{BuiltinHook, HookEvent};
 use horch_core::roster::{Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger;
+use horch_core::taskledger::runs::{self, Run};
+use horch_core::taskledger::tasks::{self, Task};
+use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::hook_runs::{self, HookOutcome, HookSummary};
 
-use super::taskledger::refuse_a_worker;
+use super::taskledger::{refuse_a_worker, resolve_run, RunArg};
 use crate::output;
 
 #[derive(Subcommand)]
@@ -51,6 +53,10 @@ pub struct SwitchArgs {
     /// Only for the worker of this task.
     #[arg(long, value_name = "T-<n>", value_parser = task_key)]
     task: Option<String>,
+    /// The run of the task: an id or a slug. Default: the 1 active run of this
+    /// project.
+    #[arg(long, value_name = "RUN", requires = "task")]
+    run: Option<String>,
 }
 
 pub fn run(ctx: &RuntimeContext, command: HookCommand) -> Result<ExitCode> {
@@ -98,7 +104,7 @@ fn list_builtins(ctx: &RuntimeContext) {
             hook.id(),
             event.as_str(),
             hook.default_on_fail().as_str(),
-            switched(&switch, hook.id())
+            switched(ctx, &switch, hook.id())
         ));
     }
 }
@@ -119,38 +125,56 @@ fn list_of_teammate(ctx: &RuntimeContext, name: &str) -> Result<()> {
             hook.level.as_str(),
             hook.entry.on_fail.as_str(),
             hook.entry.timeout_s,
-            state(&switch, teammate, hook)
+            state(ctx, &switch, teammate, hook)
         ));
     }
     Ok(())
 }
 
-fn state(switch: &Switch, teammate: &Teammate, hook: &LeveledHook) -> String {
+fn state(ctx: &RuntimeContext, switch: &Switch, teammate: &Teammate, hook: &LeveledHook) -> String {
     let limit = RunLimit::of(teammate);
     match hooks::unsupported(teammate.agent, limit, hook.event, &hook.entry) {
         Some(reason) if !switch.turns_off(&hook.entry.id, None) => {
             format!("not supported: {reason}")
         }
-        _ => switched(switch, &hook.entry.id),
+        _ => switched(ctx, switch, &hook.entry.id),
     }
 }
 
-fn switched(switch: &Switch, id: &str) -> String {
+fn switched(ctx: &RuntimeContext, switch: &Switch, id: &str) -> String {
     let tasks = switch.tasks_without(id);
     if switch.turns_off(id, None) {
         "off".to_string()
     } else if tasks.is_empty() {
         "on".to_string()
     } else {
-        format!("off for {}", tasks.join(", "))
+        let names: Vec<String> = tasks.iter().map(|id| task_name(ctx, id)).collect();
+        format!("off for {}", names.join(", "))
     }
 }
 
+fn task_name(ctx: &RuntimeContext, task_id: &str) -> String {
+    let named = || -> Result<String> {
+        let store = Store::open_read_only(&ctx.paths.ledger_db)?;
+        let task = tasks::get(store.conn(), task_id)?;
+        Ok(name_in(&runs::get(store.conn(), &task.run_id)?, &task))
+    };
+    named().unwrap_or_else(|_| format!("the task {task_id}"))
+}
+
+fn name_in(run: &Run, task: &Task) -> String {
+    format!("{} of run {}", task.short(), run.slug)
+}
+
 fn switch_or_warn(ctx: &RuntimeContext) -> Switch {
-    Switch::read(&ctx.paths.config_root).unwrap_or_else(|e| {
+    let switch = Switch::read(&ctx.paths.config_root).unwrap_or_else(|e| {
         eprintln!("warning: no hook is off, because {e:#}");
         Switch::default()
-    })
+    });
+    for entry in switch.old_entries() {
+        eprintln!("warning: {}", no_effect(entry));
+    }
+    switch
 }
 
 fn list_runs(ctx: &RuntimeContext) -> Result<()> {
@@ -179,11 +203,11 @@ fn counts(summary: &HookSummary) -> String {
 }
 
 fn turn_off(ctx: &RuntimeContext, args: &SwitchArgs) -> Result<()> {
-    refuse_a_worker(ctx, &taskledger::open(ctx)?, "horch hook off")?;
-    let mut switch = Switch::read(&ctx.paths.config_root)?;
-    switch.turn_off(&args.id, args.task.as_deref());
-    switch.write(&ctx.paths.config_root)?;
-    output::println(&format!("{} is off{}", args.id, scope(args)));
+    let store = taskledger::open(ctx)?;
+    refuse_a_worker(ctx, &store, "horch hook off")?;
+    let scope = Scope::of(ctx, &store, args)?;
+    change(ctx, |switch| switch.turn_off(&args.id, scope.task_id()))?;
+    output::println(&format!("{} is off{}", args.id, scope.words()));
     if !is_known(ctx, &args.id) {
         eprintln!(
             "warning: no built-in hook and no teammate has the id '{}'",
@@ -194,17 +218,16 @@ fn turn_off(ctx: &RuntimeContext, args: &SwitchArgs) -> Result<()> {
 }
 
 fn turn_on(ctx: &RuntimeContext, args: &SwitchArgs) -> Result<()> {
-    refuse_a_worker(ctx, &taskledger::open(ctx)?, "horch hook on")?;
-    let mut switch = Switch::read(&ctx.paths.config_root)?;
-    let task = args.task.as_deref();
-    switch.turn_on(&args.id, task);
-    switch.write(&ctx.paths.config_root)?;
-    let still = if switch.turns_off(&args.id, task) {
+    let store = taskledger::open(ctx)?;
+    refuse_a_worker(ctx, &store, "horch hook on")?;
+    let scope = Scope::of(ctx, &store, args)?;
+    let switch = change(ctx, |switch| switch.turn_on(&args.id, scope.task_id()))?;
+    let still = if switch.turns_off(&args.id, scope.task_id()) {
         "still off"
     } else {
         "on"
     };
-    output::println(&format!("{} is {still}{}", args.id, scope(args)));
+    output::println(&format!("{} is {still}{}", args.id, scope.words()));
     if still != "on" {
         output::println(&format!(
             "another line of {} turns it off",
@@ -214,10 +237,39 @@ fn turn_on(ctx: &RuntimeContext, args: &SwitchArgs) -> Result<()> {
     Ok(())
 }
 
-fn scope(args: &SwitchArgs) -> String {
-    args.task
-        .as_deref()
-        .map_or_else(String::new, |task| format!(" for {task}"))
+fn change(ctx: &RuntimeContext, edit: impl FnOnce(&mut Switch)) -> Result<Switch> {
+    let changed = Switch::change(&ctx.paths.config_root, edit)?;
+    for entry in &changed.removed {
+        eprintln!(
+            "removed the old entry {entry} from hooks.yaml: {}",
+            no_effect(entry)
+        );
+    }
+    Ok(changed.switch)
+}
+
+struct Scope(Option<(Run, Task)>);
+
+impl Scope {
+    fn of(ctx: &RuntimeContext, store: &Store, args: &SwitchArgs) -> Result<Scope> {
+        let Some(task) = &args.task else {
+            return Ok(Scope(None));
+        };
+        let run = args.run.clone();
+        let run = resolve_run(ctx, store, &RunArg { run })?;
+        let task = tasks::resolve(store.conn(), &run.run_id, task)?;
+        Ok(Scope(Some((run, task))))
+    }
+
+    fn task_id(&self) -> Option<&str> {
+        self.0.as_ref().map(|(_, task)| task.task_id.as_str())
+    }
+
+    fn words(&self) -> String {
+        self.0.as_ref().map_or_else(String::new, |(run, task)| {
+            format!(" for {}", name_in(run, task))
+        })
+    }
 }
 
 fn is_known(ctx: &RuntimeContext, id: &str) -> bool {

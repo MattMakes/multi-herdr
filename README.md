@@ -183,7 +183,7 @@ See [docs/testing-and-gates.md](docs/testing-and-gates.md) and
 | Fallback teammate when a pool is short | on | - | `horch spawn --exact` | flag |
 | Stale-state sweep | at most once an hour, 3 s, at `fleet` and `spawn` | `horch doctor --clean` sweeps now | no switch | flag |
 | Language rules for each teammate | on, when a rule file exists | `horch rules add <file>` | `horch rules archive <id>` for 1 rule; `claude_mirror: false` and `horch rules sync --remove` for the Claude mirror | command, `config.yaml` of a rule store |
-| Hooks of the teammates | what `horch hook list --teammate <name>` prints | the key `hooks` in the teammate file; `horch hook on <id>` | `horch hook off <id>` or `horch hook off all`, with `--task T-<n>` for 1 task | teammate file, command, `~/.config/horch/hooks.yaml` |
+| Hooks of the teammates | what `horch hook list --teammate <name>` prints | the key `hooks` in the teammate file; `horch hook on <id>` | `horch hook off <id>` or `horch hook off all`, with `--task T-<n>` for 1 task of the active run (`--run <run>` for another run) | teammate file, command, `~/.config/horch/hooks.yaml` |
 | Project facts in later briefs and claims | none | `horch note --fact "<fact>"` | no switch | command |
 | Phase skill catalog | the teammate's `phase:` | `horch spawn --phase <phase>`, or `phase:` | no `phase:` and no `--phase` | flag, teammate file |
 | The operator's Claude plugins | on (`inherit_plugins: true`) | `plugin_dirs`, `plugin_skills` add back what a teammate needs | `inherit_plugins: false` | teammate file |

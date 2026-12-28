@@ -17,9 +17,11 @@ pub(super) fn read(event: HookEvent, native: &Value) -> Result<HookInput> {
         .as_str()
         .context("the input of pi has no toolName")?;
     let text = |key: &str| native["input"][key].as_str().map(str::to_string);
-    let tool = tool_of(name);
+    let known = tool_of(name);
+    let tool = known.unwrap_or(HookTool::Other);
     Ok(HookInput {
         tool: Some(tool),
+        unknown_tool: known.is_none().then(|| name.to_string()),
         command: text("command").filter(|_| tool == HookTool::Shell),
         paths: text("path").into_iter().collect(),
         ..HookInput::default()
@@ -48,13 +50,14 @@ pub(super) fn answer(event: HookEvent, verdict: &Verdict) -> Option<String> {
     Some(answer.to_string())
 }
 
-fn tool_of(name: &str) -> HookTool {
+fn tool_of(name: &str) -> Option<HookTool> {
     match name {
-        "bash" => HookTool::Shell,
-        "edit" | "write" => HookTool::Edit,
-        "read" => HookTool::Read,
-        _ if name.starts_with("mcp__") => HookTool::Mcp,
-        _ => HookTool::Other,
+        "bash" => Some(HookTool::Shell),
+        "edit" | "write" => Some(HookTool::Edit),
+        "read" => Some(HookTool::Read),
+        "find" | "grep" | "ls" => Some(HookTool::Other),
+        _ if name.starts_with("mcp__") => Some(HookTool::Mcp),
+        _ => None,
     }
 }
 
@@ -118,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_an_mcp_tool_and_an_unknown_tool_keep_their_kind() {
+    fn a_read_an_mcp_tool_and_another_known_tool_keep_their_kind() {
         let mut native = recorded!("pre-read.json");
         let path = Some("/work/project/src/a.rs");
         for (name, tool) in [
@@ -130,6 +133,15 @@ mod tests {
             let input = read(HookEvent::PreTool, &native).unwrap();
             assert_eq!(input, tool_input(tool, None, path));
         }
+    }
+
+    #[test]
+    fn a_tool_with_a_name_that_horch_does_not_know_is_reported() {
+        let mut native = recorded!("pre-read.json");
+        native["toolName"] = "apply_diff".into();
+        let input = read(HookEvent::PreTool, &native).unwrap();
+        assert_eq!(input.tool, Some(HookTool::Other));
+        assert_eq!(input.unknown_tool.as_deref(), Some("apply_diff"));
     }
 
     #[test]

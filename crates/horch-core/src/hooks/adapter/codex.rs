@@ -16,10 +16,13 @@ pub(super) fn read(event: HookEvent, native: &Value) -> Result<HookInput> {
             ..HookInput::default()
         });
     }
-    let tool = tool_of(text_of(native, "tool_name")?);
+    let name = text_of(native, "tool_name")?;
+    let known = tool_of(name);
+    let tool = known.unwrap_or(HookTool::Other);
     let command = native["tool_input"]["command"].as_str();
     Ok(HookInput {
         tool: Some(tool),
+        unknown_tool: known.is_none().then(|| name.to_string()),
         command: command
             .filter(|_| tool == HookTool::Shell)
             .map(str::to_string),
@@ -53,12 +56,32 @@ fn text_of<'a>(native: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("the input of Codex has no {key}"))
 }
 
-fn tool_of(name: &str) -> HookTool {
+fn tool_of(name: &str) -> Option<HookTool> {
+    const OTHER: [&str; 18] = [
+        "close_agent",
+        "get_context_remaining",
+        "image_generation",
+        "list_agents",
+        "list_mcp_resource_templates",
+        "list_mcp_resources",
+        "read_mcp_resource",
+        "request_permissions",
+        "request_user_input",
+        "send_input",
+        "send_message",
+        "sleep",
+        "spawn_agent",
+        "tool_search",
+        "update_plan",
+        "view_image",
+        "wait",
+        "web_search",
+    ];
     match name {
-        "Bash" | "exec_command" => HookTool::Shell,
-        "apply_patch" => HookTool::Edit,
-        _ if name.starts_with("mcp__") => HookTool::Mcp,
-        _ => HookTool::Other,
+        "Bash" | "exec_command" => Some(HookTool::Shell),
+        "apply_patch" => Some(HookTool::Edit),
+        _ if name.starts_with("mcp__") => Some(HookTool::Mcp),
+        _ => OTHER.contains(&name).then_some(HookTool::Other),
     }
 }
 
@@ -161,6 +184,15 @@ mod tests {
             "/work/project/new name.rs",
         ];
         assert_eq!(input, edit(&named));
+    }
+
+    #[test]
+    fn a_tool_with_a_name_that_horch_does_not_know_is_reported() {
+        let mut native = recorded!("pre-bash.json");
+        native["tool_name"] = "edit_file".into();
+        let input = read(HookEvent::PreTool, &native).unwrap();
+        assert_eq!(input.tool, Some(HookTool::Other));
+        assert_eq!(input.unknown_tool.as_deref(), Some("edit_file"));
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod builtin;
 mod check_ran_tests;
 mod command;
 mod keep_landed_work;
+mod landed_lines;
 mod levels;
 mod matching;
 mod rust_format;
@@ -217,6 +218,18 @@ impl Call<'_> {
                 Some(format!("did not run: {reason}")),
             );
         }
+        let (outcome, said) = self.judge_supported(entry);
+        let old_entry = switch.old_entry_for(&entry.id, self.session.task_name());
+        match old_entry {
+            Some(note) if outcome != HookOutcome::Pass => {
+                let said = said.map_or(note.clone(), |said| format!("{note}\n{said}"));
+                (outcome, Some(said))
+            }
+            _ => (outcome, said),
+        }
+    }
+
+    fn judge_supported(&self, entry: &HookEntry) -> (HookOutcome, Option<String>) {
         let blocks = entry.on_fail == OnFail::Block && !self.must_let_the_turn_end();
         match self.run(entry) {
             Ended::Passed(said) => (HookOutcome::Pass, said),

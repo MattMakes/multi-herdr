@@ -126,6 +126,7 @@ impl World {
             task: Some(TaskFile {
                 version: 1,
                 task: "T-1".into(),
+                task_id: "task-1".into(),
                 worker_id: "w-1".into(),
                 run: "the-run".into(),
                 worktree: Some(self.repo().to_path_buf()),
@@ -175,6 +176,16 @@ impl World {
         );
     }
 
+    fn with_rustup(&self, pinned_rustfmt: &str) {
+        let pinned = self.script("pinned-rustfmt", pinned_rustfmt);
+        let which = format!(
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"$*\" >> '{}'\necho '{}'\n",
+            self.root.join("rustup-calls").display(),
+            pinned.display()
+        );
+        self.script("rustup", &which);
+    }
+
     fn script(&self, name: &str, text: &str) -> PathBuf {
         let path = self.root.join(name);
         write_warmed(&path, text, &["warm"]);
@@ -197,6 +208,29 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn reason(verdict: &Verdict) -> &str {
     &verdict.block.as_ref().expect("the hook blocks").reason
+}
+
+#[test]
+fn keep_landed_work_gives_each_git_call_the_strict_options() {
+    let mut world = World::with_landed_work();
+    world.commit(&[("mine.txt", "mine\n")], "my work");
+    world.git(&["config", "core.askpass", "/the/program/of/the/repository"]);
+    let log = world.root.join("git-calls");
+    let logging = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0; $*\" >> '{}'\nexec git \"$@\"\n",
+        log.display()
+    );
+    world.host.git = world.script("git-with-log", &logging);
+    world.passes(&world.keep_landed_work());
+    let calls = std::fs::read_to_string(log).unwrap();
+    let judging: Vec<&str> = calls
+        .lines()
+        .filter(|call| call.contains("merge-base") || call.contains("diff-tree"))
+        .collect();
+    assert!(!judging.is_empty(), "{calls}");
+    for call in judging {
+        assert!(call.starts_with("core.askpass=; "), "{call}");
+    }
 }
 
 #[test]
@@ -341,6 +375,155 @@ fn keep_landed_work_has_nothing_to_judge_in_a_task_with_no_worktree() {
     world.passes(&world.judge(&session));
 }
 
+const TEN_LINES: &str = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
+
+fn hot(changes: &[(&str, &str)]) -> String {
+    changes
+        .iter()
+        .fold(TEN_LINES.to_string(), |text, (from, to)| {
+            assert!(text.contains(from), "{from}");
+            text.replacen(from, to, 1)
+        })
+}
+
+fn both_change_hot(landed: &[(&str, &str)], mine: &[(&str, &str)]) -> World {
+    let world = World::with_base(&[("hot.txt", TEN_LINES)]);
+    world.land(&[("hot.txt", &hot(landed))]);
+    world.commit(&[("hot.txt", &hot(mine))], "my work");
+    world
+}
+
+fn squash_onto_the_run_branch(world: &World) {
+    world.git(&["reset", "--quiet", "--soft", RUN_BRANCH]);
+    world.git(&["commit", "--quiet", "-m", "squashed"]);
+}
+
+#[test]
+fn keep_landed_work_blocks_a_soft_reset_that_loses_landed_lines_of_an_edited_file() {
+    let landed_lines = [
+        ("l2\n", "landed\n"),
+        ("l8\n", "landed\n"),
+        ("l2\n", "l2\nlanded\n"),
+        ("l2\n", ""),
+    ];
+    for landed in landed_lines {
+        let world = both_change_hot(&[landed], &[("l9\n", "mine\n")]);
+        squash_onto_the_run_branch(&world);
+        let verdict = world.keep_landed_work();
+        let reason = reason(&verdict);
+        let range = [&world.base, RUN_BRANCH].map(|c| world.git(&["rev-parse", "--short=12", c]));
+        let shows = format!("git diff {} {} -- 'hot.txt'", range[0], range[1]);
+        assert!(reason.contains(&shows), "{landed:?}: {reason}");
+        assert!(!reason.contains("git checkout "), "{landed:?}: {reason}");
+        assert!(!reason.contains("git rm "), "{landed:?}: {reason}");
+    }
+}
+
+#[test]
+fn keep_landed_work_passes_2_correct_edits_of_different_lines() {
+    for mine in [("l10\n", "mine\n"), ("l3\n", "mine\n"), ("l1\n", "")] {
+        let world = World::with_base(&[("hot.txt", TEN_LINES)]);
+        world.land(&[("hot.txt", &hot(&[("l2\n", "landed\n")]))]);
+        world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
+        world.commit(&[("hot.txt", &hot(&[("l2\n", "landed\n"), mine]))], "mine");
+        world.passes(&world.keep_landed_work());
+    }
+}
+
+#[test]
+fn keep_landed_work_passes_an_edit_of_the_landed_lines() {
+    for mine in ["landed and mine\n", "landed\nmine\n"] {
+        let world = World::with_base(&[("hot.txt", TEN_LINES)]);
+        world.land(&[("hot.txt", &hot(&[("l2\n", "landed\n")]))]);
+        world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
+        world.commit(&[("hot.txt", &hot(&[("l2\n", mine)]))], "mine");
+        assert_eq!(world.keep_landed_work().block, None, "{mine}");
+    }
+}
+
+#[test]
+fn keep_landed_work_says_when_it_cannot_tell_if_a_landed_change_is_lost() {
+    let world = both_change_hot(&[("l2\n", "l2\nlanded\n")], &[("l2\n", "mine\n")]);
+    squash_onto_the_run_branch(&world);
+    let verdict = world.keep_landed_work();
+    assert_eq!(verdict.block, None);
+    let said = verdict.messages.join("\n");
+    assert!(said.contains("cannot tell"), "{said}");
+    assert!(said.contains("-- 'hot.txt'"), "{said}");
+}
+
+fn passes_and_keeps_every_file(world: &World) {
+    let files = world.git(&["ls-tree", "-r", "--name-only", "HEAD"]);
+    world.passes(&world.keep_landed_work());
+    world.git(&["rebase", "--quiet", RUN_BRANCH]);
+    world.passes(&world.keep_landed_work());
+    assert_eq!(world.git(&["ls-tree", "-r", "--name-only", "HEAD"]), files);
+}
+
+#[test]
+fn keep_landed_work_passes_a_worktree_from_the_branch_of_a_task_that_did_not_land() {
+    let mut world = World::with_base(&[("a.txt", "a\n")]);
+    world.commit(&[("dep.txt", "dep\n"), ("a.txt", "dep\n")], "not landed");
+    world.base = world.head();
+    world.commit(&[("mine.txt", "mine\n")], "my work");
+    passes_and_keeps_every_file(&world);
+}
+
+#[test]
+fn keep_landed_work_passes_a_worktree_from_a_main_that_is_ahead_of_the_run_branch() {
+    let mut world = World::with_base(&[("a.txt", "a\n")]);
+    world.git(&["switch", "--quiet", "main"]);
+    world.commit(&[("dep.txt", "dep\n"), ("a.txt", "main\n")], "main goes on");
+    world.base = world.head();
+    world.git(&["switch", "--quiet", "-C", "task"]);
+    world.commit(&[("mine.txt", "mine\n")], "my work");
+    passes_and_keeps_every_file(&world);
+}
+
+#[test]
+fn keep_landed_work_passes_after_a_rebase_of_the_run_branch() {
+    let mut world = World::with_base(&[("a.txt", "a\n")]);
+    world.land(&[("dep.txt", "dep\n"), ("a.txt", "landed\n")]);
+    world.git(&["reset", "--quiet", "--hard", RUN_BRANCH]);
+    world.base = world.head();
+    world.commit(&[("mine.txt", "mine\n")], "my work");
+    world.git(&["switch", "--quiet", "main"]);
+    world.commit(&[("main.txt", "main\n")], "main goes on");
+    world.git(&["rebase", "--quiet", "main", RUN_BRANCH]);
+    world.git(&["switch", "--quiet", "task"]);
+    world.passes(&world.keep_landed_work());
+    world.git(&["rebase", "--quiet", RUN_BRANCH]);
+    world.passes(&world.keep_landed_work());
+}
+
+#[test]
+fn keep_landed_work_still_blocks_a_loss_when_the_base_is_not_on_the_run_branch() {
+    let mut world = World::with_base(&[("a.txt", "a\n")]);
+    world.commit(&[("dep.txt", "dep\n")], "not landed");
+    world.base = world.head();
+    world.land(&[("a.txt", "landed\n")]);
+    squash_onto_the_run_branch(&world);
+    let verdict = world.keep_landed_work();
+    let reason = reason(&verdict);
+    assert!(reason.contains("-- 'a.txt'"), "{reason}");
+    assert!(!reason.contains("dep.txt"), "{reason}");
+}
+
+#[test]
+fn a_git_that_hangs_ends_at_the_time_limit_of_the_hook() {
+    for hook in ["keep-landed-work", "rust-format"] {
+        let mut world = World::with_landed_work();
+        let slow = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nsleep 20\n";
+        world.host.git = world.script("git", slow);
+        let mut session = world.session(hook, HarnessKind::Claude);
+        session.spec.levels.teammate =
+            serde_json::from_value(json!({"pre_finish": [{"use": hook, "timeout_s": 1}]})).unwrap();
+        let started = std::time::Instant::now();
+        world.is_broken(&world.judge(&session), "time limit");
+        assert!(started.elapsed().as_secs() < 15, "{hook}");
+    }
+}
+
 fn cargo_world(files: &[(&str, &str)]) -> World {
     let manifest = "[package]\nname = \"p\"\nedition = \"2021\"\n";
     let mut all = vec![("Cargo.toml", manifest)];
@@ -418,10 +601,10 @@ fn rust_format_without_rustfmt_is_broken_and_does_not_block() {
 #[test]
 fn rust_format_starts_no_program_that_the_project_names() {
     let mut world = cargo_world(&[]);
-    let ran = world.root.join("ran");
-    let proxy = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"${RUSTUP_TOOLCHAIN-none}\" >> ";
-    let proxy = format!("{proxy}'{}'\ncat\n", ran.display());
-    world.host.rustfmt = world.script("rustfmt", &proxy);
+    let calls = world.root.join("rustup-calls");
+    let echo = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\ncat\n";
+    world.host.rustfmt = world.script("rustfmt", echo);
+    world.with_rustup(echo);
     let path = "[toolchain]\nchannel = \"stable\"\npath = \"tools\"\n";
     let hostile = [
         (path, "a folder of the project"),
@@ -434,7 +617,7 @@ fn rust_format_starts_no_program_that_the_project_names() {
         world.commit(&files, "work");
         world.is_broken(&world.rust_format(), cause);
     }
-    assert!(!ran.exists());
+    assert!(!calls.exists());
     world.commit(
         &[(
             "rust-toolchain.toml",
@@ -446,8 +629,10 @@ fn rust_format_starts_no_program_that_the_project_names() {
     world.git(&["rm", "--quiet", "rust-toolchain.toml"]);
     world.commit(&[("rust-toolchain", "nightly-2026-01-01\n")], "work");
     world.passes(&world.rust_format());
-    let used = std::fs::read_to_string(ran).unwrap();
-    assert_eq!(used, "1.90\nnightly-2026-01-01\n");
+    let asked = std::fs::read_to_string(calls).unwrap();
+    let toolchains = ["1.90", "nightly-2026-01-01"];
+    let expected = toolchains.map(|name| format!("which --toolchain {name} rustfmt\n"));
+    assert_eq!(asked, expected.concat());
 }
 
 #[test]
@@ -463,6 +648,26 @@ fn rust_format_judges_only_the_files_of_a_member_of_a_shared_worktree() {
     let mut world = cargo_world(&[]);
     world.commit(&[("src/mine.rs", GOOD), ("src/sibling.rs", BAD)], "work");
     world.member_files = Some(vec!["src/mine.rs".into()]);
+    world.passes(&world.rust_format());
+}
+
+#[test]
+fn rust_format_has_nothing_to_judge_in_a_task_with_no_worktree() {
+    let world = cargo_world(&[]);
+    world.commit(&[("src/of_another_task.rs", BAD)], "work of another task");
+    let mut session = world.session("rust-format", HarnessKind::Claude);
+    session.task.as_mut().unwrap().worktree = None;
+    session.spec.workdir = world.repo().to_path_buf();
+    world.passes(&world.judge(&session));
+}
+
+#[test]
+fn rust_format_uses_the_rustfmt_of_the_pinned_toolchain_and_not_the_first_on_the_path() {
+    let mut world = cargo_world(&[("rust-toolchain", "1.90\n")]);
+    world.host.rustfmt = world.script("rustfmt", "#!/bin/sh\necho 'the wrong version'\n");
+    world.commit(&[("src/lib.rs", GOOD)], "work");
+    world.is_broken(&world.rust_format(), "1.90");
+    world.with_rustup("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\ncat\n");
     world.passes(&world.rust_format());
 }
 

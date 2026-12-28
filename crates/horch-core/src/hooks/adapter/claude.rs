@@ -32,9 +32,11 @@ pub(super) fn read(event: HookEvent, native: &Value) -> Result<HookInput> {
         .context("the input of Claude has no tool_name")?;
     let input = &native["tool_input"];
     let text = |key: &str| input[key].as_str().map(str::to_string);
-    let tool = tool_of(name);
+    let known = tool_of(name);
+    let tool = known.unwrap_or(HookTool::Other);
     Ok(HookInput {
         tool: Some(tool),
+        unknown_tool: known.is_none().then(|| name.to_string()),
         command: text("command").filter(|_| tool == HookTool::Shell),
         paths: ["file_path", "notebook_path"]
             .into_iter()
@@ -75,13 +77,47 @@ fn native_name(event: HookEvent) -> Option<&'static str> {
     }
 }
 
-fn tool_of(name: &str) -> HookTool {
+fn tool_of(name: &str) -> Option<HookTool> {
+    const OTHER: [&str; 32] = [
+        "Agent",
+        "AskUserQuestion",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "EndConversation",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "Glob",
+        "Grep",
+        "ListAgents",
+        "McpTaskCheck",
+        "Monitor",
+        "PushNotification",
+        "RemoteTrigger",
+        "ReportFindings",
+        "SavePlugin",
+        "ScheduleWakeup",
+        "SendMessage",
+        "SendToProject",
+        "SendToProjectContext",
+        "SendUserFile",
+        "Skill",
+        "StructuredOutput",
+        "Task",
+        "TaskStop",
+        "TodoWrite",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+    ];
     match name {
-        "Bash" => HookTool::Shell,
-        "Edit" | "Write" | "NotebookEdit" => HookTool::Edit,
-        "Read" => HookTool::Read,
-        _ if name.starts_with("mcp__") => HookTool::Mcp,
-        _ => HookTool::Other,
+        "Bash" => Some(HookTool::Shell),
+        "Edit" | "Write" | "NotebookEdit" => Some(HookTool::Edit),
+        "Read" => Some(HookTool::Read),
+        _ if name.starts_with("mcp__") => Some(HookTool::Mcp),
+        _ => OTHER.contains(&name).then_some(HookTool::Other),
     }
 }
 
@@ -150,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_an_mcp_tool_and_an_unknown_tool_keep_their_kind() {
+    fn a_read_an_mcp_tool_and_another_known_tool_keep_their_kind() {
         let mut native = recorded!("pre-read.json");
         let path = Some("/work/project/n.ipynb");
         for (name, tool) in [
@@ -162,6 +198,15 @@ mod tests {
             let input = read(HookEvent::PreTool, &native).unwrap();
             assert_eq!(input, tool_input(tool, None, path));
         }
+    }
+
+    #[test]
+    fn a_tool_with_a_name_that_horch_does_not_know_is_reported() {
+        let mut native = recorded!("pre-read.json");
+        native["tool_name"] = "ApplyDiff".into();
+        let input = read(HookEvent::PreTool, &native).unwrap();
+        assert_eq!(input.tool, Some(HookTool::Other));
+        assert_eq!(input.unknown_tool.as_deref(), Some("ApplyDiff"));
     }
 
     #[test]

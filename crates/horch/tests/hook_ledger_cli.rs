@@ -164,6 +164,10 @@ impl World {
     }
 
     fn horch(&self, args: &[&str]) -> Ran {
+        ran(&mut self.horch_command(args))
+    }
+
+    fn horch_command(&self, args: &[&str]) -> Command {
         let mut command = self.command(env!("CARGO_BIN_EXE_horch"), &self.project());
         command
             .args(args)
@@ -179,13 +183,19 @@ impl World {
         if !self.worker.is_empty() {
             command.env("HORCH_WORKER_ID", &self.worker);
         }
-        ran(&mut command)
+        command
     }
 
     pub(super) fn ok(&self, args: &[&str]) -> String {
         let done = self.horch(args);
         assert_eq!(done.code, 0, "{args:?}: {}{}", done.out, done.err);
         done.out
+    }
+
+    fn the_orchestrator_runs(&self, words: &str) {
+        let words: Vec<&str> = words.split(' ').collect();
+        let done = ran(self.horch_command(&words).env_remove("HORCH_WORKER_ID"));
+        assert_eq!(done.code, 0, "{words:?}: {}{}", done.out, done.err);
     }
 
     pub(super) fn finish(&self) -> Ran {
@@ -349,14 +359,11 @@ fn a_soft_reset_onto_the_run_branch_stops_the_finish_until_the_hook_is_off() {
     let has = |text: &str| assert!(stopped.out.contains(text), "{text}: {}", stopped.out);
     has("T-1 stopped by hook keep-landed-work: ");
     has(&format!("git checkout {} -- 'landed.txt'", &tip[..12]));
-    has("horch hook off keep-landed-work --task T-1");
+    has("horch hook off keep-landed-work --task T-1 --run r1");
     assert!(!stopped.out.contains("passed"), "{}", stopped.out);
     assert_eq!(world.git(&world.project(), &["rev-parse", RUN_BRANCH]), tip);
 
-    let config = world.path("home/.config/horch");
-    std::fs::create_dir_all(&config).unwrap();
-    let off = "tasks:\n  T-1: [keep-landed-work]\n";
-    std::fs::write(config.join("hooks.yaml"), off).unwrap();
+    world.the_orchestrator_runs("hook off keep-landed-work --task T-1 --run r1");
     let finished = world.finish();
     assert_eq!(finished.code, 0, "{}{}", finished.out, finished.err);
 }
@@ -372,7 +379,7 @@ fn the_third_block_of_a_hook_sends_1_note_to_the_orchestrator() {
     world.finish();
     let notes = world.notes_to_the_orchestrator();
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains("horch hook off keep-landed-work --task T-1"));
+    assert!(notes[0].contains("horch hook off keep-landed-work --task T-1 --run r1"));
 }
 
 #[test]

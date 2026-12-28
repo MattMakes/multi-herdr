@@ -8,7 +8,9 @@ use horch_core::harness::HarnessKind;
 use horch_core::hooks::spec::{LaunchLevels, RunLimit, Spec, TaskFile, TaskLevels};
 use horch_core::messaging::report;
 use horch_core::roster::hooks::HookMap;
+use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun};
+use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
 use horch_core::telemetry::hook_runs::{read_all, HookOutcome};
@@ -104,10 +106,37 @@ impl World {
         write_json(&self.path("spec.json"), &spec);
     }
 
-    fn pane_works_on(&self, task: &str) {
+    fn task_1_of(&self, project: &str, slug: &str) -> String {
+        let project = self.path(project);
+        std::fs::create_dir_all(&project).unwrap();
+        let mut store = Store::open(&self.path("ledger.sqlite3")).unwrap();
+        store
+            .immediate(|tx| {
+                let run = NewRun {
+                    slug: slug.into(),
+                    ..NewRun::default()
+                };
+                let run = runs::create(tx, &project, &run)?;
+                let task = NewTask::work("work", "t.md", "opus");
+                tasks::add(tx, &run, &task, Actor::Orchestrator).map(|task| task.task_id)
+            })
+            .unwrap()
+    }
+
+    fn write_switch(&self, text: &str) {
+        std::fs::create_dir_all(self.switch_file().parent().unwrap()).unwrap();
+        std::fs::write(self.switch_file(), text).unwrap();
+    }
+
+    fn switch_text(&self) -> String {
+        std::fs::read_to_string(self.switch_file()).unwrap()
+    }
+
+    fn pane_works_on(&self, task_id: &str) {
         let task = TaskFile {
             version: 1,
-            task: task.into(),
+            task: "T-1".into(),
+            task_id: task_id.into(),
             worker_id: "w-1".into(),
             run: "the-run".into(),
             worktree: None,
@@ -207,15 +236,102 @@ fn the_off_switch_acts_on_a_live_pane_and_on_turns_the_hook_back_on() {
 }
 
 #[test]
-fn off_for_1_task_stops_the_hook_only_in_the_pane_of_that_task() {
+fn off_for_1_task_does_not_stop_the_hook_for_the_same_number_in_another_run() {
     let world = live_pane();
-    assert_eq!(world.hook(&["off", "all", "--task", "T-7"]).code, 0);
-    world.pane_works_on("T-8");
+    let named = world.task_1_of("project", "r1");
+    let other = world.task_1_of("other-project", "r1");
+    let off = world.hook(&["off", "all", "--task", "T-1"]);
+    assert_eq!(off.code, 0, "{}", off.err);
+    assert_eq!(off.out, "all is off for T-1 of run r1\n");
+    world.pane_works_on(&other);
     world.turn_end(&[]);
     assert_eq!(world.times_ran(), 1);
-    world.pane_works_on("T-7");
+    world.pane_works_on(&named);
     world.turn_end(&[]);
     assert_eq!(world.times_ran(), 1);
+    let on = world.hook(&["on", "all", "--task", "T-1", "--run", "r1"]);
+    assert_eq!(on.code, 0, "{}", on.err);
+    world.turn_end(&[]);
+    assert_eq!(world.times_ran(), 2);
+}
+
+#[test]
+fn off_for_a_task_that_the_run_does_not_have_is_refused() {
+    let world = World::new();
+    world.task_1_of("project", "r1");
+    let off = world.hook(&["off", "all", "--task", "T-2"]);
+    assert_eq!(off.code, 1, "{}", off.out);
+    assert!(off.err.contains("no task 'T-2' in this run"), "{}", off.err);
+    assert!(!world.switch_file().exists());
+}
+
+#[test]
+fn an_old_entry_that_names_no_run_turns_nothing_off_and_the_block_says_so() {
+    let world = World::new();
+    world.pane_with_a_turn_end_hook("echo no; exit 2");
+    world.pane_works_on("any");
+    world.write_switch("tasks:\n  T-1: [note]\n");
+    let ended = world.turn_end(&[]);
+    assert!(
+        ended.out.contains("T-1 in hooks.yaml turns no hook off"),
+        "{}",
+        ended.out
+    );
+}
+
+#[test]
+fn the_next_change_removes_an_old_entry_that_names_no_run_and_says_so() {
+    let world = World::new();
+    world.write_switch("tasks:\n  T-1: [note]\n");
+    let list = world.hook(&["list"]);
+    assert!(
+        list.err.contains("T-1 in hooks.yaml turns no hook off"),
+        "{}",
+        list.err
+    );
+    let off = world.hook(&["off", "turn-gate"]);
+    assert_eq!(off.code, 0, "{}", off.err);
+    assert!(off.err.contains("removed the old entry T-1"), "{}", off.err);
+    assert!(!world.switch_text().contains("T-1"));
+}
+
+#[test]
+fn a_change_of_the_switch_keeps_the_comments_of_the_file() {
+    let world = World::new();
+    world.write_switch(
+        "# asked by ops\noff:\n  # slow here\n  - rust-format # see issue #12\n  - 'odd # id'\n",
+    );
+    world.hook(&["off", "turn-gate"]);
+    world.hook(&["on", "turn-gate"]);
+    let text = world.switch_text();
+    for comment in [
+        "# asked by ops\n",
+        "# slow here\n",
+        "# rust-format: see issue #12\n",
+    ] {
+        assert_eq!(text.matches(comment).count(), 1, "{comment}: {text}");
+    }
+    assert_eq!(text.matches("odd # id").count(), 1, "{text}");
+}
+
+#[test]
+fn changes_of_the_switch_at_the_same_time_are_all_kept() {
+    let world = World::new();
+    let ids: Vec<String> = (0..12).map(|n| format!("hook-{n:02}")).collect();
+    let children: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            let mut command = world.command(&["off", id]);
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+            command.spawn().unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    let text = world.switch_text();
+    let lost: Vec<&String> = ids.iter().filter(|id| !text.contains(*id)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }
 
 #[test]
@@ -241,13 +357,11 @@ fn a_worker_cannot_use_the_switch() {
 #[test]
 fn a_switch_file_that_does_not_parse_is_refused_and_kept() {
     let world = World::new();
-    std::fs::create_dir_all(world.switch_file().parent().unwrap()).unwrap();
-    std::fs::write(world.switch_file(), "of: [note]\n").unwrap();
+    world.write_switch("of: [note]\n");
     let off = world.hook(&["off", "note"]);
     assert_eq!(off.code, 1);
     assert!(off.err.contains("unknown field `of`"), "{}", off.err);
-    let kept = std::fs::read_to_string(world.switch_file()).unwrap();
-    assert_eq!(kept, "of: [note]\n");
+    assert_eq!(world.switch_text(), "of: [note]\n");
 }
 
 #[test]
@@ -304,7 +418,8 @@ fn a_run_with_no_spec_file_allows_the_action() {
 fn list_of_a_teammate_prints_the_merged_hooks_and_the_level_of_each() {
     let world = World::new();
     world.write_roster();
-    world.hook(&["off", "tickets-parse", "--task", "T-9"]);
+    world.task_1_of("project", "r1");
+    world.hook(&["off", "tickets-parse", "--task", "T-1"]);
     world.hook(&["off", "keep-landed-work"]);
     let list = world.hook(&["list", "--teammate", "tester"]);
     assert_eq!(
@@ -312,7 +427,7 @@ fn list_of_a_teammate_prints_the_merged_hooks_and_the_level_of_each() {
         "turn_end  turn-gate  base  block  5 s  on\n\
          pre_finish  keep-landed-work  base  block  60 s  off\n\
          pre_finish  rust-format  teammate  warn  60 s  on\n\
-         pre_finish  tickets-parse  teammate  warn  30 s  off for T-9\n\
+         pre_finish  tickets-parse  teammate  warn  30 s  off for T-1 of run r1\n\
          post_check  check-ran-tests  base  warn  60 s  on\n",
         "{}",
         list.err

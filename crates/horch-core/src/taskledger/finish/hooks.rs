@@ -74,7 +74,11 @@ pub fn before_done(store: &Store, tools: &Tools, worker_id: &str) -> Result<Vec<
     let site = Site::of(store.conn(), tools, &worker, &task)?;
     let verdict = site.run(ledger_hooks, HookEvent::PreDone, &HookInput::default());
     if let Some(block) = &verdict.block {
-        let lines = [verdict.messages, vec![stopped(&task, block)]].concat();
+        let lines = [
+            verdict.messages,
+            vec![stopped(&task, &site.file.run, block)],
+        ]
+        .concat();
         bail!(lines.join("\n"));
     }
     Ok(verdict.messages)
@@ -103,8 +107,10 @@ impl Attempt<'_> {
         ran.hooks.extend(verdict.messages);
         if let Some(block) = verdict.block {
             ran.stopped_at = Some(format!("hook {}", block.hook));
-            ran.message = stopped(&self.task, &block);
-            ran.orchestrator_note = self.note_after_many_blocks(store, ledger_hooks, &block)?;
+            let run = runs::get(store.conn(), &self.task.run_id)?.slug;
+            ran.message = stopped(&self.task, &run, &block);
+            ran.orchestrator_note =
+                self.note_after_many_blocks(store, ledger_hooks, &run, &block)?;
         }
         Ok(ran)
     }
@@ -151,6 +157,7 @@ impl Attempt<'_> {
         &self,
         store: &Store,
         ledger_hooks: &LedgerHooks,
+        run: &str,
         block: &Block,
     ) -> Result<Option<String>> {
         let attempts = workers::attempts_at(store.conn(), &self.task.task_id)?;
@@ -169,7 +176,7 @@ impl Attempt<'_> {
                 "NOTE: hook {} blocked {} {blocks} times. If the hook is wrong, run {}. {}",
                 block.hook,
                 self.task.short(),
-                off_command(&self.task, block),
+                off_command(&self.task, run, block),
                 block.reason
             )
         }))
@@ -217,6 +224,7 @@ fn task_file(
     Ok(TaskFile {
         version: spec::VERSION,
         task: task.short(),
+        task_id: task.task_id.clone(),
         worker_id: worker.worker_id.clone(),
         run: run.slug.clone(),
         worktree: worktree.map(|row| PathBuf::from(row.path)),
@@ -226,15 +234,16 @@ fn task_file(
     })
 }
 
-fn stopped(task: &Task, block: &Block) -> String {
+fn stopped(task: &Task, run: &str, block: &Block) -> String {
     format!(
         "{} stopped by {}\nOnly the orchestrator can turn this hook off: {}",
         task.short(),
         block.reason,
-        off_command(task, block)
+        off_command(task, run, block)
     )
 }
 
-fn off_command(task: &Task, block: &Block) -> String {
-    format!("horch hook off {} --task {}", block.hook, task.short())
+fn off_command(task: &Task, run: &str, block: &Block) -> String {
+    let task = task.short();
+    format!("horch hook off {} --task {task} --run {run}", block.hook)
 }

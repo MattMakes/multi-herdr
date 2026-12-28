@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
@@ -14,19 +14,18 @@ use crate::taskledger::workers::{self, Worker};
 use crate::taskledger::{tasks, util, Store};
 
 const HANDOFF_WINDOW_S: i64 = 900;
-const LEDGER_WAIT: Duration = Duration::from_secs(2);
 
-pub(super) fn run(call: &Call<'_>) -> Ended {
-    judge(call).unwrap_or_else(|e| Ended::Broken(format!("{e:#}")))
+pub(super) fn run(call: &Call<'_>, deadline: Instant) -> Ended {
+    judge(call, deadline).unwrap_or_else(|e| Ended::Broken(format!("{e:#}")))
 }
 
-fn judge(call: &Call<'_>) -> Result<Ended> {
+fn judge(call: &Call<'_>, deadline: Instant) -> Result<Ended> {
     let spec = &call.session.spec;
     let Some(worker_id) = &spec.worker_id else {
         return Ok(Ended::Passed(None));
     };
     let store = Store::open_read_only(&spec.ledger)?;
-    store.conn().busy_timeout(LEDGER_WAIT)?;
+    store.wait_for_lock(deadline.saturating_duration_since(Instant::now()))?;
     let Some(worker) = workers::find(store.conn(), worker_id)? else {
         return Ok(Ended::Passed(None));
     };

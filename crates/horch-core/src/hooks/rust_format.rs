@@ -1,7 +1,8 @@
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -13,26 +14,28 @@ use crate::harness::HarnessKind;
 
 const TOOLCHAIN_FILES: [&str; 2] = ["rust-toolchain", "rust-toolchain.toml"];
 const EDITION_WITHOUT_A_KEY: &str = "2015";
+const NO_INSTALL: (&str, &str) = ("RUSTUP_AUTO_INSTALL", "0");
+const LONGEST_PATH: usize = 4096;
 
-pub(super) fn run(call: &Call<'_>, limit: Duration) -> Ended {
-    judge(call, Instant::now() + limit).unwrap_or_else(|e| Ended::Broken(format!("{e:#}")))
+pub(super) fn run(call: &Call<'_>, deadline: Instant) -> Ended {
+    judge(call, deadline).unwrap_or_else(|e| Ended::Broken(format!("{e:#}")))
 }
 
 fn judge(call: &Call<'_>, deadline: Instant) -> Result<Ended> {
-    let branch = Branch::of(call);
-    let Some(base) = base_of(call, &branch)? else {
+    let Some(branch) = Branch::of_worktree(call, deadline) else {
         return Ok(Ended::Passed(None));
     };
-    let mut changed = branch.changes(&base, "HEAD")?;
+    let mut changed = branch.changes(&branch.fork_point()?, "HEAD")?;
     changed.retain(|change| is_judged(call, change));
     if changed.is_empty() {
         return Ok(Ended::Passed(None));
     }
-    let formatter = Formatter {
+    let mut formatter = Formatter {
         call,
         branch: &branch,
         top: branch.top()?.canonicalize()?,
         deadline,
+        pinned: HashMap::new(),
     };
     let mut unformatted = Vec::new();
     let mut fault = None;
@@ -65,14 +68,6 @@ fn verdict(unformatted: Vec<String>, fault: Option<String>) -> Ended {
     }
 }
 
-fn base_of(call: &Call<'_>, branch: &Branch) -> Result<Option<String>> {
-    match &call.session.task {
-        Some(task) if task.worktree.is_some() => branch.fork_point().map(Some),
-        Some(task) => Ok(task.base_commit.clone()),
-        None => Ok(None),
-    }
-}
-
 fn is_judged(call: &Call<'_>, change: &Change) -> bool {
     let is_mine = match &call.input.member_files {
         Some(files) => files.contains(&change.path),
@@ -86,13 +81,14 @@ struct Formatter<'a> {
     branch: &'a Branch,
     top: PathBuf,
     deadline: Instant,
+    pinned: HashMap<String, PathBuf>,
 }
 
 impl Formatter<'_> {
-    fn is_newly_unformatted(&self, change: &Change) -> Result<bool> {
+    fn is_newly_unformatted(&mut self, change: &Change) -> Result<bool> {
         let folder = change.folder_in(&self.top).canonicalize()?;
         let command = Rustfmt {
-            toolchain: toolchain_of(&folder)?,
+            program: self.program_for(&folder)?,
             edition: edition_of(&folder, &self.top)?,
             folder,
         };
@@ -102,6 +98,34 @@ impl Formatter<'_> {
         let was_formatted = !change.before.is_regular()
             || self.is_formatted(&command, &change.before).unwrap_or(true);
         Ok(was_formatted)
+    }
+
+    fn program_for(&mut self, folder: &Path) -> Result<PathBuf> {
+        let Some(toolchain) = toolchain_of(folder)? else {
+            return Ok(self.call.host.rustfmt.clone());
+        };
+        if let Some(program) = self.pinned.get(&toolchain) {
+            return Ok(program.clone());
+        }
+        let program = self.rustfmt_of(&toolchain).with_context(|| {
+            format!("the project pins the toolchain {toolchain}, and rustup gave no rustfmt of it")
+        })?;
+        self.pinned.insert(toolchain, program.clone());
+        Ok(program)
+    }
+
+    fn rustfmt_of(&self, toolchain: &str) -> Result<PathBuf> {
+        let mut rustup = Command::new(self.call.host.rustfmt.with_file_name("rustup"));
+        rustup
+            .args(["which", "--toolchain", toolchain, "rustfmt"])
+            .envs([NO_INSTALL])
+            .current_dir(&self.top);
+        let ran = command::feed(rustup, Vec::new(), self.deadline, LONGEST_PATH)?;
+        let status = ran.status.context("rustup reached the time limit")?;
+        ensure!(status.success(), "{}", ran.errors.trim_end());
+        let program = PathBuf::from(String::from_utf8(ran.output)?.trim_end());
+        ensure!(program.is_absolute(), "rustup gave no path");
+        Ok(program)
     }
 
     fn is_formatted(&self, rustfmt: &Rustfmt, file: &FileState) -> Result<bool> {
@@ -116,27 +140,23 @@ impl Formatter<'_> {
 }
 
 struct Rustfmt {
+    program: PathBuf,
     folder: PathBuf,
-    toolchain: Option<String>,
     edition: Option<String>,
 }
 
 impl Rustfmt {
     fn command(&self, call: &Call<'_>) -> Result<Command> {
-        let mut words: Vec<OsString> = vec![call.host.rustfmt.clone().into()];
+        let mut words: Vec<OsString> = vec![self.program.clone().into()];
         words.extend(["--emit", "stdout"].map(OsString::from));
         if let Some(edition) = &self.edition {
             words.extend(["--edition", edition].map(OsString::from));
         }
-        let mut env = vec![("RUSTUP_AUTO_INSTALL", "0")];
-        if let Some(toolchain) = &self.toolchain {
-            env.push(("RUSTUP_TOOLCHAIN", toolchain));
-        }
         let mut command = if call.session.spec.harness == HarnessKind::Codex {
-            in_codex_sandbox(call, &self.folder, &env, &words)?
+            in_codex_sandbox(call, &self.folder, &[NO_INSTALL], &words)?
         } else {
             let mut command = Command::new(&words[0]);
-            command.args(&words[1..]).envs(env);
+            command.args(&words[1..]).envs([NO_INSTALL]);
             command
         };
         command.current_dir(&self.folder);

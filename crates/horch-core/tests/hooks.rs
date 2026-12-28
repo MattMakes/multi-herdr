@@ -126,6 +126,7 @@ fn sh(id: &str, script: &str) -> Value {
 fn task_file(levels: TaskLevels) -> TaskFile {
     TaskFile {
         version: 1,
+        task_id: "task-1".into(),
         task: "T-7".into(),
         worker_id: "w-1".into(),
         run: "the-run".into(),

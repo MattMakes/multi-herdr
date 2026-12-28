@@ -73,6 +73,10 @@ impl Session {
     }
 
     pub(super) fn task_id(&self) -> Option<&str> {
+        self.task.as_ref().map(|task| task.task_id.as_str())
+    }
+
+    pub(super) fn task_name(&self) -> Option<&str> {
         self.task.as_ref().map(|task| task.task.as_str())
     }
 
@@ -225,6 +229,8 @@ impl RunLimit {
 pub struct TaskFile {
     pub version: u32,
     pub task: String,
+    #[serde(default)]
+    pub task_id: String,
     pub worker_id: String,
     pub run: String,
     pub worktree: Option<PathBuf>,

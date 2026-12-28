@@ -62,6 +62,7 @@ fn started(call: &Call<'_>, entry: &HookEntry, words: &[String], deadline: Insta
 pub(super) struct Ran {
     pub(super) status: Option<ExitStatus>,
     pub(super) output: Vec<u8>,
+    pub(super) errors: String,
     pub(super) is_whole: bool,
 }
 
@@ -71,11 +72,20 @@ pub(super) fn feed(
     deadline: Instant,
     kept_output: usize,
 ) -> Result<Ran> {
+    process::scrub_child_env(&mut command);
+    feed_with_its_env(command, input, deadline, kept_output)
+}
+
+pub(super) fn feed_with_its_env(
+    mut command: Command,
+    input: Vec<u8>,
+    deadline: Instant,
+    kept_output: usize,
+) -> Result<Ran> {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    process::scrub_child_env(&mut command);
+        .stderr(Stdio::piped());
     command.env_remove(broker::ENV);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -89,7 +99,8 @@ pub(super) fn feed(
         std::thread::spawn(move || stdin.write_all(&input));
     }
     let output = Output::collect(child.stdout.take(), kept_output);
-    finish(child, output, deadline)
+    let errors = Output::collect(child.stderr.take(), KEPT_OUTPUT);
+    finish(child, &output, &errors, deadline)
 }
 
 fn command_of(call: &Call<'_>, words: &[String]) -> Result<Command> {
@@ -166,7 +177,7 @@ fn stdin_of(call: &Call<'_>, entry: &HookEntry) -> Result<Vec<u8>> {
     serde_json::to_vec(&stdin).context("writing the input of the hook")
 }
 
-fn finish(mut child: Child, output: Output, deadline: Instant) -> Result<Ran> {
+fn finish(mut child: Child, output: &Output, errors: &Output, deadline: Instant) -> Result<Ran> {
     let ended = process::wait_until(&mut child, deadline, POLL);
     process::kill_group(&mut child);
     if !matches!(ended, Ok(Some(_))) {
@@ -174,9 +185,14 @@ fn finish(mut child: Child, output: Output, deadline: Instant) -> Result<Ran> {
     }
     let status = ended.context("waiting for the hook")?;
     let (output, is_whole) = output.bytes();
+    let errors = match status {
+        Some(status) if !status.success() => errors.bytes().0,
+        _ => Vec::new(),
+    };
     Ok(Ran {
         status,
         output,
+        errors: String::from_utf8_lossy(&errors).into_owned(),
         is_whole,
     })
 }
