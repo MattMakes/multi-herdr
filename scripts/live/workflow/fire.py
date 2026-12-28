@@ -12,8 +12,9 @@ import runfolder
 from evidence import Facts, append, collect_logs, newest_section, save_cost, section, verify_section
 from host import Host
 from ledger import HELD_BY_QUOTA, Ledger
-from player import Pace, Player, Script
-from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, uses_skill
+from player import WAIT_LIMIT_SECS, Pace, Player, Script
+from quota import claude_hold
+from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, naming_the_workflow, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
 NEEDED = ("claude", "git", "herdr", "ruby")
@@ -29,6 +30,7 @@ STOPS = {
     runfolder.Skip: ("SKIP", EXIT_SKIP),
     runfolder.Busy: ("BUSY", EXIT_BUSY),
     runfolder.Refused: ("REFUSED", 1),
+    runfolder.Held: ("HELD", EXIT_HELD),
 }
 
 
@@ -85,7 +87,8 @@ def seeded_folder(job: Job) -> runfolder.RunFolder:
 
 
 def spec_for(job: Job, run: runfolder.RunFolder, env: dict) -> dict:
-    return stub_spec() if job.places.stubbed else load(cli_of(run, env), job.args.workflow, run.project)
+    found = stub_spec() if job.places.stubbed else load(cli_of(run, env), job.args.workflow, run.project)
+    return naming_the_workflow(found)
 
 
 def require_programs(names: list) -> None:
@@ -101,7 +104,16 @@ def prepare(job: Job) -> Stage:
     env = runfolder.pane_environment(job.places, run)
     spec = spec_for(job, run, env)
     require_programs(spec["toolchain"])
+    require_claude_pool(Stage(run, env, spec))
     return Stage(run, env, spec)
+
+
+def require_claude_pool(stage: Stage) -> None:
+    limit = json.loads(stage.run.policy.read_text())["auto_spawn_max_pace"]
+    held = claude_hold(cli_of(stage.run, stage.env), stage.spec, limit)
+    refusal = runfolder.Held(f"{stage.spec['id']}: held by quota, no fire started. {held}")
+    if held:
+        raise refusal
 
 
 def pace_of(places: runfolder.Places) -> Pace:
@@ -109,7 +121,8 @@ def pace_of(places: runfolder.Places) -> Pace:
         return Pace()
     given = os.environ.get
     timing = {"poll": float(given("LIVE_WORKFLOW_POLL", "5")), "quiet": float(given("LIVE_WORKFLOW_QUIET", "30"))}
-    return Pace(**timing, prompt=float(given("LIVE_WORKFLOW_PROMPT_LIMIT", "300")))
+    waiting = float(given("LIVE_WORKFLOW_WAIT_LIMIT", WAIT_LIMIT_SECS))
+    return Pace(**timing, prompt=float(given("LIVE_WORKFLOW_PROMPT_LIMIT", "300")), waiting=waiting)
 
 
 def version_of(command: list, env: dict) -> str:

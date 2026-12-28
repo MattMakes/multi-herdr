@@ -4,6 +4,7 @@ import sqlite3
 from pathlib import Path
 
 FINISHED = ("done", "cancelled")
+AT_WORK = ("running", "landing")
 LIVE_WORKERS = ("spawning", "starting", "claiming", "working")
 HELD_BY_QUOTA = "held by quota"
 QUOTA_WAITS = (
@@ -72,6 +73,9 @@ class Ledger:
 
     def held_by_quota(self) -> list:
         return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
+
+    def is_working(self) -> bool:
+        return bool(self.live_workers()) or any(task["status"] in AT_WORK for task in self.tasks())
 
     def is_finished(self) -> bool:
         tasks = self.tasks()

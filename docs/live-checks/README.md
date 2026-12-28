@@ -89,16 +89,31 @@ scripts/live/workflow.sh --self-test
   no answer, is no fault. The Run table lists each one with its task,
   teammate, command and seconds. It is a fault when it stays open longer, when
   1 phase has more than 3, or when the script types into its pane.
-- The script answers each message before the tasks are queued, which is the
-  interview. After that it answers only the gates.
-- A question after the tasks are queued that no gate of the workflow names gets
-  no reply, and the Run table lists it. It is no fault when the run had already
+- The request of a fire ends with 1 sentence that names the workflow. A fire
+  therefore tests the workflow, not the choice of a workflow. The section says
+  `The request named the workflow: yes`. A section without that line means `no`.
+- Pass rule 1 asks that the phase tasks come from that workflow. A task that the
+  orchestrator queued beside them needs a reason in the ledger: a cancel reason,
+  or text in the `## Context` or `## Evidence` section of its ticket. The Run
+  table lists each one with its reason. It never stands in for a phase.
+- Before the tasks are queued, the script gives the intake answers only for a
+  question that names an intake input: it quotes the question of that input, or
+  writes its id. An id without `_` counts only as `` `id` ``, `(id)` or `id=`.
+  After the tasks are queued it answers only the gates.
+- A question that no gate of the workflow names and that gets no answers gets no
+  reply, and the Run table lists it. It is no fault when the run had already
   settled, or when no task waited for it and the run settled without an answer.
+- A fire that waits 20 minutes on such a question, while no task runs, ends as
+  `unanswered question` with `Verdict: fail`.
 - A deliverable that only skipped phases declare is not asked for. The Run table
   lists each one.
 - Exit 5 and `Verdict: held by quota`: the fire reached its limit while
   `horch` refused a worker for the pace or the usage of a pool, and no worker
   ran. This is no failure of the workflow. Run it again later.
+- A fire does not start when `horch route` would send a Claude task of the
+  workflow to another pool or refuse it, or when the pace of the Claude pool is
+  above `auto_spawn_max_pace` of the fire. It prints `HELD` with the numbers,
+  exits 5 and writes no section.
 - A fire writes its run folder under `.worktrees/_scratch/live-workflow-<id>/`
   of the main checkout and its state under `~/.local/state/hwf/`. Keep both
   until the result is accepted. `horch` also records trust for the scratch

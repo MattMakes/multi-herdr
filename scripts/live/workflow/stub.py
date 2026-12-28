@@ -155,7 +155,10 @@ class Orchestrator:
         report(f"answers: {text}")
         write_tickets(self.plan)
         horch("ledger", "run", "new", "stub", "--no-push", "--steps", "check,land,cleanup")
-        if not self.plan.get("quota"):
+        quota = self.plan.get("quota")
+        if quota:
+            write_file(Path(os.environ["HORCH_QUOTA_FILE"]), json.dumps(quota))
+        else:
             horch("ledger", "auto-spawn", "pause")
         horch("ledger", "add-map", "tickets/MAP.md")
 
@@ -171,7 +174,7 @@ class Orchestrator:
     def closing_line(self) -> str:
         extra = self.heard == 2 and self.plan.get("extra_question")
         working = extra or WAITING
-        return working if self.heard > 1 else QUESTION
+        return working if self.heard > 1 else self.plan.get("first_question", QUESTION)
 
     def works(self) -> bool:
         waits = self.plan.get("waits_for_answer") and self.heard == 2

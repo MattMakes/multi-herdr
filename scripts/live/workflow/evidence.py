@@ -37,6 +37,9 @@ HOOK_EVENTS = ("pre_finish", "post_check")
 HOOK_KEYS = ("event", "hook", "level", "task", "outcome")
 GATE_KEYS = ("answer", "answered_by", "answered_at", "deadline_at")
 MIN_DEMO_SECS = 3.0
+NAMED_LINE = "The request named the workflow:"
+REASON_SECTIONS = ("Context", "Evidence")
+REASON_SHOWN = 300
 
 
 def cell(value) -> str:
@@ -199,6 +202,34 @@ def question_rows(facts: Facts) -> list:
     return [("questions that the workflow does not name", len(found)), *listed]
 
 
+def events_of(facts: Facts, task: dict, kind: str) -> list:
+    return [event for event in facts.events if event["task_id"] == task["task_id"] and event["kind"] == kind]
+
+
+def extra_tasks(facts: Facts) -> list:
+    unphased = [task for task in facts.tasks if not task["phase"]]
+    return [task for task in unphased if any(e["actor"] == "orchestrator" for e in events_of(facts, task, "added"))]
+
+
+def section_text(ticket: str, name: str) -> str:
+    found = re.search(rf"(?ms)^## {name}[ \t]*$(.*?)(?=^##? |\Z)", ticket)
+    lines = found[1].splitlines() if found else []
+    return " ".join(word for line in lines if not line.startswith("#") for word in line.split())
+
+
+def reason_of(facts: Facts, task: dict) -> str:
+    cancels = [event["text"].partition("cancelled: ")[2] for event in events_of(facts, task, "cancelled")]
+    sections = [section_text(task["ticket_snapshot"] or "", name) for name in REASON_SECTIONS]
+    return next((reason.strip() for reason in cancels + sections if reason.strip()), "")
+
+
+def extra_rows(facts: Facts) -> list:
+    return [
+        (f"extra task {task['name']}", reason_of(facts, task)[:REASON_SHOWN] or "no reason in the ledger")
+        for task in extra_tasks(facts)
+    ]
+
+
 def skipped_row(facts: Facts) -> tuple:
     return ("deliverables that no active phase writes", ", ".join(skipped_deliverables(facts.spec)) or "none")
 
@@ -208,7 +239,8 @@ def run_rows(facts: Facts) -> list:
     ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
     started = fixed_rows(facts) + [skipped_row(facts)] + setting_rows(facts)
-    return started + ended + replaced + prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
+    asked = prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
+    return started + ended + replaced + extra_rows(facts) + asked
 
 
 def checked_workers(facts: Facts) -> list:
@@ -382,11 +414,24 @@ def demo_rows(facts: Facts) -> list:
     return rows + ([("-", "cancelled, operator: no")] if refused else [])
 
 
+def named_answer(spec: dict) -> str:
+    name = re.escape(spec["id"])
+    return "yes" if re.search(rf"(?<![\w-]){name}(?![\w-])", spec["request"]) else "no"
+
+
+def written_named(text: str) -> str:
+    found = re.search(rf"(?m)^{NAMED_LINE} (yes|no)$", text)
+    return found[1] if found else "no"
+
+
 def rule_workflow(facts: Facts) -> tuple:
     phases = [task["phase"] for task in facts.tasks if task["phase"]]
-    ok = bool(phases) and all(phase.startswith(f"{facts.spec['id']}/") for phase in phases)
-    named = facts.spec["id"] in facts.spec["request"]
-    return passed(ok and not named), f"task phases: {', '.join(phases) or 'none'}"
+    listed = f"task phases: {', '.join(phases) or 'none'}"
+    own = bool(phases) and all(phase.startswith(f"{facts.spec['id']}/") for phase in phases)
+    unexplained = [task["name"] for task in extra_tasks(facts) if not reason_of(facts, task)]
+    faults = [] if own else [listed]
+    faults += [f"{name} is beside the phases with no reason in the ledger" for name in unexplained]
+    return judged(faults, listed)
 
 
 def state_fault(facts: Facts, phase: dict, task: dict) -> list:
@@ -463,8 +508,9 @@ def crowded_phases(facts: Facts) -> list:
 
 def operator_faults(entry: dict) -> list:
     stuck = ["the fire was stuck"] if entry["kind"] == "stuck" else []
+    waited = [f"the fire waited for an answer to: {entry['question']}"] if entry["kind"] == "waited" else []
     lost = [f"the {entry['kind']} text was not delivered"] if entry.get("delivered") is False else []
-    return stuck + lost
+    return stuck + waited + lost
 
 
 def question_faults(facts: Facts) -> list:
@@ -505,7 +551,7 @@ def rule_demo(facts: Facts) -> tuple:
 
 def rules(facts: Facts, oracle_passed: bool) -> list:
     return [
-        ("1 chosen from the request", *rule_workflow(facts)),
+        ("1 phases of the named workflow", *rule_workflow(facts)),
         ("2 each active phase done", *rule_phases(facts)),
         ("3 outputs and final review", *rule_outputs(facts)),
         ("4 oracle", passed(oracle_passed), "verify.sh"),
@@ -573,7 +619,8 @@ def section(facts: Facts, verify: Path) -> str:
     built, found = judged_tables(facts, verify)
     held = facts.fire["outcome"] == HELD_BY_QUOTA
     verdict = HELD_BY_QUOTA if held else passed(not found)
-    parts = [f"## {now()}", *numbered_tables(facts, built), f"Verdict: {verdict}"]
+    named = f"{NAMED_LINE} {named_answer(facts.spec)}"
+    parts = [f"## {now()}", named, *numbered_tables(facts, built), f"Verdict: {verdict}"]
     return "\n\n".join(parts) + "\n"
 
 
@@ -644,6 +691,8 @@ def new_read(facts: Facts, written: dict, verify: Path) -> list:
 
 def missing_parts(facts: Facts, written: dict, text: str) -> list:
     found = [f"the table {name} is absent" for name in names_for(facts) if name not in written]
+    said, true = written_named(text), named_answer(facts.spec)
+    found += [] if said == true else [f"the request named the workflow: {true}, and the record says {said}"]
     last = last_line(text)
     return found + ([] if last == "Verdict: pass" else [f"the last line is '{last}'"])
 

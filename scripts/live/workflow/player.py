@@ -9,10 +9,13 @@ from pathlib import Path
 from host import Host, environments, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from prompts import PROMPT_LIMIT_SECS, Prompts
-from rules import names_question, questions_in
+from rules import names_input, names_question, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
+WAIT_LIMIT_SECS = 1200.0
+SETTLED = "settled"
+UNANSWERED = "unanswered question"
 ACCEPT_DEMO = "Yes. Create the demo video."
 REFUSE_DEMO = "No. Do not create the demo video."
 NO_ANSWERS = "Yes. Use your recommendation and go on."
@@ -23,6 +26,7 @@ class Pace:
     poll: float = 5.0
     quiet: float = 30.0
     prompt: float = PROMPT_LIMIT_SECS
+    waiting: float = WAIT_LIMIT_SECS
 
 
 @dataclass(frozen=True)
@@ -38,7 +42,9 @@ class Memory:
         self.seen_turn = None
         self.replies = 0
         self.done = set()
-        self.quiet_since = None
+        self.since = {}
+        self.awaited = ""
+        self.ending = ""
 
     def once(self, *key) -> bool:
         fresh = key not in self.done
@@ -135,22 +141,32 @@ class Player:
 
     def step(self) -> bool:
         self.tick()
-        return self.is_settled()
+        self.memory.ending = self.ending_now()
+        return bool(self.memory.ending)
 
-    def outcome_of(self, settled: bool) -> str:
+    def ending_now(self) -> str:
+        if self.is_settled():
+            return SETTLED
+        return UNANSWERED if self.waited_too_long() else ""
+
+    def outcome_of(self) -> str:
         self.log_prompts(self.prompts.close_all())
-        if settled:
-            return "settled"
-        self.log("stuck", screen=self.host.screen(self.host.pane))
-        return HELD_BY_QUOTA if self.ledger.held_by_quota() else "time limit"
+        return SETTLED if self.memory.ending == SETTLED else self.unsettled_outcome()
+
+    def unsettled_outcome(self) -> str:
+        waited = self.memory.ending == UNANSWERED
+        asked = {"question": self.memory.awaited} if waited else {}
+        self.log("waited" if waited else "stuck", screen=self.host.screen(self.host.pane), **asked)
+        if self.ledger.held_by_quota():
+            return HELD_BY_QUOTA
+        return UNANSWERED if waited else "time limit"
 
     def play(self, limit_secs: float) -> str:
         deadline = time.monotonic() + limit_secs
-        ready = self.until(deadline, self.is_ready)
-        if ready:
+        if self.until(deadline, self.is_ready):
             self.say("request", self.script.spec["request"])
-        settled = ready and self.until(deadline, self.step)
-        return self.outcome_of(settled)
+            self.until(deadline, self.step)
+        return self.outcome_of()
 
     def tick(self) -> None:
         self.watch_workers()
@@ -215,6 +231,7 @@ class Player:
         held = [task["held_reason"] or "" for task in self.ledger.tasks()]
         unnamed = [asked for asked in questions_in(message) if not names_question(asked, self.script.spec, held)]
         self.write_log({"kind": "unnamed-question", "text": asked} for asked in unnamed)
+        self.memory.awaited = unnamed[-1] if unnamed else self.memory.awaited
 
     def interview(self, message: str) -> None:
         within_limit = self.memory.replies < MAX_REPLIES
@@ -227,9 +244,16 @@ class Player:
         turn = self.new_turn()
         identity, message = turn or (self.memory.seen_turn, "")
         self.memory.seen_turn = identity
-        listen = self.log_unnamed if self.ledger.tasks() else self.interview
         if turn:
-            listen(message)
+            self.listen(message)
+
+    def listen(self, message: str) -> None:
+        lines = message.splitlines()
+        interviewing = not self.ledger.tasks()
+        named = [line for line in lines if interviewing and names_input(line, self.script.spec)]
+        if named:
+            self.interview(message)
+        self.log_unnamed("\n".join(line for line in lines if line not in named))
 
     def unchecked_workers(self) -> list:
         live = self.ledger.live_workers()
@@ -290,11 +314,17 @@ class Player:
         runs = self.ledger.rows("SELECT run_id FROM runs")
         return all(self.host.horch("ledger", "status", "--run", run["run_id"]).returncode == 0 for run in runs)
 
-    def quiet_for(self, calm: bool) -> float:
-        self.memory.quiet_since = (self.memory.quiet_since or time.monotonic()) if calm else None
-        return time.monotonic() - self.memory.quiet_since if calm else 0.0
+    def lasted(self, state: str, holds: bool) -> float:
+        since = self.memory.since.get(state) or time.monotonic()
+        self.memory.since[state] = since if holds else None
+        return time.monotonic() - since if holds else 0.0
 
     def is_settled(self) -> bool:
         calm = self.ledger.is_finished() and bool(self.idle())
-        quiet = self.quiet_for(calm) >= self.script.pace.quiet
+        quiet = self.lasted("calm", calm) >= self.script.pace.quiet
         return calm and quiet and self.board_is_clean()
+
+    def waited_too_long(self) -> bool:
+        stalled = bool(self.memory.awaited) and not self.ledger.is_working()
+        long = self.lasted("stalled", stalled) >= self.script.pace.waiting
+        return stalled and long and bool(self.idle())

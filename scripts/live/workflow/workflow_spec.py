@@ -88,6 +88,7 @@ def fire_fields(found: dict, phases: list) -> dict:
         "fixture": fire["fixture"],
         "request": " ".join(fire["request"].split()),
         "answers": answers_of(found),
+        "asks": {question["id"]: " ".join(question["ask"].split()) for question in found.get("questions", [])},
         "demo": demo_of(fire, phases),
     }
 
@@ -102,6 +103,10 @@ def spec_of(workflow: str, found: dict, plan: dict) -> dict:
         "final_review": found.get("final_review", ""),
         "deliverables": found.get("deliverables", []),
     }
+
+
+def naming_the_workflow(spec: dict) -> dict:
+    return {**spec, "request": f"{spec['request']} Use the workflow {spec['id']} for this."}
 
 
 def load(cli: Cli, workflow: str, repo) -> dict:

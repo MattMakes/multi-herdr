@@ -14,24 +14,31 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from evidence import Facts, rule_operator, rule_outputs, run_rows
+from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from host import environments, wait_until
 from ledger import jsonl
+from quota import claude_hold
+from rules import names_input
 from runfolder import Places, git
-from workflow_spec import phase_rows
+from workflow_spec import Cli, phase_rows
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
 NAMED_QUESTION = "Approve docs/stub/late.md?"
 EXTRA_QUESTION = "Shall I also rename the files?"
-WAITING_LIMIT = "0.75"
+SIZE_QUESTION = "Which size do you want?"
+NAMES_WORKFLOW = f"Use the workflow {WORKFLOW} for this."
+NAMED_LINE = "The request named the workflow:"
+WAIT_LIMIT_SECS = "60"
+SHORT_WAIT_SECS = "8"
+WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
 CREATE TABLE runs (run_branch TEXT, started_at TEXT);
 CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT);
-CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT);
+CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
-CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1');
+CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '');
 """
 JUDGED_COLUMNS = {
     "tasks": "task_id, status, created_at, finished_at",
@@ -112,7 +119,8 @@ def spec_phases(demo: str) -> list:
 def spec(fixture: str, demo: str) -> dict:
     asked = {"request": "Make the stub files.", "answers": {"size": "small"}, "demo": demo, "toolchain": []}
     judged = {"final_review": "02", "deliverables": []}
-    return {"id": WORKFLOW, "fixture": fixture, "phases": spec_phases(demo), **asked, **judged}
+    asks = {"asks": {"size": SIZE_QUESTION}}
+    return {"id": WORKFLOW, "fixture": fixture, "phases": spec_phases(demo), **asked, **asks, **judged}
 
 
 def planned_phase(number: str, owns: str, after: str, gate: str) -> dict:
@@ -140,6 +148,8 @@ def live_variables(base: Path, folder: Path) -> dict:
         "LIVE_WORKFLOW_POLL": "0.5",
         "LIVE_WORKFLOW_QUIET": "3",
         "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
+        "LIVE_WORKFLOW_WAIT_LIMIT": WAIT_LIMIT_SECS,
+        "HORCH_QUOTA_FILE": str(folder / "quota.json"),
     }
 
 
@@ -163,8 +173,27 @@ def home_variables(folder: Path) -> dict:
     }
 
 
+def window(used: float, days_left: float) -> dict:
+    reset = (datetime.now(timezone.utc) + timedelta(days=days_left)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"name": "7d", "minutes": 10080, "used": used, "resets_at": reset}
+
+
+def quota_of(**pools: dict) -> dict:
+    return {"schema": 1, "pools": {pool: {"windows": [found]} for pool, found in pools.items()}}
+
+
+def roomy_quota() -> dict:
+    return quota_of(claude=window(0.1, 3.5), codex=window(0.1, 3.5))
+
+
+def fast_quota() -> dict:
+    pools = ("claude", "codex", "google", "opencode-zen", "local")
+    return quota_of(**{pool: window(0.5, 6) for pool in pools})
+
+
 def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
     write(folder / "h/.gitconfig", GITCONFIG)
+    write(folder / "quota.json", json.dumps(roomy_quota()))
     write(folder / "spec.json", json.dumps(spec(fixture, demo)))
     write(folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
 
@@ -282,6 +311,20 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_limits(case)
     check_prompt_listed(case)
     check_long_launch(case)
+    check_named_request(case)
+
+
+def typed_texts(case: Case) -> list:
+    calls = jsonl(case.folder / "fake.log")
+    return [call["argv"][3] for call in calls if call.get("argv", [])[:2] == ["pane", "send-text"]]
+
+
+def check_named_request(case: Case) -> None:
+    wanted = f"Make the stub files. {NAMES_WORKFLOW}"
+    requests = [text for text in typed_texts(case) if text.startswith("Make the stub files.")]
+    check("the request ends with a sentence that names the workflow", requests == [wanted], str(requests))
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
+    check("the record says that the request named the workflow", f"{NAMED_LINE} yes" in text, report_of(case))
 
 
 def verify_fails(case: Case, name: str, text: str, says: str) -> None:
@@ -300,6 +343,8 @@ def check_changed_evidence(case: Case) -> None:
     verify_fails(case, "--verify fails on a changed row", changed, "Tasks is not equal")
     absent = re.sub(r"(?s)### \d+\. Hooks.*?(?=### )", "", true_text)
     verify_fails(case, "--verify fails on an absent table", absent, "Hooks is absent")
+    unnamed = true_text.replace(f"{NAMED_LINE} yes", f"{NAMED_LINE} no")
+    verify_fails(case, "--verify fails on a changed named line", unnamed, "the request named")
 
 
 def check_verify(case: Case, fixtures: Path) -> None:
@@ -327,13 +372,6 @@ def check_demo_none(case: Case) -> None:
     check("demo: none gets the default of the watchdog", "| yes | default |" in text, report_of(case))
 
 
-def fast_quota() -> dict:
-    reset = (datetime.now(timezone.utc) + timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    window = {"name": "7d", "minutes": 10080, "used": 0.5, "resets_at": reset}
-    pools = ("claude", "codex", "google", "opencode-zen", "local")
-    return {"schema": 1, "pools": {pool: {"windows": [window]} for pool in pools}}
-
-
 def change_plan(case: Case, demo: str, foreign: int = 0, **added) -> Case:
     write(case.folder / "plan.json", json.dumps({**stub_plan(demo, foreign), **added}))
     return case
@@ -349,12 +387,24 @@ def check_prompt_listed(case: Case) -> None:
 def faulty_case(base: Path) -> Case:
     prompts = {"01": [0, 0, 0, 0], "02": [LONG_PROMPT_SECS]}
     both = f"{NAMED_QUESTION}\n{EXTRA_QUESTION}"
-    return change_plan(Case(base, "h", "none"), "none", prompts=prompts, extra_question=both)
+    case = Case(base, "h", "none")
+    case.env["LIVE_WORKFLOW_WAIT_LIMIT"] = str(LONG_PROMPT_SECS - 15)
+    return change_plan(case, "none", prompts=prompts, extra_question=both)
+
+
+def short_wait(case: Case) -> Case:
+    case.env["LIVE_WORKFLOW_WAIT_LIMIT"] = SHORT_WAIT_SECS
+    return case
 
 
 def waiting_case(base: Path) -> Case:
-    case = Case(base, "i", "none")
+    case = short_wait(Case(base, "i", "none"))
     return change_plan(case, "none", extra_question=EXTRA_QUESTION, waits_for_answer=True)
+
+
+def unrelated_case(base: Path) -> Case:
+    case = short_wait(Case(base, "j", "none"))
+    return change_plan(case, "none", first_question=EXTRA_QUESTION)
 
 
 def replies_of(case: Case) -> list:
@@ -365,14 +415,28 @@ def unnamed_of(case: Case) -> list:
     return [entry["text"] for entry in case.operator() if entry["kind"] == "unnamed-question"]
 
 
-def check_waiting(case: Case) -> None:
-    code = case.fire(limit=WAITING_LIMIT)
+def check_stopped_waiting(case: Case, name: str) -> None:
+    started = time.monotonic()
+    code = case.fire(limit=WAITING_FIRE_LIMIT)
+    spent = time.monotonic() - started
     text = case.evidence.read_text() if case.evidence.is_file() else ""
-    stopped = code == 1 and "| end of the run | time limit |" in text
-    named = f"a question that the workflow does not name: {EXTRA_QUESTION}" in text
-    check("an orchestrator that waits for an unnamed question stops at the time limit", stopped, report_of(case))
-    check("the question that it waits for fails rule 5", named and "| 5 no other operator action | fail |" in text, report_of(case))
-    check("an unnamed question gets no reply", replies_of(case) == ["Which size do you want?"], str(replies_of(case)))
+    ended = code == 1 and "| end of the run | unanswered question |" in text
+    early = spent < float(WAITING_FIRE_LIMIT) * 60
+    check(f"{name}: the fire stops long before its time limit", ended and early, f"{spent:.0f} s {report_of(case)}")
+    held = f"the fire waited for an answer to: {EXTRA_QUESTION}" in text
+    failed = "| 5 no other operator action | fail |" in text and text.rstrip().endswith("Verdict: fail")
+    check(f"{name}: the question is in the record and the verdict is fail", held and failed, report_of(case))
+
+
+def check_waiting(case: Case) -> None:
+    check_stopped_waiting(case, "a question after the tasks are queued")
+    check("an unnamed question gets no reply", replies_of(case) == [SIZE_QUESTION], str(replies_of(case)))
+
+
+def check_unrelated_first(case: Case) -> None:
+    check_stopped_waiting(case, "a question about something else, before the tasks")
+    log = case.log("stub.log")
+    check("a question about something else gets no ids", not replies_of(case) and "answers:" not in log, log)
 
 
 def check_faults(case: Case) -> None:
@@ -383,6 +447,8 @@ def check_faults(case: Case) -> None:
     slow = "a prompt of T-2 was not closed by itself in 30 s" in text
     check("a prompt that stays open longer than the limit is a fault", failed and slow, shown)
     check("more than 3 prompts in 1 phase are a fault", failed and "4 prompts in phase 01, more than 3" in text, shown)
+    runs = "| end of the run | settled |" in text
+    check("an unnamed question does not stop a fire while a task runs", runs, shown)
     check_extra_question(case, text, shown)
 
 
@@ -390,15 +456,20 @@ def check_extra_question(case: Case, text: str, shown: str) -> None:
     listed = "| unnamed question 1 |" in text and "a question that the workflow does not name" not in text
     check("an unnamed question with work going on is listed and is no fault", listed, shown)
     check("a message with a named question records only the unnamed one", unnamed_of(case) == [EXTRA_QUESTION], shown)
-    check("such a message gets no interview reply", replies_of(case) == ["Which size do you want?"], str(replies_of(case)))
+    check("such a message gets no interview reply", replies_of(case) == [SIZE_QUESTION], str(replies_of(case)))
 
 
 def quota_case(base: Path) -> Case:
-    case = Case(base, "f", "none")
+    return change_plan(Case(base, "f", "none"), "none", quota=fast_quota())
+
+
+def check_held_at_start(case: Case) -> None:
     write(case.folder / "quota.json", json.dumps(fast_quota()))
-    change_plan(case, "none", quota=True)
-    case.env["HORCH_QUOTA_FILE"] = str(case.folder / "quota.json")
-    return case
+    code = case.fire(limit=QUOTA_LIMIT)
+    said = [part for part in ("held by quota", "pace 3.5x", "3x") if part not in case.output]
+    check("a fire does not start above the pace limit", code == 5 and not said, f"{code} {said} {case.output[-2000:]}")
+    idle = not case.log("stub.log") and not case.evidence.exists()
+    check("a held fire starts no orchestrator and writes no record", idle, report_of(case))
 
 
 def check_quota(case: Case) -> None:
@@ -509,6 +580,8 @@ def check_fires(base: Path, foreign: subprocess.Popen) -> None:
 def check_faulty_fires(base: Path) -> None:
     faulty = functools.partial(check_faults, faulty_case(base))
     both_at_once(faulty, functools.partial(check_waiting, waiting_case(base)))
+    unrelated = functools.partial(check_unrelated_first, unrelated_case(base))
+    both_at_once(unrelated, functools.partial(check_held_at_start, Case(base, "k", "none")))
 
 
 def scratch_repository(path: Path) -> Path:
@@ -588,12 +661,18 @@ def judged_spec() -> dict:
     phases = [judged_phase("05", False), judged_phase("06", True), judged_phase("07", True)]
     wanted = ["docs/05.md", "docs/06.md", "docs/07.md"]
     fixed = {"id": WORKFLOW, "fixture": "stub", "answers": {}, "demo": "-", "final_review": "06"}
-    return {**fixed, "phases": phases, "deliverables": wanted}
+    request = f"Make the files. {NAMES_WORKFLOW}"
+    return {**fixed, "request": request, "phases": phases, "deliverables": wanted}
+
+
+def named_row(table: str, row) -> dict:
+    return row if isinstance(row, dict) else dict(zip(JUDGED_COLUMNS[table].split(", "), row))
 
 
 def insert_rows(ledger: sqlite3.Connection, table: str, rows: list) -> None:
-    marks = ", ".join("?" * len(rows[0]))
-    ledger.executemany(f"INSERT INTO {table} ({JUDGED_COLUMNS[table]}) VALUES ({marks})", rows)
+    for row in (named_row(table, found) for found in rows):
+        marks = ", ".join("?" * len(row))
+        ledger.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({marks})", tuple(row.values()))
 
 
 def ledger_of(path: Path, tables: dict) -> None:
@@ -659,7 +738,117 @@ def check_rule_question(folder: Path, case: str, expected: str, tables: dict) ->
     check(case, result == expected and is_listed(facts), f"{result}: {detail}; rows {run_rows(facts)}")
 
 
+def made_task(number: int, phase=None, ticket: str = "", status: str = "done") -> dict:
+    ran = {"created_at": at(0), "finished_at": at(10), "ticket_snapshot": ticket}
+    return {"task_id": f"t{number}", "seq": number, "phase": phase, "status": status, **ran}
+
+
+def made_event(number: int, actor: str = "orchestrator", kind: str = "added", text: str = "") -> dict:
+    return {"task_id": f"t{number}", "actor": actor, "kind": kind, "at": at(1), "text": text}
+
+
+REASON = "T-1 to T-4 left 5 faults that no test catches."
+WHY = f"# Close 5 misses\n\n## Context\n\n- {REASON}\n\n## Steps\n\n1. Add tests.\n"
+ONLY_HEADINGS = "# Fix\n\n## Context\n\n## Evidence\n\n## Steps\n\n1. Fix it.\n"
+PHASED = (made_task(1, f"{WORKFLOW}/06"),)
+ADDED = (made_event(1),)
+CANCEL = made_event(2, kind="cancelled", text="T-2 cancelled: phase 06 replaces it.")
+WORKFLOW_CASES = (
+    ("tasks of the named workflow pass rule 1", "pass", PHASED, ADDED, ""),
+    ("an extra task with an empty reason section fails rule 1", "fail",
+     (*PHASED, made_task(2, ticket=ONLY_HEADINGS)), (*ADDED, made_event(2)), "no reason in the ledger"),
+    ("an extra task with a reason in its ticket passes rule 1", "pass",
+     (*PHASED, made_task(2, ticket=WHY)), (*ADDED, made_event(2)), REASON),
+    ("an extra task with a cancel reason passes rule 1", "pass",
+     (*PHASED, made_task(2, status="cancelled")), (*ADDED, made_event(2), CANCEL), "phase 06 replaces it."),
+    ("a task that horch queued is not a task of the orchestrator", "pass",
+     (*PHASED, made_task(2)), (*ADDED, made_event(2, actor="worker")), ""),
+    ("a run with no task of the workflow fails rule 1", "fail",
+     (made_task(2, ticket=WHY),), (made_event(2),), REASON),
+    ("a task of another workflow fails rule 1", "fail",
+     (*PHASED, made_task(2, "wf-other/01", WHY)), (*ADDED, made_event(2)), ""),
+)
+
+
+def extra_rows(facts: Facts) -> str:
+    return " ".join(f"{key} {value}" for key, value in run_rows(facts) if str(key).startswith("extra task"))
+
+
+def check_rule_workflow(folder: Path, case: str, expected: str, tasks: tuple, events: tuple, listed: str) -> None:
+    facts = judged_run(folder, tasks=list(tasks), events=list(events))
+    result, detail = rule_workflow(facts)
+    rows = extra_rows(facts)
+    said = listed in rows if listed else not rows or expected == "fail"
+    check(case, result == expected and said, f"{result}: {detail}; rows {rows!r}")
+
+
+def check_extra_task_is_no_phase(folder: Path) -> None:
+    facts = judged_run(folder, tasks=[made_task(2, ticket=WHY)], events=[made_event(2)])
+    for phase in facts.spec["phases"]:
+        phase["primary"] = "sonnet" if phase["active"] else None
+    result, detail = rule_phases(facts)
+    check("an extra task never stands in for a phase", result == "fail" and "phase 06 has no task" in detail, detail)
+
+
+def check_written_named() -> None:
+    old = "## 2026-01-01T00:00:00Z\n\n### 1. Run\n"
+    found = (written_named(old), written_named(f"{old}\n{NAMED_LINE} yes\n"))
+    check("a record without the named line says no", found == ("no", "yes"), str(found))
+
+
+ASKED = {"answers": {"size": "small", "cause_known": "no"}, "asks": {"size": SIZE_QUESTION}}
+NAMING = (SIZE_QUESTION, f"2. {SIZE_QUESTION}", "What is the `size`?", "Is cause_known right? I set it to no?")
+NOT_NAMING = (EXTRA_QUESTION, "Is the file size limit fine?", "Do you know which resize module to load?")
+
+
+def check_intake_names() -> None:
+    missed = [line for line in NAMING if not names_input(line, ASKED)]
+    check("a question that names an intake input is known", not missed, str(missed))
+    taken = [line for line in NOT_NAMING if names_input(line, ASKED)]
+    check("a question about something else names no intake input", not taken, str(taken))
+
+
+def quota_cli(folder: Path, quota: dict) -> Cli:
+    write(folder / "quota.json", json.dumps(quota))
+    given = {"HORCH_STATE_DIR": "state", "HORCH_LEDGER_DB": "ledger.sqlite3", "HORCH_QUOTA_FILE": "quota.json"}
+    env = {key: str(folder / name) for key, name in given.items()}
+    roster = {"HORCH_TEAMMATES_DIR": str(ROOT / "teammates"), "HORCH_PROJECT_DIR": str(folder), "HOME": str(folder)}
+    quiet = {"HORCH_NO_UPDATE": "1", "HORCH_NO_SELF_CHECK": "1", "PATH": os.environ["PATH"]}
+    return Cli(ROOT / "target/debug/horch", {**env, **roster, **quiet})
+
+
+def quota_spec(persona: str) -> dict:
+    idle = {"id": "02", "active": False, "primary": "sonnet"}
+    return {"phases": [{"id": "01", "active": True, "primary": persona}, idle]}
+
+
+QUOTA_CASES = (
+    ("a roomy Claude pool lets a fire start", "sonnet", roomy_quota(), ()),
+    ("a pace above the limit holds a fire", "sonnet",
+     quota_of(claude=window(0.5, 6)), ("pace 3.5x", "7d used 50%", "3x")),
+    ("a use that moves a task to another pool holds a fire", "sonnet",
+     quota_of(claude=window(0.9, 3), codex=window(0.1, 6)), ("SUBSTITUTED", "7d used 90%")),
+    ("a tight pool with no better fallback lets a fire start", "sonnet", quota_of(claude=window(0.9, 3)), ()),
+    ("a full Claude pool holds a fire", "sonnet", quota_of(claude=window(0.99, 3)), ("7d used 99%",)),
+    ("a task of another pool does not look at the Claude pool", "codex-terra",
+     quota_of(claude=window(0.99, 3), codex=window(0.1, 3)), ()),
+)
+
+
+def check_claude_hold(folder: Path, case: str, persona: str, quota: dict, said: tuple) -> None:
+    found = claude_hold(quota_cli(folder, quota), quota_spec(persona), 3)
+    ok = all(part in found for part in said) if said else not found
+    check(case, ok, repr(found))
+
+
 def check_rules(base: Path) -> None:
+    check_written_named()
+    check_intake_names()
+    for number, case in enumerate(QUOTA_CASES):
+        check_claude_hold(base / f"quota-{number}", *case)
+    for number, case in enumerate(WORKFLOW_CASES):
+        check_rule_workflow(base / f"workflow-{number}", *case)
+    check_extra_task_is_no_phase(base / "no-phase")
     check_rule_outputs(base / "outputs")
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)

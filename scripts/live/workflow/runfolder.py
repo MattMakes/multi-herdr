@@ -49,6 +49,10 @@ class Refused(Exception):
     pass
 
 
+class Held(Exception):
+    pass
+
+
 def git(repo: Path, *args: str) -> str:
     done = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
     return done.stdout.strip()

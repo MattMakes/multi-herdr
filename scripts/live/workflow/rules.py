@@ -1,12 +1,37 @@
+import re
 from dataclasses import dataclass
 
 from ledger import FINISHED, GATE_PREFIX
 from prompts import unnamed_question
 
+SHORTEST_QUOTE = 20
 NAMED_GATE_WAIT = "workflow_gate"
 WORKER_ASKS = ("question", "blocked")
 HAD_SETTLED = "the run had settled"
 NOBODY_WAITED = "no task waited and the run settled without an answer"
+
+
+def names_input(line: str, spec: dict) -> bool:
+    asks = spec.get("asks", {})
+    return "?" in line and any(
+        is_written_as_input(line, key) or quotes_ask(line, asks.get(key, "")) for key in spec["answers"]
+    )
+
+
+def is_written_as_input(line: str, key: str) -> bool:
+    name = re.escape(key)
+    marked = rf"`{name}`|\({name}\)|(?<![\w-]){name}="
+    pattern = rf"(?<![\w-]){name}(?![\w-])" if "_" in key else marked
+    return bool(re.search(pattern, line))
+
+
+def bare(text: str) -> str:
+    return re.sub(r"[`*\"']", "", text).lower().strip(" .?")
+
+
+def quotes_ask(line: str, ask: str) -> bool:
+    asked, said = bare(ask), bare(line)
+    return bool(asked) and (asked in said or (len(said) >= SHORTEST_QUOTE and said in asked))
 
 
 def names_question(question: str, spec: dict, held: list) -> bool:
@@ -57,7 +82,7 @@ class Board:
     def excuse(self, asked: str) -> str:
         if self.had_settled(asked):
             return HAD_SETTLED
-        settled = all(task["status"] in FINISHED for task in self.tasks)
+        settled = bool(self.tasks) and all(task["status"] in FINISHED for task in self.tasks)
         return NOBODY_WAITED if settled and not self.task_waited(asked) else ""
 
     def had_settled(self, asked: str) -> bool:
