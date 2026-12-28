@@ -49,24 +49,22 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
         return detached_run(ctx, store, &wid, run.as_deref(), how.rereview);
     }
     answer_reviews_in(ctx, store, &wid)?;
-    if let Some(run) = run.as_deref().filter(|_| how.is_foreground()) {
-        wait_for_running(run);
-    }
-    let running = |run| still_running(store, &wid, run, how.is_foreground());
-    if let Some(r) = run.as_deref().and_then(running) {
-        let line = match is_detached(store, &wid) {
-            true => runs_line(r.pid),
-            false => foreground_runs_line(r.pid),
-        };
-        output::println(&line);
-        return Ok(ExitCode::SUCCESS);
-    }
-    let run = run.as_deref();
-    match run.filter(|_| detaches(ctx, store, &wid, &how)) {
-        Some(run) => start_detached(ctx, store, &wid, run, how.rereview),
-        None => {
+    let own_run = match run.as_deref() {
+        Some(run) => match take_turn(store, &wid, run, how.is_foreground())? {
+            Turn::Mine(own_run) => Some(own_run),
+            Turn::Of(r) => {
+                output::println(&present_line(store, &wid, r.pid));
+                return Ok(ExitCode::SUCCESS);
+            }
+        },
+        None => None,
+    };
+    match &own_run {
+        Some(OwnRun(run)) if detaches(ctx, store, &wid, &how) => {
+            start_detached(ctx, store, &wid, run, how.rereview)
+        }
+        _ => {
             let ctx = &patient(ctx, store)?;
-            let _own_run = run.map(OwnRun::record).transpose()?;
             foreground(ctx, store, &wid, how.as_json, how.rereview)
         }
     }
@@ -109,6 +107,13 @@ fn run_file(ctx: &RuntimeContext, store: &Store, wid: &str) -> Result<Option<Pat
         .map(|t| detach::run_path(&tools(ctx).evidence_root, &t, wid)))
 }
 
+fn present_line(store: &Store, wid: &str, pid: u32) -> String {
+    match is_detached(store, wid) {
+        true => runs_line(pid),
+        false => foreground_runs_line(pid),
+    }
+}
+
 fn runs_line(pid: u32) -> String {
     format!("finish runs (PID {pid}); horch tells you the result. End your turn now")
 }
@@ -125,14 +130,12 @@ fn is_detached(store: &Store, wid: &str) -> bool {
         .is_ok_and(|waits| waits.iter().any(|w| w.kind == detach::FINISH_WAIT))
 }
 
-struct OwnRun<'a>(&'a Path);
-
-impl<'a> OwnRun<'a> {
-    fn record(run: &'a Path) -> Result<Self> {
-        detach::record(run, std::process::id())?;
-        Ok(Self(run))
-    }
+enum Turn<'a> {
+    Mine(OwnRun<'a>),
+    Of(detach::RunFile),
 }
+
+struct OwnRun<'a>(&'a Path);
 
 impl Drop for OwnRun<'_> {
     fn drop(&mut self) {
@@ -140,44 +143,45 @@ impl Drop for OwnRun<'_> {
     }
 }
 
-fn wait_for_running(run: &Path) {
-    if let detach::Detached::Running(r) = detach::state(run) {
-        eprintln!(
-            "horch ledger: another finish runs (PID {}); this finish waits until it ends",
-            r.pid
-        );
-        detach::wait_for_end(run);
+fn take_turn<'a>(store: &Store, wid: &str, run: &'a Path, foreground: bool) -> Result<Turn<'a>> {
+    loop {
+        match detach::claim(run)? {
+            detach::Claim::Taken { replaced } => {
+                let own_run = OwnRun(run);
+                if let Some(lost) = replaced {
+                    replace_lost(store, wid, lost, foreground);
+                }
+                return Ok(Turn::Mine(own_run));
+            }
+            detach::Claim::Busy(r) if foreground => wait_for_running(run, r),
+            detach::Claim::Busy(r) => return Ok(Turn::Of(r)),
+        }
     }
 }
 
-fn still_running(
-    store: &Store,
-    wid: &str,
-    run: &Path,
-    foreground: bool,
-) -> Option<detach::RunFile> {
-    match detach::state(run) {
-        detach::Detached::Running(r) => Some(r),
-        detach::Detached::Lost(r) => {
-            let kind = match is_detached(store, wid) {
-                true => "detached",
-                false => "foreground",
-            };
-            let line = format!(
-                "the {kind} finish (PID {}) ended without a result; finish runs again",
-                r.pid
-            );
-            if foreground {
-                eprintln!("{line}");
-            } else {
-                output::println(&line);
-            }
-            detach::clear(run);
-            end_finish_wait(store, wid);
-            None
-        }
-        detach::Detached::Idle => None,
+fn wait_for_running(run: &Path, r: detach::RunFile) {
+    eprintln!(
+        "horch ledger: another finish runs (PID {}); this finish waits until it ends",
+        r.pid
+    );
+    detach::wait_for_end(run);
+}
+
+fn replace_lost(store: &Store, wid: &str, lost: detach::RunFile, foreground: bool) {
+    let kind = match is_detached(store, wid) {
+        true => "detached",
+        false => "foreground",
+    };
+    let line = format!(
+        "the {kind} finish (PID {}) ended without a result; finish runs again",
+        lost.pid
+    );
+    if foreground {
+        eprintln!("{line}");
+    } else {
+        output::println(&line);
     }
+    end_finish_wait(store, wid);
 }
 
 fn detaches(ctx: &RuntimeContext, store: &Store, wid: &str, how: &How) -> bool {
@@ -244,7 +248,6 @@ fn start_detached(
 }
 
 fn spawn_run_steps(run: &Path, rereview: bool) -> Result<std::process::Child> {
-    std::fs::create_dir_all(run.parent().expect("a worker folder"))?;
     let log = evidence::create_log(&detach::log_path(run))?;
     let mut cmd = Command::new(std::env::current_exe().context("finding the horch binary")?);
     cmd.args(["ledger", "finish", "--run-steps"]);
@@ -300,7 +303,7 @@ fn end_detached(
         event: EventBy::Post,
     };
     if let Err(e) = post::send(ctx, &line) {
-        detach::record(run, std::process::id())?;
+        detach::claim(run)?;
         return Err(e.context("the result of the finish was not sent"));
     }
     Ok(())

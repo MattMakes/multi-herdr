@@ -554,6 +554,49 @@ fn a_cancel_during_the_land_lands_nothing() {
 }
 
 #[test]
+fn two_finishes_that_wait_for_a_third_run_their_steps_1_at_a_time() {
+    use horch_core::taskledger::finish::detach;
+
+    let h = finish_world("tl-finish-turns");
+    let alone = h.root.join("alone");
+    let overlap = h.root.join("overlap");
+    let check = format!(
+        "/bin/mkdir '{alone}' || {{ echo x > '{overlap}'; exit 1; }}; /bin/sleep 1; /bin/rmdir '{alone}'",
+        alone = alone.display(),
+        overlap = overlap.display()
+    );
+    let (w, _) = claimed_check(&h, "opus", &check, None);
+    let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
+    let run = detach::run_path(&h.root.join("evidence"), task.as_str().unwrap(), &w);
+    let mut third = std::process::Command::new("/bin/sleep")
+        .arg("3")
+        .spawn()
+        .unwrap();
+    detach::record(&run, third.id()).unwrap();
+    let ends = std::thread::spawn(move || third.wait().unwrap());
+
+    let waiting = [(); 2].map(|()| {
+        h.horch(&["ledger", "finish", "--json"])
+            .env("HORCH_WORKER_ID", &w)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    });
+    let ended = waiting.map(|finish| finish.wait_with_output().unwrap());
+
+    ends.join().unwrap();
+    assert!(!overlap.exists(), "2 checks ran at the same time");
+    for o in &ended {
+        assert_eq!(o.status.code(), Some(0), "{}", text(o));
+        let report: serde_json::Value = serde_json::from_slice(&o.stdout)
+            .unwrap_or_else(|e| panic!("not JSON, {e}: {}", text(o)));
+        assert_eq!(report["complete"], true, "{report}");
+    }
+    assert!(!run.exists(), "the last finish removes the run file");
+}
+
+#[test]
 fn a_finish_with_json_or_wait_waits_for_the_detached_finish_that_runs() {
     use horch_core::taskledger::finish::detach;
 

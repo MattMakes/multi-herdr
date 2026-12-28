@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::fsx::{DirLock, DirLockGuard};
 use crate::taskledger::model::{Actor, EventKind, StepStatus, WorkerStatus};
 use crate::taskledger::runs::Run;
 use crate::taskledger::sql_words::word;
@@ -19,6 +20,10 @@ const RECORD_WAIT: Duration = Duration::from_secs(10);
 
 const END_POLL: Duration = Duration::from_millis(200);
 
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+const LOCK_STALE: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunFile {
     pub pid: u32,
@@ -30,6 +35,12 @@ pub enum Detached {
     Idle,
     Running(RunFile),
     Lost(RunFile),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    Taken { replaced: Option<RunFile> },
+    Busy(RunFile),
 }
 
 pub fn run_path(evidence_root: &Path, task_id: &str, worker_id: &str) -> PathBuf {
@@ -56,6 +67,23 @@ pub fn state(path: &Path) -> Detached {
         Some(r) if crate::procid::is_same(r.pid, r.started) => Detached::Running(r),
         Some(r) => Detached::Lost(r),
     }
+}
+
+pub fn claim(path: &Path) -> Result<Claim> {
+    let _lock = lock(path)?;
+    let replaced = match state(path) {
+        Detached::Running(r) => return Ok(Claim::Busy(r)),
+        Detached::Lost(r) => Some(r),
+        Detached::Idle => None,
+    };
+    record(path, std::process::id())?;
+    Ok(Claim::Taken { replaced })
+}
+
+fn lock(path: &Path) -> Result<DirLockGuard> {
+    let folder = path.parent().expect("a worker folder");
+    let lock = DirLock::acquire(folder, "finish-run", LOCK_STALE, LOCK_WAIT)?;
+    Ok(lock)
 }
 
 pub fn record(path: &Path, pid: u32) -> Result<RunFile> {
@@ -92,7 +120,9 @@ pub fn wait_for_end(path: &Path) {
 }
 
 pub fn clear(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    if matches!(state(path), Detached::Running(r) if r.pid == std::process::id()) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,8 +145,15 @@ impl LostFinish {
     }
 
     pub fn told(&self) {
+        let _lock = match lock(&self.path) {
+            Ok(lock) => lock,
+            Err(e) => {
+                eprintln!("horch ledger watch: a lost finish stays recorded: {e:#}");
+                return;
+            }
+        };
         if !self.is_settled() {
-            clear(&self.path);
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 }
@@ -130,7 +167,9 @@ pub fn settle_lost(store: &mut Store, evidence_root: &Path, run: &Run) -> Result
         let path = run_path(evidence_root, task_id, &w.worker_id);
         if matches!(state(&path), Detached::Lost(_)) {
             if let Some(finish) = store.immediate(|tx| settle(tx, &w.worker_id, task_id, path))? {
-                finish.record_settled()?;
+                if let Err(e) = finish.record_settled() {
+                    eprintln!("horch ledger watch: the note of a lost finish was not kept: {e:#}");
+                }
                 lost.push(finish);
             }
         }
@@ -359,6 +398,20 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_finish_whose_settled_note_cannot_be_written_is_still_told() {
+        let mut w = world();
+        let path = w.run_file(1);
+        std::fs::create_dir(settled_path(&path)).unwrap();
+
+        let lost = w.settle();
+
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        lost[0].told();
+        assert_eq!(w.settle(), []);
+        assert_eq!(w.lost_events(), 1);
+    }
+
+    #[test]
     fn a_2nd_lost_finish_of_the_same_worker_is_recorded_too() {
         let mut w = world();
         for offset in [1, 2] {
@@ -405,6 +458,16 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&reused).unwrap()).unwrap();
         assert_eq!(state(&path), Detached::Lost(reused));
         clear(&path);
+        assert_eq!(state(&path), Detached::Lost(reused), "not this process");
+        assert_eq!(
+            claim(&path).unwrap(),
+            Claim::Taken {
+                replaced: Some(reused)
+            }
+        );
+        assert_eq!(claim(&path).unwrap(), Claim::Busy(me));
+        clear(&path);
         assert_eq!(state(&path), Detached::Idle);
+        assert_eq!(claim(&path).unwrap(), Claim::Taken { replaced: None });
     }
 }
