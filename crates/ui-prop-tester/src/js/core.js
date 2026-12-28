@@ -235,15 +235,15 @@ const EVALUATORS = {
 function evaluateNow(formula, ctx, trail) {
   const here = trail.push("now");
   const { result, reads } = callPredicate(formula.args[0], ctx);
-  const after = here.withReads(reads);
-  if (result === true) {
-    return holds(after);
-  }
-  if (result === false) {
-    return fails(after, ctx, "the predicate returned false");
+  return judgePredicateResult(result, ctx, here.withReads(reads));
+}
+
+function judgePredicateResult(result, ctx, trail) {
+  if (typeof result === "boolean") {
+    return result ? holds(trail) : fails(trail, ctx, "the predicate returned false");
   }
   if (isFormula(result) || typeof result === "function") {
-    return evaluate(toFormula(result, "now()"), ctx, after);
+    return evaluate(toFormula(result, "now()"), ctx, trail);
   }
   throw new TypeError(`a now() callback must return a boolean or a formula, got ${describe(result)}`);
 }
@@ -290,12 +290,16 @@ function evaluateImplies(formula, ctx, trail) {
   if (antecedent.verdict === false) {
     return holds(trail);
   }
-  if (antecedent.verdict === true) {
-    const afterAntecedent = here.withReads(antecedent.trail.reads.slice(here.reads.length));
-    return evaluate(formula.args[1], ctx, afterAntecedent.push("then"));
+  if (isPending(antecedent)) {
+    return evaluateWhileAntecedentIsOpen(antecedent.residual, formula.args[1], ctx, here);
   }
-  const consequent = evaluate(formula.args[1], ctx, here.push("then"));
-  const unlessAntecedent = pending(new NotObligation(antecedent.residual, here.push("if")));
+  const afterAntecedent = here.withReads(antecedent.trail.reads.slice(here.reads.length));
+  return evaluate(formula.args[1], ctx, afterAntecedent.push("then"));
+}
+
+function evaluateWhileAntecedentIsOpen(antecedent, consequentFormula, ctx, here) {
+  const consequent = evaluate(consequentFormula, ctx, here.push("then"));
+  const unlessAntecedent = pending(new NotObligation(antecedent, here.push("if")));
   return new OrObligation([], [], here).settle([unlessAntecedent, consequent], ctx);
 }
 
