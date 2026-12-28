@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-remove-technical-debt
-source_digest: "sha256:a61358e1f07db0280dca1bb906179a9600e22a64c094443e0191600dcd460988"
+source_digest: "sha256:53a09b7d6b07e92011d001797352992e19b3311018643d8346208b05df83c863"
 kind: workflow
 category: general
 intent: >-
@@ -9,8 +9,7 @@ intent: >-
   readability, complexity, dependency direction, team habits, production
   resilience and domain decomposition. Each decision is asked and recorded in
   markdown files so a later session resumes from the plan. As a fleet
-  workflow, references/workflow.md turns the same work into 8 ledger phases
-  through horch workflow plan.
+  workflow, horch workflow plan turns the same work into 8 ledger phases.
 triggers:
   - phrase: "pay down technical debt in a legacy codebase without a rewrite"
     when: "the task asks to reduce debt in an old production codebase while it keeps shipping"
@@ -81,7 +80,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use the workflow of references/workflow.md when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: As a fleet workflow}
       - id: resume-plan

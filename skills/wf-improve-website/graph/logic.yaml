@@ -1,13 +1,13 @@
 schema_version: 1
 skill: wf-improve-website
-source_digest: "sha256:d8e8e2f3ad4e61a6f031b67d74c5032a604ab56d8479329896625818c2a4be41"
+source_digest: "sha256:a1f180a8b1bda4143946e35a427085e22a343997699191e8c37ba3814d8dd63d"
 kind: workflow
 category: web
 intent: >-
   Turn more visits of a live marketing site into sign-ups or purchases, either as
   a guided multi-session journey of 8 ordered stages gated on visitor research,
   with every result kept as Markdown under docs/ after the user approves a draft,
-  or as fleet tickets that horch workflow plan writes from references/workflow.md.
+  or as fleet tickets that horch workflow plan writes.
   Low traffic switches the evidence to interviews and expert review, and optional
   stages cover persuasion assets, interaction feedback, a signature moment and a
   relaunch review.
@@ -114,7 +114,7 @@ scenes:
         source: {file: SKILL.md, section: 8. Close the journey}
       - id: plan-fleet-workflow
         when: "the work should run as fleet tickets"
-        do: "Run horch workflow plan wf-improve-website --out <dir> with the intake answers."
+        do: "Run horch workflow show wf-improve-website for the questions, then horch workflow plan wf-improve-website --answer <question>=<text>... --request @<file> --out <dir>, where the file holds the request of the user word for word."
         check: "MAP.md and 1 ticket per phase exist"
         optional: true
         report_skip_reason: true

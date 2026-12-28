@@ -494,7 +494,7 @@ fn fu_a22_an_unlinked_prose_mention_is_a_gap_and_a_url_is_not() {
 }
 
 const WORKFLOW: &str = r#"version: 1
-id: alpha
+id: wf-alpha
 title: Do the alpha work
 category: general
 intent: Do the alpha work in 1 phase.
@@ -530,11 +530,16 @@ const GUIDE: &str = "# Do the alpha work\n\n## When to use it\n\n## What you get
 ## Before you start\n\n## The phases\n\n## Questions and gates\n\n## When it goes wrong\n\n\
 ## Next workflow\n";
 
+fn workflow_logic() -> String {
+    ALPHA_LOGIC.replace("skill: alpha", "skill: wf-alpha")
+}
+
 fn alpha_with_workflow(yaml: &str) -> Fixture {
     let f = Fixture::standard();
+    f.skill("wf-alpha", Some(&workflow_logic()));
     f.teammate("helper", "");
     f.teammate("planner", "permission_mode: plan\n");
-    let folder = workflows_dir(&f).join("alpha");
+    let folder = workflows_dir(&f).join("wf-alpha");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(workflows_dir(&f).join("_final.yaml"), "{}\n").unwrap();
     std::fs::write(folder.join("workflow.yaml"), yaml).unwrap();
@@ -572,7 +577,7 @@ fn fu_c07_a_valid_workflow_has_no_problem() {
 
 #[test]
 fn fu_c07_a_broken_rule_is_a_problem_of_the_workflow_of_the_skill() {
-    let file = Path::new("workflows/alpha/workflow.yaml");
+    let file = Path::new("workflows/wf-alpha/workflow.yaml");
     for (from, to, words) in [
         ("skills: [beta]", "skills: [missing]", ["V3", "'missing'"]),
         ("primary: worker", "primary: ghost", ["V2", "'ghost'"]),
@@ -584,7 +589,7 @@ fn fu_c07_a_broken_rule_is_a_problem_of_the_workflow_of_the_skill() {
         ("edits: artifact", "edits: maybe", ["V1", "maybe"]),
     ] {
         let f = alpha_with_workflow(&changed(from, to));
-        for targets in [Targets::default(), only_skill("alpha")] {
+        for targets in [Targets::default(), only_skill("wf-alpha")] {
             let report = check_with_workflows(&f, &targets);
             assert_one_problem(&report, file, 1, &words);
         }
@@ -596,10 +601,10 @@ fn fu_c07_a_broken_rule_is_a_problem_of_the_workflow_of_the_skill() {
 #[test]
 fn fu_c07_a_guide_without_a_section_is_a_problem_of_the_guide() {
     let f = alpha_with_workflow(WORKFLOW);
-    let guide = workflows_dir(&f).join("alpha/guide.md");
+    let guide = workflows_dir(&f).join("wf-alpha/guide.md");
     std::fs::write(guide, GUIDE.replace("## Next workflow\n", "")).unwrap();
-    let report = check_with_workflows(&f, &only_skill("alpha"));
-    let file = Path::new("workflows/alpha/guide.md");
+    let report = check_with_workflows(&f, &only_skill("wf-alpha"));
+    let file = Path::new("workflows/wf-alpha/guide.md");
     assert_one_problem(&report, file, 1, &["V19", "Next workflow"]);
 }
 
@@ -616,8 +621,8 @@ fn fu_c07_a_skill_without_a_workflow_is_not_read_as_a_workflow() {
 fn workflow_alpha(class: &str) -> Fixture {
     let f = alpha_with_workflow(WORKFLOW);
     f.write_logic(
-        "alpha",
-        &ALPHA_LOGIC.replace(
+        "wf-alpha",
+        &workflow_logic().replace(
             "    reason: alpha needs beta",
             &format!("    class: {class}\n    reason: alpha needs beta"),
         ),
@@ -629,15 +634,15 @@ fn workflow_alpha(class: &str) -> Fixture {
 fn fu_a23_a_workflow_gating_edge_to_its_phase_skill_is_a_problem() {
     let f = workflow_alpha("gating");
     let report = check_with_workflows(&f, &Targets::default());
-    let line = line_of(&f.logic_path("alpha"), "target: beta", 0);
+    let line = line_of(&f.logic_path("wf-alpha"), "target: beta", 0);
     assert_one_problem(
         &report,
-        &f.logic_path("alpha"),
+        &f.logic_path("wf-alpha"),
         line,
         &[
             "gating",
             "'beta'",
-            "phase skill of workflows/alpha/workflow.yaml",
+            "phase skill of workflows/wf-alpha/workflow.yaml",
         ],
     );
 }

@@ -10,10 +10,9 @@ review starts from the verdict "needs work". The candidate moves to "go" only
 with evidence: a passing check, a cited file, a command and its output. The
 last phase writes 1 go/no-go verdict, and the operator approves it.
 
-The phase table, the intake questions and the phase briefs are in
-[references/workflow.md](references/workflow.md). This file says when to use
-the workflow, how the orchestrator runs it, and the rules that hold in every
-phase.
+`horch workflow show wf-release-readiness` prints the guide, the intake
+questions and the phases. This file says when to use the workflow, how the
+orchestrator runs it, and the rules that hold in every phase.
 
 ## When to use
 
@@ -38,23 +37,23 @@ for go into new tickets.
 
 Phases 01, 02 and 03 run in parallel. Phase 04 waits for all 3. Phase 05
 waits for phase 04. The operator approves the verdict and the rollout plan
-inside phase 05, as step 4 below says, because a gate cannot approve a file
+inside phase 05, as step 3 below says, because a gate cannot approve a file
 that its own phase has not written yet.
 
 ## How the orchestrator runs it
 
-1. Answer each question of `## Intake` in `references/workflow.md` from the
-   repository. Send a question that the repository cannot answer to the
-   operator. A question gates the phases its `[gates: ...]` list names.
-2. Plan the phases. Where `horch workflow plan` exists, run
-   `horch workflow plan wf-release-readiness --dry-run --check "<cmd>"` and
-   then with `--out`, where `<cmd>` is the test command from intake.
-   Otherwise write 1 ticket for each row of `## Phases`, copy the persona,
-   the skills, the artifact, the check and the blocked-by ids from the row,
-   and replace `{repo_check}` with that command.
-3. Give each ticket the brief of its phase from `## Phase briefs`: the
-   purpose, the rule and the done-when line, with `{repo_check}` replaced.
-4. Before phase 05 reports, ask the operator to approve the go/no-go verdict
+1. Answer each question under `## Questions` of
+   `horch workflow show wf-release-readiness` from the repository. Send a
+   question that the repository cannot answer to the operator. The plan needs
+   an answer to every question without a default.
+2. Plan the phases. Run `horch workflow plan wf-release-readiness --answer
+   <question>=<text> --check "<cmd>" --dry-run`, with 1 `--answer` for each
+   question, where `<cmd>` is the test command from intake. Then replace
+   `--dry-run` with `--request @<file> --out <dir>`, where `<file>` holds the
+   request of the operator, word for word. It writes `MAP.md` and 1 ticket
+   per phase. Each ticket holds the persona, the skills, the check and the
+   brief of its phase.
+3. Before phase 05 reports, ask the operator to approve the go/no-go verdict
    and the rollout plan. Send the verdict file, the candidate SHA and the open blockers of phases 01 to 04.
    Record the answer in the verdict file as `Operator answer: approve <SHA>`
    or `Operator answer: reject <SHA>`. Without an approval for that SHA,

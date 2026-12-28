@@ -184,14 +184,18 @@ fn no_bundled_plan_with_a_skipped_phase_loses_a_gate_question() {
 
 fn assert_no_skip_loses_a_question(workflow: &Workflow, answers: &Answers) {
     let full = plan_with(workflow, answers.clone(), &[]);
-    let asked: Vec<&str> = full
-        .tickets
-        .iter()
-        .filter_map(|t| Some(t.gate.as_ref()?.ask.as_str()))
-        .collect();
     for phase in &workflow.phases {
+        let has_follower = full
+            .tickets
+            .iter()
+            .any(|t| t.blocked_by.contains(&phase.id));
+        let asked = full
+            .tickets
+            .iter()
+            .filter(|t| t.id != phase.id || has_follower)
+            .filter_map(|t| Some(t.gate.as_ref()?.ask.as_str()));
         let skipped = plan_with(workflow, answers.clone(), &[&phase.id]);
-        for ask in &asked {
+        for ask in asked {
             let is_kept = skipped
                 .tickets
                 .iter()

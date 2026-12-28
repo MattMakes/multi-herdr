@@ -23,12 +23,13 @@ material, say so and continue from the built-in notes.
 - Guided journey: 1 requester plans a new app with you, stage by stage. Follow
   steps 1 to 4 below.
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
-  `horch workflow plan wf-create-app` makes the tickets from
-  `references/workflow.md`; add `--out <dir>` to write `MAP.md` and the
-  tickets. It needs the answers to the intake questions of that file, a
-  repository with a `docs/` folder, and an operator who answers the gate
-  questions of phases 01 to 04. Add `--include 09` when a native Apple
-  client ships.
+  `horch workflow show wf-create-app` prints the intake questions, the phases
+  and the gates. `horch workflow plan wf-create-app --answer <question>=<text>
+  --request @<file> --out <dir>`, with 1 `--answer` for each question, writes
+  `MAP.md` and the tickets. The file holds the request of the operator, word
+  for word. It needs a repository with a `docs/` folder, and an operator who
+  answers the gate questions of phases 02, 03 and 04. The answer
+  `apple_client=yes` adds phase 09, for a native Apple client.
 
 ## Files
 
@@ -39,8 +40,6 @@ material, say so and continue from the built-in notes.
 - `references/script-journey.md`: a Python helper that checks the progress
   file and does the stage 7 arithmetic. You do not run it. The requester may
   run it by hand.
-- `references/workflow.md`: the intake questions, the phase table and the
-  phase briefs of the fleet workflow.
 
 ## Step 1: Open
 

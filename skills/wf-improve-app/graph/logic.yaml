@@ -1,13 +1,13 @@
 schema_version: 1
 skill: wf-improve-app
-source_digest: "sha256:5e003b308fa2ff1c67da8416a79fac40805bf4971c993f8def02c90c29825902"
+source_digest: "sha256:b493e676e5bfd6aaff1bdff27cea25beff99ab34f3e4b72ef970ac923623527a"
 kind: workflow
 category: design
 intent: >-
   Improve the user experience of a shipped app, not its code, either as a guided
   multi-session journey of 9 ordered stages gated on a customer-goal stage, with
   every result kept as Markdown under docs/ after the owner approves a draft, or
-  as fleet tickets that horch workflow plan writes from references/workflow.md.
+  as fleet tickets that horch workflow plan writes.
   Optional stages cover iOS fit, cheap tests, weekly user contact, activation,
   reading comfort and an outcome backlog.
 triggers:
@@ -123,7 +123,7 @@ scenes:
         source: {file: SKILL.md, section: 9. Close the journey}
       - id: plan-fleet-workflow
         when: "the work should run as fleet tickets"
-        do: "Run horch workflow plan wf-improve-app --out <dir> with the intake answers."
+        do: "Run horch workflow show wf-improve-app for the questions, then horch workflow plan wf-improve-app --answer <question>=<text>... --request @<file> --out <dir>, where the file holds the request of the owner word for word."
         check: "MAP.md and 1 ticket per phase exist"
         optional: true
         report_skip_reason: true

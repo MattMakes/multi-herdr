@@ -18,10 +18,12 @@ when a fresh measurement shows that it helped.
 
 ## Fleet run
 
-`horch workflow plan wf-architecture-optimization --out <dir>` reads
-`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase into
-`<dir>`. Without `--out` it only prints the plan. The
-intake questions, the phase table and the phase briefs live in that file.
+`horch workflow show wf-architecture-optimization` prints the intake
+questions, the phases and the gates. `horch workflow plan
+wf-architecture-optimization --answer <question>=<text> --request @<file>
+--out <dir>`, with 1 `--answer` for each question, writes a `MAP.md` and 1
+ticket per phase into `<dir>`. The file holds the request of the operator,
+word for word. With `--dry-run` it only prints the plan.
 
 ## Who decides
 

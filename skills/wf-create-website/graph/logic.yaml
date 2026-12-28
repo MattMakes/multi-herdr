@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-website
-source_digest: "sha256:387ccdbdb3db7cb452c8cf054c61ca5469b92d8771158be9467d39c8044cf4c9"
+source_digest: "sha256:e0d56298dc5dd04ad7f709e0c585b8dbc9ffe6ada00baefbbf2f4d7a32246b07"
 kind: workflow
 category: web
 intent: >-
@@ -42,7 +42,7 @@ skill_links:
     target: brand-identity
     class: informational
     when: ["the audience and positioning stage needs a brand direction"]
-    reason: "Phase 01 of references/workflow.md names brand-identity."
+    reason: "Phase 01 of the workflow names brand-identity."
   - type: composes_with
     target: landing-page
     class: informational

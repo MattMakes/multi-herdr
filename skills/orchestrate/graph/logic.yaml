@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:4dc98ad282f66d531873766232a86d1c40d0a90b46e9efbf18dbbb3a8f8f8fda"
+source_digest: "sha256:77cae938876f5250f96537232c4afdf7cdfc1d8f511ea249825d1594102522fc"
 kind: workflow
 category: fleet
 intent: >-
@@ -215,7 +215,7 @@ scenes:
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: plan-workflow
         when: "the work is a multi-phase engineering, design, testing or release journey"
-        do: "Run horch workflow list, then horch workflow plan <id> to read the intake; answer it with the operator; write the map with horch workflow plan <id> [--scope <path>] --out <dir> and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
+        do: "Run horch workflow list, then horch workflow show <id> to read the questions; answer them with the operator; write the map with horch workflow plan <id> --answer <question>=<text>... [--scope <path>] --request @<file> --out <dir>, where the file holds the request of the operator word for word, and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
         check: "the map came from horch workflow plan and no gate: task was requeued without operator approval"
         needs: [create-run]
         optional: true

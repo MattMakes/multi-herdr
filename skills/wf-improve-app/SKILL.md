@@ -11,11 +11,11 @@ This skill improves the experience of an app that already runs and has users. It
 - Stage methods, intake questions and skip rules: `references/app-journey.md`
 - Plan layout, stage states and shared document skeletons: `references/documents.md`
 - Optional stages: `references/optional-stages.md`
-- Fleet workflow: `references/workflow.md`
+- Fleet workflow: `horch workflow show wf-improve-app`
 
 ## Run it as a fleet workflow
 
-Use the workflow when the improvement should run as tickets for several workers, not as 1 guided session. It needs the repository of the app, the owner's answers to the intake questions in `references/workflow.md`, and the user evidence that phase 01 asks for at its operator gate. `horch workflow plan wf-improve-app` prints the intake questions and the phases. `horch workflow plan wf-improve-app --out <dir>` writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`. The phases, their teammates, skills, checks and gates are in `references/workflow.md`.
+Use the workflow when the improvement should run as tickets for several workers, not as 1 guided session. It needs the repository of the app, the owner's answers to the intake questions, and the user evidence that phase 01 asks for at its operator gate. `horch workflow show wf-improve-app` prints the intake questions, the phases and the gates. `horch workflow plan wf-improve-app --answer <question>=<text> --request @<file> --out <dir>`, with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`. The file holds the request of the owner, word for word. Each phase ticket names its own teammate, skills, check and gate.
 
 ## Who the owner is
 

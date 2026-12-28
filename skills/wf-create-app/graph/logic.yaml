@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-app
-source_digest: "sha256:7f832a643397686a235d5637754d51fa3ec8198a5784435836388c02300f6fac"
+source_digest: "sha256:2463f0913357883c4f88f30afcc25db80d0572fc62275e6ab2ce68c087619cb6"
 kind: workflow
 category: product
 intent: >-
@@ -41,7 +41,7 @@ skill_links:
     target: product-requirements
     class: informational
     when: ["the first-release scope needs a written requirements document"]
-    reason: "Phase 01 of references/workflow.md names product-requirements for the MVP boundary."
+    reason: "Phase 01 of the workflow names product-requirements for the MVP boundary."
   - type: composes_with
     target: architecture-review
     class: informational

@@ -19,12 +19,14 @@ Every piece of journey state is kept under `docs/` in the project. The plan file
 - Guided journey: 1 user plans a new site with you, stage by stage. Follow
   step 0 and the stage loop below.
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
-  `horch workflow plan wf-create-website --out <dir>` writes `MAP.md` and the
-  tickets from `references/workflow.md` into `<dir>`; without `--out` it only
-  prints the plan. Add `--check <cmd>` when the repository has no stack check
-  it can detect. It needs the answers to the intake questions of that file, a
-  repository with a `docs/` folder, and an operator who answers the gate
-  questions of phases 01 and 12.
+  `horch workflow show wf-create-website` prints the intake questions, the
+  phases and the gates. `horch workflow plan wf-create-website --answer
+  <question>=<text> --request @<file> --out <dir>`, with 1 `--answer` for each
+  question, writes `MAP.md` and the tickets into `<dir>`. The file holds the
+  request of the operator, word for word. With `--dry-run` it only prints the
+  plan. Add `--check <cmd>` when the repository has no stack check it can
+  detect. It needs a repository with a `docs/` folder, and an operator who
+  answers the gate questions of phases 02 and 12.
 
 ## Who answers the questions
 
@@ -195,5 +197,3 @@ not exist yet. Do not start or name another skill for them.
 - `references/documents.md`: the plan file format, status values and
   document skeletons.
 - `references/script-plan.md`: the plan checker and its test.
-- `references/workflow.md`: the intake questions, the phase table and the
-  phase briefs of the fleet workflow.

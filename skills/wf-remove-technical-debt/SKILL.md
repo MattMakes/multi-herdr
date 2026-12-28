@@ -11,10 +11,12 @@ whatever code the next edits touch. Every later stage relies on those tests.
 
 ## As a fleet workflow
 
-`references/workflow.md` holds the same work as 8 fleet phases, each with its
-persona, skills, artifact, check and operator gates.
-`horch workflow plan wf-remove-technical-debt` reads it and writes a `MAP.md`
-and 1 ticket per phase for a ledger run.
+`horch workflow show wf-remove-technical-debt` prints the same work as 8
+fleet phases, with the intake questions and the operator gates.
+`horch workflow plan wf-remove-technical-debt --answer <question>=<text>
+--request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
+`MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
+of the operator, word for word.
 
 - Use the workflow when the fleet pays the debt down in a ledger run. Use the
   stages below when 1 worker pays it down in 1 session.

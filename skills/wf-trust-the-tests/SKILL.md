@@ -10,10 +10,9 @@ then raises it until it does. A green suite proves only that the code ran. A
 suite is trusted when a change to the production code makes a test fail
 through a failure mode that the test checks for.
 
-The phase table, the intake questions and the phase briefs are in
-[references/workflow.md](references/workflow.md). This file says when to use
-the workflow, how the orchestrator runs it, and the rules that hold in every
-phase.
+`horch workflow show wf-trust-the-tests` prints the guide, the intake
+questions and the phases. This file says when to use the workflow, how the
+orchestrator runs it, and the rules that hold in every phase.
 
 ## When to use
 
@@ -38,22 +37,22 @@ with characterization tests first, then run this workflow on it.
 
 The phases run in order. Inside phase 04, after the rerun, the operator
 accepts the mutants that stay unkilled and the measured floor before the
-workflow closes, as step 4 below says.
+workflow closes, as step 3 below says.
 
 ## How the orchestrator runs it
 
-1. Answer each question of `## Intake` in `references/workflow.md` from the
-   repository. Send a question that the repository cannot answer to the
-   operator. A question gates the phases its `[gates: ...]` list names.
-2. Plan the phases. Where `horch workflow plan` exists, run
-   `horch workflow plan wf-trust-the-tests --dry-run --check "<cmd>"` and
-   then with `--out`, where `<cmd>` is the test command from intake.
-   Otherwise write 1 ticket for each row of `## Phases`, copy the persona,
-   the skills, the artifact, the check and the blocked-by ids from the row,
-   and replace `{repo_check}` with that command.
-3. Give each ticket the brief of its phase from `## Phase briefs`: the
-   purpose, the rule and the done-when line.
-4. After phase 04 writes `docs/TESTING.md`, ask the operator to accept the
+1. Answer each question under `## Questions` of
+   `horch workflow show wf-trust-the-tests` from the repository. Send a
+   question that the repository cannot answer to the operator. The plan needs
+   an answer to every question without a default.
+2. Plan the phases. Run `horch workflow plan wf-trust-the-tests --answer
+   <question>=<text> --check "<cmd>" --dry-run`, with 1 `--answer` for each
+   question, where `<cmd>` is the test command from intake. Then replace
+   `--dry-run` with `--request @<file> --out <dir>`, where `<file>` holds the
+   request of the operator, word for word. It writes `MAP.md` and 1 ticket
+   per phase. Each ticket holds the persona, the skills, the check and the
+   brief of its phase.
+3. After phase 04 writes `docs/TESTING.md`, ask the operator to accept the
    survivors that stay unkilled and the measured result against the agreed
    floor. Record the answer in `docs/TESTING.md` as `Operator answer: <answer>`.
 

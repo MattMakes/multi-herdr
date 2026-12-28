@@ -102,14 +102,7 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
   informational link, never in `skills` or `skills_when`. No bundled file
   holds a shop, affiliate or referral link. Checks: `fu_c03_*`, `fu_c04_*`
   and `fu_c05_*` in `crates/horch-core/tests/skills_catalog/books.rs`.
-- **Workflows.** A skill is a workflow when it ships
-  `references/workflow.md`, which starts with `<!-- horch-workflow: 1 -->`
-  and holds an intake, a table of phases and 1 brief for each phase
-  ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
-  Its id starts with `wf-` (`fu_c02_*`). It links to its phase skills only
-  with informational links. Check: `./target/debug/horch workflow plan <id>`
-  prints the intake and the phases, and `horch skills graph check --skill
-  <id>` validates the file.
+- **Workflows.** A workflow lives in the folder `workflows/`, not in a skill: follow [workflows/README.md](../../workflows/README.md).
 - **Gating links.** A `skill_links` entry with `class: gating` that is not
   `conflicts_with` adds its target to every bundle that holds the skill, as
   an offered skill, transitively

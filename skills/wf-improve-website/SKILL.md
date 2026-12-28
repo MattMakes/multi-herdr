@@ -17,13 +17,13 @@ from, and never runs a package manager.
 
 Use the workflow when the improvement should run as tickets for several
 workers, not as 1 guided session. It needs the repository of the site, the
-answers to the intake questions in `references/workflow.md`, and the
-analytics or conversion goals that phase 01 asks for at its operator
-gate. `horch workflow plan wf-improve-website` prints the intake
-questions and the phases. `horch workflow plan wf-improve-website --out
-<dir>` writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`.
-Each phase ticket names its own teammate, skills, check and gate, as
-`references/workflow.md` defines them.
+answers to the intake questions, and the visitor evidence that phase 01
+asks for at its operator gate. `horch workflow show wf-improve-website`
+prints the intake questions, the phases and the gates. `horch workflow plan
+wf-improve-website --answer <question>=<text> --request @<file> --out <dir>`,
+with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase
+for `horch ledger add-map`. The file holds the request of the user, word for
+word. Each phase ticket names its own teammate, skills, check and gate.
 
 ## Who answers the questions
 
@@ -223,5 +223,3 @@ there is none yet. Do not load or call another skill for it.
 - `references/documents.md`: the tracker format, the document skeletons
   and which stage owns which section.
 - `references/scenarios.md`: worked examples of expected behavior.
-- `references/workflow.md`: the intake, phases and phase briefs of the
-  fleet workflow.

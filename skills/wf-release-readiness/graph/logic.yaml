@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:f1fab620715eb5e0ddb96aee6192afe3608ab642f32f6b19fb224dbb857aae52"
+source_digest: "sha256:5f8a0aed9e8d64a85aae5cf9e998fd3f9a7674fa1c6038de59b1a1766cb5e6ce"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a
@@ -26,7 +26,7 @@ triggers:
   - phrase: "data migration rollback limits before release"
     when: "the release holds a data migration, a config change or a feature flag"
     depth: 1
-    source: {file: references/workflow.md, section: "03: Architecture, migrations, and rollback review"}
+    source: {file: SKILL.md, section: Outputs}
   - phrase: "blocker major minor release finding severity"
     when: "a reviewer must rate a release finding"
     depth: 1
@@ -45,15 +45,15 @@ skill_links:
 scenes:
   - id: intake
     type: PREPARE
-    goal: "Answer the intake questions that gate the phases."
+    goal: "Answer the intake questions that the plan needs."
     entry_conditions: ["the workflow is chosen for a release candidate"]
     exit_conditions: ["each intake question has an answer or an open question to the operator"]
     steps:
       - id: answer-intake
         when: "the workflow starts"
-        do: "Answer each question of ## Intake from the repository; send each question the repository cannot answer to the operator."
-        check: "each intake question has an answer, or an open question names the phases it gates"
-        source: {file: references/workflow.md, section: Intake}
+        do: "Run horch workflow show wf-release-readiness and answer each question under ## Questions from the repository; send each question the repository cannot answer to the operator."
+        check: "each intake question has an answer, or an open question went to the operator"
+        source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: plan
     type: REASON
     goal: "Turn the phase table into 1 ticket per phase."
@@ -62,7 +62,7 @@ scenes:
     steps:
       - id: plan-phases
         when: "the intake answers exist"
-        do: "Run horch workflow plan wf-release-readiness --dry-run and then with --out, both with --check set to the intake test command, where it exists; otherwise write 1 ticket per row of ## Phases with the brief of its phase and replace {repo_check} with that command."
+        do: "Run horch workflow plan wf-release-readiness with 1 --answer <question>=<text> per question, --check set to the intake test command and --dry-run; then run it again with --request @<file> --out <dir> in place of --dry-run, where the file holds the request of the operator word for word."
         check: "5 tickets exist, each names its persona, skills, artifact, check, blocked-by ids and brief, and no ticket holds {repo_check} or another test command than the intake one"
         needs: [answer-intake]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
@@ -83,7 +83,7 @@ scenes:
         do: "Run phase 04: edit only docs, the changelog and the migration guide, and run each safe documented command."
         check: "docs/release/04-docs-check.md exists and lists each command with its result or its reason"
         needs: [run-reviews]
-        source: {file: references/workflow.md, section: "04: Docs, changelog, and migration guide"}
+        source: {file: SKILL.md, section: ["Rules for every phase", Outputs]}
   - id: verdict
     type: VERIFY
     goal: "Write 1 verdict and get the operator to approve it."
@@ -95,7 +95,7 @@ scenes:
         do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
         check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, 1 Check: line per check with its result, the open findings by severity and the rollout plan; a go holds only pass lines"
         needs: [run-docs]
-        source: {file: references/workflow.md, section: "05: Pre-flight and release go/no-go verdict"}
+        source: {file: SKILL.md, section: ["Rules for every phase", Outputs]}
       - id: operator-gate
         when: "the verdict file is written"
         do: "Ask the operator to approve the go/no-go verdict and the rollout plan, with the verdict file, the candidate SHA and the open blockers of phases 01 to 04, and record the answer in the verdict file."

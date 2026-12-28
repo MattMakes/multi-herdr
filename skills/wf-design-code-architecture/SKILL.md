@@ -16,10 +16,12 @@ and make every other part as simple as it can be.
 
 ## Fleet run
 
-`horch workflow plan wf-design-code-architecture --out <dir>` reads
-`references/workflow.md` and writes a `MAP.md` and 1 ticket per phase into
-`<dir>`. Without `--out` it only prints the plan. The
-intake questions, the phase table and the phase briefs live in that file.
+`horch workflow show wf-design-code-architecture` prints the intake
+questions, the phases and the gates. `horch workflow plan
+wf-design-code-architecture --answer <question>=<text> --request @<file>
+--out <dir>`, with 1 `--answer` for each question, writes a `MAP.md` and 1
+ticket per phase into `<dir>`. The file holds the request of the operator,
+word for word. With `--dry-run` it only prints the plan.
 
 The person who answers your questions is the **requester**. In a plain
 session that is the user. In a fleet, send each question and each draft to

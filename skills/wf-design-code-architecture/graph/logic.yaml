@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-design-code-architecture
-source_digest: "sha256:32089297f03e9e6a88368caa087b3aa6baea9bb9f919e3d3a2b5ad4f8ccbb3ef"
+source_digest: "sha256:9c9b1a95c3a969e9769e8c527b920c421e33dbfdb17552ec97285a7c57278a4b"
 kind: workflow
 category: general
 intent: >-
@@ -9,8 +9,8 @@ intent: >-
   business model, an optional team stage, capacity sizing, persistence,
   module depth, failure handling, a thin end-to-end slice and the release 1
   scope. Each document is written only after the requester approves its exact
-  text. As a fleet workflow, references/workflow.md turns the same work into
-  10 ledger phases through horch workflow plan.
+  text. As a fleet workflow, horch workflow plan turns the same work into 10
+  ledger phases.
 triggers:
   - phrase: "plan the architecture of a new app"
     when: "the task asks how an app that is not built yet should be structured"
@@ -89,7 +89,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use references/workflow.md through horch workflow plan when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: Fleet run}
       - id: stop-for-running-code

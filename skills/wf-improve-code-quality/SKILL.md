@@ -13,11 +13,12 @@ method of this skill.
 
 ## As a fleet workflow
 
-`references/workflow.md` holds the same work as 9 fleet phases, each with its
-persona, skills, artifact, check and operator gates.
-`horch workflow plan wf-improve-code-quality` prints the plan, and
-`horch workflow plan wf-improve-code-quality --out <dir>` writes a `MAP.md`
-and 1 ticket per phase for a ledger run.
+`horch workflow show wf-improve-code-quality` prints the same work as 9 fleet
+phases, with the intake questions and the operator gates.
+`horch workflow plan wf-improve-code-quality --answer <question>=<text>
+--request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
+`MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
+of the operator, word for word.
 
 - Use the workflow when the fleet improves the codebase in a ledger run. Use
   the stages below when 1 worker improves it in 1 session.

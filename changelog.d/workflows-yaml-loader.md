@@ -1,5 +1,5 @@
 - Workflows can now live as `workflows/<id>/workflow.yaml` with a `guide.md`,
-  built into horch. The workflows inside the skills still list and plan.
+  built into horch.
 - `horch workflow show <id>` prints the guide, the questions, the phases, the
   final steps and the toolchain. `--yaml` prints the file.
 - `horch workflow check [<id>]` validates workflows for each combination of
