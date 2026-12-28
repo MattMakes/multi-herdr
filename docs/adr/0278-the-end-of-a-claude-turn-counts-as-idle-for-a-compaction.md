@@ -21,9 +21,10 @@ after the compaction.
 
 When a job fails, the worker gets 1 message as mail, in addition to the
 `BLOCKED:` line to the orchestrator. Before the compaction the message says to go
-on with the task. After it, the message names the handoff file. The job does not
-type this message into the pane itself, because the pane can show a question, and
-typed text would answer it.
+on with the task. After it, the message names the handoff file. It goes
+the way of each line of horch to a worker: the pane host types nothing into a
+pane that shows a question, because the text would answer it, and the mail stays
+until the worker reads it.
 
 ## Consequences
 

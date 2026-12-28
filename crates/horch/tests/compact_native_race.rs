@@ -334,3 +334,21 @@ fn a_worker_with_a_background_command_is_compacted_after_its_turn() {
     );
     assert_eq!(typed.len(), 2, "{}", w.job_log());
 }
+
+#[test]
+fn a_compaction_that_finds_no_stop_mails_the_worker_once_to_go_on() {
+    let w = World::with_an_asked_worker_over_its_threshold();
+    w.pane_is("working");
+    w.worker_writes_its_handoff();
+    w.horch(None, &["compact", ROLE, "--timeout", "1"]);
+    w.wait_for_the_job();
+    let mail: Vec<_> = Mail::for_role(&w.path("state"), WORKSPACE, ROLE)
+        .pending()
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    let line = "[horch] Your compaction failed at step wait-idle: no idle status in 1 s. \
+                Do not wait for it. Go on with your task now.";
+    assert_eq!(mail, [line], "{}", w.job_log());
+}
