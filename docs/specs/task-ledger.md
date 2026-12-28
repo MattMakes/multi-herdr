@@ -383,6 +383,12 @@ run, or the next claim or spawn of that task, finishes or undoes it, and no
 commit and no changed file is lost
 ([ADR 0264](../adr/0264-git-runs-outside-the-write-transaction-of-the-ledger.md)).
 
+`cancel` sets the worktree of the task to `abandoned`. After it stopped the
+worker, it removes the worktree and its branch when nothing was made there and
+no process uses it, and the row becomes `cleaned`. Else the folder stays for
+`horch worktree triage`. This removal holds the lock and writes no intent
+([ADR 0277](../adr/0277-horch-removes-the-empty-worktree-of-a-cancelled-task.md)).
+
 | field | type | used for |
 |---|---|---|
 | `worktree_id` | TEXT PK | key |
@@ -1290,7 +1296,7 @@ All under `horch ledger`. `--json` on every read command.
 | `plan-workers` | orchestrator | per persona: how many workers to spawn now |
 | `fallback <task> "<reason>"` | orchestrator | let the fallback persona claim it |
 | `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the workspace's solo run `solo-<title>` (added by trace-fixes) |
-| `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs |
+| `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs. Then remove its worktree when that is proved empty, else print why it stays (4.9) |
 | `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. It names the done tasks that asked for a code review and got none, because the run has no `code-sweep` step, and `facts` does too. |
 | `show <task\|worker>` | anyone | 1 row with its events, checks, stops |
 | `claim` | worker | take the next matching task, or record `no_task` |
@@ -1299,7 +1305,7 @@ All under `horch ledger`. `--json` on every read command.
 | `debug "<title>" --evidence <file> [--own <path> ...] [--blocks-me]` | worker | hand an error outside its task to a `debugger` and continue (5.9) |
 | `worktree new <name> [--from <ref>]` | worker | create the worktree and its row, branched from the run branch or `<ref>` (`--from` added after v0.3.0) |
 | `worktree scratch <name>` | worker | a recorded throwaway worktree that never lands (added after v0.3.0) |
-| `worktree drop <name> --reason "<why>" [--keep-branch]` | worker | drop a clean worktree that will not land (added after v0.3.0) |
+| `worktree drop <name> --reason "<why>" [--keep-branch]` | worker, orchestrator | drop a clean worktree that will not land (added after v0.3.0). It refuses the worktree of a cancelled task and names `horch worktree triage apply` |
 | `finish` | worker | run the finish pipeline from the first step not passed (5.5) |
 | `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
