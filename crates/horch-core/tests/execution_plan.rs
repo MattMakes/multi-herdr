@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{bail, Result};
 use horch_core::execution::legacy::{LedgerRecordV1, KIND_ORCHESTRATOR};
@@ -23,6 +24,9 @@ use horch_core::routing::policy::{BalanceMode, Policy};
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SupportCheck};
+use horch_core::taskledger::runs::{self, NewRun};
+use horch_core::taskledger::workers::{self, NewWorker};
+use horch_core::taskledger::Store;
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::model::{Direction, NewWorkspace, Pane};
 use horch_core::workspace::testing::FakeWorkspace;
@@ -748,6 +752,10 @@ fn world(faults: Option<&str>) -> World {
             "HORCH_STATE_DIR",
             &tmp.path().join("state").to_string_lossy(),
         )
+        .with(
+            "HORCH_LEDGER_DB",
+            &tmp.path().join("ledger.sqlite3").to_string_lossy(),
+        )
         .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
         .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
         .with_exe("/opt/horch/bin/horch");
@@ -896,6 +904,136 @@ fn arc_16_run_failure_closes_pane() {
         assert!(w.store.live().unwrap().is_empty());
         assert!(!w.mailbox.role_taken("sonnet-1"));
     }
+}
+
+fn hold_write_lock(db: &Path) -> Store {
+    let holder = Store::open(db).unwrap();
+    holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+    holder
+}
+
+fn world_that_waits(ledger_wait: Duration) -> World {
+    let mut w = world(None);
+    w.ctx.settings.ledger_wait = Some(ledger_wait);
+    w.store = ExecutionStore::open_in(&w.ctx).unwrap();
+    w
+}
+
+#[test]
+fn a_spawn_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
+    let w = world_that_waits(Duration::from_millis(50));
+    let holder = hold_write_lock(w.store.db());
+    let (out, _) = w.spawn(req("sonnet", "build"));
+    assert!(matches!(out, Err(SpawnError::Store(_))), "{out:?}");
+    assert_eq!(w.calls(), [""; 0], "no pane opens before the record exists");
+    drop(holder);
+
+    let w = world_that_waits(Duration::from_secs(60));
+    let db = w.store.db().to_path_buf();
+    let (locked, is_locked) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let holder = hold_write_lock(&db);
+        locked.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        drop(holder);
+    });
+    is_locked.recv().unwrap();
+    let (out, _) = w.spawn(req("sonnet", "build"));
+    holder.join().unwrap();
+    assert_eq!(out.unwrap(), "p2");
+}
+
+#[test]
+fn a_spawn_that_cannot_record_its_pane_closes_it_and_starts_no_worker() {
+    let w = world_that_waits(Duration::from_millis(50));
+    let holder = RefCell::new(None);
+    let open = |_: &ExecutionPlan| {
+        let pane = w.fake.pane_split("p1", Direction::Right)?;
+        *holder.borrow_mut() = Some(hold_write_lock(w.store.db()));
+        Ok(pane)
+    };
+    let service = ExecutionService {
+        ctx: &w.ctx,
+        store: &w.store,
+        workspace: &w.fake,
+        mailbox: &w.mailbox,
+        tile: &|_, _| {},
+        open_pane: Some(&open),
+        ledger_worker: None,
+    };
+    let plan = plan(&req("sonnet", "build"), "all-ok", None).unwrap();
+    let out = service.spawn(plan, None);
+    assert!(
+        matches!(
+            out,
+            Err(SpawnError::LaunchFailed {
+                stage: LaunchStage::Run,
+                ..
+            })
+        ),
+        "{out:?}"
+    );
+    assert_eq!(w.calls(), ["pane_split", "pane_close"]);
+    assert_eq!(w.fake.pane_ids(), ["p1"], "the ledger knows every pane");
+}
+
+fn spawning_worker(ledger: &mut Store) -> String {
+    ledger
+        .immediate(|tx| {
+            let new = NewRun {
+                slug: "demo".into(),
+                ..Default::default()
+            };
+            let run = runs::create(tx, Path::new("/repo"), &new)?;
+            let worker = NewWorker {
+                run_id: run.run_id,
+                persona: "sonnet".into(),
+                ..Default::default()
+            };
+            workers::insert(tx, &worker)
+        })
+        .unwrap()
+}
+
+fn spawn_for(w: &World, worker: &str) -> Result<String, SpawnError> {
+    let service = ExecutionService {
+        ctx: &w.ctx,
+        store: &w.store,
+        workspace: &w.fake,
+        mailbox: &w.mailbox,
+        tile: &|_, _| {},
+        open_pane: None,
+        ledger_worker: Some(worker),
+    };
+    let mut req = req("sonnet", "build");
+    req.from_pane = Some("p1".into());
+    service
+        .spawn(plan(&req, "all-ok", None).unwrap(), None)
+        .map(|out| out.pane)
+}
+
+#[test]
+fn the_ledger_knows_the_pane_of_a_worker_before_the_worker_runs() {
+    let w = world(None);
+    let mut ledger = Store::open(&w.ctx.paths.ledger_db).unwrap();
+    let worker = spawning_worker(&mut ledger);
+    w.fake.fail_next("pane_run", "pane closed");
+    let out = spawn_for(&w, &worker);
+    assert!(out.is_err(), "{out:?}");
+    let row = workers::get(ledger.conn(), &worker).unwrap();
+    assert_eq!(row.pane_id.as_deref(), Some("p2"));
+    assert_eq!(w.only_record().pane_id.as_deref(), Some("p2"));
+}
+
+#[test]
+fn a_spawn_starts_no_worker_when_its_ledger_row_ended_in_the_meantime() {
+    let w = world(None);
+    let mut ledger = Store::open(&w.ctx.paths.ledger_db).unwrap();
+    let worker = spawning_worker(&mut ledger);
+    workers::launch_failed(ledger.conn(), &worker, "no horch worker checked in").unwrap();
+    let out = spawn_for(&w, &worker);
+    assert!(out.is_err(), "{out:?}");
+    assert_eq!(w.calls(), ["pane_split", "pane_close"]);
 }
 
 struct FastWorker<'a> {

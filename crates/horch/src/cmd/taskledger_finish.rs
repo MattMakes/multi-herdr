@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use horch_core::messaging::mailbox::Mailbox;
@@ -19,6 +20,8 @@ use super::taskledger::{
 };
 use crate::output;
 
+const LEDGER_WAIT: Duration = Duration::from_secs(10 * 60);
+
 pub struct How {
     pub as_json: bool,
     pub rereview: bool,
@@ -30,6 +33,7 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
     let wid = worker_id(ctx)?;
     let run = run_file(ctx, store, &wid)?;
     if how.run_steps {
+        let ctx = &patient(ctx, store)?;
         return detached_run(ctx, store, &wid, run.as_deref(), how.rereview);
     }
     answer_reviews_in(ctx, store, &wid)?;
@@ -39,8 +43,18 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
     }
     match run.filter(|_| detaches(ctx, store, &wid, &how)) {
         Some(run) => start_detached(ctx, store, &wid, &run, how.rereview),
-        None => foreground(ctx, store, &wid, how.as_json, how.rereview),
+        None => {
+            let ctx = &patient(ctx, store)?;
+            foreground(ctx, store, &wid, how.as_json, how.rereview)
+        }
     }
+}
+
+fn patient(ctx: &RuntimeContext, store: &Store) -> Result<RuntimeContext> {
+    store.wait_for_lock(LEDGER_WAIT)?;
+    let mut ctx = ctx.clone();
+    ctx.settings.ledger_wait = Some(LEDGER_WAIT);
+    Ok(ctx)
 }
 
 pub fn pr_note_cmd(
@@ -86,9 +100,7 @@ fn still_running(store: &Store, wid: &str, run: &Path) -> Option<detach::RunFile
                 r.pid
             ));
             detach::clear(run);
-            if let Err(e) = workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT) {
-                eprintln!("horch ledger: could not end the finish wait: {e:#}");
-            }
+            end_finish_wait(store, wid);
             None
         }
         detach::Detached::Idle => None,
@@ -194,15 +206,36 @@ fn detached_run(
             "NOTE: finish stopped with an error: {e:#}. Fix it, then run horch ledger finish again."
         ),
     };
+    end_detached(ctx, store, wid, run, &role, &text).map(|()| ExitCode::SUCCESS)
+}
+
+fn end_detached(
+    ctx: &RuntimeContext,
+    store: &Store,
+    wid: &str,
+    run: &Path,
+    role: &str,
+    text: &str,
+) -> Result<()> {
     detach::clear(run);
-    workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT)?;
+    end_finish_wait(store, wid);
     let line = Line {
         from: Sender::Horch,
-        to: &role,
-        text: &text,
+        to: role,
+        text,
         event: EventBy::Post,
     };
-    post::send(ctx, &line).map(|_| ExitCode::SUCCESS)
+    if let Err(e) = post::send(ctx, &line) {
+        detach::record(run, std::process::id())?;
+        return Err(e.context("the result of the finish was not sent"));
+    }
+    Ok(())
+}
+
+fn end_finish_wait(store: &Store, wid: &str) {
+    if let Err(e) = workers::clear_wait(store.conn(), wid, detach::FINISH_WAIT) {
+        eprintln!("horch ledger: could not end the finish wait: {e:#}");
+    }
 }
 
 fn result_note(report: &finish::FinishReport) -> String {
@@ -376,16 +409,19 @@ fn print_finish(report: &finish::FinishReport, as_json: bool) -> Result<ExitCode
 #[cfg(test)]
 mod tests {
     use std::os::unix::process::ExitStatusExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
+    use std::time::Duration;
 
+    use horch_core::messaging::mail::Mail;
     use horch_core::procid;
     use horch_core::runtime::{MapEnv, RuntimeContext};
+    use horch_core::taskledger::finish::detach::{self, Detached};
     use horch_core::taskledger::model::Actor;
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
-    use horch_core::taskledger::Store;
+    use horch_core::taskledger::{self, Store};
 
     const SIGTERM: i32 = 15;
 
@@ -426,6 +462,67 @@ mod tests {
                 Ok(reviewer)
             })
             .unwrap()
+    }
+
+    fn detached_finish(dir: &Path, workspace: Option<&str>) -> (RuntimeContext, Store, PathBuf) {
+        let mut env = MapEnv::new(dir)
+            .with("HOME", &dir.to_string_lossy())
+            .with("HORCH_STATE_DIR", &dir.join("state").to_string_lossy())
+            .with(
+                "HORCH_LEDGER_DB",
+                &dir.join("ledger.sqlite3").to_string_lossy(),
+            );
+        if let Some(workspace) = workspace {
+            env = env.with("HORCH_WORKSPACE_ID", workspace);
+        }
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
+        ctx.settings.ledger_wait = Some(Duration::from_millis(50));
+        let store = taskledger::open(&ctx).unwrap();
+        let run = detach::run_path(dir, "task", "worker");
+        detach::record(&run, std::process::id()).unwrap();
+        (ctx, store, run)
+    }
+
+    #[test]
+    fn a_detached_finish_mails_its_result_while_the_ledger_is_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, store, run) = detached_finish(dir.path(), Some("w1"));
+        let holder = Store::open(&ctx.paths.ledger_db).unwrap();
+        holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        super::end_detached(&ctx, &store, "worker", &run, "opus-1", "NOTE: it ended.").unwrap();
+
+        let mail = Mail::to_role(&ctx.paths.state_root, "w1", "opus-1")
+            .pending()
+            .unwrap();
+        assert_eq!(mail.len(), 1, "{mail:?}");
+        assert!(mail[0].text.contains("NOTE: it ended."), "{mail:?}");
+        assert_eq!(detach::state(&run), Detached::Idle);
+    }
+
+    #[test]
+    fn a_detached_finish_that_cannot_mail_its_result_leaves_its_run_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, store, run) = detached_finish(dir.path(), None);
+        super::end_detached(&ctx, &store, "worker", &run, "opus-1", "NOTE: it ended.").unwrap_err();
+        assert!(
+            matches!(detach::state(&run), Detached::Running(r) if r.pid == std::process::id()),
+            "the watchdog finds this run when its process is gone"
+        );
+    }
+
+    #[test]
+    fn a_finish_that_runs_steps_waits_at_least_five_minutes_for_the_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, store, _) = detached_finish(dir.path(), None);
+        let patient = super::patient(&ctx, &store).unwrap();
+        for store in [&store, &taskledger::open(&patient).unwrap()] {
+            let millis: u64 = store
+                .conn()
+                .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+                .unwrap();
+            assert!(millis >= 300_000, "{millis} ms");
+        }
     }
 
     #[test]

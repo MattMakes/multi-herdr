@@ -47,7 +47,11 @@ use anyhow::Result;
 use crate::runtime::RuntimeContext;
 
 pub fn open(ctx: &RuntimeContext) -> Result<Store> {
-    Store::open(&ctx.paths.ledger_db)
+    let store = Store::open(&ctx.paths.ledger_db)?;
+    if let Some(wait) = ctx.settings.ledger_wait {
+        store.wait_for_lock(wait)?;
+    }
+    Ok(store)
 }
 
 pub fn open_existing(ctx: &RuntimeContext) -> Result<Option<Store>> {

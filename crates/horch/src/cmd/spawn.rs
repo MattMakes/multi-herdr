@@ -32,6 +32,8 @@ pub const SPAWN_WAIT: Duration = Duration::from_secs(15);
 
 const SPAWN_POLL: Duration = Duration::from_millis(100);
 
+const LEDGER_WAIT: Duration = Duration::from_secs(5 * 60);
+
 pub struct SpawnArgs {
     pub teammate: Option<String>,
     pub task: String,
@@ -330,13 +332,7 @@ pub(super) fn record_invocation(ctx: &RuntimeContext, mut row: Invocation, start
 
 pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
     let started = Instant::now();
-    let mut resolved = ctx.clone();
-    if resolved.herdr.pane.is_none() {
-        if let Some(ws) = &resolved.herdr.workspace {
-            resolved.herdr.backend = PaneHost::for_workspace(&resolved, ws.as_str()).backend();
-        }
-    }
-    let ctx = &resolved;
+    let ctx = &resolved(ctx);
     let seat = seat(ctx);
     let caller = seat.as_ref().map(|s| caller(ctx, s)).transpose();
     let mut attempt = Attempt::start(ctx, &args, seat.is_some(), started);
@@ -345,6 +341,17 @@ pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
         attempt.record(ctx, &result);
     }
     result
+}
+
+fn resolved(ctx: &RuntimeContext) -> RuntimeContext {
+    let mut resolved = ctx.clone();
+    resolved.settings.ledger_wait = Some(LEDGER_WAIT);
+    if resolved.herdr.pane.is_none() {
+        if let Some(ws) = &resolved.herdr.workspace {
+            resolved.herdr.backend = PaneHost::for_workspace(&resolved, ws.as_str()).backend();
+        }
+    }
+    resolved
 }
 
 fn spawn_as(
@@ -926,7 +933,6 @@ fn launch(
     if let Some(l) = ledger {
         l.spawned(
             out.plan.execution.role.as_str(),
-            &out.pane,
             launch.teammate.agent.as_str(),
             &launch.model,
             out.plan.execution.effort.as_deref(),
@@ -2729,6 +2735,18 @@ esac
         assert!(wait("120000") < grace, "{:?}", wait("120000"));
         assert_eq!(wait("1500"), Duration::from_millis(1500));
         assert_eq!(wait("0"), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_spawn_waits_some_minutes_for_a_locked_ledger() {
+        let w = World::new(0.1, 0.1);
+        let ctx = resolved(&RuntimeContext::from_env(&w.env).unwrap());
+        let ledger = horch_core::taskledger::open(&ctx).unwrap();
+        let millis: u64 = ledger
+            .conn()
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert!(millis >= 180_000, "{millis} ms");
     }
 
     fn world_whose_worker_fails_with(error: &str) -> World {

@@ -14,6 +14,7 @@ use crate::messaging::mailbox::Mailbox;
 use crate::roster::{Roster, Teammate};
 use crate::routing::decision::RoutingDecision;
 use crate::runtime::RuntimeContext;
+use crate::taskledger::workers;
 use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::paneshell::PaneShell;
@@ -112,9 +113,6 @@ impl ExecutionService<'_> {
         let pane = self
             .launch_stages(&plan, &role)
             .map_err(|(stage, e, pane)| self.launch_failed(&plan, stage, e, pane.as_deref()))?;
-        if let Err(e) = self.store.mark_starting(id.as_str(), &pane) {
-            eprintln!("horch spawn: recording pane {pane} for {id} failed: {e:#}");
-        }
         self.report_hooks_that_are_off(&plan);
         (self.tile)(&pane, plan.workspace.tiling);
         Ok(SpawnOutcome { plan, pane })
@@ -135,9 +133,30 @@ impl ExecutionService<'_> {
             .map_err(|e| (LaunchStage::Split, e, None))?;
         faults.abort_if("abort-after-pane-split");
 
-        self.run(&pane, role)
+        self.record_pane(plan.execution.id.as_str(), &pane)
+            .and_then(|()| self.run(&pane, role))
             .map_err(|e| (LaunchStage::Run, e, Some(pane.clone())))?;
         Ok(pane)
+    }
+
+    fn record_pane(&self, id: &str, pane: &str) -> Result<()> {
+        self.store
+            .mark_starting(id, pane)
+            .with_context(|| format!("recording pane {pane}"))?;
+        let Some(worker) = self.ledger_worker else {
+            return Ok(());
+        };
+        crate::taskledger::open(self.ctx)?.immediate(|tx| {
+            if let Some(row) = workers::find(tx, worker)? {
+                anyhow::ensure!(
+                    row.status()?.is_live(),
+                    "worker {} is {} already, so horch starts no agent for it",
+                    row.label(),
+                    row.status
+                );
+            }
+            workers::set_pane(tx, worker, pane)
+        })
     }
 
     fn report_hooks_that_are_off(&self, plan: &ExecutionPlan) {

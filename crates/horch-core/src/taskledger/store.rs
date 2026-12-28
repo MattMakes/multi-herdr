@@ -193,6 +193,10 @@ impl Store {
         &self.conn
     }
 
+    pub fn wait_for_lock(&self, wait: Duration) -> Result<()> {
+        Ok(self.conn.busy_timeout(wait)?)
+    }
+
     pub(crate) fn trim_log(&self) -> Result<()> {
         let mut log = std::ffi::OsString::from(self.conn.path().unwrap_or_default());
         log.push("-wal");

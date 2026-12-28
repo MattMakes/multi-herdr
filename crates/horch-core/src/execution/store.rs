@@ -738,6 +738,7 @@ pub struct ExecutionStore {
     slug: String,
     task_ledger: Option<(PathBuf, PathBuf)>,
     pub(super) workspace_id: Option<String>,
+    ledger_wait: Option<std::time::Duration>,
 }
 
 impl ExecutionStore {
@@ -755,6 +756,7 @@ impl ExecutionStore {
             slug,
             task_ledger: None,
             workspace_id: None,
+            ledger_wait: None,
         }
     }
 
@@ -769,7 +771,11 @@ impl ExecutionStore {
 
     pub fn open_in(ctx: &crate::runtime::RuntimeContext) -> Result<Self> {
         let workspace = ctx.herdr.workspace.as_ref().map(|w| w.to_string());
-        Ok(Self::open(&ctx.paths, &ctx.paths.project()?).with_workspace(workspace))
+        let store = Self::open(&ctx.paths, &ctx.paths.project()?).with_workspace(workspace);
+        Ok(Self {
+            ledger_wait: ctx.settings.ledger_wait,
+            ..store
+        })
     }
 
     pub fn with_workspace(mut self, workspace_id: Option<String>) -> Self {
@@ -923,8 +929,12 @@ impl ExecutionStore {
         if let Some(dir) = self.db.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        crate::taskledger::Store::open(&self.db)
-            .with_context(|| format!("opening the session records in {}", self.db.display()))
+        let store = crate::taskledger::Store::open(&self.db)
+            .with_context(|| format!("opening the session records in {}", self.db.display()))?;
+        if let Some(wait) = self.ledger_wait {
+            store.wait_for_lock(wait)?;
+        }
+        Ok(store)
     }
 
     pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> Result<T>) -> Result<T> {

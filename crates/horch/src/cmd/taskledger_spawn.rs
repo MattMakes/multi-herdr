@@ -305,20 +305,13 @@ fn ensure_replaceable(store: &Store, args: &SpawnArgs, run: &Run) -> Result<()> 
 }
 
 impl LedgerSpawn {
-    pub fn spawned(
-        &self,
-        role: &str,
-        pane: &str,
-        harness: &str,
-        model: &str,
-        effort: Option<&str>,
-    ) {
-        let r = self.store.borrow_mut().immediate(|tx| {
-            workers::set_pane(tx, &self.worker_id, pane)?;
-            workers::set_launch(tx, &self.worker_id, role, harness, model, effort)
-        });
+    pub fn spawned(&self, role: &str, harness: &str, model: &str, effort: Option<&str>) {
+        let r = self
+            .store
+            .borrow_mut()
+            .immediate(|tx| workers::set_launch(tx, &self.worker_id, role, harness, model, effort));
         if let Err(e) = r {
-            eprintln!("horch spawn: the task ledger did not record pane {pane}: {e:#}");
+            eprintln!("horch spawn: the task ledger did not record the launch of {role}: {e:#}");
         }
         if let Err(e) = self.follow_search_offers() {
             eprintln!("horch spawn: the task ledger did not read the spawned worker: {e:#}");
@@ -1492,7 +1485,7 @@ mod spawn_provenance_tests {
         searches::record_search(&mut w.store, &search).unwrap();
         let spawn = w.spawn_of(&worker);
         spawn.record_substitution(Some(&routing("opus")));
-        spawn.spawned("codex-sol-1", "w1:p2", "claude", "opus", None);
+        spawn.spawned("codex-sol-1", "claude", "opus", None);
         let followed: Vec<_> = searches::list_searches(w.store.conn(), None).unwrap()[0]
             .hits
             .iter()
