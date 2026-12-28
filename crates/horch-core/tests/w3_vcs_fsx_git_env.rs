@@ -126,8 +126,8 @@ fn dataset_git_cli_child() {
 #[test]
 fn landing_git_gets_the_runner_env() {
     let calls = record_calls("w3_vcs_fsx_git_env::landing_git_child");
-    let listed = " worktree list --porcelain";
-    assert_each_call_has_the_runner_env("vcs::landing::Landing", &calls, listed);
+    let command = " rev-parse --git-common-dir";
+    assert_each_call_has_the_runner_env("vcs::landing::Landing", &calls, command);
 }
 
 #[test]

@@ -976,7 +976,7 @@ impl Git {
     fn repository_path(&self, dir: &Path, which: &str) -> Option<PathBuf> {
         self.try_run(dir, &["rev-parse", "--path-format=absolute", which])
             .ok()
-            .filter(|o| o.ok)
+            .filter(|o| o.ok && !o.stdout.trim().is_empty())
             .map(|o| PathBuf::from(o.stdout.trim()))
     }
 

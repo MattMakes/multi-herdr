@@ -755,7 +755,7 @@ impl Landing {
         let common = dir.join(self.text(dir, &["rev-parse", "--git-common-dir"])?);
         let top = Git::new(self.runner.bin())
             .main_root(dir)
-            .ok_or_else(|| anyhow!("git names no main checkout for {}", dir.display()))?;
+            .ok_or_else(|| anyhow!("git names no main worktree for {}", dir.display()))?;
         let common = common
             .canonicalize()
             .with_context(|| format!("canonicalizing git common dir {}", common.display()))?;
