@@ -223,6 +223,24 @@ fn a_read_grant_in_a_folder_that_the_pane_writes_makes_no_rule_of_its_own() {
 }
 
 #[test]
+fn a_folder_and_a_link_to_it_are_1_read_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let writes = tmp.path().canonicalize().unwrap();
+    let (folder, link) = (writes.join("in"), writes.join("link"));
+    std::fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    let sandbox = made(json!({"filesystem": {
+        "allowWrite": [writes], "allowRead": [folder, link],
+    }}))
+    .unwrap();
+
+    let rules = sandbox.rules();
+
+    assert!(!rules.contains_key(&folder));
+    assert_eq!(access_of(&rules, &folder), Access::Write);
+}
+
+#[test]
 fn a_folder_that_horch_made_is_open_to_its_check_and_no_other_folder_is() {
     let sandbox = made(json!({"filesystem": {
         "allowRead": ["/ledger"], "denyWrite": ["/ledger", "/work/kept"],

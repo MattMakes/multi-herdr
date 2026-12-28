@@ -143,6 +143,20 @@ fn a_spool_file_goes_after_7_days_unless_pending_mail_names_it() {
 }
 
 #[test]
+fn a_plain_file_in_the_mail_folder_holds_no_message_and_stays() {
+    let w = World::new();
+    let old = touch(&crate::messaging::message::spool_dir(&w.state(), "w1").join("old.md"));
+    set_age(&old, 8 * DAY);
+    let plain = touch(&w.state().join("mail/notes"));
+
+    let applied = w.sweep(2 * SETTLE);
+
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    assert!(!old.exists(), "a spool file older than 7 days goes");
+    assert!(plain.exists(), "a file that is not mail stays");
+}
+
+#[test]
 fn a_30_day_old_message_in_the_evidence_folder_stays() {
     let w = World::new();
     let root = crate::taskledger::evidence::evidence_root(&w.state().join("ledger.sqlite3"));

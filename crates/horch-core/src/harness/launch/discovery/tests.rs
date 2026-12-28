@@ -247,3 +247,14 @@ fn a_session_is_not_taken_while_the_ledger_cannot_say_whose_it_is() {
         .unwrap();
     assert!(found("r1").is_err());
 }
+
+#[test]
+fn only_the_last_round_says_why_no_session_was_found() {
+    let failed = || Err(anyhow::anyhow!("the ledger is busy"));
+    let found = |rounds: Vec<Result<Option<String>>>| first_session(rounds.into_iter());
+
+    assert_eq!(found(vec![failed(), Ok(None)]).unwrap(), None);
+    assert!(found(vec![Ok(None), failed()]).is_err());
+    let session = found(vec![failed(), Ok(Some("s1".into())), failed()]);
+    assert_eq!(session.unwrap().as_deref(), Some("s1"));
+}

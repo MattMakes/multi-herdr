@@ -89,6 +89,17 @@ fn discover_once(search: &Search<'_>, record_id: &str) -> Result<Option<String>>
     Ok(None)
 }
 
+fn first_session(rounds: impl Iterator<Item = Result<Option<String>>>) -> Result<Option<String>> {
+    let mut last = Ok(None);
+    for round in rounds {
+        last = round;
+        if matches!(last, Ok(Some(_))) {
+            break;
+        }
+    }
+    last
+}
+
 pub fn discover_now(
     ctx: &RuntimeContext,
     mailbox: &Mailbox,
@@ -272,31 +283,23 @@ pub(super) fn start_discovery(
     let ctx = ctx.clone();
 
     std::thread::spawn(move || {
-        let mut unread = None;
-        for delay in POLL_SCHEDULE {
+        let search = Search {
+            ctx: &ctx,
+            agent,
+            herdr: &herdr,
+            pane: &pane,
+            ledger: &ledger,
+            workdir: &workdir,
+            since,
+            sessions_dir: sessions_dir.as_deref(),
+        };
+        let rounds = POLL_SCHEDULE.into_iter().map_while(|delay| {
             std::thread::sleep(delay);
-            if flag.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let found = discover_once(
-                &Search {
-                    ctx: &ctx,
-                    agent,
-                    herdr: &herdr,
-                    pane: &pane,
-                    ledger: &ledger,
-                    workdir: &workdir,
-                    since,
-                    sessions_dir: sessions_dir.as_deref(),
-                },
-                &record_id,
-            );
-            let found = found.unwrap_or_else(|e| {
-                unread = Some(e);
-                None
-            });
-            if let Some(session_id) = found {
+            let is_stopped = flag.load(Ordering::Relaxed);
+            (!is_stopped).then(|| discover_once(&search, &record_id))
+        });
+        let cause = match first_session(rounds) {
+            Ok(Some(session_id)) => {
                 if let Err(e) = ledger.set_session(&record_id, &session_id) {
                     eprintln!("horch worker[{role}]: recording session id failed: {e:#}");
                     return;
@@ -304,10 +307,10 @@ pub(super) fn start_discovery(
                 let _ = std::fs::remove_file(&marker);
                 return;
             }
-        }
-        let cause = unread
-            .map(|e| format!(". horch could not read the sessions of other workers: {e:#}"))
-            .unwrap_or_default();
+            _ if flag.load(Ordering::Relaxed) => return,
+            Ok(None) => String::new(),
+            Err(e) => format!(". horch could not read the sessions of other workers: {e:#}"),
+        };
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

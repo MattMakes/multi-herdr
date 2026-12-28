@@ -285,7 +285,14 @@ fn a_command_past_its_limit_ends_with_its_children_and_says_what_to_do() {
     let limit = Duration::from_millis(300);
     let started = Instant::now();
 
-    let why = output_within(shell(&script), "tell x", limit, &Stop::default(), STOP_WAIT);
+    let why = output_within(
+        shell(&script),
+        tmp.path(),
+        "tell x",
+        limit,
+        &Stop::default(),
+        STOP_WAIT,
+    );
 
     let why = why.unwrap_err().to_string();
     assert!(started.elapsed() < Duration::from_secs(1), "{why}");
@@ -304,12 +311,26 @@ fn the_end_of_the_pane_waits_for_a_command_and_never_cuts_it() {
     let write =
         |after: &str, path: &Path| shell(&format!("sleep {after}; echo x > '{}'", path.display()));
 
-    let ended = output_within(write("0.3", &soon), "a", COMMAND_LIMIT, &stop, STOP_WAIT);
+    let ended = output_within(
+        write("0.3", &soon),
+        tmp.path(),
+        "a",
+        COMMAND_LIMIT,
+        &stop,
+        STOP_WAIT,
+    );
     assert!(ended.unwrap().status.success());
     assert!(soon.exists());
 
     let wait = Duration::from_millis(100);
-    let left = output_within(write("1", &later), "b", COMMAND_LIMIT, &stop, wait);
+    let left = output_within(
+        write("1", &later),
+        tmp.path(),
+        "b",
+        COMMAND_LIMIT,
+        &stop,
+        wait,
+    );
     let why = left.unwrap_err().to_string();
     assert!(why.contains("goes on without its parent"), "{why}");
     assert!(!later.exists());
@@ -318,6 +339,68 @@ fn the_end_of_the_pane_waits_for_a_command_and_never_cuts_it() {
         std::thread::sleep(POLL);
     }
     assert!(later.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_still_prints_and_goes_on_after_its_parent_ended() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "execution::lifecycle::parent_servers::tests::parent_that_leaves_its_command",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env("HORCH_TEST_LEFT_COMMAND", tmp.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&parent.stdout);
+    assert!(
+        parent.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+
+    let ended = tmp.path().join("ended");
+    let until = Instant::now() + Duration::from_secs(30);
+    while !ended.exists() && Instant::now() < until {
+        std::thread::sleep(POLL);
+    }
+
+    assert!(ended.exists(), "the command did not reach its end");
+    assert_eq!(
+        std::fs::read_to_string(tmp.path().join("printed")).unwrap(),
+        "0 0\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "run by a_command_still_prints_and_goes_on_after_its_parent_ended, as the parent"]
+fn parent_that_leaves_its_command() {
+    let folder = PathBuf::from(std::env::var_os("HORCH_TEST_LEFT_COMMAND").unwrap());
+    let mut command = shell(
+        "trap '' PIPE
+         while kill -0 \"$PPID\" 2>/dev/null; do sleep 0.05; done
+         /bin/echo out; out=$?
+         /bin/echo err >&2; err=$?
+         echo \"$out $err\" > printed
+         echo x > ended",
+    );
+    command.current_dir(&folder);
+    let wait = Duration::from_millis(100);
+
+    let left = output_within(
+        command,
+        &folder,
+        "a",
+        COMMAND_LIMIT,
+        &Stop::new(true.into()),
+        wait,
+    );
+
+    let why = left.unwrap_err().to_string();
+    assert!(why.contains("goes on without its parent"), "{why}");
 }
 
 #[test]

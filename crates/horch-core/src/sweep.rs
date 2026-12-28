@@ -465,6 +465,9 @@ impl Scanner<'_> {
             }
         }
         for entry in entries(&self.scope.state_root.join("mail")) {
+            if is_plain_file(&entry) {
+                continue;
+            }
             let name = entry.file_name().to_string_lossy().into_owned();
             if self.gone(&name, pending, ws_backends) && self.settled(&entry.path()) {
                 self.push(Kind::Mail, entry.path());
@@ -580,6 +583,9 @@ impl PendingMail {
             Err(e) => Err(e),
         };
         for entry in dirs.with_context(|| format!("reading {}", root.display()))? {
+            if is_plain_file(&entry) {
+                continue;
+            }
             let ws = entry.file_name().to_string_lossy().into_owned();
             let mail = Mail::under(state_root, &ws);
             let roles = mail.roles().unwrap_or_else(|e| {
@@ -619,6 +625,10 @@ impl PendingMail {
         let path = path.to_string_lossy();
         !self.unread.is_empty() || self.texts.iter().any(|t| t.contains(path.as_ref()))
     }
+}
+
+fn is_plain_file(entry: &std::fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_file())
 }
 
 fn canonical(path: &Path) -> PathBuf {

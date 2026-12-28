@@ -1,4 +1,8 @@
 #[cfg(unix)]
+use std::fs::File;
+#[cfg(unix)]
+use std::io::{Read, Seek};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -16,6 +20,8 @@ use anyhow::{bail, Result};
 
 #[cfg(unix)]
 use super::{horch_command, run_horch_quiet};
+#[cfg(unix)]
+use crate::fsx;
 use crate::messaging::brief::Brief;
 #[cfg(unix)]
 use crate::messaging::message;
@@ -131,27 +137,61 @@ fn limit_of(args: &[String]) -> Duration {
 }
 
 #[cfg(unix)]
+fn unnamed_file(folder: &Path) -> Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = folder.join(format!("{}.output", uuid::Uuid::new_v4()));
+    let making = || format!("making {}", path.display());
+    let mut options = File::options();
+    options.read(true).append(true).create_new(true);
+    let file = options.mode(fsx::PRIVATE_FILE).open(&path);
+    let file = file.with_context(making)?;
+    std::fs::remove_file(&path).with_context(making)?;
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn text_of(mut file: File) -> std::io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    file.rewind()?;
+    file.read_to_end(&mut text)?;
+    Ok(text)
+}
+
+#[cfg(unix)]
 fn output_within(
     mut command: Command,
+    folder: &Path,
     name: &str,
     limit: Duration,
     stop: &Stop,
     stop_wait: Duration,
 ) -> Result<Output> {
     command.stdin(Stdio::null());
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (stdout, stderr) = (unnamed_file(folder)?, unnamed_file(folder)?);
+    command
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?);
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let running = || format!("running {}", command.get_program().to_string_lossy());
     let running = running();
-    let child = command.spawn().with_context(|| running.clone())?;
+    let mut child = command.spawn().with_context(|| running.clone())?;
     let pid = child.id();
     let (ended, end) = mpsc::channel();
-    std::thread::spawn(move || drop(ended.send(child.wait_with_output())));
+    std::thread::spawn(move || drop(ended.send(child.wait())));
     let limit_at = Instant::now() + limit;
     let mut leave_at = None;
     loop {
         match end.recv_timeout(POLL) {
-            Ok(output) => return output.context(running),
+            Ok(status) => {
+                let output = |status| {
+                    Ok(Output {
+                        status,
+                        stdout: text_of(stdout)?,
+                        stderr: text_of(stderr)?,
+                    })
+                };
+                return status.and_then(output).context(running);
+            }
             Err(RecvTimeoutError::Disconnected) => bail!("{running}: its result is lost"),
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -200,7 +240,9 @@ fn pane_commands(
         let mut command = horch_command(&horch, &env);
         command.env(broker::PARENT_ENV, &parent).args(args);
         let words: Vec<&str> = args.iter().take(2).map(String::as_str).collect();
-        output_within(command, &words.join(" "), limit_of(args), stop, STOP_WAIT)
+        let folder = parent.parent().context("the socket has no folder")?;
+        let (name, limit) = (words.join(" "), limit_of(args));
+        output_within(command, folder, &name, limit, stop, STOP_WAIT)
     };
     broker::Commands {
         files: socket.with_extension("files"),

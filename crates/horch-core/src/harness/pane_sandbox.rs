@@ -245,7 +245,7 @@ impl PaneSandbox {
             rules.entry(home.clone()).or_insert(Access::Closed);
         }
         for path in &self.reads {
-            if rules[path] == Access::Read && may_replace(&rules, path) {
+            if rules.get(path) == Some(&Access::Read) && may_replace(&rules, path) {
                 rules.remove(path);
             }
         }
