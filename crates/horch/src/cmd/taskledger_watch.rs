@@ -189,7 +189,10 @@ fn pass(
     match spawned {
         Ok(pass) => settle_spawns(ctx, store, run, &pass),
         Err(e) => {
-            eprintln!("horch ledger watch: automatic spawning failed: {e:#}");
+            let text = format!(
+                "automatic spawning does not run: {e:#}. No task gets a worker until the cause is fixed."
+            );
+            tell_fault(ctx, store, run, "auto-spawn", &text);
             reconcile_run(ctx, store, &run.run_id);
         }
     }

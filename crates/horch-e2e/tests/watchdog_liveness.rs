@@ -221,6 +221,22 @@ fn a_damaged_question_file_stops_no_check_and_reaps_no_live_worker() {
     assert_eq!(status(), "incomplete", "the questions are known again");
 }
 
+#[test]
+fn a_damaged_policy_file_wakes_the_orchestrator_once() {
+    let (h, mut store, run, _worker, _agent) = pinned_worker("wd843-bad-policy");
+    idle_pane(&h);
+    let second = NewTask::work("second", "second.md", "pi-worker");
+    store
+        .immediate(|tx| tasks::add(tx, &run, &second, Actor::Orchestrator))
+        .unwrap();
+    std::fs::write(h.state.join("policy.json"), "{").unwrap();
+
+    pinned_check(&h, &run, "2030-01-01T00:10:00Z");
+    pinned_check(&h, &run, "2030-01-01T00:11:00Z");
+
+    assert_eq!(held_wakes_with(&store, "policy.json"), 1);
+}
+
 fn watchdog_world(name: &str) -> (Harness, String) {
     let mut h = Harness::new(name).with_git();
     let db = h.root.join("ledger.sqlite3");
