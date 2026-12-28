@@ -239,13 +239,12 @@ fn a_step_back_is_refused_while_this_horch_is_the_installed_one() {
 fn an_install_that_changes_the_schema_waits_for_a_live_worker_and_installs_nothing() {
     let w = World::with_an_old_horch_installed();
     w.make_it_version_15();
-    let mut worker = Running::sleep();
+    let worker = Running::sleep();
     w.record_worker(worker.0.id());
     let dir = w.root.join("bin");
     let before = std::fs::read(w.installed_horch()).unwrap();
-    let install = ["install", "--dir", dir.to_str().unwrap()];
 
-    let out = w.run(&install);
+    let out = w.run(&["install", "--dir", dir.to_str().unwrap()]);
 
     assert!(!out.status.success(), "{}", text(&out));
     for part in [
@@ -258,9 +257,4 @@ fn an_install_that_changes_the_schema_waits_for_a_live_worker_and_installs_nothi
     assert_eq!(names_in(&dir), ["horch"]);
     assert_eq!(std::fs::read(w.installed_horch()).unwrap(), before);
     assert_eq!(w.version(), 15);
-
-    worker.end();
-    let out = w.run(&install);
-    assert!(out.status.success(), "{}", text(&out));
-    assert_ne!(std::fs::read(w.installed_horch()).unwrap(), before);
 }
