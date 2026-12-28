@@ -31,6 +31,19 @@ for them before it lands.
   reviewers of a later round accept or reject each answer. After the last
   round, an Important finding without an answer or a waiver becomes a
   QUESTION to the orchestrator instead of another round.
+- A report that horch cannot read never passes. The review ticket states
+  the form: the headings `## Critical`, `## Important` and `## Minor`, with
+  1 finding per list line or `- none`, and an optional `## Summary`. A
+  report without a Critical or an Important heading, or with text outside
+  the form, fails the step as `UNREADABLE`. A guess at another format could
+  lose a finding.
+- An open Critical finding stays open in each later round until a reviewer
+  writes `- F<n> fixed` or the orchestrator waives it. A later round
+  reviews only the change, so its silence does not prove a fix. An
+  Important finding that no reviewer writes again counts as fixed.
+- A new wording does not settle an answer that a reviewer rejected, until
+  the reviewers of a next round rule on it. In the last round it does,
+  because the orchestrator has the QUESTION by then.
 - The comment-sweep step (CMS-01..CMS-06, `docs/specs/comment-sweep.md`,
   `crates/horch-core/src/taskledger/finish/comments.rs`) removes the
   comments a task added before it lands. It is a review task that a
