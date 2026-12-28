@@ -1,0 +1,369 @@
+version: 1
+id: wf-redesign
+title: Redesign a web product
+category: design
+intent: Give an existing web product a new look. Its functions, routes and content stay.
+triggers:
+  - redesign the app
+  - give this product a new look
+  - the pages look dated or generic
+  - restyle the site and keep what it does
+not_for:
+  - { case: users cannot finish a task and the look is not the cause, use: wf-improve-app }
+  - { case: a marketing page must turn more visitors into buyers, use: wf-improve-website }
+  - { case: the change adds or changes a function, use: wf-new-feature }
+  - { case: there is no web application yet, use: wf-web-app }
+  - { case: there is no website yet, use: wf-create-website }
+toolchain: [node, chrome]
+web: true
+hooks:
+  pre_finish:
+    - { use: keep-landed-work }
+  post_check:
+    - { use: check-ran-tests }
+
+questions:
+  - id: council
+    ask: Do you want 3 independent proposals for the direction before 1 is chosen? Say yes when the look is open and must be unusual.
+    type: yes_no
+    default: no
+    informs: ["06"]
+  - id: motion
+    ask: Do you want new motion, for example when an item comes or goes?
+    type: yes_no
+    default: no
+    informs: ["01", "06", "07", "09", "12", "13"]
+  - id: marketing_page
+    ask: Does the product have a public marketing page that must be rebuilt in the new look?
+    type: yes_no
+    default: no
+    informs: ["01", "06", "07", "08", "09", "13"]
+
+phases:
+  - id: "01"
+    title: Audit the present design at 3 widths
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [ui-redesign, ui-taste]
+    inputs: []
+    artifact: docs/redesign/01-audit.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Score the present design, and list what is wrong with it and what must stay.
+    rule: >-
+      Change no code. Do steps 1 to 4 of the skill ui-redesign only.
+      Start the file with the full hash of the present commit, because later phases compare with it, and with the command that starts the product.
+      Use a local copy with made data, never a live account.
+      Write the start command so that the product keeps its data outside the repository, because horch refuses to finish a ticket with an untracked file.
+      When the request does not say who uses the product, which pages are in scope, or if the brand stays, ask the operator with 1 QUESTION to the orchestrator.
+      Give your recommended answers, and do not finish before the reply.
+      List each page and each state in scope: no data, many items, the longest text, an error, keyboard focus, and the dark theme when 1 exists.
+      Look at each one at 390, 768 and 1440 px, and look for horizontal scroll at 320 px.
+      Save the screenshots in the folder 01-audit/ beside the request file, and not in the repository. Give the absolute path of that folder.
+      Name the 3 main screens, or each screen when the product has fewer.
+      Name the styling method, the tokens, the fonts and the icons, with a path and a line for each.
+      Write a keep list: each route, function, visible text, form field, element id, analytics event, logo and legal text.
+      Compare 2 answers of this ticket with the product. motion = yes is a wish for new motion.
+      marketing_page = yes is a public page that sells the product and that must be rebuilt.
+      When 1 answer does not agree with the product or the request, send the right one as a QUESTION and do not finish before the reply, because it switches a phase on or off.
+      Other files in docs/redesign/ can describe an earlier redesign. Do not use them as facts.
+    done_when: The file has the commit, the start command, the pages and states in scope, the 3 main screens, the keep list, the score of each of the 6 axes of ui-taste, and the ranked findings with a screenshot or a measurement for each.
+  - id: "02"
+    title: Pin routes, functions and content
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [characterization-tests, ui-prop-tester]
+    inputs: []
+    artifact: docs/redesign/02-pinned.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Add tests that fail when a later phase changes a route, a function or a text of the product.
+    rule: >-
+      Add tests only, and change no product code. There is no impact map: the test points are the pages and the routes.
+      Pin each route with its status, each answer of an API, the result of each form and button, the visible text and the title of each page,
+      the name of each control for a screen reader, each form field name, and each id or attribute that analytics or a script reads.
+      Do not pin a colour, a size, a position, a class name or a screenshot, because the redesign must change them.
+      List each old test that depends on the look.
+      Use the test tools of the repository. Send a QUESTION before you add a dependency.
+      When these tools cannot drive a browser, pin the served pages and the API with them, and walk the page with ui-prop-tester.
+      Put the command, the seed and the rules of that walk in the report, and keep the walk out of the check of the repository.
+      Keep a test with a time limit out of that check too, because a busy host makes it fail.
+      For each group of pins, make 1 temporary change in the product, see the test fail, and undo the change.
+      A fault that the product has now is pinned as it is and listed. Do not correct it.
+      Other files in docs/redesign/ can describe an earlier redesign. Do not use them as facts.
+    done_when: The file lists each route, function and page with the test or the walk that pins it, the change that made each group fail, the present faults, and what no test can hold. `{repo_check}` passes.
+  - id: "03"
+    title: Council direction, seat 1
+    category: design
+    teammate: { primary: fable-creative, fallback: opus-creative }
+    skills: [creative-council]
+    after: ["01"]
+    when: council = yes
+    inputs: [docs/redesign/01-audit.md]
+    artifact: docs/redesign/03-council-1.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Propose 1 visual direction for the product, alone.
+    rule: >-
+      Your job is diverge, and your letter is A. Write the design file of the skill to the path of this ticket, and not to ai_docs/designs/.
+      Never open docs/redesign/04-council-2.md or docs/redesign/05-council-3.md, also when they are in your worktree, and do not name your model.
+      The keep list of the audit is a hard constraint: propose no new function, route or text.
+      The worked example is 1 of the main screens, with its type, colours, spacing and layout as exact values.
+      Change no code.
+    done_when: The file has the 9 headings of the skill, 5 or more directions that differ in kind, 1 choice, and its kill test.
+  - id: "04"
+    title: Council direction, seat 2
+    category: design
+    teammate: { primary: astra-creative, fallback: opus-creative }
+    skills: [creative-council]
+    after: ["01"]
+    when: council = yes
+    inputs: [docs/redesign/01-audit.md]
+    artifact: docs/redesign/04-council-2.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Propose 1 visual direction for the product, alone.
+    rule: >-
+      Your job is diverge, and your letter is B. Write the design file of the skill to the path of this ticket, and not to ai_docs/designs/.
+      Never open docs/redesign/03-council-1.md or docs/redesign/05-council-3.md, also when they are in your worktree, and do not name your model.
+      The keep list of the audit is a hard constraint: propose no new function, route or text.
+      The worked example is 1 of the main screens, with its type, colours, spacing and layout as exact values.
+      Change no code.
+    done_when: The file has the 9 headings of the skill, 5 or more directions that differ in kind, 1 choice, and its kill test.
+  - id: "05"
+    title: Council direction, seat 3
+    category: design
+    teammate: { primary: opus-creative, fallback: opus }
+    skills: [creative-council]
+    after: ["01"]
+    when: council = yes
+    inputs: [docs/redesign/01-audit.md]
+    artifact: docs/redesign/05-council-3.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Propose 1 visual direction for the product, alone.
+    rule: >-
+      Your job is diverge, and your letter is C. Write the design file of the skill to the path of this ticket, and not to ai_docs/designs/.
+      Never open docs/redesign/03-council-1.md or docs/redesign/04-council-2.md, also when they are in your worktree, and do not name your model.
+      The keep list of the audit is a hard constraint: propose no new function, route or text.
+      The worked example is 1 of the main screens, with its type, colours, spacing and layout as exact values.
+      Change no code.
+    done_when: The file has the 9 headings of the skill, 5 or more directions that differ in kind, 1 choice, and its kill test.
+  - id: "06"
+    title: Direction contract
+    category: design
+    teammate: { primary: design-director, fallback: designer }
+    skills: [art-direction, ui-taste, ui-refine]
+    after: ["01", "03", "04", "05"]
+    inputs: [docs/redesign/01-audit.md, docs/redesign/03-council-1.md, docs/redesign/04-council-2.md, docs/redesign/05-council-3.md]
+    artifact: docs/redesign/06-direction.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Choose 1 direction, and write it so exactly that each builder makes the same page from it.
+    rule: >-
+      Write no code. Write only this 1 file, with the contract and the storyboard in it, and no DESIGN-DIRECTION.md, PRODUCT.md or DESIGN.md.
+      Follow the brand inputs and each DESIGN.md that exists, unless the request replaces them.
+      When council is yes, read the 3 proposals in full, start from what 2 or more of them share, and build 1 direction. List each idea that you keep or drop, with its letter and the reason.
+      When council is no, compare 2 or 3 directions yourself and choose 1.
+      Give an exact value for each token: colours, type, spacing, radius, borders, shadows and durations. Do this for each theme that the product has now, and add no theme that the request does not name.
+      Give the contrast ratio of each pair of text and background.
+      For each page and state of the audit, give the layout at 390, 768 and 1440 px, with no horizontal scroll from 320 px.
+      Number each rule that the last review must judge.
+      Give each item of the keep list a place. Add no function, route, section, claim or text.
+      Under "Text changes", list only a change that the request asks for, with the old and the new words, else write "none".
+      Load no font or script from another host. Under "Operator choices", list each new dependency and each font file with its licence and your recommendation, else write "none".
+      When motion is yes, give each beat its trigger, duration, easing, end state and reduced form. When motion is no, plan no new motion.
+      When marketing_page is yes, give the order of its sections and its 1 main action, from the claims that the page has now.
+    done_when: The file has the direction with its reason, the token values with their contrast, the layout of each page and state, the numbered rules, "Text changes" and "Operator choices", and it has no placeholder.
+  - id: "07"
+    title: Image prototypes of the 3 main screens
+    category: design
+    teammate: { primary: visual-prototyper, fallback: designer }
+    skills: [design-imagery, ui-taste]
+    after: ["06"]
+    inputs: [docs/redesign/01-audit.md, docs/redesign/06-direction.md]
+    artifact: docs/redesign/07-prototypes.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Show the operator the 3 main screens in the new direction before a person pays for the build.
+    rule: >-
+      Change no product code. Take the 3 main screens of the audit, or each screen when the product has fewer.
+      When marketing_page is yes, the marketing page is 1 of them.
+      Do steps 1 to 5 of the skill design-imagery only. Make 1 image for each screen at 1440 px and 1 at 390 px.
+      Use the values of the direction, the real text of the screen and made data. Add no function, section or text.
+      Save the images and their prompts in the folder 07-prototypes/ beside the request file, and not in the repository.
+      When you have no tool that makes images, write 1 static HTML file for each screen in the same folder, and say so. Never describe an image that does not exist.
+      When motion is yes, name the beats of each screen in words.
+      The direction wins over an image. List each place where they differ, for example a wrong letter in an image.
+    done_when: The file gives the absolute path of each image or HTML file, its screen and width, its prompt, and each place where it differs from the direction.
+  - id: "08"
+    title: Tokens, theme and components
+    category: design
+    teammate: { primary: design-system-engineer, fallback: frontend-developer }
+    skills: [design-system, book-refactoring-ui]
+    after: ["02", "07"]
+    inputs: [docs/redesign/01-audit.md, docs/redesign/02-pinned.md, docs/redesign/06-direction.md, docs/redesign/07-prototypes.md]
+    artifact: docs/redesign/08-system.md
+    edits: scope
+    review: light
+    gate: { ask: "Approve the direction in docs/redesign/06-direction.md and the prototypes?" }
+    checks: [artifacts, repo]
+    goal: Build the tokens, the theme and the shared components of the direction. The code review must confirm that no route, function or text changes, and that no pin test is weaker.
+    rule: >-
+      When the operator approved with a condition or a choice, follow it, and write it at the start of the report.
+      Compare the keep list of the audit with docs/redesign/02-pinned.md first. When no test or walk holds an item that a test can hold, add that test before you change the look.
+      Take each value from docs/redesign/06-direction.md. When the direction gives no value, choose 1 and record it. The direction wins over a prototype.
+      Use the styling method that the repository has. Add only a dependency or a font that the operator approved, and serve each file from the product.
+      Change the shared layer only. Phase 09 changes the screens, and with marketing_page = yes phase 10 changes the marketing page.
+      Give each component each state that the product has: default, hover, focus, active, disabled, loading and error.
+      Keep each id, field name, attribute and accessible name. Add no text.
+      Update the DESIGN.md of the repository when 1 exists. Write no new one.
+    done_when: The file names the token file, each component with its states, the measured contrast of each pair, how a screen uses them, and each value that the direction did not give. `{repo_check}` passes.
+  - id: "09"
+    title: Restyle each screen
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [ui-redesign, web-platform-guides, code-standard]
+    after: ["08"]
+    inputs: [docs/redesign/01-audit.md, docs/redesign/02-pinned.md, docs/redesign/06-direction.md, docs/redesign/07-prototypes.md, docs/redesign/08-system.md]
+    artifact: docs/redesign/09-screens.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    goal: Restyle each page and state of the audit in the new direction. The code review must confirm that no route, function or text changes, and that no pin test is weaker.
+    rule: >-
+      Restyle all pages in scope, and not only the 3 main screens. When marketing_page is yes, leave the marketing page to phase 10.
+      Use only the tokens and the components of docs/redesign/08-system.md. When 1 is absent, add it to the shared layer and record it.
+      Make 1 commit for each screen, and run the pin tests after each one.
+      Keep each route, function, visible text, id, field name, analytics event and accessible name. A hidden element counts as a removed one.
+      Change the expected value of a pin test only for a line of "Text changes" in the direction, and list it.
+      Leave a fault of a function as it is, and list it.
+      Add no motion. Phase 11 adds it when motion is yes. Motion that the product has now stays.
+      Take screenshots with the same made data, states and widths as the audit, and look at each one. Save them in the folder 09-screens/ beside the request file, and not in the repository.
+      Repeat each walk of docs/redesign/02-pinned.md.
+    done_when: The file has 1 row for each page and state, with its screenshots before and after and its changed files. No page scrolls sideways from 320 to 1440 px, each walk of 02-pinned.md passes, and `{repo_check}` passes.
+  - id: "10"
+    title: Rebuild the marketing page
+    category: web
+    teammate: { primary: landing-page-builder, fallback: frontend-developer }
+    skills: [landing-page, book-cro-methodology]
+    after: ["09"]
+    when: marketing_page = yes
+    inputs: [docs/redesign/01-audit.md, docs/redesign/02-pinned.md, docs/redesign/06-direction.md, docs/redesign/07-prototypes.md, docs/redesign/08-system.md, docs/redesign/09-screens.md]
+    artifact: docs/redesign/10-landing.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Rebuild the public marketing page in the new direction, with 1 clear main action. The code review must confirm that no claim is new and that each link, form and analytics event stays.
+    rule: >-
+      The 2 skills can ask for new text and new proof. This rule wins: keep the words, the claims, the prices and the legal text of the page.
+      Change only the words that "Text changes" in the direction lists. Invent no number, customer, quote or time limit.
+      Follow the order of the sections in the direction. Keep the address, the title, the description, the ids, the links, the form fields and the analytics events.
+      Use the tokens and the components of docs/redesign/08-system.md. Load nothing from another host.
+      Put each better text that you see under "Ideas for later", and do not build it.
+      Add no motion. Phase 11 adds it when motion is yes.
+      Take the screenshots as phase 09 did, in the folder 10-landing/ beside the request file.
+    done_when: The file has the sections with their job, the place of each old claim, link and form, the screenshots at 3 widths and "Ideas for later". `{repo_check}` passes.
+  - id: "11"
+    title: Motion with reduced-motion support
+    category: web
+    teammate: { primary: motion-engineer, fallback: frontend-developer }
+    skills: [motion-gsap, book-microinteractions]
+    after: ["09", "10"]
+    when: motion = yes
+    inputs: [docs/redesign/02-pinned.md, docs/redesign/06-direction.md, docs/redesign/08-system.md, docs/redesign/09-screens.md, docs/redesign/10-landing.md]
+    artifact: docs/redesign/11-motion.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Build the motion beats of the direction. The code review must confirm that each function works when the motion is off, stops early or fails.
+    rule: >-
+      Build only the beats that the direction lists. Change no layout, text or function.
+      Use CSS or the animation functions of the browser. Use GSAP only when the repository has it or the operator approved it.
+      Animate transform and opacity. No function waits for a motion, and no content stays hidden when a script fails.
+      With prefers-reduced-motion: reduce, nothing moves, grows or slides, and each content and each result is there at once.
+      This is also true for motion that the product had before.
+      Test each beat 2 times in a browser, with and without the preference, and also when a person acts 2 times fast.
+      Keep a test that depends on time out of the check of the repository.
+    done_when: The file has 1 row for each beat with its trigger, duration, easing, end state and reduced form, and the result of each test with and without the preference. `{repo_check}` passes.
+  - id: "12"
+    title: WCAG 2.2 AA and speed
+    category: web
+    teammate: { primary: frontend-developer, fallback: opus }
+    skills: [web-accessibility-audit, book-high-perf-browser]
+    after: ["11"]
+    inputs: [docs/redesign/01-audit.md, docs/redesign/02-pinned.md, docs/redesign/06-direction.md, docs/redesign/09-screens.md, docs/redesign/10-landing.md, docs/redesign/11-motion.md]
+    artifact: docs/redesign/12-a11y-speed.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Find and correct each WCAG 2.2 AA failure of the new pages, and keep them as fast as the old ones.
+    rule: >-
+      This ticket permits you to correct the code and to use the browser.
+      Test each page and state with the keyboard only, at 200 % zoom, at 320 px, and in each theme. Measure the contrast on the page, and not from the tokens.
+      Test each motion with prefers-reduced-motion: reduce, also when motion is no, because old motion can be there.
+      Correct a failure with markup, attributes or styles. Keep the visible text, the functions, the routes and the numbered rules of the direction.
+      When only a change of the text or of a direction rule closes a failure, send a QUESTION.
+      For the speed, start the product of the commit in docs/redesign/01-audit.md in a temporary copy, and compare it with the present one on this computer.
+      Load each page 5 times in each version, and give the median time to the largest element, the layout shift and the bytes.
+      A page that is slower than before gets a correction, or a reason that the operator can judge.
+      Commit no test with a time limit, because a busy host makes it fail.
+      Write what only a person can check, for example how a screen reader sounds, under "Left for a person".
+      After your last change, repeat each walk of docs/redesign/02-pinned.md.
+    done_when: The file has the result of each page for the keyboard, zoom, contrast and reduced motion, each failure with its criterion and its correction, the speed before and after with the commands, and "Left for a person". `{repo_check}` passes.
+  - id: "13"
+    title: Scored review at 3 widths
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [ui-taste, finish-gate-review]
+    after: ["12"]
+    inputs:
+      - docs/redesign/01-audit.md
+      - docs/redesign/02-pinned.md
+      - docs/redesign/06-direction.md
+      - docs/redesign/07-prototypes.md
+      - docs/redesign/08-system.md
+      - docs/redesign/09-screens.md
+      - docs/redesign/10-landing.md
+      - docs/redesign/11-motion.md
+      - docs/redesign/12-a11y-speed.md
+    artifact: docs/redesign/13-review.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["09"], max_rounds: 3 }
+    goal: Judge the whole redesign against the direction, the old product and the keep list.
+    rule: >-
+      Change no code. Use the product as a person does, with the same made data, pages and states as the audit, at 390, 768 and 1440 px.
+      Save the screenshots in the folder 13-review/ beside the request file, and compare each one with its screenshot of the audit.
+      Run the check of the repository and each walk of docs/redesign/02-pinned.md.
+      Read the diff from the commit in docs/redesign/01-audit.md to HEAD. A route, function, text, id or analytics event that changed is a finding, and so is a pin test that is weaker, unless "Text changes" of the direction lists it.
+      Judge each numbered rule of the direction, and each condition of the operator in docs/redesign/08-system.md.
+      Score the 6 axes of ui-taste from 1 to 5, beside the score of the audit.
+      These are open findings: a broken rule or keep item, a failed critical or major gate of ui-taste, a failure of WCAG 2.2 AA, horizontal scroll from 320 px, an axis under 3 or under its old score, and a total under 20.
+      Name the element that causes a low score. When the direction decided against a gate, or only new text or a new function can close a finding, it is a note.
+      Put the cut list of finish-gate-review under "Ideas for later", because the functions and the text stay.
+      The fix task sees only the open lines. So each one names the page, the width, the element, the fault, the evidence and what closes it, and ends with "keep each route, function and text, and weaken no test".
+      Try to refute each finding before you list it. In a later round, run each command again, and check contrast, keyboard and reduced motion again on each changed page.
+    done_when: "The file has the scores before and after, the result of each numbered rule, of each keep item, of each walk and of `{repo_check}`, and a pair of screenshots for each page. Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`. Write these 2 words in place of PASS and HOLD."
+
+final_review: "13"
+deliverables: [docs/redesign/13-review.md]
+final:
+  - docs
+  - release-check
+  - demo
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: >-
+    The page of tiny-notes has only the default look of the browser. Give it a new look.
+    A team of 5 persons uses it each day, on a phone and on a laptop, to write short notes and to delete old ones.
+    There is no brand, so the whole look is free. The 1 page is in scope.
+    Each function, each address and each word on the page stays as it is.
+    Show with a small motion when a note comes and when it goes. A person who asked the system for less motion sees no movement.
+    README.md names the check command.
+  answers: { council: no, motion: yes, marketing_page: no }
+  demo: none
