@@ -91,8 +91,9 @@ const groups = (data, ctx, now) => rowsOf(data, ctx).length ? GROUPS.map(groupOf
 
 const rowsPart = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(data, ctx, now)}</div>`;
 const staleNote = readAt => `<p class="form-error" role="status">Could not refresh: the present state is not known. Last read at ${clock(readAt)}Z.</p>`;
-const staleRows = (data, ctx, now) => rowsOf(data, ctx).length ? rowsPart(data, ctx, now) : '';
-const body = (store, data, ctx, now) => store.stale ? `${staleNote(store.readAt)}${staleRows(data, ctx, now)}` : rowsPart(data, ctx, now);
+const staleRows = (data, ctx, now) => rowsOf(data, ctx).length ? `<div>${rowsPart(data, ctx, now)}</div>` : '';
+const staleBody = (store, data, ctx, now) => `<div class="stack">${staleNote(store.readAt)}${staleRows(data, ctx, now)}</div>`;
+const body = (store, data, ctx, now) => store.stale ? staleBody(store, data, ctx, now) : rowsPart(data, ctx, now);
 
 const keepRead = (store, data) => Object.assign(store, { data, readAt: Date.now(), stale: false });
 
