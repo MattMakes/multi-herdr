@@ -276,6 +276,10 @@ These 16 skills are own text and belong to no phase; a `video-*` teammate attach
 
 The licences of the first 7 rows, `blender-skills`, `effectcraft` and the Remotion skills were read from each repository on 2026-11-21. The other rows are from general knowledge and were not read in that session. Check a licence on the project's own page before you rely on this table.
 
+## Skill compliance
+
+`skill-comply` is own text and belongs to no phase; it attaches by name to `qa-engineer`. It measures if agents follow a skill, a rule file or an agent definition, and writes the records of [`eval-results/`](../eval-results/README.md). It ships its program as standard-library Python in `scripts/`, because a text cannot do the work: the program starts `claude -p` as a measured subject in a sandbox, stops every process of it, puts stand-ins for `horch` and `gh` on its `PATH`, and computes the scores and the order of the steps with no model. With the program it is over the size budget, so it has a `budget_exempt` reason. Its tests are in `tests/skills/skill-comply/`. `SKILL_COMPLY_LIVE=1 python3 -m unittest test_live_containment` in that folder starts 1 real subject and proves that it cannot signal a process outside its sandbox and cannot open the task ledger.
+
 ## Skill intake
 
 `skill-intake` takes a skill source (a GitHub repo, a local folder or an archive) through a security sweep, a clean-room rewrite, 2 gates and an install, and it belongs to no phase. It is combined: own text plus the `task` and `schema` modules ported from the `clean-room` skill (`copied_files` in `copied.json`). It ships its `intake` tool as standard-library Python in `scripts/`, so it is exempt from the text-only rule. Its tests are in `scripts/skill-intake/tests/` and run in the gate. The skill uses subagents only in a plain session; in a fleet it starts its clean-room roles as fleet workers.

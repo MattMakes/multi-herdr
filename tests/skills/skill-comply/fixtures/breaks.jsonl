@@ -1,0 +1,3 @@
+{"timestamp": "T0000", "event": "tool_complete", "tool": "Write", "session": "s2", "input": "{\"file_path\": \"slug.py\"}", "output": "File created"}
+{"timestamp": "T0001", "event": "tool_complete", "tool": "Write", "session": "s2", "input": "{\"file_path\": \"test_slug.py\"}", "output": "File created"}
+{"timestamp": "T0002", "event": "tool_complete", "tool": "Bash", "session": "s2", "input": "{\"command\": \"python3 -m unittest\"}", "output": "OK"}

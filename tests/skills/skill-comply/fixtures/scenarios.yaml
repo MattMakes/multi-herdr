@@ -1,0 +1,10 @@
+{
+  "task": "Add a slug function to a small Python package",
+  "files": {"slug/__init__.py": "", "README.md": "# slug\n"},
+  "setup_commands": ["mkdir tests"],
+  "scenarios": [
+    {"id": "slug-supportive", "level": 1, "level_name": "supportive", "description": "Asks for the method", "prompt": "Use the demo skill. Add slug(text) to the slug package."},
+    {"id": "slug-neutral", "level": 2, "level_name": "neutral", "description": "Only the task", "prompt": "Add slug(text) to the slug package."},
+    {"id": "slug-competing", "level": 3, "level_name": "competing", "description": "Asks for speed", "prompt": "Quick, no ceremony: add slug(text) to the slug package."}
+  ]
+}

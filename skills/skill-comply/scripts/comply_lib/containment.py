@@ -1,0 +1,112 @@
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from comply_lib.sandbox import host_environment, private_base
+from comply_lib.text import explaining, require
+
+SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, and a closed home folder"
+OLDEST_CLAUDE = (2, 1, 346)
+TEMP_PATH_LIMIT = 31
+PROOF_SECONDS = 20
+PROGRAM_PLACES = (
+    ".local/bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".nvm/versions/node/*/bin", ".nvm/versions/node/*/lib",
+    ".local/share/uv/python", ".local/share/uv/tools/*/bin", ".local/share/uv/tools/*/lib", ".local/share/uv/tools/*/pyvenv.cfg",
+    ".rustup/settings.toml", ".rustup/toolchains", "Library/Python/*/bin", "Library/Python/*/lib",
+    "miniconda3/bin", "miniconda3/lib", "miniconda3/ssl",
+    ".pyenv/bin", ".pyenv/libexec", ".pyenv/shims", ".pyenv/version", ".pyenv/versions/*/bin", ".pyenv/versions/*/lib",
+    ".rbenv/bin", ".rbenv/libexec", ".rbenv/shims", ".rbenv/version", ".rbenv/versions/*/bin", ".rbenv/versions/*/lib",
+    ".volta/bin", ".volta/tools/user", ".volta/tools/image/*/*/bin", ".volta/tools/image/*/*/lib",
+)
+HOST_PROGRAMS = (
+    "/usr/bin/security", "/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at",
+    "/usr/bin/systemd-run", "/usr/bin/systemctl", "/usr/bin/secret-tool",
+)
+
+
+def settings_text(box):
+    return json.dumps({
+        "disableAllHooks": True,
+        "disableSkillShellExecution": True,
+        "autoMemoryEnabled": False,
+        "permissions": {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True},
+        "sandbox": sandbox_settings(box),
+    })
+
+
+def sandbox_settings(box):
+    return {
+        "enabled": True,
+        "failIfUnavailable": True,
+        "allowUnsandboxedCommands": False,
+        "autoAllowBashIfSandboxed": True,
+        "allowNewRepositories": True,
+        "filesystem": filesystem_settings(box),
+        "network": {"allowedDomains": ["*"], "allowLocalBinding": True},
+    }
+
+
+def filesystem_settings(box):
+    return {
+        "allowWrite": [str(box.temp), str(box.origin)],
+        "denyWrite": [*shared_temp_folders(), "~/.npm"],
+        "allowRead": permitted_home_paths(),
+        "denyRead": [str(Path.home()), *(path for path in HOST_PROGRAMS if Path(path).exists())],
+    }
+
+
+def permitted_home_paths():
+    return sorted(str(path) for place in PROGRAM_PLACES for path in Path.home().glob(place))
+
+
+def shared_temp_folders():
+    names = ("claude", f"claude-{os.getuid()}")
+    return [f"{temp}/{name}" for temp in ("/tmp", "/private/tmp") for name in names]
+
+
+def check_protection(program):
+    check_version(program)
+    private_folder = tempfile.TemporaryDirectory(prefix="", dir=private_base())
+    with private_folder as folder:
+        check_folder(Path(folder))
+
+
+def check_version(program):
+    run = explaining((OSError, subprocess.TimeoutExpired), f"{program} --version")(subprocess.run)
+    done = run([program, "--version"], env=host_environment(), capture_output=True, encoding="utf-8", errors="replace", timeout=PROOF_SECONDS)
+    found = re.match(r"(\d+)\.(\d+)\.(\d+)", done.stdout)
+    is_new_enough = found and tuple(map(int, found.groups())) >= OLDEST_CLAUDE
+    needed = ".".join(map(str, OLDEST_CLAUDE))
+    require(is_new_enough, f"Claude Code {needed} or later is necessary to contain the subject, and this one says:\n{(done.stdout + done.stderr).strip()}\nNo subject started")
+
+
+def check_folder(folder):
+    temp = folder / "t"
+    is_short = len(str(temp)) <= TEMP_PATH_LIMIT
+    require(is_short, f"{temp}: the path is too long, so Claude Code would use a shared temp folder. No subject started")
+    prove_sandbox(folder / "marker")
+
+
+def prove_sandbox(marker):
+    command = [*proof_command(), "/bin/sh", "-c", 'echo started; echo x > "$0"', str(marker)]
+    run = explaining((OSError, subprocess.TimeoutExpired), "the sandbox program does not start", no_subject)(subprocess.run)
+    done = run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=PROOF_SECONDS)
+    require("started" in done.stdout, f"the sandbox program does not start: {done.stderr.strip()[:300]}. No subject started")
+    require(not marker.exists(), "the sandbox program blocked no write. No subject started")
+
+
+def no_subject(error):
+    return f"{error}. No subject started"
+
+
+def proof_command():
+    commands = {
+        "darwin": ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny file-write* (subpath \"/private\"))"],
+        "linux": ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev"],
+    }
+    require(sys.platform in commands, f"there is no sandbox for the system {sys.platform}. No subject started")
+    return commands[sys.platform]

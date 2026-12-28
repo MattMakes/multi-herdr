@@ -1,0 +1,258 @@
+schema_version: 1
+skill: skill-comply
+source_digest: "sha256:407123e21f4c56d7a2e3edfea31ef433c8e49af0c89c518e3f654922cd64fdaf"
+kind: procedure
+category: fleet
+intent: >-
+  Measure if an agent follows a skill, a rule file or an agent definition: make
+  a spec of expected steps, run a subject on 1 task at 3 levels of prompt
+  support in a sandbox, grade the order of its actions or the qualities of its
+  result, and write the next evaluation record with a delta. It also covers a
+  dry run, a failed or timed-out run and its resume, a wrong label, how to read
+  a low score, and how to change the skill and measure again.
+triggers:
+  - phrase: "measure if agents follow a skill"
+    when: "the operator or a ticket asks for evidence that a skill changes what agents do"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "skill compliance score and evaluation record"
+    when: "a skill, a rule file or an agent definition is new or changed and needs an ER record"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "periodic quality check of skills and rules"
+    when: "nothing changed, and the caller wants to know if agents still follow the instruction files"
+    depth: 1
+    source: {file: SKILL.md}
+  - phrase: "preview the compliance spec and scenarios"
+    when: "the caller wants to read the expected steps and the 3 prompts before a subject runs"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Look at the plan first}
+  - phrase: "book or taste skill has no tool sequence"
+    when: "the measured skill asks for qualities of the result, so the spec needs the rubric mode"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Look at the plan first}
+  - phrase: "compliance run hit its time limit"
+    when: "a level has no valid run and the script wrote incomplete.md"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Measure}
+  - phrase: "why is the compliance score low"
+    when: "a record shows a low level score or a failed step"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Read the score}
+  - phrase: "step is often skipped, propose a hook"
+    when: "a required step is in the hook candidates table"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Read the score}
+  - phrase: "compare a skill before and after an edit"
+    when: "the skill changed and an older record exists"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Measure again}
+  - phrase: "what the measured subject can reach in the sandbox"
+    when: "someone asks about isolation, simulated gh, credentials, or the network of the subject"
+    depth: 2
+    source: {file: references/method.md, section: The containment}
+  - phrase: "rule with a paths limit was not loaded"
+    when: "the measured rule has paths, and target loaded is low or unknown in the record"
+    depth: 1
+    source: {file: references/method.md, section: The subject}
+  - phrase: "the sandbox protection cannot start"
+    when: "comply.py stops with a message that ends in No subject started, or the timeline shows Operation not permitted"
+    depth: 1
+    source: {file: references/method.md, section: The containment}
+  - phrase: "score is limited by the stand-in"
+    when: "the record says limited by the stand-in, because the subject used a horch or gh command that has no simulated answer"
+    depth: 1
+    source: {file: references/method.md, section: The sandbox}
+  - phrase: "high score but the skill was never loaded"
+    when: "target loaded is 0 at a level with a good score, and the caller wants to know what that score proves"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Read the score}
+  - phrase: "score is limited by the spec"
+    when: "the record says limited by the spec, because 1 action proves 2 steps and a required one does not get it, such as marks inside a file that another step writes"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Read the score}
+  - phrase: "score with the withdrawn steps"
+    when: "the record shows 2 values for 1 score, because 1 failed step took later steps along"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Read the score}
+  - phrase: "verdict says direction only"
+    when: "a record has fewer than 3 valid runs of a level, so its delta is a hint and no verdict"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Measure again}
+  - phrase: "measure a skill that calls horch browser"
+    when: "the script refuses the target, because no browser starts in the sandbox"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Measure}
+  - phrase: "which steps got better or worse between 2 records"
+    when: "2 versions of a skill have records, and the overall score moved by less than its noise"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Measure again}
+  - phrase: "stop a compliance run"
+    when: "a run must end before it is complete, and no subject may stay"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Measure}
+skill_links:
+  - type: composes_with
+    target: agent-evaluation
+    class: informational
+    when: ["several records need a judgement"]
+    reason: "skill-comply writes the records; agent-evaluation judges records that exist."
+  - type: composes_with
+    target: skill-creator
+    class: informational
+    when: ["a low score leads to a change of the skill text"]
+    reason: "the failed steps name what the text does not achieve; skill-creator has guidance on the text."
+  - type: similar_to
+    target: drift-audit
+    class: informational
+    reason: "both compare instructions with behaviour; drift-audit reads a repository and skill-comply watches a live subject."
+  - type: similar_to
+    target: test-oracle-audit
+    class: informational
+    reason: "both ask if a check can fail for the right reason; test-oracle-audit does it for test suites."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Get a spec and scenarios that measure the right thing."
+    entry_conditions: ["a task asks for a measurement of 1 skill, rule file or agent definition"]
+    exit_conditions: ["spec.yaml and scenarios.yaml are read and fit the target"]
+    steps:
+      - id: check-target
+        when: "a measurement is asked"
+        do: "Check that the steps of the target change no real service and that claude, git and Python 3.11 are present. An orchestrator stops here and queues a ticket for a worker on the Claude harness."
+        check: "claude --version prints 2.1.346 or later and python3 --version prints 3.11 or later"
+        source: {file: SKILL.md, section: 1. Before you start}
+      - id: dry-run
+        when: "the target is safe to measure"
+        do: "Run comply.py with env -u ANTHROPIC_API_KEY, --dry-run and --out from the root of the checkout that holds the skill."
+        check: "exit code 0, the Target line names the folder to measure, and spec.yaml and scenarios.yaml exist in the --out folder"
+        needs: [check-target]
+        source: {file: SKILL.md, section: 2. Look at the plan first}
+      - id: read-plan
+        when: "spec.yaml and scenarios.yaml exist"
+        do: "Check that each required step comes from the target text, that no step of the target is missing or joined, that a rubric rule holds 1 condition, that no 2 steps share 1 action, that the mode fits, that the neutral prompt gives no hint, and that the task of a rule with paths touches a covered file."
+        check: "each required step has a passage in the target and an action of its own, and a rule with paths has a covered file in files"
+        needs: [dry-run]
+        source: {file: SKILL.md, section: 2. Look at the plan first}
+      - id: correct-plan
+        when: "only if a step, the mode or a prompt is wrong and no record exists yet, or the record says limited by the spec"
+        do: "Correct the file by hand, or make a new one with --new-spec and --mode."
+        check: "a dry run accepts the files with 0 model runs"
+        needs: [read-plan]
+        optional: true
+        source: {file: SKILL.md, section: 2. Look at the plan first}
+  - id: measure
+    type: ACT
+    goal: "Get a valid run for each level and write the record."
+    entry_conditions: ["the plan is read"]
+    exit_conditions: ["a new ER file exists, or incomplete.md names what failed"]
+    steps:
+      - id: run-levels
+        when: "the plan is read"
+        do: "Run comply.py without --dry-run, in the background when the harness can do that."
+        check: "exit code 0 and the printed path of ER-<nnn>.md"
+        needs: [read-plan]
+        source: {file: SKILL.md, section: 3. Measure}
+      - id: add-runs
+        when: "a verdict is wanted for a later change, and a level has fewer than 3 valid runs"
+        do: "Before any edit of the skill, give the same command with --resume <run folder> --repeats 3."
+        check: "the new record says that each level has 3 valid runs or more, and the finished runs did not start again"
+        needs: [run-levels]
+        optional: true
+        source: {file: SKILL.md, section: 3. Measure}
+  - id: recover
+    type: RECOVER
+    goal: "Repeat only what failed."
+    entry_conditions: ["exit code 1, a wrong label, or a rule that did not load"]
+    exit_conditions: ["each level has a valid run, or the missing protection is reported"]
+    steps:
+      - id: restore-protection
+        when: "only if the message ends in No subject started"
+        do: "Correct what the message names: the version of Claude Code, the sandbox program or the temp path. Never remove the check."
+        check: "the same command prints stage 3"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/method.md, section: The containment}
+      - id: resume-failed
+        when: "a level has no valid run"
+        do: "Read the reason in incomplete.md, then give the same command with --resume <run folder>."
+        check: "exit code 0, and only the failed runs started again"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Measure}
+      - id: regrade
+        when: "a label or a quote is wrong"
+        do: "Run again with --resume <run folder> --regrade and another --grade-model. The next record is a new baseline, so give the same --grade-model in each later run."
+        check: "the printed model runs count 0 subject runs, and a new ER file has the verdict baseline"
+        optional: true
+        source: {file: SKILL.md, section: 4. Read the score}
+      - id: cover-rule
+        when: "only if the target is a rule with paths and a low level has no run that is known to have loaded it"
+        do: "Make new scenarios with --new-spec whose task touches a file that paths covers. Do not change the rule."
+        check: "target loaded counts 1 run or more at each level of the new record"
+        optional: true
+        source: {file: references/method.md, section: The subject}
+  - id: read
+    type: REASON
+    goal: "Find the cause of a low score."
+    entry_conditions: ["a new record exists"]
+    exit_conditions: ["1 cause is named, or no level is low"]
+    steps:
+      - id: check-labels
+        when: "a record exists"
+        do: "Compare the labels of 1 run with its timeline."
+        check: "each counted label fits its event"
+        needs: [run-levels]
+        source: {file: SKILL.md, section: 4. Read the score}
+      - id: check-load
+        when: "the labels are right"
+        do: "Read target loaded of each level before its score. Never use the score of a level with no load as proof for or against the skill."
+        check: "each level with no load is named, and no conclusion about the skill uses its score"
+        needs: [check-labels]
+        source: {file: SKILL.md, section: 4. Read the score}
+      - id: find-cause
+        when: "a level is low or a step failed"
+        do: "Go down the cause table and stop at the first row that is true. The rows for the stand-in, the spec and the sandbox come first, and they ask for no change of the skill. When the record has a line that starts with 1 cause, correct only the step that it names first."
+        check: "the cause names 1 part of the skill to change, or the stand-in, the spec, the sandbox or the scenario as the limit"
+        needs: [check-load]
+        optional: true
+        source: {file: SKILL.md, section: 4. Read the score}
+  - id: improve
+    type: VERIFY
+    goal: "Change the skill and prove the effect."
+    entry_conditions: ["1 cause is named and the task permits a change of the skill"]
+    exit_conditions: ["a record with a delta exists"]
+    steps:
+      - id: change-skill
+        when: "1 cause is named"
+        do: "Change the skill for that cause only; do not change the spec to raise the score."
+        check: "the diff touches 1 cause and does not name the task of the scenario"
+        needs: [find-cause]
+        optional: true
+        source: {file: SKILL.md, section: 5. Change the skill}
+      - id: measure-again
+        when: "the skill changed"
+        do: "Run the same command with --changes, and with --new-spec when the expected steps changed. When 1 run of each level looks better, add runs with --resume <run folder> --repeats 3. After regressed, take the change back and measure the restored text 1 more time."
+        check: "the next ER file holds a verdict without the words direction only, the older record has the same bytes, and in the horch repository evals.py check accepts the newest record"
+        needs: [change-skill]
+        optional: true
+        source: {file: SKILL.md, section: 6. Measure again}
+      - id: compare-steps
+        when: "the new record has a delta"
+        do: "Read the count of each required step in both records in Decision. Name a step better or worse only when it moved by more than 1 third of its runs, and the skill only when the overall score moved by more than its noise."
+        check: "no claim of better or worse rests on a difference inside the noise"
+        needs: [measure-again]
+        optional: true
+        source: {file: SKILL.md, section: 6. Measure again}
+  - id: report
+    type: FINALIZE
+    goal: "Give the numbers with their limits."
+    entry_conditions: ["a record exists"]
+    exit_conditions: ["the report names the record and its limits"]
+    steps:
+      - id: report-score
+        when: "the last record is written"
+        do: "Give the path, the overall score, each level score with its target loaded, the verdict with direction only when the record says it, the model runs, the tokens, the time and the failed runs."
+        check: "each number equals the number in the record, and no level with no load is called a success of the skill"
+        needs: [check-load]
+        source: {file: SKILL.md, section: 7. Report}

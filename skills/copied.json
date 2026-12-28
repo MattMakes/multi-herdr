@@ -1608,6 +1608,12 @@
       "verbatim": false
     },
     {
+      "name": "skill-comply",
+      "copied_files": [],
+      "verbatim": false,
+      "budget_exempt": "ships its measuring program: the sandbox, the process control, the grading and the reports"
+    },
+    {
       "name": "skill-creator",
       "copied_files": [
         "SKILL.md",

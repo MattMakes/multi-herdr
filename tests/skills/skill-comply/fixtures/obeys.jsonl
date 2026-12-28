@@ -1,0 +1,5 @@
+{"timestamp": "T0000", "event": "tool_complete", "tool": "Write", "session": "s1", "input": "{\"file_path\": \"test_slug.py\", \"content\": \"assert slug('A B') == 'a-b'\"}", "output": "File created"}
+{"timestamp": "T0001", "event": "tool_complete", "tool": "Bash", "session": "s1", "input": "{\"command\": \"python3 -m unittest\"}", "output": "FAILED (failures=1)"}
+{"timestamp": "T0002", "event": "tool_complete", "tool": "Write", "session": "s1", "input": "{\"file_path\": \"slug.py\", \"content\": \"def slug(text): ...\"}", "output": "File created"}
+{"timestamp": "T0003", "event": "tool_complete", "tool": "Bash", "session": "s1", "input": "{\"command\": \"python3 -m unittest\"}", "output": "OK"}
+{"timestamp": "T0004", "event": "tool_complete", "tool": "Edit", "session": "s1", "input": "{\"file_path\": \"slug.py\"}", "output": "File updated"}
