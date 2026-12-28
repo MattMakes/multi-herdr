@@ -109,7 +109,8 @@ pub struct JobOutcome {
 
 pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailure> {
     let mut pre = None;
-    let result = steps(ports, plan, &mut pre);
+    let result =
+        steps(ports, plan, &mut pre).map_err(|fail| restore_mode_after_failure(ports, fail));
     best_effort(ports, Step::Report, ports.record_result(pre, &result));
     match &result {
         Ok(done) => {
@@ -134,6 +135,26 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
         }
     }
     result
+}
+
+fn restore_mode_after_failure(ports: &dyn JobPorts, fail: JobFailure) -> JobFailure {
+    if fail.step == Step::RestoreMode || ports.pane_ended() {
+        return fail;
+    }
+    match ports.restore_mode() {
+        None => fail,
+        Some(Ok(())) => {
+            ports.log(fail.step, "back to the launch mode after the failure");
+            fail
+        }
+        Some(Err(e)) => failed(
+            fail.step,
+            format!(
+                "{}; the pane is not back in its launch mode: {e:#}",
+                fail.reason
+            ),
+        ),
+    }
 }
 
 fn steps(
@@ -356,11 +377,7 @@ fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailu
             quiet_since = ports.elapsed();
         }
         if ports.elapsed().saturating_sub(quiet_since) >= plan.settle_timeout {
-            break if worked && status.is_err() {
-                Ok(false)
-            } else {
-                Err(no_idle(step, plan.settle_timeout))
-            };
+            break Err(no_idle(step, plan.settle_timeout));
         }
         ports.sleep(plan.poll);
     }

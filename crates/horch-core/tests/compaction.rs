@@ -534,6 +534,8 @@ struct Fake {
     marker_at: Option<Duration>,
     native: bool,
     plan_pane: bool,
+    restore_error: Option<&'static str>,
+    closed: bool,
 }
 
 const GONE: &str = "gone";
@@ -556,6 +558,8 @@ impl Fake {
             marker_at: None,
             native: false,
             plan_pane: false,
+            restore_error: None,
+            closed: false,
         }
     }
 
@@ -579,6 +583,10 @@ impl JobPorts for Fake {
         Ok(Some(s.into()))
     }
 
+    fn pane_ended(&self) -> bool {
+        self.closed && self.statuses.borrow().front() == Some(&GONE)
+    }
+
     fn native_compaction(&self) -> Option<CompactionMark> {
         (self.native && self.marker_seen()).then(|| mark("2026-09-20T10:05:00Z", NEW_MARK, None))
     }
@@ -586,7 +594,8 @@ impl JobPorts for Fake {
     fn restore_mode(&self) -> Option<anyhow::Result<()>> {
         self.plan_pane.then(|| {
             self.trace.borrow_mut().push("restore-mode".into());
-            Ok(())
+            self.restore_error
+                .map_or(Ok(()), |e| Err(anyhow::anyhow!(e)))
         })
     }
 
@@ -871,6 +880,7 @@ fn ctx_13_pane_closed_after_the_busy_turn_counts_as_complete() {
         Some(1),
     );
     f.plan_pane = true;
+    f.closed = true;
     run(&f, &plan(1)).unwrap();
     assert_counted_complete(&f, "compacted");
     assert_eq!(*f.sends.borrow(), ["/compact keep X"]);
@@ -917,6 +927,52 @@ fn ctx_13_marker_seen_while_waiting_to_resend_stops_the_resend() {
         assert_counted_complete(&f, "compacted");
         assert_eq!(compact_sends(&f), 1, "{busy_polls}: no second /compact");
     }
+}
+
+fn restores(f: &Fake) -> usize {
+    f.trace
+        .borrow()
+        .iter()
+        .filter(|t| *t == "restore-mode")
+        .count()
+}
+
+#[test]
+fn a_plan_pane_goes_back_to_its_launch_mode_when_the_job_fails() {
+    let after_the_marker = statuses(&[("idle", 2), ("unknown", 1)]);
+    for (shown, marker_after, step) in [
+        (&["working"][..], None, Step::WaitIdle),
+        (&["idle"][..], None, Step::WaitMarker),
+        (&after_the_marker[..], Some(1), Step::WaitIdleAfter),
+    ] {
+        let mut f = Fake::new(shown, marker_after);
+        f.plan_pane = true;
+        assert_eq!(run(&f, &plan(1)).unwrap_err().step, step);
+        assert_eq!(restores(&f), 1, "{step}");
+    }
+}
+
+#[test]
+fn a_backend_that_stays_silent_after_a_busy_turn_fails_the_job_and_restores_the_mode() {
+    let runs = [("idle", 2), ("working", 3), (GONE, 1)];
+    let mut f = Fake::new(&statuses(&runs), Some(1));
+    f.plan_pane = true;
+    let err = run(&f, &plan(1)).unwrap_err();
+    assert_eq!(err.step, Step::WaitIdleAfter);
+    assert_eq!(restores(&f), 1);
+    assert_eq!(f.reports.borrow().len(), 1);
+}
+
+#[test]
+fn a_failed_job_says_that_the_pane_keeps_its_write_mode() {
+    let mut f = Fake::new(&["working"], None);
+    f.plan_pane = true;
+    f.restore_error = Some("switching back to plan: the pane is not at its prompt");
+    run(&f, &plan(1)).unwrap_err();
+    let reason = "no idle status in 1800 s; the pane is not back in its launch mode: \
+                  switching back to plan: the pane is not at its prompt";
+    assert_eq!(f.events.borrow()[0].1, format!("step wait-idle: {reason}"));
+    assert!(f.reports.borrow()[0].contains(reason));
 }
 
 const PI_FAILURE: &str = "  Error: Compaction failed: Nothing to compact (session too small)";
