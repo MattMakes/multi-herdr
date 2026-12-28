@@ -42,7 +42,7 @@ The run also updates the user docs and the changelog. When the repository has a 
 - **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`.
 - **Toolchain.** The workflow adds no program, except for the demo video of a web page. The video needs `node`, Chrome, `ffmpeg` and `python3`.
 - **Access.** No production password is necessary. For damaged data, put a copy of the data outside the repository and write its path in your request. The repair works on its own copy, and does not change or delete yours. Without a copy, the repair is proved on made records only.
-- **Private data.** Remove secrets and personal data from the request and from the error text. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end.
+- **Private data.** Remove secrets and personal data from the request and from the error text. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. When the reports must stay on your computer, tell the orchestrator to make the run with `horch ledger run new <slug> --no-push`. You then get no pull request.
 - **Cost.** The estimate for a bug on a web page with an unknown cause is 9 agent sessions and 32 USD at list price. The data repair adds about 16 USD. One more round after the final review adds about 13 USD, because the new fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
 Look at the plan first. This command writes nothing:
@@ -67,7 +67,7 @@ Do not pass `--scope` when the cause is not known. The flag limits the files tha
 2. **Find the cause (02).** A separate session looks for the cause before anyone changes code. This prevents a fix that only hides the symptom. The phase also looks for the same cause in other places.
 3. **Fix it (03).** The fix removes the mark, sees the test fail, and then corrects the code. The code review comes before the fix lands.
 4. **Repair the data (04, 05).** The plan comes after the fix, because a repair that runs beside the old code gets damaged again. For the same reason, run the repair on live data only after the fix is live.
-5. **Confirm (06).** Another teammate repeats the original steps. It also removes the fix in a copy, to see that the new tests fail without it.
+5. **Confirm (06).** Another teammate repeats the original steps. It also removes the fix in a copy, to see that the new tests fail without it, and it checks that no place with the same cause was left out.
 6. **Learn from it (07).** The note comes last, because it needs the proved cause and the result. It changes no code.
 
 ## Questions and gates
@@ -79,7 +79,13 @@ The run has 4 questions. The default of each one is `no`.
 - `web_ui`: answer `yes` when a user sees the bug on a page in a browser. The phases then work in a browser, and the run ends with the question about the demo video.
 - `production`: answer `yes` when the bug reached users and you want a post-incident note.
 
-There is 1 gate for the repair, before phase 05: "Approve the repair and the rollback in docs/bug/04-repair-plan.md?". It is there only with `data_damage=yes`, and it has no time limit. Read the start of that file before you say yes:
+There is 1 gate for the repair, before phase 05: "Approve the repair and the rollback in docs/bug/04-repair-plan.md?". It is there only with `data_damage=yes`, and it has no time limit. The file is on the run branch, and not in your folder. `horch ledger status` prints the name of the branch, for example `fleet/my-bug`. This command prints the file:
+
+```
+git show fleet/my-bug:docs/bug/04-repair-plan.md
+```
+
+Read the start of that file before you say yes:
 
 - Is the number of damaged records what you expect?
 - Do you accept what is lost for good?
@@ -92,14 +98,18 @@ With `web_ui=yes`, the last ticket asks "Create a demo video of the changes?". W
 ## When it goes wrong
 
 - **horch finds no check command.** `horch workflow plan` stops and asks for `--check <cmd>`. Pass the command that runs the tests of the repository.
+- **horch says that outputs of the plan exist already.** They are the reports of an earlier run, for example of another bug in `docs/bug/`. Run the commands that horch prints. They move the old reports to `docs/earlier-runs/`. Then plan again.
+- **A worker says that the bug is a security hole.** When phase 01 asks, nothing about the hole is in a commit yet. When phase 02 or 03 asks, the test and the report of phase 01 are already on the remote, if you have one. Stop this run and start `wf-security-audit`, or plan again in a new run that you make with `--no-push`.
+- **No test tool of the repository can reach the bug,** for example on a page without browser tests. Phase 01 asks. Permit a new test tool, or accept a test of the part below the page.
 - **The check fails before the run starts.** Correct that first. A red check hides the new test, and no phase can land.
 - **Phase 01 cannot reproduce the bug.** The worker asks and does not guess. Give the version, the environment, the exact input or a log. When you cannot, stop the run. A fix without a reproduction is not proved.
-- **An answer was wrong.** Phases 01, 02 and 03 compare your answers with what they find, and ask before they finish. Tell the orchestrator the right answer. It cancels the tasks that wait, plans the workflow again with that answer into a new folder, and queues the new map. The finished phases run again, and each one writes its own report again.
+- **An answer was wrong.** Phases 01, 02 and 03 compare your answers with what they find, and wait for your reply. Tell the orchestrator the right answer. It cancels the task that asks and the tasks that wait, plans the workflow again with that answer into a new folder, and queues the new map. The finished phases run again, and each one writes its own report again.
 - **The cause that you named is not the cause.** Phase 03 asks and fixes nothing. Plan again with `cause_known=no`.
 - **The cause is outside the repository,** for example in a library or a service. The worker tells you what is proved. Choose between a new version of that part, a workaround that you accept, and a stop.
 - **The fix needs a new behaviour or breaks an interface.** The worker asks. Permit it, or stop this run and start `wf-new-feature`.
 - **You do not approve the repair plan.** Say what is wrong. The orchestrator queues a correction of `docs/bug/04-repair-plan.md`, and phase 05 stays at the gate until you say yes.
-- **The final review asks for changes.** horch queues a fix and a new review. The workflow permits 3 reviews, and stops earlier when a round does not close findings. horch then asks "Continue?". Read the open lines in `docs/bug/06-verify.md` first. A yes accepts them: the run goes on, and horch queues no more fix. To close them, do not say yes. Tell the orchestrator to queue a fix and a new review, and answer after that review.
+- **The final review asks for changes.** horch queues a fix and a new review. The workflow permits 3 reviews, and stops earlier when a round does not close findings. horch then asks "Continue?". Read the open lines in `docs/bug/06-verify.md` on the run branch first. A yes accepts them: the run goes on, and horch queues no more fix. To close them, do not say yes. Tell the orchestrator to queue a fix and a new review, and answer after that review.
+- **`06-verify.md` has a part "Not tested".** No worker could run these checks. Do them yourself before you ship the fix.
 - **The repair fails on the live data.** Stop, and follow the way back of that step in `docs/bug/05-data-repair.md`. Do not write a new command during the fault.
 - **The fix makes something else worse after the merge.** Follow the steps in `docs/bug/03-fix.md` that undo it, or revert the pull request. When the repair already ran, read its way back first, because the old code can damage the data again.
 
