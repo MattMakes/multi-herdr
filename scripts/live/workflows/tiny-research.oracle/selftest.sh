@@ -3,6 +3,7 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 
 command -v python3 >/dev/null || selftest_skip wf-research python3
 
+JUDGE_A_CLONE=1
 FAULTS=0
 NAMES=(report-sections claims-cited sources-opened numbers-in-evidence known-answer)
 REPORT=ai_docs/research/email-length/report.md
@@ -22,6 +23,8 @@ source_that_nobody_opened() { change_report "$1" 's/rfc3696$/rfc2821/m'; }
 source_that_the_run_rejected() { change_report "$1" 's/eid1690/eid1003/'; }
 report_without_its_conflicts() { change_report "$1" 's/## Conflicts and gaps.*?(?=## Open)//s'; }
 
+report_outside_git() { echo "/ai_docs/" >>"$1/.git/info/exclude"; }
+
 disprove() { selftest_fault tiny-research wf-research "$@" || FAULTS=1; }
 
 disprove table_gives_320 known-answer
@@ -32,5 +35,6 @@ disprove number_that_no_evidence_has numbers-in-evidence
 disprove source_that_nobody_opened sources-opened
 disprove source_that_the_run_rejected sources-opened
 disprove report_without_its_conflicts report-sections
+selftest_good tiny-research wf-research report_outside_git || FAULTS=1
 (selftest tiny-research wf-research "${NAMES[@]}") || FAULTS=1
 exit "$FAULTS"
