@@ -4,19 +4,19 @@ Herdr plugins are shareable, executable workflow packages. A plugin can be a Bas
 
 Plugins exist so Herdr can stay lean. The core stays focused on terminal workspaces, panes, agents, and a stable CLI/socket API. Plugins turn that existing extension surface into reusable workflows that people can build, install, and share without adding every workflow to Herdr itself.
 
-A plugin is not an SDK integration. It is a directory with a `herdr-plugin.toml` manifest and commands Herdr can launch. Herdr validates the manifest, injects runtime context, starts the declared commands, and records logs. The commands call back into Herdr through the CLI or socket when they need to do more work.
+A plugin is a directory with a `herdr-plugin.toml` manifest and commands Herdr can launch. Herdr validates the manifest, injects runtime context, starts the declared commands, and records logs. The commands call back into Herdr through the CLI or socket when they need to do more work.
 
-There is no separate plugin SDK or restricted command set. The entire Herdr CLI is the plugin API: every command in the [CLI reference](/docs/cli-reference/) is available to a plugin, and anything you can run as `herdr ...` yourself a plugin can run too. Most plugins should call Herdr through `HERDR_BIN_PATH`, which points at the running Herdr binary. That keeps plugins portable across Unix sockets and Windows named pipes. Use the [socket API](/docs/socket-api/) when you want to send raw JSON requests yourself.
+There is no separate plugin SDK or restricted command set. The entire Herdr CLI is the plugin API. Every command in the [CLI reference](/tui/docs/cli-reference/) is available to a plugin, and a plugin can run anything you can run yourself as `herdr ...`. Most plugins should call Herdr through `HERDR_BIN_PATH`, which points at the running Herdr binary. That keeps plugins portable across Unix sockets and Windows named pipes. Use the [socket API](/tui/docs/socket-api/) when you want to send raw JSON requests yourself.
 
 Runtime action registration and native non-terminal plugin UI are not part of plugin v1. Actions, event hooks, panes, and link handlers are all declared in the manifest.
 
 ## Trust and security
 
-A plugin is ordinary code that runs on your machine. When you install or link one, its build and runtime commands run as your user, with your environment, and can call the full Herdr CLI — the same as any extension you add to an editor, shell, or coding agent. That openness is the point, and a little judgment keeps it safe.
+A plugin is ordinary code that runs on your machine. Its build and runtime commands run as your user, inherit your environment, and can call the full Herdr CLI. Treat a plugin like any extension you add to an editor, shell, or coding agent.
 
-Install plugins from authors and repositories you trust, and skim what a new one does first: the `herdr-plugin.toml` manifest and the scripts or binaries it runs. `herdr plugin install` shows a preview of the source and the commands it will run in interactive terminals, so you can review before confirming. Use `--yes` for sources you already trust, and pin `--ref` when you want a specific revision.
+Install or link plugins only from authors and repositories you trust. Before installing or linking one, skim the `herdr-plugin.toml` manifest and the scripts or binaries it runs. `herdr plugin install` shows a preview of the source and the commands it will run in interactive terminals, so you can review before confirming. Use `--yes` for sources you already trust, and pin `--ref` when you want a specific revision.
 
-Herdr validates the manifest and keeps each plugin’s config and state in its own directory, but it does not review or sandbox what a plugin does. Third-party plugins come from their authors, not from Herdr, so they are yours to vet and run at your own discretion.
+Herdr validates the manifest and keeps each plugin’s config and state in its own directory, but it does not review or sandbox plugin code. Third-party plugins come from their authors, not Herdr; you are responsible for deciding whether to run them.
 
 ## Manifest
 
@@ -130,6 +130,7 @@ Install an example plugin:
 
 ```bash
 herdr plugin install ogulcancelik/herdr-plugin-examples/agent-telegram-notify
+herdr plugin update
 herdr plugin config-dir examples.agent-telegram-notify
 herdr plugin list
 herdr plugin action list --plugin examples.agent-telegram-notify
@@ -146,11 +147,11 @@ herdr plugin pane open --plugin example.layout --entrypoint board
 herdr plugin log list --plugin example.layout
 ```
 
-`plugin install` accepts GitHub shorthand only, such as `owner/repo/subdir`. It clones with `git`, shows a preview in interactive terminals, runs supported build commands, then stores the checkout under Herdr-managed plugin data and registers it. Use `--yes` for noninteractive installs. Reinstalling a GitHub-managed plugin replaces that managed checkout. Installed and linked plugins, including their enabled state, are global to the current user and available in every Herdr session. Both `plugin install` and `plugin link` can register plugins while no Herdr server is running. Plugins installed only in a named session on Herdr 0.7.3 must be installed or linked again. Existing plugin config and state remain in place. Installing over a locally linked plugin is refused; unlink or uninstall the local plugin first. `plugin install` and `plugin link` create the plugin’s config and state directories, and `plugin config-dir <id>` prints the config directory for setup docs and shell scripts.
+`plugin install` accepts GitHub shorthand only, such as `owner/repo/subdir`. It clones with `git`, shows a preview in interactive terminals, builds in a new Herdr-managed installation directory, and registers it. Use `--yes` for noninteractive installs. Updates and reinstalls leave the previous installation in place: running commands and panes keep their original files, while new invocations use the new installation without a config reload. Existing processes are not restarted, and startup hooks run at the next server startup as usual. `plugin update` refreshes every GitHub-managed plugin when called without a target, or only the listed plugin ids or GitHub sources. It refetches the ref recorded during install, skips unchanged commits, and ignores locally linked plugins during bulk updates. Use `--yes` for noninteractive updates. Installed and linked plugins, including their enabled state, are global to the current user and available in every Herdr session. Both `plugin install` and `plugin link` can register plugins while no Herdr server is running. Plugins installed only in a named session on Herdr 0.7.3 must be installed or linked again. Existing plugin config and state remain in place. Installing over a locally linked plugin is refused; unlink or uninstall the local plugin first. `plugin install` and `plugin link` create the plugin’s config and state directories, and `plugin config-dir <id>` prints the config directory for setup docs and shell scripts.
 
-`plugin uninstall <id-or-source>` unregisters the plugin. For GitHub-managed installs it also removes the managed checkout, and it accepts either the plugin id or the same `owner/repo[/subdir...]` shorthand used by install. `plugin unlink <id>` only unregisters a plugin and leaves files alone, which is useful for local development. There is no separate `plugin update` in v1; reinstall from GitHub to refresh a managed plugin.
+`plugin uninstall <id-or-source>` unregisters the plugin and accepts either the plugin id or the same `owner/repo[/subdir...]` shorthand used by install. Installation files are retained after updates, reinstalls, and uninstall so running plugins can finish. A later successful installation/update or server startup automatically removes obsolete managed installations once the servers using them have exited. Reloading config does not release old installations. Stop plugin work before shutting down its server: processes surviving server exit are not protected from cleanup. Plugins must stop detached background processes before their parent command or pane exits. Legacy installations without cleanup tracking are retained. Config and state are preserved. `plugin unlink <id>` only unregisters a plugin and leaves files alone, which is useful for local development.
 
-The example cookbook repo is `ogulcancelik/herdr-plugin-examples`. It contains separate example plugins in subdirectories, including `agent-telegram-notify`, `github-link-preview`, and `dev-layout-bootstrap`. These are examples to copy, not maintained official plugins.
+The example cookbook repo is `ogulcancelik/herdr-plugin-examples`. It contains separate example plugins in subdirectories, including `agent-telegram-notify`, `github-link-preview`, and `dev-layout-bootstrap`. Use them as examples to copy; Herdr does not maintain them as official plugins.
 
 ## Build commands
 
@@ -162,7 +163,7 @@ Build commands are plain argv commands too, but they do not receive runtime plug
 
 `[[startup]]` commands run once for each enabled plugin after Herdr restores the session and its API socket is ready. They run again when a new server takes over during live handoff, but not when a client attaches, config reloads, or a plugin is linked or enabled. Herdr starts them asynchronously and records their completion in the normal plugin command log. A startup failure does not stop the server.
 
-Startup hooks are one-shot initialization commands, not supervised daemons. A hook should restore plugin-owned state, call any required Herdr APIs, and exit. For example, a plugin can save a declarative Agent view under `HERDR_PLUGIN_STATE_DIR`, then read and reapply that view from its startup hook.
+Startup hooks are one-shot initialization commands rather than supervised daemons. A hook should restore plugin-owned state, call any required Herdr APIs, and exit. For example, a plugin can save a declarative Agent view under `HERDR_PLUGIN_STATE_DIR`, then read and reapply that view from its startup hook.
 
 Startup hooks receive the normal runtime plugin environment and `HERDR_PLUGIN_EVENT=startup`. The install preview lists every startup command so users can review code that will run automatically.
 
@@ -174,7 +175,7 @@ Runtime commands run with the plugin directory as their working directory. Herdr
 
 `HERDR_PLUGIN_CONTEXT_JSON` can include workspace, tab, focused pane, worktree, agent, selected text, clicked URL, and link handler fields when they are available for that invocation. Shell plugins can read the individual env vars for common ids, or parse the context JSON for the full shape.
 
-Use `HERDR_BIN_PATH` when a plugin needs to call Herdr portably from Node, PowerShell, Bash, or another runtime. The raw socket transport behind `HERDR_SOCKET_PATH` is OS-specific: Unix clients connect to a Unix socket path, while Windows clients connect to a named pipe. CLI calls through `HERDR_BIN_PATH` avoid that transport difference. See the [CLI reference](/docs/cli-reference/) for available commands and [socket API](/docs/socket-api/) for raw request shapes.
+Use `HERDR_BIN_PATH` when a plugin needs to call Herdr portably from Node, PowerShell, Bash, or another runtime. The raw socket transport behind `HERDR_SOCKET_PATH` is OS-specific: Unix clients connect to a Unix socket path, while Windows clients connect to a named pipe. CLI calls through `HERDR_BIN_PATH` avoid that transport difference. See the [CLI reference](/tui/docs/cli-reference/) for available commands and [socket API](/tui/docs/socket-api/) for raw request shapes.
 
 ## Panes
 
@@ -215,12 +216,14 @@ description = "apply layout"
 
 Use `[[link_handlers]]` to route modified clicks on matching terminal URLs to a plugin action instead of opening the URL in the browser. The modified-click modifier is Control on every platform, including macOS, because captured terminal mouse reports do not expose Command/Super separately from a plain click. `pattern` is a Rust regular expression matched against the clicked URL, and `action` must name an action declared by the same plugin. Link handler actions receive `invocation_source = "link_click"`, `clicked_url`, and `link_handler_id` in `HERDR_PLUGIN_CONTEXT_JSON`; shell plugins can also read `HERDR_PLUGIN_CLICKED_URL` and `HERDR_PLUGIN_LINK_HANDLER_ID`. Handlers are checked in manifest order inside each plugin.
 
+Link clicks invoke plugins only while `ui.mouse_capture` is enabled. Matching handlers run first. A launch failure shows an error and stops. Without a matching handler, only HTTP(S) links open externally. When capture is disabled, the outer terminal handles explicit hyperlinks using its own shortcuts and warnings. See [mouse controls](/tui/docs/quick-start/#use-the-mouse) for the Windows Terminal URL detection caveat.
+
 ## Storage
 
 There is no Herdr-managed plugin storage API in v1. Plugins that need durable state should own their files or database.
 
 ## Marketplace
 
-Community plugins are discoverable in the [marketplace](/plugins/), an automatic index of public GitHub repositories tagged with the topic `herdr-plugin`. Plugins stay ordinary GitHub repositories: publish one with `herdr-plugin.toml`, then share `herdr plugin install owner/repo[/subdir]`.
+Community plugins are discoverable in the [marketplace](/plugins/), an automatic index of public GitHub repositories tagged with `herdr-plugin` that contain one or more `herdr-plugin.toml` files whose required metadata can be parsed. Plugins stay ordinary GitHub repositories: publish one, then share `herdr plugin install owner/repo[/subdir]`.
 
-To get a plugin listed, add the GitHub topic `herdr-plugin` to its public repository. The index refreshes every 30 minutes. See [Marketplace](/docs/marketplace/) for how discovery works.
+To get plugins listed, add the GitHub topic `herdr-plugin` and place their manifests at the root or in subdirectories of the repository’s default branch. One repository card can contain multiple separately installable plugins. The index refreshes every 30 minutes. See [Marketplace](/tui/docs/marketplace/) for how discovery works.
