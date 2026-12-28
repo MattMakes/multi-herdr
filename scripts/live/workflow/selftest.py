@@ -243,6 +243,7 @@ def fast_quota() -> dict:
 
 def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
     write(folder / "h/.gitconfig", GITCONFIG)
+    write(folder / "h/.claude/.claude.json", "{}")
     write(folder / "quota.json", json.dumps(roomy_quota()))
     write(folder / "load", LOW_LOAD)
     write(folder / "spec.json", json.dumps(spec(fixture, demo)))
@@ -731,6 +732,7 @@ def sharing_case(base: Path, shared: Path, workflow: str) -> Case:
     case = Case(base, f"u-{workflow}", "none")
     home = shared / f"h-{workflow}"
     write(home / ".gitconfig", GITCONFIG)
+    write(home / ".claude/.claude.json", "{}")
     case.env["HOME"] = str(home)
     case.env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
     case.env["LIVE_WORKFLOW_SCRATCH"] = str(shared / "scratch")
