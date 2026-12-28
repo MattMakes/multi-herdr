@@ -9,10 +9,16 @@ triggers:
   - our module boundaries have drifted
   - the system gets slower as it grows
 not_for:
+  - { case: only 1 named operation is slow and the structure is healthy, use: wf-performance-fix }
   - { case: "the code is not slow, and only hard to edit without fear", use: wf-improve-code-quality }
   - { case: the application is not built yet, use: wf-design-code-architecture }
 toolchain: []
 web: false
+hooks:
+  pre_finish:
+    - { use: keep-landed-work }
+  post_check:
+    - { use: check-ran-tests }
 
 questions:
   - id: purpose
@@ -44,7 +50,7 @@ questions:
     ask: What are the mean and peak requests per second, the data size and its growth?
     type: text
     required: true
-    informs: ["05", "06"]
+    informs: ["01", "05", "06", "09"]
   - id: outbound_services
     ask: Which outbound services does the app call in production?
     type: text
@@ -54,15 +60,12 @@ questions:
     ask: Which modules are in scope for this run, and which are frozen?
     type: text
     required: true
-    informs: ["01", "02", "03", "04", "05", "06", "07", "08"]
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09"]
   - id: data_layer
     ask: Does the baseline profile, or the evidence that you have now, show time spent in the data layer?
     type: yes_no
     default: no
-
-checks:
-  profile_written: |-
-    test -s docs/PERFORMANCE.md
+    informs: ["01", "05"]
 
 phases:
   - id: "01"
@@ -73,11 +76,18 @@ phases:
     inputs: []
     artifact: [docs/PERFORMANCE.md, docs/TESTING.md]
     edits: scope
-    review: none
-    checks: [repo, profile_written]
-    goal: Pin the current behavior of the in-scope flows with characterization tests, and record a baseline profile for each flow.
-    rule: Log each bug found as debt and do not fix it here; use 1 measuring tool for every later comparison.
-    done_when: "`docs/TESTING.md` maps the covered flows, `docs/PERFORMANCE.md` holds each baseline with its tool, and `{repo_check}` passes."
+    review: light
+    checks: [artifacts, repo]
+    goal: Pin the current behavior of the in-scope flows with characterization tests, record a baseline profile for each flow, and propose a target for each flow.
+    rule: >-
+      Ask the operator when the request and the answers do not name a slow flow, and do not finish before the answer comes.
+      Start docs/PERFORMANCE.md with the hash of HEAD before your first commit, and with each answer in this ticket that the code or the profile contradicts, or the words "no answer is wrong".
+      Use 1 measuring tool for every comparison of the run, and drive the app from outside, so that the same command runs on the start commit and on each later commit.
+      Use made data of the size in the answers. Put no personal data and no secret in a file of the repository.
+      Keep the measurement out of the repository check, because a busy host makes a time limit fail.
+      Log each bug found as debt in docs/TESTING.md and do not fix it here. Change product code only to open a seam, in its own commit, and list that commit in docs/TESTING.md.
+      When 1 of the 2 files exists already, keep each section that this run does not own.
+    done_when: "`docs/TESTING.md` maps the covered flows. `docs/PERFORMANCE.md` holds the start commit and, for each flow, the command, the workload, the values of repeated runs, their spread, the share of time of each hotspot and a proposed target. `{repo_check}` passes."
   - id: "02"
     title: Audit drifted architectural boundaries
     category: general
@@ -87,11 +97,14 @@ phases:
     inputs: [docs/PERFORMANCE.md, docs/TESTING.md]
     artifact: docs/ARCHITECTURE.md
     edits: artifact
-    checks: [repo]
+    checks: [artifacts, repo]
     gate: { ask: "Confirm baseline measurements and pinned behavior before optimizing?" }
-    goal: Map the real import graph and list each place where business rules depend on a framework, a data access library or a vendor SDK.
-    rule: Change no code in this phase; give each violation a fix, an owner and a priority.
-    done_when: "`docs/ARCHITECTURE.md` holds a layer map and a dependency violations table."
+    goal: Map the real import graph, and list each place where business rules depend on a framework, a data access library or a vendor SDK, and each module that does unrelated jobs.
+    rule: >-
+      Change no code in this phase; give each violation a fix, an owner and a priority.
+      Mark each violation on a hot path of docs/PERFORMANCE.md, because phase 03 fixes only those.
+      When docs/ARCHITECTURE.md exists already, keep each section that this run does not own.
+    done_when: "`docs/ARCHITECTURE.md` holds a layer map and a dependency violations table, or the table says that no violation exists."
   - id: "03"
     title: Deepen modules on hot paths
     category: general
@@ -101,40 +114,54 @@ phases:
     inputs: [docs/PERFORMANCE.md, docs/TESTING.md, docs/ARCHITECTURE.md]
     artifact: docs/opt/03-modules.md
     edits: scope
-    review: none
-    checks: [repo]
-    goal: Merge pass-through modules on the hot paths and give each repeated design decision 1 owner module.
-    rule: Merge only concerns that change together; the phase 01 tests stay green before and after each move.
-    done_when: "`docs/opt/03-modules.md` lists each merge and each owner module, and `{repo_check}` passes."
+    review: full
+    checks: [artifacts, repo]
+    goal: On the hot paths, merge pass-through modules, split each module that does unrelated jobs, and give each repeated design decision 1 owner module.
+    rule: >-
+      Change the code yourself in this phase; a plan is not the result.
+      Do each structure change that the request names, also outside the hot paths.
+      Merge only concerns that change together. Change no frozen module and no assertion of a test.
+      The phase 01 tests stay green before and after each move. Add a test first when a move has none.
+      When the structure is healthy and the request names no structure change, change no code and say so.
+    done_when: "`docs/opt/03-modules.md` lists each merge, each split and each owner module, and each marked violation of `docs/ARCHITECTURE.md` with its fix or the reason to leave it. `{repo_check}` passes."
   - id: "04"
     title: Reshape hot-path code safely
     category: general
     teammate: { primary: refactor-guru, fallback: opus }
     skills: [safe-swap, book-refactoring-patterns]
     after: ["03"]
-    inputs: [docs/opt/03-modules.md]
+    inputs: [docs/PERFORMANCE.md, docs/TESTING.md, docs/opt/03-modules.md]
     artifact: docs/opt/04-hot-paths.md
     edits: scope
-    review: none
-    checks: [repo]
+    review: full
+    checks: [artifacts, repo]
     goal: Apply named, behavior-preserving refactorings to the hot path, so that later speed work touches few lines.
-    rule: "1 refactoring per commit, kept apart from behavior and speed changes; extract a piece only when it has 1 job you can name."
-    done_when: "`docs/opt/04-hot-paths.md` records each refactoring and `{repo_check}` passes."
+    rule: >-
+      1 refactoring per commit, kept apart from behavior and speed changes; extract a piece only when it has 1 job you can name.
+      Change no frozen module and no assertion of a test.
+      When the hot path is ready for the speed work, change no code and say so.
+    done_when: "`docs/opt/04-hot-paths.md` records each refactoring, or the reason for none, and `{repo_check}` passes."
   - id: "05"
     title: Eliminate top measured bottleneck
     category: general
     teammate: { primary: staff-engineer, fallback: opus }
     skills: [system-design, perf-triage]
     after: ["04"]
-    inputs: [docs/opt/04-hot-paths.md]
+    inputs: [docs/PERFORMANCE.md, docs/TESTING.md, docs/opt/04-hot-paths.md]
     artifact: docs/opt/05-bottleneck.md
     edits: scope
-    review: none
-    checks: [repo]
+    review: full
+    checks: [artifacts, repo]
     gate: { ask: "Confirm target latency/throughput budget from baseline?" }
-    goal: After the target approval, pick the speed-phase order from the baseline profile, then rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
-    rule: When most profiled time is in the data layer, do the phase 06 work here first, under the phase 06 rules, and leave phase 06 the remaining data findings. Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
-    done_when: "`docs/opt/05-bottleneck.md` logs before and after values with a keep or revert verdict, and `{repo_check}` passes."
+    goal: Rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
+    rule: >-
+      Change the code yourself in this phase; a design is not the result.
+      The operator gives the targets in the answer at the gate of this task: read it with `horch ledger show` and the id of this task. Use the proposed target of docs/PERFORMANCE.md for each flow that the answer does not name.
+      Start docs/opt/05-bottleneck.md with the target of each flow, because each later phase reads it there.
+      The top fix can be in the data layer, also when data_layer is no. Then read real query plans, use a plain EXPLAIN by default, and turn query statistics on only outside production, unless the operator approves production. List the other data findings for a later phase or a later run.
+      Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
+      Keep each answer of the app equal, and change no assertion of a test.
+    done_when: "`docs/opt/05-bottleneck.md` holds the target of each flow, the ranked fixes, the before and after values with a keep or revert verdict, and the findings that are left. `{repo_check}` passes."
   - id: "06"
     title: Optimize data access and storage
     category: backend
@@ -142,46 +169,103 @@ phases:
     skills: [book-ddia-systems, perf-triage]
     after: ["05"]
     when: data_layer = yes
-    inputs: [docs/opt/05-bottleneck.md]
+    inputs: [docs/PERFORMANCE.md, docs/TESTING.md, docs/opt/05-bottleneck.md]
     artifact: docs/opt/06-data-layer.md
     edits: scope
-    review: none
-    checks: [repo]
-    goal: Read real query plans and fix per-row queries, missing indexes, unbounded lists and read-then-write races.
-    rule: Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy. Keep a change, an index included, only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every regression budget, write latency included, still holds; revert it otherwise.
-    done_when: "`docs/opt/06-data-layer.md` records each query finding with its fix or a reason and each change with before and after values and a keep or revert verdict, and `{repo_check}` passes."
+    review: full
+    checks: [artifacts, repo]
+    goal: Read real query plans and fix the per-row queries, missing indexes, unbounded lists and read-then-write races that phase 05 left.
+    rule: >-
+      Change the code yourself in this phase; a data model record is not the result.
+      Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy.
+      Write each schema change in the way of the repository, with its way back, and run it on no production store.
+      Keep a speed change, an index included, only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every regression budget, write latency included, still holds; revert it otherwise. Prove the fix of a race with a test and not with a speed value.
+      A limit on a list changes an answer of the app: ask the operator before you add one.
+      When no finding is left, change no code and say so.
+    done_when: "`docs/opt/06-data-layer.md` records each query finding with its fix or a reason, and each speed change with before and after values and a keep or revert verdict, or says that no finding is left. `{repo_check}` passes."
   - id: "07"
     title: Preserve latency under failure
     category: backend
     teammate: { primary: backend-developer, fallback: opus }
     skills: [book-release-it, service-observability]
     after: ["05", "06"]
-    inputs: [docs/opt/05-bottleneck.md, docs/opt/06-data-layer.md]
+    inputs: [docs/PERFORMANCE.md, docs/TESTING.md, docs/opt/05-bottleneck.md, docs/opt/06-data-layer.md]
     artifact: docs/RELIABILITY.md
     edits: scope
-    review: none
-    checks: [repo]
-    goal: Give every outbound dependency timeouts, bounded retries, its own pool and metrics, so that 1 slow dependency cannot use up the app.
-    rule: Retry only operations that are safe to repeat.
-    done_when: "`docs/RELIABILITY.md` has a row for each outbound dependency with each field set or marked as an accepted gap, and `{repo_check}` passes."
+    review: full
+    checks: [artifacts, repo]
+    goal: Give every outbound dependency, a data store on another host included, timeouts, bounded retries, its own pool and metrics, so that 1 slow dependency cannot use up the app.
+    rule: >-
+      Retry only operations that are safe to repeat.
+      Take each timeout from the target of its flow in docs/opt/05-bottleneck.md. Test each limit against a slow and an absent dependency that the test controls, and never against a real service.
+      When the app has no outbound dependency, change no code and say so.
+      When docs/RELIABILITY.md exists already, keep each section that this run does not own.
+    done_when: "`docs/RELIABILITY.md` has a row for each outbound dependency with each field set or marked as an accepted gap, or says that none exists. `{repo_check}` passes."
   - id: "08"
     title: Lock performance budgets and habits
     category: general
     teammate: { primary: qa-engineer, fallback: sonnet }
     skills: [book-pragmatic-programmer, perf-triage]
     after: ["04", "07"]
-    inputs: [docs/opt/04-hot-paths.md, docs/RELIABILITY.md]
+    inputs:
+      - docs/PERFORMANCE.md
+      - docs/TESTING.md
+      - docs/opt/03-modules.md
+      - docs/opt/04-hot-paths.md
+      - docs/opt/05-bottleneck.md
+      - docs/opt/06-data-layer.md
+      - docs/RELIABILITY.md
     artifact: docs/opt/08-budgets.md
     edits: scope
-    review: none
-    checks: [repo, verdict]
-    goal: Add 1 automated guard for each hot-path target, and record the debt allowance and the team conventions.
-    rule: A CI check that runs enforces each budget, or the file records an exception with a reason and an owner.
-    done_when: "`docs/opt/08-budgets.md` lists each target with its guard or its reason, and `{repo_check}` passes."
+    review: light
+    checks: [artifacts, repo]
+    goal: Add 1 automated guard for each target of docs/opt/05-bottleneck.md, and record the debt that is left and the team conventions.
+    rule: >-
+      A guard in the repository check counts something that the load of the host does not change, such as queries, round trips or bytes.
+      A guard that measures time is a command of its own, outside the repository check.
+      Break the code on purpose to see each guard fail, then undo the break.
+      A CI check that runs enforces each budget, or the file records an exception with a reason and an owner.
+      Change no product code. List a target that the code does not meet, and do not raise it.
+    done_when: "`docs/opt/08-budgets.md` lists each target with its guard and the failure that you saw, or its reason, and each debt that the earlier reports leave. `{repo_check}` passes."
+  - id: "09"
+    title: Measure again and compare with the baseline
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, perf-triage]
+    after: ["08"]
+    inputs:
+      - docs/PERFORMANCE.md
+      - docs/TESTING.md
+      - docs/ARCHITECTURE.md
+      - docs/opt/03-modules.md
+      - docs/opt/04-hot-paths.md
+      - docs/opt/05-bottleneck.md
+      - docs/opt/06-data-layer.md
+      - docs/RELIABILITY.md
+      - docs/opt/08-budgets.md
+    artifact: docs/opt/09-result.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["05", "06", "03", "04", "07", "08"], max_rounds: 3 }
+    goal: Prove with new measurements that each target holds, that the behavior is the same, and that each thing the request asks for is done.
+    rule: >-
+      Change no code. Trust no number of an earlier report: run the commands of docs/PERFORMANCE.md again.
+      Export the start commit of docs/PERFORMANCE.md with `git archive` to a temporary folder, and run each measurement on that copy and on the present code in turn, on the same host. Delete the copy at the end.
+      Compare each flow, also the flows that nobody changed, and measure at the peak load when the answers give one.
+      On a busy host, measure again before you list a missed target.
+      Run the repository check and each guard of docs/opt/08-budgets.md. Look in the git history for an assertion of a phase 01 test that a later phase changed.
+      Check each part of the request, each module change of docs/opt/03-modules.md and each row of docs/RELIABILITY.md in the code.
+      Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+      Put what nobody can measure here, such as production traffic, under the heading "Not tested", and not as an open finding.
+      Keep each command, its workload and its output in the report, so that a new session can repeat the round.
+    done_when: "Each flow has its target, its value on the start commit, its value now and the spread of both, and each part of the request has its proof. The report gives the result of `{repo_check}` and of each guard. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
 
-final_review: "08"
-deliverables: [docs/opt/08-budgets.md]
-final: []
+final_review: "09"
+deliverables: [docs/opt/09-result.md]
+final:
+  - docs
+  - run-gate
+  - run-pr
 
 fire:
   fixture: tiny-notes
