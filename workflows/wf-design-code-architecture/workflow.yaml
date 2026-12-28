@@ -11,8 +11,16 @@ triggers:
 not_for:
   - { case: the application exists and is slow or rigid, use: wf-architecture-optimization }
   - { case: the idea itself is not tested, use: wf-create-app }
+  - { case: you ask for domain-driven design down to the message contracts, use: wf-ddd-design }
+  - { case: the structure is settled and you want a running service, use: wf-backend-service }
 toolchain: []
 web: false
+
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
 
 questions:
   - id: purpose
@@ -24,7 +32,7 @@ questions:
     ask: Which language, framework, data mapping layer and database are preferred?
     type: text
     required: true
-    informs: ["01", "04"]
+    informs: ["01", "04", "05", "08"]
   - id: users
     ask: How many users are expected in year 1, and what do they mostly do?
     type: text
@@ -78,8 +86,16 @@ phases:
     checks: [artifacts, demand_recorded]
     gate: { ask: "Is demand for the app checked? If not, do you explicitly authorize the architecture work, recorded as a risk?" }
     goal: Draw the first feature as rings of entities, use cases and adapters, and fix a dependency direction that points inward only.
-    rule: "Record the demand status from the intake as 1 line, `Demand: checked` or `Demand: not checked, work authorized by <name> as a risk`. Recommend 1 modular deployable; add a full interface only where change is likely."
-    done_when: "`docs/arch/01-boundaries.md` holds the demand line, the layer map, the allowed direction and the deployable-shape decision with its rejected options."
+    rule: >-
+      Find the brief first: the file that the request names, or the README.md of the repository. Write its path as 1 line, `Brief: <path>`, or `Brief: the request` when no file has it.
+      When neither names the app and its first feature, or when the app is built already, write nothing and send a QUESTION.
+      Read the operator's answer to the gate with horch ledger show and the id of this task.
+      Record the demand as 1 line that starts at the margin, `Demand: checked` or `Demand: not checked, work authorized by <name> as a risk`. Without a name in the answer, write "the operator".
+      Never write "checked" when the operator only authorized the work.
+      Recommend 1 modular deployable; add a full interface only where change is likely.
+    done_when: >-
+      `docs/arch/01-boundaries.md` has the brief line, the demand line, and the sections Layers, Allowed direction and Deployable shape.
+      Deployable shape names the choice and each rejected option with its reason.
   - id: "02"
     title: Define domain splits and language
     category: ddd
@@ -91,8 +107,13 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Collect the terms the business uses and draw a context line wherever 1 term has 2 meanings.
-    rule: Invent no terms; model in depth only the core context.
-    done_when: "`docs/arch/02-domain-splits.md` holds the context map with the class of each context and a glossary."
+    rule: >-
+      Read the brief that `docs/arch/01-boundaries.md` names. Invent no terms; model in depth only the core context.
+      Write 1 Markdown file. Make no folder ddd/, because that folder belongs to wf-ddd-design.
+      A context is not a separate service. Keep the deployable shape of phase 01, and name a conflict with it as an open risk.
+    done_when: >-
+      `docs/arch/02-domain-splits.md` has the sections Context map and Glossary.
+      The map gives each context its class (core, supporting or generic) and its relationships, and each term has 1 meaning in each context.
   - id: "03"
     title: Align owning teams to contexts
     category: general
@@ -100,109 +121,168 @@ phases:
     skills: [ddd-decompose, architecture-review]
     after: ["02"]
     when: many_teams = yes
-    inputs: [docs/arch/02-domain-splits.md]
+    inputs: [docs/arch/01-boundaries.md, docs/arch/02-domain-splits.md]
     artifact: docs/OPERATIONS.md
     edits: artifact
     checks: [artifacts]
     goal: Give each business context of phase 02 exactly 1 owning team, and agree how teams change a context line.
-    rule: Mark each context with shared or unclear ownership as a risk.
-    done_when: "`docs/OPERATIONS.md` holds the team table: team, contexts owned and the contact point for cross-team changes."
+    rule: >-
+      Use only the teams that the answer owning_teams or the brief names. Mark each context with shared or unclear ownership as a risk.
+      A team line is no reason for a separate service.
+    done_when: "`docs/OPERATIONS.md` holds the team table: team, contexts owned and the contact point for cross-team changes. It also has the steps to change a context line."
   - id: "04"
     title: Size least system and threat model
     category: general
     teammate: { primary: staff-engineer, fallback: opus }
     skills: [system-design, threat-model]
     after: ["03"]
-    inputs: [docs/OPERATIONS.md]
+    inputs: [docs/arch/01-boundaries.md, docs/arch/02-domain-splits.md, docs/OPERATIONS.md]
     artifact: docs/ARCHITECTURE.md
     edits: artifact
     checks: [artifacts]
     goal: Compute average and peak load, retained raw data and raw data written per year, name the first resource that runs out, and list the main threats.
-    rule: State what the storage figures leave out. Postpone each scaling tool and write the trigger number that reopens it.
-    done_when: "`docs/ARCHITECTURE.md` holds the load figures, the first bottleneck, 1 decision row for each scaling tool and the threat list."
+    rule: >-
+      Read the brief that `docs/arch/01-boundaries.md` names, and give each of its requirements 1 row with the part of the system that meets it. Keep the requirement ids of the brief, or number the requirements R-1, R-2 when it has none.
+      Show the calculation of each load figure, and mark each number that no source gives as an assumption. State what the storage figures leave out.
+      Postpone each scaling tool and write the trigger number that reopens it. When the load of year 1 is far below each limit, say that 1 indexed database is enough.
+      This ticket permits you to write `docs/ARCHITECTURE.md` when it exists already. Then change only the sections of this phase.
+    done_when: >-
+      `docs/ARCHITECTURE.md` has the sections Requirements, Load, Bottleneck, Scaling and Threats.
+      Each requirement of the brief has a row, each scaling tool has 1 decision row with its trigger, and each threat has its countermeasure.
   - id: "05"
     title: Design data model and consistency
     category: backend
     teammate: { primary: database-dojo, fallback: opus }
     skills: [book-ddia-systems, schema-design-relational]
     after: ["04"]
-    inputs: [docs/ARCHITECTURE.md]
+    inputs: [docs/arch/01-boundaries.md, docs/arch/02-domain-splits.md, docs/ARCHITECTURE.md]
     artifact: docs/arch/05-data-model.md
     edits: artifact
     checks: [artifacts]
     goal: Choose a data model and an engine for each workload, record the real default isolation level, and fix each read-then-write race.
-    rule: Recommend 1 store unless a workload clearly needs another; never assume serializable isolation. A race on a row that may not exist yet gets a unique constraint, a lock on an existing shared row, or a serializable transaction with retry.
-    done_when: "`docs/arch/05-data-model.md` holds the workload table, the isolation level and 1 fix for each race."
+    rule: >-
+      Read the brief that `docs/arch/01-boundaries.md` names. Recommend 1 store unless a workload clearly needs another; never assume serializable isolation.
+      A race on a row that may not exist yet gets a unique constraint, a lock on an existing shared row, or a serializable transaction with retry.
+      Use the words of the glossary for tables and columns. Write no migration and no code.
+    done_when: >-
+      `docs/arch/05-data-model.md` has the sections Workloads, Isolation level and Races.
+      Each workload names its store and its main reads and writes, and each race has 1 fix.
   - id: "06"
     title: Shape deep modules and boundaries
     category: general
     teammate: { primary: staff-engineer, fallback: opus }
     skills: [codebase-design, book-software-design-philosophy]
     after: ["05"]
-    inputs: [docs/arch/05-data-model.md]
+    inputs: [docs/arch/01-boundaries.md, docs/arch/02-domain-splits.md, docs/OPERATIONS.md, docs/arch/05-data-model.md]
     artifact: docs/arch/06-modules.md
     edits: artifact
     checks: [artifacts]
     goal: Find shallow and pass-through modules and design facts that many modules know, and give each fact 1 home.
-    rule: Do not merge unrelated concerns to lower the module count.
-    done_when: "`docs/arch/06-modules.md` lists the merges, the homes and the agreed conventions."
+    rule: >-
+      Judge the planned modules, because no code exists. Do not merge unrelated concerns to lower the module count.
+      Keep the allowed direction of phase 01, and merge no 2 contexts that have different owning teams.
+    done_when: >-
+      `docs/arch/06-modules.md` has the sections Merges, Homes and Conventions.
+      Homes names each module with the facts that only it knows. When there is nothing to merge, Merges says so with the reason.
   - id: "07"
     title: Plan graceful degradation
     category: backend
     teammate: { primary: backend-developer, fallback: opus }
     skills: [book-release-it, service-observability]
     after: ["05"]
-    inputs: [docs/arch/05-data-model.md]
+    inputs: [docs/arch/01-boundaries.md, docs/ARCHITECTURE.md, docs/arch/05-data-model.md]
     artifact: docs/RELIABILITY.md
     edits: artifact
     checks: [artifacts]
     goal: Plan timeouts, bounded retries, breakers, pools, pagination, liveness, readiness and dependency checks, and metrics for every outbound dependency.
-    rule: Retry only operations that are safe to repeat; a dependency outage never fails liveness; postpone multi-region failover with a trigger.
-    done_when: "`docs/RELIABILITY.md` has a row for each dependency and a release practice section."
+    rule: >-
+      Read the brief that `docs/arch/01-boundaries.md` names. The database is a dependency too.
+      Retry only operations that are safe to repeat; a dependency outage never fails liveness; postpone multi-region failover with a trigger.
+      This ticket permits you to write `docs/RELIABILITY.md` when it exists already. Then change only the sections of this phase.
+    done_when: >-
+      `docs/RELIABILITY.md` has the sections Dependencies and Release practice.
+      Each dependency has a row with its timeout, its retry rule, what the user sees when it is down, and its metric.
   - id: "08"
     title: Define reversible thin slice
     category: general
     teammate: { primary: staff-engineer, fallback: opus }
     skills: [book-pragmatic-programmer, create-plan]
     after: ["06", "07"]
-    inputs: [docs/arch/06-modules.md, docs/RELIABILITY.md]
+    inputs: [docs/arch/01-boundaries.md, docs/arch/05-data-model.md, docs/arch/06-modules.md, docs/RELIABILITY.md]
     artifact: docs/arch/08-thin-slice.md
     edits: artifact
     checks: [artifacts]
     goal: Design 1 thin request path through every ring as the first end-to-end test and the first CI check.
-    rule: Put every vendor behind an interface that the project owns, with a fake for tests. This phase designs the test and the check; building them is later work.
-    done_when: "`docs/arch/08-thin-slice.md` names the path, its test and its CI check."
+    rule: >-
+      Phases 06 and 07 ran at the same time, and neither read the other. Compare them first. Write each contradiction, for example a retry with no module that owns it, with the choice that you recommend.
+      Put every vendor behind an interface that the project owns, with a fake for tests.
+      This phase designs the test and the check; building them is later work.
+    done_when: >-
+      `docs/arch/08-thin-slice.md` has the sections Path, Test, CI check and Contradictions.
+      Path names a module of phase 06 for each step. Contradictions says "none" when phases 06 and 07 agree.
   - id: "09"
     title: Cut to v1 appetite and finalize decisions
     category: product
     teammate: { primary: product-lead, fallback: opus }
     skills: [book-37signals-way, product-requirements]
     after: ["08"]
-    inputs: [docs/arch/08-thin-slice.md]
+    inputs:
+      - docs/arch/01-boundaries.md
+      - docs/arch/02-domain-splits.md
+      - docs/OPERATIONS.md
+      - docs/ARCHITECTURE.md
+      - docs/arch/05-data-model.md
+      - docs/arch/06-modules.md
+      - docs/RELIABILITY.md
+      - docs/arch/08-thin-slice.md
     artifact: docs/arch/09-v1-cut.md
     edits: artifact
     checks: [artifacts]
-    goal: Fit release 1 to its time budget, and decide remove, simplify or defer for each speculative item.
-    rule: The cut removes no decision that is costly to undo.
-    done_when: "`docs/arch/09-v1-cut.md` lists the cut, and each deferred item has a revisit trigger."
+    goal: Fit release 1 to its time budget, decide remove, simplify or defer for each speculative item, and collect the choices of all phases in 1 decision log.
+    rule: >-
+      Read the brief that `docs/arch/01-boundaries.md` names. The cut removes no decision that is costly to undo.
+      Name each requirement of the brief that release 1 does not meet in full, because the operator must see it before the approval.
+      Give each contradiction of phase 08 its decision. Carry the demand risk of phase 01 into the log.
+      Change no earlier file. When the cut makes an earlier file wrong, name the file and the section in the log.
+    done_when: >-
+      `docs/arch/09-v1-cut.md` has the sections Cut, Deferred and Decision log.
+      Each deferred item has a revisit trigger. The log has 1 row for each choice that is costly to undo, with the choice, the reason, the rejected options and the file that has the detail.
   - id: "10"
     title: Approve the v1 architecture
     category: product
     teammate: { primary: product-lead, fallback: opus }
     skills: [book-37signals-way, architecture-review]
     after: ["09"]
-    inputs: [docs/arch/09-v1-cut.md]
+    inputs:
+      - docs/arch/01-boundaries.md
+      - docs/arch/02-domain-splits.md
+      - docs/OPERATIONS.md
+      - docs/ARCHITECTURE.md
+      - docs/arch/05-data-model.md
+      - docs/arch/06-modules.md
+      - docs/RELIABILITY.md
+      - docs/arch/08-thin-slice.md
+      - docs/arch/09-v1-cut.md
     artifact: docs/arch/10-approval.md
     edits: artifact
     checks: [approved, verdict]
     gate: { ask: "Approve the finished scope cut, choices and revisit triggers in docs/arch/09-v1-cut.md and the decision log?" }
-    goal: Record the operator's approval of the finished scope cut, the choices and the revisit triggers.
-    rule: "Write `Approved: yes` only after the operator approved the finished phase 09 text; on changes, list them and do not write the line."
-    done_when: "`docs/arch/10-approval.md` holds `Approved: yes`, the date and the approved file versions."
+    goal: Check that the files of all phases agree with the approved text, and record the operator's approval of the finished scope cut, the choices and the revisit triggers.
+    rule: >-
+      The operator decided at the gate of this phase. Read the answer with horch ledger show and the id of this task.
+      Write `Approved: yes` only when the operator approved the finished phase 09 text. When the answer asks for changes, write no approval, and send a QUESTION with the list of changes and the file of each one.
+      Before you write the approval, look for a requirement of the brief with no part that meets it and no row in Cut or Deferred, and for 2 files that contradict each other where the decision log does not settle it.
+      For such a fault, send a QUESTION with the files and your recommendation, and wait. The operator repairs it first or accepts it as a risk. Never accept it for the operator.
+      Change no other file.
+    done_when: >-
+      `docs/arch/10-approval.md` has the line `Approved: yes`, the date, each approved file with the id of its last commit, and each risk that the operator accepted.
+      Its last line is `Verdict: accept`, and no line starts with `- [ ]`.
 
 final_review: "10"
 deliverables: [docs/arch/10-approval.md]
-final: []
+final:
+  - run-gate
+  - run-pr
 
 fire:
   fixture: green-architecture
