@@ -300,6 +300,8 @@ struct State {
     last_id: u32,
     #[serde(default)]
     redo: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    open_critical: Vec<Finding>,
 }
 
 fn review_mode(task: &Task) -> ReviewMode {
@@ -552,7 +554,7 @@ pub(super) fn review_root(root: &Path) -> Result<PathBuf> {
     Ok(dir)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub id: String,
     pub severity: String,
@@ -656,8 +658,8 @@ impl Section<'_> {
                 .lines
                 .iter()
                 .filter_map(|l| finding_item(l))
-                .find(|item| split_id(item).is_some() && answer_verdict("", item).is_none())
-                .map(|item| format!("`{item}` neither accepts nor rejects the answer")),
+                .find(|item| is_unknown_ruling(item))
+                .map(|item| format!("`{item}` does not say accepted, rejected or fixed")),
             Heading::Other(title) => (!self.lines.is_empty())
                 .then(|| format!("it has text under the unknown heading `{title}`")),
         }
@@ -679,6 +681,10 @@ impl Section<'_> {
         }
         None
     }
+}
+
+fn is_unknown_ruling(item: &str) -> bool {
+    split_id(item).is_some() && answer_verdict("", item).is_none() && fixed_id(item).is_none()
 }
 
 fn finding_item(line: &str) -> Option<&str> {
@@ -758,6 +764,7 @@ struct RoundPlan<'a> {
     personas: &'a Personas,
     limit: usize,
     earlier: Option<Earlier>,
+    open_critical: &'a [Finding],
 }
 
 fn earlier_text(e: &Earlier) -> String {
@@ -773,6 +780,24 @@ fn earlier_text(e: &Earlier) -> String {
         r = e.round,
         report = e.report.display(),
         answers = e.answers.display(),
+    )
+}
+
+fn open_critical_text(open: &[Finding]) -> String {
+    if open.is_empty() {
+        return String::new();
+    }
+    let list: String = open
+        .iter()
+        .map(|f| format!("- {} {}\n", f.id, f.text))
+        .collect();
+    format!(
+        "## Open Critical findings\n\n\
+         Rule on each finding of this list. Read its code in the worktree, also when the diff does not show it. \
+         When it is fixed, write `- F<n> fixed` under `## Answers`. \
+         When it is not fixed, write it again under `## Critical`, with its id first. \
+         A finding that no reviewer rules on stays open.\n\n\
+         {list}\n"
     )
 }
 
@@ -837,9 +862,12 @@ fn ticket_text(
     prompt: &str,
     findings: &Path,
 ) -> String {
-    let (earlier, answers_form) = match &plan.earlier {
-        Some(e) => (earlier_text(e), "## Answers\n- none\n"),
-        None => (String::new(), ""),
+    let earlier = plan.earlier.as_ref().map(earlier_text).unwrap_or_default();
+    let open_critical = open_critical_text(plan.open_critical);
+    let answers_form = if earlier.is_empty() && open_critical.is_empty() {
+        ""
+    } else {
+        "## Answers\n- none\n"
     };
     format!(
         "# Review {short}: {name} ({focus})\n\n\
@@ -848,7 +876,7 @@ fn ticket_text(
          - The changed files: {files}\n\
          - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
          Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
-         {earlier}\
+         {earlier}{open_critical}\
          Write your findings to {out} in exactly this form, 1 finding per `- ` line, \
          each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
          ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n{answers_form}```\n\n\
@@ -1036,6 +1064,8 @@ fn queue_round(
 ) -> Result<Outcome> {
     let (round, since_tree) = next_round(old);
     let diff = round_diff(cx, base, since_tree.as_deref(), round)?;
+    let mut before = old.cloned().unwrap_or_default();
+    let open_critical = open_criticals(cx, &mut before);
     clear_findings(old);
     let personas = reviewer_personas(cx, round);
     let plan = RoundPlan {
@@ -1045,16 +1075,17 @@ fn queue_round(
         personas: &personas,
         limit: max_reviewers(review_mode(cx.task)),
         earlier: earlier(old, &diff, round)?,
+        open_critical: &open_critical,
     };
     let planned = plan_round(cx, &plan)?;
-    let (ids, last_id) = old.map(|o| (o.ids.clone(), o.last_id)).unwrap_or_default();
     let empty = State {
         round,
         tree: tree.to_string(),
         dir: diff.dir.to_string_lossy().into_owned(),
         since_tree,
-        ids,
-        last_id,
+        ids: before.ids,
+        last_id: before.last_id,
+        open_critical,
         ..State::default()
     };
     let (state, shorts, stop) = add_round(store, cx, old, empty, &planned)?;
@@ -1064,6 +1095,16 @@ fn queue_round(
     let mut out = Outcome::waiting(&note, review_ids(&state)).judged(Some(tree.to_string()));
     out.stop_workers = stop;
     Ok(out)
+}
+
+fn open_criticals(cx: &Ctx<'_>, state: &mut State) -> Vec<Finding> {
+    let graded = grade_reviews(state);
+    let rulings = Rulings::read(cx, state, &graded.verdicts);
+    judge(&graded, &rulings)
+        .critical
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 fn requeue_cancelled(store: &mut Store, cx: &Ctx<'_>, state: &mut State) -> Result<Vec<String>> {
@@ -1171,6 +1212,7 @@ fn wait_for_round(
 
 struct Graded {
     findings: Vec<Finding>,
+    ruled: Vec<String>,
     table: Vec<String>,
     missing: bool,
     unreadable: Vec<Unreadable>,
@@ -1214,6 +1256,23 @@ pub fn parse_verdicts(reviewer: &str, text: &str) -> Vec<AnswerVerdict> {
         .flat_map(|section| &section.lines)
         .filter_map(|line| answer_verdict(reviewer, finding_item(line)?))
         .collect()
+}
+
+fn parse_fixed(text: &str) -> Vec<String> {
+    sections(text)
+        .iter()
+        .filter(|section| section.heading == Heading::Answers)
+        .flat_map(|section| &section.lines)
+        .filter_map(|line| fixed_id(finding_item(line)?))
+        .collect()
+}
+
+fn fixed_id(item: &str) -> Option<String> {
+    let (id, rest) = split_id(item)?;
+    rest.trim_start()
+        .to_lowercase()
+        .starts_with("fixed")
+        .then_some(id)
 }
 
 fn answer_verdict(reviewer: &str, item: &str) -> Option<AnswerVerdict> {
@@ -1291,7 +1350,7 @@ fn grade_reviews(state: &mut State) -> Graded {
             (reviewer_name(&review.code), text)
         })
         .collect();
-    let findings = texts
+    let mut findings: Vec<Finding> = texts
         .iter()
         .flat_map(|(name, text)| parse_findings(name, text))
         .map(|(severity, reviewer, text)| {
@@ -1304,8 +1363,16 @@ fn grade_reviews(state: &mut State) -> Graded {
             }
         })
         .collect();
+    let mut ruled: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
+    ruled.extend(texts.iter().flat_map(|(_, text)| parse_fixed(text)));
+    let unruled = state
+        .open_critical
+        .iter()
+        .filter(|f| !ruled.contains(&f.id));
+    findings.extend(unruled.cloned());
     Graded {
         findings,
+        ruled,
         table: texts.iter().map(|(n, text)| table_row(n, text)).collect(),
         missing: texts.iter().any(|(_, text)| text.trim().is_empty()),
         unreadable: texts
@@ -1438,6 +1505,13 @@ fn render_report(cx: &Ctx<'_>, state: &State, g: &Graded, r: &Rulings, overall: 
         report.push_str(&format!("\n## {sev}\n"));
         for f in g.findings.iter().filter(|f| f.severity == sev) {
             report.push_str(&finding_line(f, r));
+            if !g.ruled.contains(&f.id) && r.waiver(&f.id).is_none() {
+                report.push_str(&format!(
+                    " — no reviewer of round {} ruled on it, so it stays open. When it is fixed, ask the orchestrator to waive it",
+                    state.round
+                ));
+            }
+            report.push('\n');
         }
     }
     report
@@ -1454,7 +1528,6 @@ fn finding_line(f: &Finding, r: &Rulings) -> String {
     if let Some(waiver) = r.waiver(&f.id) {
         line.push_str(&format!(" — waived by the orchestrator: {}", waiver.reason));
     }
-    line.push('\n');
     line
 }
 
@@ -2554,6 +2627,94 @@ mod tests {
                 report.display()
             )
         );
+        assert_eq!(questions(&w), 1);
+    }
+
+    const FIXED: &str =
+        "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n## Answers\n- F1 fixed\n";
+
+    fn next_round_in(w: &mut World, file: &str, texts: &[&str]) -> FinishReport {
+        commit(w, file);
+        w.finish();
+        round_in(w, texts);
+        w.finish()
+    }
+
+    fn assert_boom_blocks(r: &FinishReport) {
+        assert_eq!(verdict(r), "FAIL");
+        assert!(
+            note(r).starts_with("1 Critical findings (F1)"),
+            "{}",
+            note(r)
+        );
+    }
+
+    #[test]
+    fn an_open_critical_stays_open_until_a_reviewer_writes_fixed() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        assert_boom_blocks(&w.finish());
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+        let ticket =
+            std::fs::read_to_string(round_folder(&w, 2).join("clarity-checker.md")).unwrap();
+        assert!(
+            ticket.contains("`- F<n> fixed`") && ticket.contains("\n- F1 a.rs:1 boom\n"),
+            "{ticket}"
+        );
+        let report = std::fs::read_to_string(round_folder(&w, 2).join("report.md")).unwrap();
+        assert!(
+            report.contains("- F1 [bug-hunter] a.rs:1 boom — no reviewer of round 2 ruled on it"),
+            "{report}"
+        );
+        let r = next_round_in(&mut w, "third.txt", &[CLEAN, FIXED]);
+        assert!(r.complete, "{}", note(&r));
+    }
+
+    #[test]
+    fn a_critical_that_1_reviewer_calls_fixed_and_1_writes_again_stays_open() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        w.finish();
+        let again = "## Critical\n- F1 a.rs:4 still boom\n## Important\n- none\n";
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[FIXED, again]));
+    }
+
+    #[test]
+    fn a_waiver_of_a_critical_that_no_reviewer_wrote_again_settles_it() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        w.finish();
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+        waive_as_orchestrator(&w, "F1", "a test").unwrap();
+        let r = w.finish();
+        assert!(r.complete, "{}", note(&r));
+    }
+
+    #[test]
+    fn a_critical_of_a_round_that_a_new_tree_superseded_stays_open() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        let first = &reviews(&w)[0];
+        std::fs::write(&first.findings, BOOM).unwrap();
+        set_status(&w, &first.id, "done");
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+    }
+
+    #[test]
+    fn a_critical_stays_open_when_its_round_is_reviewed_again() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[BOOM, ""]);
+        w.finish();
+        finish::rereview(&mut w.store, &w.tools, &w.worker).unwrap();
+        w.finish();
+        let ticket = std::fs::read_to_string(round_folder(&w, 1).join("bug-hunter.md")).unwrap();
+        assert!(ticket.contains("\n- F1 a.rs:1 boom\n"), "{ticket}");
+        round_in(&w, &[]);
+        assert_boom_blocks(&w.finish());
         assert_eq!(questions(&w), 1);
     }
 
