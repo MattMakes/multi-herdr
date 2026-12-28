@@ -9,6 +9,9 @@ use crate::workspace::model::at_prompt;
 
 pub trait JobPorts {
     fn pane_status(&self) -> Result<Option<String>>;
+    fn pane_ended(&self) -> bool {
+        false
+    }
     fn send(&self, line: &str) -> Result<()>;
     fn pane_text(&self) -> Result<String>;
     fn reading(&self) -> Result<Reading, Unreadable>;
@@ -121,6 +124,7 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
             let line = fill(&plan.reported_tmpl, done.pre, done.post, Step::Report, "");
             best_effort(ports, Step::Report, ports.report(&line));
         }
+        Err(fail) if ports.pane_ended() => ports.log(fail.step, PANE_CLOSED),
         Err(fail) => {
             ports.log(fail.step, &format!("failed: {}", fail.reason));
             let text = format!("step {}: {}", fail.step, fail.reason);
@@ -243,6 +247,8 @@ fn marker_since(ports: &dyn JobPorts, start: u64) -> Option<CompactionMark> {
 fn poll_marker(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
     if let Some(mark) = marker_since(ports, sent.start) {
         Poll::Marked(mark)
+    } else if ports.pane_ended() {
+        Poll::Failed(failed(Step::WaitMarker, PANE_CLOSED.into()))
     } else if let Some(line) = sent
         .before
         .as_ref()
@@ -306,7 +312,11 @@ fn wait_idle(
     let begin = ports.elapsed();
     let mut idle = 0u8;
     loop {
-        let ready = ports.pane_status().is_ok_and(|s| at_prompt(s.as_deref()));
+        let status = ports.pane_status();
+        if status.is_err() && ports.pane_ended() {
+            break Err(failed(step, PANE_CLOSED.into()));
+        }
+        let ready = status.is_ok_and(|s| at_prompt(s.as_deref()));
         idle = if ready { idle + 1 } else { 0 };
         if idle >= plan.idle_polls.max(1) {
             break Ok(());
@@ -330,6 +340,9 @@ fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailu
     let mut worked = false;
     loop {
         let status = ports.pane_status();
+        if status.is_err() && ports.pane_ended() {
+            break Ok(false);
+        }
         let shown = status.as_ref().ok().and_then(Option::as_deref);
         idle = if at_prompt(shown) { idle + 1 } else { 0 };
         if idle >= plan.idle_polls.max(1) {
@@ -386,6 +399,8 @@ fn new_failure(ports: &dyn JobPorts, plan: &JobPlan, before: &str) -> Option<Str
 
 const MAX_LINE_CHARS: usize = 200;
 
+const PANE_CLOSED: &str = "the pane is closed, nothing to compact";
+
 fn best_effort(ports: &dyn JobPorts, step: Step, result: Result<()>) {
     if let Err(e) = result {
         ports.log(step, &format!("not sent: {e:#}"));
@@ -421,6 +436,9 @@ mod tests {
         tokens_after: u64,
         texts: RefCell<Vec<String>>,
         native: Option<CompactionMark>,
+        silent_until: Duration,
+        closes_at: Option<Duration>,
+        logs: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -436,17 +454,34 @@ mod tests {
                 tokens_after: 5,
                 texts: RefCell::new(vec![String::new()]),
                 native: None,
+                silent_until: Duration::ZERO,
+                closes_at: None,
+                logs: RefCell::new(vec![]),
             }
         }
 
         fn trail(&self) -> Vec<String> {
             self.trail.borrow().clone()
         }
+
+        fn closed(&self) -> bool {
+            self.closes_at.is_some_and(|at| self.clock.get() >= at)
+        }
+
+        fn last_log(&self) -> String {
+            self.logs.borrow().last().cloned().unwrap_or_default()
+        }
     }
 
     impl JobPorts for Fake {
         fn pane_status(&self) -> Result<Option<String>> {
+            if self.closed() || self.clock.get() < self.silent_until {
+                anyhow::bail!("no answer for the pane");
+            }
             Ok(Some(if self.idle { "idle" } else { "working" }.into()))
+        }
+        fn pane_ended(&self) -> bool {
+            self.closed()
         }
         fn send(&self, line: &str) -> Result<()> {
             self.trail.borrow_mut().push(format!("send {line}"));
@@ -505,7 +540,9 @@ mod tests {
             self.trail.borrow_mut().push("restore-mode".into());
             Some(r.map_err(|e| anyhow::anyhow!(e)))
         }
-        fn log(&self, _: Step, _: &str) {}
+        fn log(&self, step: Step, text: &str) {
+            self.logs.borrow_mut().push(format!("{step} {text}"));
+        }
         fn sleep(&self, d: Duration) {
             self.clock.set(self.clock.get() + d);
         }
@@ -652,6 +689,61 @@ mod tests {
         assert_eq!(fail.step, Step::WaitIdle);
         assert_eq!(fail.reason, "no idle status in 10 s");
         assert!(fake.trail().iter().all(|t| !t.starts_with("send")));
+    }
+
+    #[test]
+    fn a_pane_that_closes_before_the_compact_line_ends_the_job_with_no_report() {
+        let mut fake = Fake::new(None);
+        fake.idle = false;
+        fake.closes_at = Some(Duration::from_secs(3));
+        let fail = run(&fake, &plan()).unwrap_err();
+        assert_eq!(fail.step, Step::WaitIdle);
+        assert_eq!(fake.elapsed(), Duration::from_secs(3));
+        assert_eq!(fake.trail(), [""; 0]);
+        assert_eq!(
+            fake.last_log(),
+            "wait-idle the pane is closed, nothing to compact"
+        );
+    }
+
+    #[test]
+    fn a_pane_that_closes_before_the_marker_ends_the_job_with_no_report() {
+        let mut fake = Fake::new(None);
+        fake.marker_on_send = 0;
+        fake.closes_at = Some(Duration::from_secs(3));
+        let fail = run(&fake, &plan()).unwrap_err();
+        assert_eq!(fail.step, Step::WaitMarker);
+        assert_eq!(fake.elapsed(), Duration::from_secs(3));
+        assert_eq!(fake.trail(), ["send /compact"]);
+        assert_eq!(
+            fake.last_log(),
+            "wait-marker the pane is closed, nothing to compact"
+        );
+    }
+
+    #[test]
+    fn a_pane_that_closes_after_the_marker_ends_the_job_with_no_resume_line() {
+        let mut fake = Fake::new(None);
+        fake.closes_at = Some(Duration::from_secs(2));
+        run(&fake, &plan()).unwrap();
+        assert_eq!(fake.elapsed(), Duration::from_secs(2));
+        assert_eq!(
+            fake.trail(),
+            [
+                "send /compact",
+                "event compacted 100 -> 5 tokens; handoff h.md",
+                "report ok 100 -> 5",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_backend_that_does_not_answer_for_a_moment_keeps_the_job_waiting() {
+        let mut fake = Fake::new(None);
+        fake.silent_until = Duration::from_secs(4);
+        run(&fake, &plan()).unwrap();
+        assert_eq!(fake.trail()[..2], ["send /compact", "send resume"]);
+        assert_eq!(fake.elapsed(), Duration::from_secs(6));
     }
 
     #[test]

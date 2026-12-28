@@ -922,6 +922,7 @@ fn run_job(
         record: &t.row.record,
         threshold: t.row.threshold,
         forced,
+        host: PaneHost::for_workspace(env.src.ctx, env.workspace()),
         pane: &t.pane,
         log: &dir.join(LOG_FILE),
         dir,
@@ -1069,6 +1070,7 @@ struct Ports<'a> {
     record: &'a Record,
     threshold: u64,
     forced: bool,
+    host: PaneHost,
     pane: &'a str,
     log: &'a Path,
     dir: &'a Path,
@@ -1079,6 +1081,10 @@ struct Ports<'a> {
 impl JobPorts for Ports<'_> {
     fn pane_status(&self) -> Result<Option<String>> {
         Ok(self.env.ws.pane_get(self.pane)?.agent_status)
+    }
+
+    fn pane_ended(&self) -> bool {
+        self.host.pane_ended(self.pane)
     }
 
     fn send(&self, line: &str) -> Result<()> {
@@ -1439,6 +1445,7 @@ mod tests {
             record,
             threshold: 300_000,
             forced: false,
+            host: PaneHost::for_workspace(env.src.ctx, env.workspace()),
             pane: "p1",
             log: dir,
             dir,
@@ -1473,6 +1480,39 @@ mod tests {
             mode::current_mode(&f.w.ledger.get("r-1").unwrap().history),
             PaneMode::Plan
         );
+    }
+
+    fn herdr_fails_with(bin: &Path, stderr: &str) {
+        let script =
+            format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho '{stderr}' >&2\nexit 1\n");
+        let warm = crate::test_support::write_warmed(bin, &script, &["warm"]);
+        assert!(warm.status.success());
+    }
+
+    fn the_job_port_reads_the_pane_as_closed(f: &mut Fleet) -> bool {
+        f.plan_pane();
+        let env = f.env();
+        let record = f.w.ledger.get("r-1").unwrap();
+        let dir = f.w.tmp.path().join("job");
+        let closed = ports_on(&env, &record, &dir).pane_ended();
+        closed
+    }
+
+    #[test]
+    fn a_backend_that_does_not_answer_is_not_a_closed_pane() {
+        let mut f = Fleet::new();
+        herdr_fails_with(&f.w.ctx.bins.harness.herdr, "the server is busy");
+        assert!(!the_job_port_reads_the_pane_as_closed(&mut f));
+    }
+
+    #[test]
+    fn a_pane_that_the_backend_does_not_know_is_a_closed_pane() {
+        let mut f = Fleet::new();
+        herdr_fails_with(
+            &f.w.ctx.bins.harness.herdr,
+            r#"{"error":{"code":"pane_not_found"}}"#,
+        );
+        assert!(the_job_port_reads_the_pane_as_closed(&mut f));
     }
 
     #[test]
