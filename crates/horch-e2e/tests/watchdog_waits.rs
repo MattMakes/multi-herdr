@@ -431,6 +431,28 @@ fn assert_progress_cli_sets_a_background_deadline() {
 }
 
 #[test]
+fn a_worker_that_names_its_wait_after_a_sentence_is_not_stopped_as_idle() {
+    let (h, _store, run, worker, _agent) = pinned_worker("t915-late-wait");
+    let text = "so 8 pairs are needed. waiting: 12 more web-qa runs in the background";
+    let progress = h
+        .horch(&["ledger", "progress", text])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(progress.status.success());
+
+    for at in [
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+        "2030-01-01T00:50:00Z",
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress", "{at}");
+    }
+}
+
+#[test]
 fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
     let (mut h, _store, run, _worker, _agent) = pinned_worker("t177-unknown-orchestrator");
     h.set("HORCH_NO_WAKE", "0");
