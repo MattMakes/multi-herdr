@@ -480,3 +480,80 @@ fn a_finish_that_died_after_it_deleted_the_branch_finishes_again() {
     let row = finish::worktree(w.store.conn(), &id).unwrap();
     assert_eq!(row.status, "cleaned");
 }
+
+fn recorded_texts(w: &World) -> Vec<String> {
+    let mut stmt = w
+        .store
+        .conn()
+        .prepare("SELECT evidence_path, sha256 FROM run_files ORDER BY rowid")
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap();
+    rows.map(|row| {
+        let (path, sha256) = row.unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(crate::digest::sha256_bytes(&bytes).hex(), sha256, "{path}");
+        String::from_utf8(bytes).unwrap()
+    })
+    .collect()
+}
+
+fn write_report(dir: &Path, text: &str) -> PathBuf {
+    let file = dir.join("ai_docs/report.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    file
+}
+
+fn world_that_ignores_ai_docs() -> World {
+    let w = World::new("true");
+    w.set_steps(&[StepName::Land, StepName::Cleanup]);
+    let info = w.root.join(".git/info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("exclude"), "ai_docs/\n").unwrap();
+    w
+}
+
+#[test]
+fn an_output_with_the_name_of_an_archived_report_keeps_both_texts() {
+    let mut w = world_that_ignores_ai_docs();
+    write_report(&w.wt, "of the worktree");
+    assert!(w.finish().complete);
+    let output = write_report(&w.root, "of the main checkout");
+
+    finish::complete_with_outputs(&mut w.store, &w.worker, "done", None, &[output]).unwrap();
+
+    assert_eq!(
+        recorded_texts(&w),
+        ["of the worktree", "of the main checkout"]
+    );
+}
+
+#[test]
+fn an_output_below_an_archived_file_is_refused() {
+    let mut w = world_that_ignores_ai_docs();
+    let archived = Path::new(&w.task_id()).join("artifacts/ai_docs");
+    evidence::write_evidence(&w.tools.evidence_root, &archived, b"a file").unwrap();
+    std::fs::remove_dir_all(w.wt.join("ai_docs")).ok();
+    assert!(w.finish().complete);
+    let output = write_report(&w.root, "below a file");
+
+    let r = finish::complete_with_outputs(&mut w.store, &w.worker, "done", None, &[output]);
+
+    assert!(format!("{:#}", r.unwrap_err()).contains("recording the output"));
+}
+
+#[test]
+fn a_cleanup_keeps_the_output_of_an_earlier_attempt() {
+    let mut w = world_that_ignores_ai_docs();
+    let earlier = Path::new(&w.task_id()).join("artifacts/ai_docs/report.md");
+    evidence::write_evidence(&w.tools.evidence_root, &earlier, b"of attempt 1").unwrap();
+    write_report(&w.wt, "of attempt 2");
+
+    assert!(w.finish().complete);
+
+    assert_eq!(recorded_texts(&w), ["of attempt 2"]);
+    let kept = std::fs::read(w.tools.evidence_root.join(&earlier)).unwrap();
+    assert_eq!(kept, b"of attempt 1");
+}

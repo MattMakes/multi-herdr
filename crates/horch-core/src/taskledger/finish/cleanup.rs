@@ -7,14 +7,14 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
 use super::land::{about, has_nothing_to_land, is_landed, remote_has};
-use super::{cleaned_worktree, Ctx, Outcome, WorktreeRow};
+use super::{archive_beside, cleaned_worktree, Ctx, Outcome, WorktreeRow};
 use crate::clock;
 use crate::messaging::broker::{self, Request};
 use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, RunFileKind, WorktreeStatus};
 use crate::taskledger::sql_words::word;
-use crate::taskledger::store::Store;
+use crate::taskledger::store::{optional, Store};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::worktree_ops;
 
@@ -290,7 +290,7 @@ fn archive_ignored_outputs(store: &mut Store, cx: &Ctx<'_>, wt: &WorktreeRow) ->
     let mut copies = Vec::new();
     let mut not_kept = Vec::new();
     for file in ignored_outputs(&cx.tools.git, dir)? {
-        match archive_output(cx, dir, &file)? {
+        match archive_output(store.conn(), cx, dir, &file)? {
             Some(copy) => copies.push((dir.join(file), copy)),
             None => not_kept.push(file),
         }
@@ -310,18 +310,44 @@ fn ignored_outputs(git: &Git, dir: &Path) -> Result<Vec<String>> {
     Ok(files)
 }
 
-fn archive_output(cx: &Ctx<'_>, dir: &Path, file: &str) -> Result<Option<Evidence>> {
+fn archive_output(
+    conn: &Connection,
+    cx: &Ctx<'_>,
+    dir: &Path,
+    file: &str,
+) -> Result<Option<Evidence>> {
     let source = dir.join(file);
     if std::fs::symlink_metadata(&source).is_ok_and(|m| !m.is_file()) {
         return Ok(None);
     }
-    let copy = Path::new(&cx.task.task_id).join("artifacts").join(file);
-    match evidence::archive_file(&cx.tools.evidence_root, &copy, &source) {
+    let root = &cx.tools.evidence_root;
+    let archived = match copy_of_this_file(conn, cx, &source)? {
+        Some(copy) => evidence::archive_file(root, &copy, &source),
+        None => archive_beside(root, cx.task, Path::new(file), &source),
+    };
+    match archived {
         Ok(copy) => Ok(Some(copy)),
         Err(EvidenceError::TooLarge { .. }) => Ok(None),
         Err(e) => Err(e)
             .with_context(|| format!("the worktree stays: archiving {} failed", source.display())),
     }
+}
+
+fn copy_of_this_file(conn: &Connection, cx: &Ctx<'_>, source: &Path) -> Result<Option<PathBuf>> {
+    let recorded: Option<String> = optional(conn.query_row(
+        "SELECT evidence_path FROM run_files
+         WHERE task_id = ?1 AND worker_id = ?2 AND original_path = ?3 AND evidence_path IS NOT NULL
+         ORDER BY rowid DESC LIMIT 1",
+        params![
+            cx.task.task_id,
+            cx.worker.worker_id,
+            source.to_string_lossy()
+        ],
+        |r| r.get(0),
+    ))?;
+    let copy = recorded.map(PathBuf::from);
+    let inside = copy.and_then(|p| Some(p.strip_prefix(&cx.tools.evidence_root).ok()?.into()));
+    Ok(inside)
 }
 
 fn record_output(conn: &Connection, cx: &Ctx<'_>, original: &Path, copy: &Evidence) -> Result<()> {

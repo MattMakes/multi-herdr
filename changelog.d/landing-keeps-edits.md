@@ -5,3 +5,6 @@
   a landing pass.
 - `horch ledger finish` completes when an earlier finish ended after it deleted
   the branch of a landed task and before it recorded the cleanup.
+- `horch ledger done --output` and the cleanup of a worktree no longer overwrite
+  an archived file of the task that has the same name and another text. The new
+  copy gets a number, for example `report-2.md`.

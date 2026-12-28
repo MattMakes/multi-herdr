@@ -1164,8 +1164,8 @@ fn record_output(conn: &Connection, task: &Task, worker_id: &str, output: &Path)
         .components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .collect();
-    let relative = Path::new(&task.task_id).join("artifacts").join(inside);
-    let copy = evidence::archive_file(&evidence::root_of(conn)?, &relative, output)
+    let copy = evidence::root_of(conn)
+        .and_then(|root| archive_beside(&root, task, &inside, output))
         .with_context(|| format!("recording the output {}", output.display()))?;
     evidence::record_run_file(
         conn,
@@ -1180,6 +1180,35 @@ fn record_output(conn: &Connection, task: &Task, worker_id: &str, output: &Path)
         },
     )?;
     Ok(())
+}
+
+fn archive_beside(
+    evidence_root: &Path,
+    task: &Task,
+    inside: &Path,
+    source: &Path,
+) -> evidence::Result<evidence::Evidence> {
+    let bytes = evidence::read_source(source)?;
+    let wanted = Path::new(&task.task_id).join("artifacts").join(inside);
+    let holds_other_text = |name: &PathBuf| match std::fs::read(evidence_root.join(name)) {
+        Ok(kept) => kept != bytes,
+        Err(_) => evidence_root.join(name).exists(),
+    };
+    let mut name = wanted.clone();
+    let mut copy = 1;
+    while holds_other_text(&name) {
+        copy += 1;
+        name = numbered(&wanted, copy);
+    }
+    evidence::write_evidence(evidence_root, &name, &bytes)
+}
+
+fn numbered(file: &Path, copy: u32) -> PathBuf {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()));
+    file.with_file_name(format!("{stem}-{copy}{}", extension.unwrap_or_default()))
 }
 
 fn already_completed(conn: &Connection, worker_id: &str) -> Result<Option<Completed>> {
