@@ -7,6 +7,7 @@ use anyhow::{bail, Context, Result};
 use super::group::Part;
 use super::land::require_no_rebase;
 use super::{Ctx, Outcome};
+use crate::harness::pane_check::CheckCommand;
 use crate::messaging::broker;
 use crate::taskledger::evidence;
 use crate::taskledger::git::Git;
@@ -54,7 +55,7 @@ pub(super) enum Checked {
 }
 
 fn run_check(
-    mut cmd: Command,
+    mut cmd: CheckCommand,
     dir: &Path,
     command: &str,
     log: &Path,
@@ -72,7 +73,7 @@ fn run_check(
         cmd.env_remove(key);
     }
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    std::os::unix::process::CommandExt::process_group(&mut *cmd, 0);
     let child = cmd
         .spawn()
         .with_context(|| format!("running the check `{command}`"))?;
@@ -225,13 +226,13 @@ pub(super) fn step_timeout(cx: &Ctx<'_>) -> Duration {
     }
 }
 
-fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<Command> {
+fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<CheckCommand> {
     let mut cmd = Command::new(&cx.tools.shell);
     cmd.arg("-c").arg(command);
     if sandboxed {
         return cx.tools.codex.command(cx.worker, dir, &cmd);
     }
-    Ok(cmd)
+    Ok(cmd.into())
 }
 
 pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {

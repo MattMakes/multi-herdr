@@ -4,6 +4,8 @@ use std::process::Command;
 use super::refused_socket_note;
 use crate::taskledger::finish::land::tests::{git, land_note, World, RUN_BRANCH};
 use crate::taskledger::finish::{self, CodexSandbox};
+#[cfg(unix)]
+use crate::test_support::write_warmed;
 
 fn ignore(w: &World, file: &str) {
     let info = w.root.join(".git/info");
@@ -58,6 +60,36 @@ fn a_codex_workers_check_gets_the_pane_tmpdir_and_codex_does_not() {
         pane_tmp.to_string_lossy(),
         "codex itself must not get the pane TMPDIR"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_check_of_a_codex_worker_gives_codex_an_empty_home_and_removes_it_after() {
+    let mut w = World::new("true");
+    let top = w.root.parent().unwrap().to_path_buf();
+    let seen = top.join("codex-home-seen");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+         echo \"$CODEX_HOME holds=$(ls -A \"$CODEX_HOME\")\" > '{}'\n\
+         while [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+        seen.display()
+    );
+    let bin = top.join("codex");
+    assert!(write_warmed(&bin, &script, &["warm"]).status.success());
+    w.tools.codex = CodexSandbox {
+        bin,
+        state_root: top.join("state"),
+        personas: vec!["opus".into()],
+        pane: None,
+    };
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    let seen = std::fs::read_to_string(seen).unwrap();
+    let home = Path::new(seen.strip_suffix(" holds=\n").expect("an empty home"));
+    assert_eq!(home.parent(), Some(top.join("state-broker").as_path()));
+    assert!(!home.exists(), "{}", home.display());
 }
 
 #[test]

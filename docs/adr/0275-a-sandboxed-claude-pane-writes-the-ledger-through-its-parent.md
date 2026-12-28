@@ -34,7 +34,8 @@ was not chosen either, because the land would still trust the pane.
   sweep. It needs no login: the check has its own empty `CODEX_HOME`. Without
   `codex`, or with a setting that the profile cannot express, the finish stops
   before the check and gives the reason. It never runs a check without a
-  sandbox.
+  sandbox. The check gets the same few variables as the check of a Codex pane
+  ([ADR 0085](0085-codex-worker-checks-run-in-the-pane-sandbox.md)).
 - The profile is never wider than the pane. `<state root>-broker/<record
   id>.sandbox.json` records the settings of the launch, and the pane cannot
   write that folder. The only additions are the checked folder and a temp folder

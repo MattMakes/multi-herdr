@@ -417,6 +417,27 @@ fn a_run_hook_of_a_codex_pane_starts_in_the_codex_sandbox() {
 }
 
 #[test]
+fn a_run_hook_of_a_codex_pane_gives_codex_an_empty_home_and_removes_it_after() {
+    let world = World::new();
+    let seen = world.path("home-seen");
+    let fake = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+         echo \"$CODEX_HOME holds=$(ls -A \"$CODEX_HOME\")\" > '{seen}'\n"
+    );
+    write_warmed(&world.host.codex, &fake, &["warm"]);
+    let mut session = world.session(hooks("turn_end", &[sh("inside", "exit 0")]));
+    session.spec.harness = HarnessKind::Codex;
+    session.spec.run_limit = RunLimit::CodexSandbox;
+
+    world.run(HookEvent::TurnEnd, &session);
+
+    let seen = std::fs::read_to_string(seen).unwrap();
+    let home = Path::new(seen.strip_suffix(" holds=\n").expect("an empty home"));
+    assert!(home.starts_with(world.path("state-broker")), "{seen}");
+    assert!(!home.exists(), "{seen}");
+}
+
+#[test]
 fn a_turn_that_was_refused_1_time_ends_with_no_run_hook() {
     let world = World::new();
     Store::open(&world.host.ledger).unwrap();

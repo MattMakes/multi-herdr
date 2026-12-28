@@ -20,8 +20,19 @@ its host already allows it.
   `TMPDIR` for the profile's `":tmpdir"="read"` entry, so a pane TMPDIR on
   `codex` makes that dir read-only for the check. A `finish` run from a
   Codex pane inherits the pane TMPDIR, so `codex` runs without one.
-- The Codex config of the operator can drop inherited variables, and `-C`
-  sets the current folder. So `CodexSandbox::command` gives the inner program
+- The sandbox comes from the arguments of horch only. Each command gets its own
+  empty `CODEX_HOME` in the folder of the broker sockets, which no pane can
+  write, so Codex reads no settings of the operator, of the project or of the
+  branch. `CheckCommand` removes the folder when the command ends. A horch
+  process that is killed leaves its folder there.
+- The operator's setting for inherited variables does not apply either. horch
+  passes `shell_environment_policy.inherit="core"`, because all variables of
+  horch would include tokens. A check that needs another variable sets it in its
+  command. To read only this value from the operator was not chosen: the same
+  check would then pass on 1 host and fail on another. The check of a sandboxed
+  Claude pane has the same rule.
+- So the inner program gets few variables, and `-C` sets the current folder.
+  `CodexSandbox::command` gives the inner program
   its `TMPDIR`, a `uv` cache in it, `CARGO_HOME` when the state dir has the
   `cargo` folder of the Codex panes, and its own current folder. Without that
   folder, cargo reads the crates that `~/.cargo` already has.

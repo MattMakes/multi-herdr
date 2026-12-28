@@ -1176,9 +1176,12 @@ fn config_args(pairs: impl IntoIterator<Item = String>) -> impl Iterator<Item = 
     pairs.into_iter().flat_map(|pair| ["-c".to_string(), pair])
 }
 
-pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
+const CHECK_VARIABLES: &str = "shell_environment_policy.inherit=\"core\"";
+
+pub(crate) fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
     args.extend(fleet_write_profile_args(state_root, dir, &[]));
+    args.extend(config_args([CHECK_VARIABLES.to_string()]));
     args.extend([
         "-P".into(),
         FLEET_WRITE_PROFILE.into(),
@@ -1235,6 +1238,7 @@ pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<Str
             "permissions.{p}.filesystem={{\":minimal\"=\"read\",\":slash_tmp\"=\"none\",\
              \":tmpdir\"=\"none\"{folders}}}"
         ),
+        CHECK_VARIABLES.to_string(),
         "features.network_proxy.enabled=true".to_string(),
         format!("permissions.{p}.network.enabled={has_network}"),
         format!("permissions.{p}.network.domains={{{}}}", domains.join(",")),

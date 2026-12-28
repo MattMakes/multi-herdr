@@ -36,7 +36,7 @@ use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
 use super::worktree_ops::{add_recorded, insert_row, past_old_rows, taken, Place};
-use crate::harness::pane_check::{self, PaneCheck};
+use crate::harness::pane_check::{self, CheckCommand, PaneCheck};
 use crate::messaging::broker::Broker;
 use crate::workspace::paneshell::PaneShell;
 
@@ -77,9 +77,9 @@ impl CodexSandbox {
                 .is_some_and(|p| self.personas.contains(p))
     }
 
-    fn command(&self, worker: &Worker, dir: &Path, inner: &Command) -> Result<Command> {
+    fn command(&self, worker: &Worker, dir: &Path, inner: &Command) -> Result<CheckCommand> {
         if let Some(pane) = &self.pane {
-            return pane.sandboxed(dir, inner);
+            return Ok(pane.sandboxed(dir, inner)?.into());
         }
         let role = worker.role.as_deref().unwrap_or(&worker.worker_id);
         let tmpdir = crate::harness::codex::pane_tmpdir(&self.state_root, role);
@@ -94,10 +94,10 @@ impl CodexSandbox {
         if cargo_home.is_dir() {
             env.push(("CARGO_HOME", &cargo_home));
         }
-        let mut cmd = Command::new(&self.bin);
-        cmd.args(crate::harness::codex::sandbox_args(&self.state_root, dir))
-            .current_dir(dir);
-        Ok(pane_check::wrap(cmd, &env, inner))
+        let mut cmd = CheckCommand::in_codex(&self.bin, &self.state_root, dir)?;
+        cmd.current_dir(dir);
+        pane_check::wrap(&mut cmd, &env, inner);
+        Ok(cmd)
     }
 
     fn open_folders(&self) -> &'static str {

@@ -3,7 +3,7 @@ use std::process::Command;
 
 use serde_json::json;
 
-use super::PaneCheck;
+use super::{CheckCommand, PaneCheck};
 use crate::harness::pane_sandbox::{record, PaneSandbox};
 use crate::messaging::broker;
 use crate::test_support::write_warmed;
@@ -115,4 +115,37 @@ fn a_check_without_a_recorded_sandbox_does_not_run_and_gives_the_reason() {
     assert!(why.contains("sandbox.other"), "{why}");
 
     assert_eq!(pane.calls(), "warm\n", "codex did not start");
+}
+
+#[test]
+fn two_checks_at_the_same_time_do_not_share_a_codex_home() {
+    let pane = pane();
+    let start = || {
+        let state = pane.top.join("horch");
+        let command = CheckCommand::in_codex(&pane.codex, &state, &pane.top.join("work")).unwrap();
+        let mut set = command.get_envs().filter(|(key, _)| *key == "CODEX_HOME");
+        let home = PathBuf::from(set.next().unwrap().1.unwrap());
+        drop(set);
+        (command, home)
+    };
+    let ((first, first_home), (_second, second_home)) = (start(), start());
+
+    drop(first);
+
+    assert_ne!(first_home, second_home);
+    assert!(!first_home.exists() && second_home.is_dir());
+}
+
+#[test]
+fn both_kinds_of_check_get_only_the_core_variables_of_horch() {
+    let pane = pane();
+    pane.records(json!({}));
+    let state = pane.top.join("horch");
+    let of_codex = CheckCommand::in_codex(&pane.codex, &state, &pane.top.join("work")).unwrap();
+    let of_claude = pane.command(&pane.codex).unwrap();
+
+    for command in [&*of_codex, &of_claude] {
+        let core = "shell_environment_policy.inherit=\"core\"";
+        assert!(command.get_args().any(|arg| arg == core), "{command:?}");
+    }
 }

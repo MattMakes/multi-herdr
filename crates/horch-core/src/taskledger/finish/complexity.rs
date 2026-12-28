@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use super::group::{self, Part};
 use super::{held_task, live_worktree, require_worktree, scoped_diff, work_dir};
 use super::{CodexSandbox, Ctx, Outcome, Tools};
+use crate::harness::pane_check::CheckCommand;
 use crate::taskledger::evidence::create_log;
 use crate::taskledger::runs;
 use crate::taskledger::workers::Worker;
@@ -34,11 +35,11 @@ impl<'a> Place<'a> {
         Place { dir, codex }
     }
 
-    fn command(&self, mut cmd: Command) -> Result<Command> {
+    fn command(&self, mut cmd: Command) -> Result<CheckCommand> {
         crate::runtime::process::scrub_child_env(&mut cmd);
         match self.codex {
             Some((codex, worker)) => codex.command(worker, self.dir, &cmd),
-            None => Ok(cmd),
+            None => Ok(cmd.into()),
         }
     }
 

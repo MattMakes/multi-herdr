@@ -157,6 +157,10 @@ on your machine; layers 5 and 6 run on GitHub.
 - The check of a ledger task runs at `check`, at `recheck` and again inside
   `land`, after the rebase. It is killed after 1200 s unless the task sets
   `--check-timeout`.
+- The check of a Codex pane or of a sandboxed Claude pane runs in the Codex
+  sandbox and gets few variables. A check that needs another one sets it in its
+  command: `JAVA_HOME=/opt/jdk ./gradlew test`. The list is in
+  [docs/fleet-workflow.md](docs/fleet-workflow.md#the-variables-of-a-check).
 - Outside a ledger run, `horch worktree land --check "<command>"` does layer
   2 in 1 command: rebase, the check, fast-forward, then cleanup. A cleanup
   that fails after the fast-forward prints `horch: NOTE:` with the command to

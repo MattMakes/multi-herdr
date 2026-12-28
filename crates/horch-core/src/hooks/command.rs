@@ -13,6 +13,7 @@ use super::spec::RunLimit;
 use super::text::{quoted, LONGEST_TEXT};
 use super::{Call, Ended};
 use crate::harness::codex;
+use crate::harness::pane_check::CheckCommand;
 use crate::messaging::broker;
 use crate::roster::hooks::{HookEntry, HookEvent, HookTool};
 use crate::runtime::process;
@@ -67,7 +68,7 @@ pub(super) struct Ran {
 }
 
 pub(super) fn feed(
-    mut command: Command,
+    mut command: CheckCommand,
     input: Vec<u8>,
     deadline: Instant,
     kept_output: usize,
@@ -77,7 +78,7 @@ pub(super) fn feed(
 }
 
 pub(super) fn feed_with_its_env(
-    mut command: Command,
+    mut command: CheckCommand,
     input: Vec<u8>,
     deadline: Instant,
     kept_output: usize,
@@ -90,7 +91,7 @@ pub(super) fn feed_with_its_env(
         command.env_remove(key);
     }
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    std::os::unix::process::CommandExt::process_group(&mut *command, 0);
     let mut child = command.spawn().with_context(|| {
         format!(
             "horch cannot start {}",
@@ -105,12 +106,12 @@ pub(super) fn feed_with_its_env(
     finish(child, &output, &errors, deadline)
 }
 
-fn command_of(call: &Call<'_>, words: &[String]) -> Result<Command> {
+fn command_of(call: &Call<'_>, words: &[String]) -> Result<CheckCommand> {
     let spec = &call.session.spec;
     if spec.run_limit != RunLimit::CodexSandbox {
         let mut command = Command::new(&words[0]);
         command.args(&words[1..]);
-        return Ok(command);
+        return Ok(command.into());
     }
     in_codex_sandbox(call, call.session.workdir(), &[], words)
 }
@@ -120,15 +121,14 @@ pub(super) fn in_codex_sandbox(
     dir: &Path,
     env: &[(&str, &str)],
     words: &[impl AsRef<OsStr>],
-) -> Result<Command> {
+) -> Result<CheckCommand> {
     let state_root = &call.host.state_root;
     let tmpdir = codex::pane_tmpdir(state_root, &call.session.spec.role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", quoted(&tmpdir)))?;
     let mut tmp_pair = OsString::from("TMPDIR=");
     tmp_pair.push(&tmpdir);
-    let mut command = Command::new(&call.host.codex);
+    let mut command = CheckCommand::in_codex(&call.host.codex, state_root, dir)?;
     command
-        .args(codex::sandbox_args(state_root, dir))
         .arg("/usr/bin/env")
         .arg(tmp_pair)
         .args(env.iter().map(|(name, value)| format!("{name}={value}")))

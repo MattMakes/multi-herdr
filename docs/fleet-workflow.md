@@ -140,6 +140,24 @@ tree with `horch ledger worktree drop <name> --reason "<why>"`; use
 A worktree that no step takes to an outcome is decided in a worktree triage
 (see "Worktree triage").
 
+### The variables of a check
+
+The check of a Codex pane, and of a sandboxed Claude pane with
+`horch_access: full`, runs in the Codex sandbox. It gets only these variables:
+
+- `HOME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LOGNAME`, `PATH`, `SHELL`, `TEMP`,
+  `TMP` and `USER`, when horch has them
+- the variables that Codex sets for its sandbox and its network proxy
+- the variables that horch sets: `TMPDIR`. For a Codex pane also
+  `UV_CACHE_DIR`, and `CARGO_HOME` when the state root has a `cargo` folder. For
+  a Claude pane also `GIT_CONFIG_GLOBAL`
+
+A check that needs another variable sets it in its command, for example
+`JAVA_HOME=/opt/jdk ./gradlew test`. Put no secret there, because the ledger and
+the log keep the command. The complexity sweep of these panes gets the same
+variables. A `run` hook of a Codex pane gets them too, but not `UV_CACHE_DIR`
+and `CARGO_HOME`. The check of another pane gets the environment of its worker.
+
 ## Worktree triage
 
 A worktree is *parked* when no step takes it to an outcome: its worker did

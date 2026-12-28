@@ -1,17 +1,64 @@
 use std::ffi::{OsStr, OsString};
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use super::codex::pane_check_args;
+use super::codex::{pane_check_args, sandbox_args};
 use super::pane_sandbox::{self, PaneSandbox};
 use crate::fsx;
 use crate::messaging::broker;
 use crate::runtime::process::scrub_child_env;
 
 const RUN_AT: &str = "cd \"$1\" && shift && exec \"$@\"";
+
+#[derive(Debug)]
+pub struct CheckCommand {
+    command: Command,
+    _codex_home: Option<Scratch>,
+}
+
+impl CheckCommand {
+    pub fn in_codex(codex: &Path, state_root: &Path, dir: &Path) -> Result<CheckCommand> {
+        let closed = broker::closed_folder(state_root)
+            .with_context(|| format!("{} has no name", state_root.display()))?;
+        let codex_home = Scratch(closed.join(format!("check-{}", crate::mint_uuid())));
+        fsx::ensure_private_dir(&codex_home.0)?;
+        let mut command = Command::new(codex);
+        command
+            .args(sandbox_args(state_root, dir))
+            .env("CODEX_HOME", &codex_home.0);
+        Ok(CheckCommand {
+            command,
+            _codex_home: Some(codex_home),
+        })
+    }
+}
+
+impl From<Command> for CheckCommand {
+    fn from(command: Command) -> CheckCommand {
+        CheckCommand {
+            command,
+            _codex_home: None,
+        }
+    }
+}
+
+impl Deref for CheckCommand {
+    type Target = Command;
+
+    fn deref(&self) -> &Command {
+        &self.command
+    }
+}
+
+impl DerefMut for CheckCommand {
+    fn deref_mut(&mut self) -> &mut Command {
+        &mut self.command
+    }
+}
 
 fn env_pair(key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> OsString {
     let mut pair = key.as_ref().to_os_string();
@@ -20,7 +67,7 @@ fn env_pair(key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> OsString {
     pair
 }
 
-pub fn wrap(mut sandbox: Command, env: &[(&str, &Path)], inner: &Command) -> Command {
+pub fn wrap(sandbox: &mut Command, env: &[(&str, &Path)], inner: &Command) {
     sandbox.arg("/usr/bin/env");
     sandbox.args(env.iter().map(|(key, value)| env_pair(key, value)));
     for (key, value) in inner.get_envs() {
@@ -36,7 +83,6 @@ pub fn wrap(mut sandbox: Command, env: &[(&str, &Path)], inner: &Command) -> Com
         .arg(inner.get_program())
         .args(inner.get_args())
         .env_remove("TMPDIR");
-    sandbox
 }
 
 #[derive(Debug)]
@@ -98,7 +144,8 @@ impl PaneCheck {
             ("TMPDIR", tmpdir.as_path()),
             ("GIT_CONFIG_GLOBAL", Path::new("/dev/null")),
         ];
-        Ok(wrap(cmd, &env, inner))
+        wrap(&mut cmd, &env, inner);
+        Ok(cmd)
     }
 
     fn require_codex(&self) -> Result<()> {

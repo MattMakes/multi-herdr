@@ -10,6 +10,7 @@ use super::branch::{Branch, Change, FileState};
 use super::command::{self, in_codex_sandbox};
 use super::text::{listed, quoted};
 use super::{Call, Ended};
+use crate::harness::pane_check::CheckCommand;
 use crate::harness::HarnessKind;
 
 const TOOLCHAIN_FILES: [&str; 2] = ["rust-toolchain", "rust-toolchain.toml"];
@@ -121,7 +122,7 @@ impl Formatter<'_> {
             .envs([NO_INSTALL])
             .current_dir(&self.top);
         let rustup = self.call.host.sandboxed(&self.top, rustup)?;
-        let ran = command::feed(rustup, Vec::new(), self.deadline, LONGEST_PATH)?;
+        let ran = command::feed(rustup.into(), Vec::new(), self.deadline, LONGEST_PATH)?;
         let status = ran.status.context("rustup reached the time limit")?;
         ensure!(status.success(), "{}", ran.errors.trim_end());
         let program = PathBuf::from(String::from_utf8(ran.output)?.trim_end());
@@ -147,7 +148,7 @@ struct Rustfmt {
 }
 
 impl Rustfmt {
-    fn command(&self, call: &Call<'_>) -> Result<Command> {
+    fn command(&self, call: &Call<'_>) -> Result<CheckCommand> {
         let mut words: Vec<OsString> = vec![self.program.clone().into()];
         words.extend(["--emit", "stdout"].map(OsString::from));
         if let Some(edition) = &self.edition {
@@ -158,7 +159,7 @@ impl Rustfmt {
         } else {
             let mut command = Command::new(&words[0]);
             command.args(&words[1..]).envs([NO_INSTALL]);
-            call.host.sandboxed(&self.folder, command)?
+            call.host.sandboxed(&self.folder, command)?.into()
         };
         command.current_dir(&self.folder);
         Ok(command)

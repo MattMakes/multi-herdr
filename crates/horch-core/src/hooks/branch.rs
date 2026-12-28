@@ -106,7 +106,8 @@ impl Branch {
             ..
         } = self.strict(args)?;
         command.args(strict_args);
-        let ran = command::feed_with_its_env(command, Vec::new(), self.deadline, usize::MAX)?;
+        let ran =
+            command::feed_with_its_env(command.into(), Vec::new(), self.deadline, usize::MAX)?;
         let status = ran
             .status
             .with_context(|| format!("git {name} reached the time limit"))?;
