@@ -245,7 +245,7 @@ fn worker_warns_once_about_a_teammate_file_that_does_not_load() {
     std::fs::write(dir.join("newcomer.md"), broken).unwrap();
     let pane = spawn(&h, &["sonnet"]);
     let role = records(&h)[0]["role"].as_str().unwrap().to_string();
-    let mut worker = h.horch(&["worker", &role]);
+    let mut worker = h.spawned_worker(&role);
     worker.env("HERDR_PANE_ID", &pane);
     let out = worker.output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -278,7 +278,7 @@ fn antigravity_child_never_receives_a_forbidden_key() {
     with_agy(&mut h);
     let pane = spawn(&h, &["antigravity"]);
     let role = records(&h)[0]["role"].as_str().unwrap().to_string();
-    let mut worker = h.horch(&["worker", &role]);
+    let mut worker = h.spawned_worker(&role);
     worker.env("HERDR_PANE_ID", &pane);
     for key in KEYS {
         worker.env(key, "must-not-leak");

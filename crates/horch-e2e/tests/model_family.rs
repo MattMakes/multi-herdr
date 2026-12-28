@@ -83,7 +83,7 @@ fn a_newer_model_of_the_codex_catalog_reaches_route_and_the_launch_argument() {
         "{}",
         spawn.lines
     );
-    let mut worker = h.horch(&["worker", "codex-sol-1"]);
+    let mut worker = h.spawned_worker("codex-sol-1");
     worker.env("HERDR_PANE_ID", &spawn.pane);
     let out = worker.output().unwrap();
     assert!(out.status.success(), "{}", text(&out));

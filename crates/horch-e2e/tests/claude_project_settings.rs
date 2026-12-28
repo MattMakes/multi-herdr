@@ -54,7 +54,7 @@ fn launch_in_a_project_that_gets(name: &str, files: &[(&str, &str)]) -> Launch {
     let spawn = h.run(&["spawn", "sonnet", "--from-pane", "w1:p1", "--no-tile"]);
     accepted(&spawn);
     write(&h.project, files);
-    let mut worker = h.horch(&["worker", "sonnet-1"]);
+    let mut worker = h.spawned_worker("sonnet-1");
     worker.env(
         "HERDR_PANE_ID",
         String::from_utf8_lossy(&spawn.stdout).trim(),

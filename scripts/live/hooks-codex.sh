@@ -104,7 +104,7 @@ horch_world() {
   (cd "$world/$2" && isolated "$1" "$2" "$FAKE_HERDR" workspace create --label live) >"$world/workspace.json"
   if [ "$1" = gate ]; then add_task "$1" "$2" >"$world/task.log" 2>&1; fi
   pane="$(cd "$world/$2" && isolated "$1" "$2" "$HORCH_BIN" spawn "$teammate" --exact --from-pane w1:p1 --no-tile 2>"$world/spawn.txt" | tail -1)"
-  in_world "$1" "$2" env HERDR_PANE_ID="$pane" "$HORCH_BIN" worker "$teammate-1"
+  in_world "$1" "$2" env HERDR_PANE_ID="$pane" "$HORCH_BIN" worker "$teammate-1" --brief "sha256:$(shasum -a 256 "$world/state/herdr-orchestration-w1/$teammate-1.brief.json" | cut -d " " -f 1)"
 }
 
 plan_deny() {

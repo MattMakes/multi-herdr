@@ -234,7 +234,7 @@ fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
     let brief = mailbox.read_brief("sonnet-1").unwrap();
     assert_eq!(brief.backend, Backend::Hc);
 
-    let mut wcmd = h.horch(&["worker", "sonnet-1"]);
+    let mut wcmd = h.spawned_worker("sonnet-1");
     wcmd.env("HC_TERMINAL_ID", &worker_term)
         .env("HORCH_BACKEND", "hc")
         .env_remove("HERDR_PANE_ID")

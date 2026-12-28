@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
+use crate::digest::Digest;
 use crate::execution::store::ExecutionStore;
 use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
@@ -169,6 +170,7 @@ fn run_agent(
 pub struct PaneWorker<'a> {
     pub ctx: &'a mut RuntimeContext,
     pub role: &'a str,
+    pub brief: Option<Digest>,
     pub enter_dir: &'a dyn Fn(&Path) -> Result<()>,
     mailbox: Option<Mailbox>,
     path: Option<std::ffi::OsString>,
@@ -181,11 +183,13 @@ impl<'a> PaneWorker<'a> {
     pub fn new(
         ctx: &'a mut RuntimeContext,
         role: &'a str,
+        brief: Option<Digest>,
         enter_dir: &'a dyn Fn(&Path) -> Result<()>,
     ) -> Self {
         Self {
             ctx,
             role,
+            brief,
             enter_dir,
             mailbox: None,
             path: None,
@@ -391,8 +395,13 @@ impl<'a> PaneWorker<'a> {
 
 impl WorkerSteps for PaneWorker<'_> {
     fn load_brief(&mut self) -> Result<Brief> {
+        let digest = self.brief.context(
+            "another version of horch started this pane and gave no digest of its brief, so the \
+             worker does not start; start it again with horch spawn, or with \
+             horch spawn --resume <record id>",
+        )?;
         let mailbox = Mailbox::resolve_in(&self.herdr(), self.ctx)?;
-        let brief = mailbox.read_brief(self.role)?;
+        let brief = mailbox.read_spawned_brief(self.role, &digest)?;
         self.mailbox = Some(mailbox);
         Ok(brief)
     }
@@ -1250,7 +1259,7 @@ mod tests {
             let home = tmp.path().join("home");
             let mut ctx = RuntimeContext::from_env(&MapEnv::new(&home)).unwrap();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             let mut brief = Steps::brief();
             brief.project_dir = project_text.clone();
             brief.state_dir = Some(state.to_string_lossy().into_owned());
@@ -1294,7 +1303,7 @@ mod tests {
             )
             .unwrap();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let mut worker = PaneWorker::new(&mut ctx, "orchestrator", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "orchestrator", None, &enter_dir);
             let e = format!("{:#}", worker.register(&Steps::brief()).unwrap_err());
             assert_eq!(
                 e,
@@ -1340,7 +1349,7 @@ mod tests {
         assert!(loaded.resolved.as_ref().unwrap().persona.is_empty());
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let worker = PaneWorker::new(&mut ctx, "codex-1", None, &enter_dir);
         let (_, teammate) = worker.load_roster(&loaded).unwrap();
         assert!(!teammate.persona.is_empty());
         assert_eq!(teammate.persona, original.persona);
@@ -1361,7 +1370,7 @@ mod tests {
         let loaded = mailbox.read_brief("codex-1").unwrap();
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let worker = PaneWorker::new(&mut ctx, "codex-1", None, &enter_dir);
         let (_, teammate) = worker.load_roster(&loaded).unwrap();
         teammate.persona
     }
@@ -1465,7 +1474,7 @@ mod tests {
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let entered = |brief: &Brief| {
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
                 worker.enter_context(brief).unwrap();
                 let ledger = worker.ledger.clone();
                 drop(worker);
@@ -1536,7 +1545,7 @@ mod tests {
             .unwrap();
             let mut ctx = pane.ctx();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let worker = PaneWorker::new(&mut ctx, "custom-x-1", &enter_dir);
+            let worker = PaneWorker::new(&mut ctx, "custom-x-1", None, &enter_dir);
             let mut brief = pane.brief();
             brief.teammate = "custom-x".into();
 
@@ -1557,7 +1566,7 @@ mod tests {
             let pane = WorkerPane::new();
             let mut ctx = pane.ctx();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             let roster_entry = Roster::builtin()
                 .unwrap()
                 .require("sonnet")
@@ -1590,7 +1599,7 @@ mod tests {
             let launched = |brief: &Brief| {
                 entered.borrow_mut().clear();
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "smoke-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "smoke-1", None, &enter_dir);
                 worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.path = Some(pane.path("no-bin").into_os_string());
                 let err = worker.launch(brief).err().unwrap();
@@ -1640,7 +1649,7 @@ mod tests {
                 brief.report_to = report_to;
                 brief.state_dir = Some(state.to_string_lossy().into_owned());
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
                 worker.enter_context(&brief).unwrap();
                 worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.launched = true;
@@ -1720,7 +1729,7 @@ mod tests {
             brief.worker_id = Some(id.clone());
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let mut ctx = pane.ctx();
-            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             worker.enter_context(&brief).unwrap();
             worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
             worker.launched = true;

@@ -236,6 +236,27 @@ impl Harness {
         cmd
     }
 
+    pub fn spawned_worker(&self, role: &str) -> Command {
+        let line = self.worker_line(role);
+        let at = line.find("'worker'").expect("the pane command of a worker");
+        let args: Vec<&str> = line[at..]
+            .split_whitespace()
+            .map(|arg| arg.trim_matches('\''))
+            .collect();
+        self.horch(&args)
+    }
+
+    fn worker_line(&self, role: &str) -> String {
+        let start = format!("'worker' '{role}'");
+        let herdr = self.calls_of("herdr").into_iter().map(|c| c["ran"].clone());
+        let hc = self.hc_calls().into_iter().map(|c| c["argv"][3].clone());
+        herdr
+            .chain(hc)
+            .filter_map(|line| line.as_str().map(str::to_owned))
+            .rfind(|line| line.contains(&start))
+            .unwrap_or_else(|| panic!("horch spawn started no worker {role}"))
+    }
+
     pub fn stored_ledger(&self, slug: &str) -> Result<String, String> {
         horch_core::execution::store::ExecutionStore::for_project(&self.state, slug)
             .stored_json()

@@ -116,7 +116,7 @@ fn a_listed_agy_model_runs_as_the_model_it_names() {
         text(&out)
     );
     let pane = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let mut worker = h.horch(&["worker", "spec-writer-1"]);
+    let mut worker = h.spawned_worker("spec-writer-1");
     worker.env("HERDR_PANE_ID", &pane);
     let ran = worker.output().unwrap();
     assert!(ran.status.success(), "{}", text(&ran));
@@ -153,7 +153,7 @@ fn hook_listings(h: &Harness) -> usize {
 fn run_worker(h: &Harness, role: &str, spawned: &Output) -> Output {
     assert!(spawned.status.success(), "{}", text(spawned));
     let pane = String::from_utf8_lossy(&spawned.stdout).trim().to_string();
-    let mut worker = h.horch(&["worker", role]);
+    let mut worker = h.spawned_worker(role);
     worker.env("HERDR_PANE_ID", pane);
     worker.output().unwrap()
 }

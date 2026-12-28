@@ -2,6 +2,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
 
+use crate::digest::Digest;
 use crate::execution::legacy::LedgerRecordV1;
 use crate::execution::model::{ExecutionPlan, ExecutionStatus, LaunchStage, TilingMode};
 use crate::execution::plan::{finish_plan, PlanError};
@@ -124,7 +125,8 @@ impl ExecutionService<'_> {
         role: &str,
     ) -> Result<String, (LaunchStage, anyhow::Error, Option<String>)> {
         let faults = &self.ctx.settings.faults;
-        self.write_brief(plan)
+        let brief = self
+            .write_brief(plan)
             .map_err(|e| (LaunchStage::Brief, e, None))?;
         faults.abort_if("abort-after-brief");
 
@@ -134,7 +136,7 @@ impl ExecutionService<'_> {
         faults.abort_if("abort-after-pane-split");
 
         self.record_pane(plan.execution.id.as_str(), &pane)
-            .and_then(|()| self.run(&pane, role))
+            .and_then(|()| self.run(&pane, role, &brief))
             .map_err(|e| (LaunchStage::Run, e, Some(pane.clone())))?;
         Ok(pane)
     }
@@ -260,7 +262,7 @@ impl ExecutionService<'_> {
         }
     }
 
-    fn write_brief(&self, plan: &ExecutionPlan) -> Result<()> {
+    fn write_brief(&self, plan: &ExecutionPlan) -> Result<Digest> {
         let ctx = self.ctx;
         let text = |p: Option<&Path>| {
             p.map(|p| p.to_string_lossy().into_owned())
@@ -322,7 +324,7 @@ impl ExecutionService<'_> {
         self.workspace.pane_split(&from, plan.workspace.direction)
     }
 
-    fn run(&self, pane: &str, role: &str) -> Result<()> {
+    fn run(&self, pane: &str, role: &str, brief: &Digest) -> Result<()> {
         if self.ctx.settings.faults.has("fail-pane-run") {
             return Err(anyhow!("HORCH_FAULT fail-pane-run"));
         }
@@ -343,7 +345,9 @@ impl ExecutionService<'_> {
         if self.ctx.herdr.backend == crate::runtime::Backend::Hc {
             env.push(("HORCH_BACKEND", "hc"));
         }
-        let command = PaneShell::host().command_line_with_env(&exe, &env, &["worker", role]);
+        let brief = brief.to_string();
+        let args = ["worker", role, "--brief", &brief];
+        let command = PaneShell::host().command_line_with_env(&exe, &env, &args);
         self.workspace.pane_run(pane, &command)
     }
 

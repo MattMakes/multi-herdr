@@ -63,7 +63,7 @@ fn spawn(h: &Harness, teammate: &str) -> Output {
 fn run_worker(h: &Harness, teammate: &str, spawned: &Output) -> Output {
     assert!(spawned.status.success(), "{}", text(spawned));
     let pane = String::from_utf8_lossy(&spawned.stdout).trim().to_string();
-    let mut worker = h.horch(&["worker", &format!("{teammate}-1")]);
+    let mut worker = h.spawned_worker(&format!("{teammate}-1"));
     worker.env("HERDR_PANE_ID", pane).output().unwrap()
 }
 

@@ -828,9 +828,11 @@ fn arc_16_service_apply_order() {
     let brief = w.mailbox.read_brief("sonnet-1").unwrap();
     assert_eq!(brief.record_id, r.record_id);
     assert_eq!(brief.task, "build");
+    let written = std::fs::read(w.mailbox.dir().join("sonnet-1.brief.json")).unwrap();
+    let digest = horch_core::digest::sha256_bytes(&written);
     let run = &w.fake.calls()[2];
     assert!(
-        run.args[1].contains("worker") && run.args[1].contains("sonnet-1"),
+        run.args[1].ends_with(&format!("'worker' 'sonnet-1' '--brief' '{digest}'")),
         "{run:?}"
     );
 }

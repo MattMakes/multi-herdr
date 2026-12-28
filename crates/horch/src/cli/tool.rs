@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Subcommand;
+use horch_core::digest::Digest;
 
 use super::{done, Ctx};
 use crate::cmd;
@@ -76,7 +77,12 @@ pub(crate) enum ToolCommand {
 
     /// Run a worker agent in the current pane. Used by `horch spawn`.
     #[command(hide = true)]
-    Worker { role: String },
+    Worker {
+        role: String,
+        /// The digest of the brief that `horch spawn` wrote for this pane.
+        #[arg(long, value_name = "DIGEST")]
+        brief: Option<Digest>,
+    },
 
     /// Turn the current pane into an orchestrator or a fixed-recipe worker.
     /// Used by `horch fleet` and `horch orchestration`.
@@ -125,7 +131,7 @@ impl ToolCommand {
             ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Hook { command } => cmd::hookcmd::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
-            ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
+            ToolCommand::Worker { role, brief } => cmd::worker::worker(ctx, &role, brief),
             ToolCommand::PaneLaunch {
                 role,
                 kind,

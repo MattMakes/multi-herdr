@@ -120,6 +120,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0047](0047-session-records-are-keyed-by-record-id-in-the-task-ledger.md) Session records are keyed by record id in the task ledger
 - [0048](0048-session-records-stay-byte-compatible-with-older-horch-versions.md) Session records stay byte-compatible with older horch versions
 - [0049](0049-workers-reach-horch-by-bare-name-on-path.md) Workers reach horch by bare name on PATH
+- [0268](0268-a-worker-starts-only-with-the-brief-of-its-spawn.md) A worker starts only with the brief of its spawn
 
 ## Messaging, roster and process identity
 
@@ -200,6 +201,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0260](0260-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
 - [0264](0264-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 - [0266](0266-git-never-answers-for-the-parent-of-a-worktree.md) Git never answers for the parent of a worktree
+- [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
 
 ## Telemetry and version control
 

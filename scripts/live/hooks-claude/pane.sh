@@ -94,7 +94,7 @@ run_pane() {
   shift
   sealed "$dir" "$FAKE_HERDR" workspace create --label live >"$dir/herdr.log" 2>&1
   sealed "$dir" env "$@" python3 -I "$DRIVER" "$TUI_SECS" "$dir/done" "$dir/screen" \
-    "$HORCH_BIN" worker live-hooks-1
+    "$HORCH_BIN" worker live-hooks-1 --brief "sha256:$(shasum -a 256 "$dir/state/herdr-orchestration-w1/live-hooks-1.brief.json" | cut -d " " -f 1)"
 }
 
 run_bare() {

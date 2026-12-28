@@ -187,10 +187,16 @@ json.dump({
 PY
 }
 
+brief_digest() {
+  local digest
+  digest="$(shasum -a 256 "$STATE/herdr-orchestration-w1/$1.brief.json")"
+  echo "sha256:${digest%% *}"
+}
+
 run_pane() {
   local secs="$1" role="$2"
   (cd "$PROJECT" && isolated HORCH_CLAUDE_BIN="$SCR/claude" HORCH_ANTIGRAVITY_BIN="$SCR/agy" \
-    perl -e 'alarm shift; exec @ARGV' "$secs" "$HORCH_BIN" worker "$role" \
+    perl -e 'alarm shift; exec @ARGV' "$secs" "$HORCH_BIN" worker "$role" --brief "$(brief_digest "$role")" \
     </dev/null >"$SCR/$role.pane" 2>&1) || true
 }
 
@@ -319,6 +325,7 @@ hold_other_pane() {
   local worker="$1" record="$2"
   write_brief other live-broker claude "$CLAUDE_MODEL" "$worker" "$record" "hold" "$SCR/hold"
   (cd "$PROJECT" && isolated HORCH_CLAUDE_BIN="$SCR/hold" "$HORCH_BIN" worker other \
+    --brief "$(brief_digest other)" \
     </dev/null >"$SCR/other.pane" 2>&1) &
   HOLDER=$!
   for _ in $(seq 1 60); do

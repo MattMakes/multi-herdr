@@ -58,7 +58,7 @@ fn launch(h: &Harness, name: &str, before_worker: impl FnOnce()) -> Value {
         .trim()
         .to_string();
     before_worker();
-    let mut worker = h.horch(&["worker", &format!("{name}-1")]);
+    let mut worker = h.spawned_worker(&format!("{name}-1"));
     worker.env("HERDR_PANE_ID", &pane);
     let out = worker.output().unwrap();
     assert!(out.status.success(), "worker {name}: {}", text(&out));
@@ -583,7 +583,7 @@ fn worker_after(h: &Harness, name: &str, between: impl FnOnce()) -> Output {
         .trim()
         .to_string();
     between();
-    let mut worker = h.horch(&["worker", &format!("{name}-1")]);
+    let mut worker = h.spawned_worker(&format!("{name}-1"));
     worker.env("HERDR_PANE_ID", &pane);
     worker.output().unwrap()
 }

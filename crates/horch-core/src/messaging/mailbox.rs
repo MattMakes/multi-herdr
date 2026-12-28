@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::digest::{sha256_bytes, Digest};
 use crate::runtime::RuntimeContext;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
@@ -301,11 +302,12 @@ impl Mailbox {
         self.roles().into_iter().map(|(r, p)| (p, r)).collect()
     }
 
-    pub fn write_brief(&self, brief: &Brief) -> Result<()> {
+    pub fn write_brief(&self, brief: &Brief) -> Result<Digest> {
         self.ensure_dir()?;
         let path = self.dir.join(Self::brief_file(&brief.role));
         let json = serde_json::to_string_pretty(brief)?;
-        private::write(&path, json.as_bytes()).context("writing the brief")
+        private::write(&path, json.as_bytes()).context("writing the brief")?;
+        Ok(sha256_bytes(json.as_bytes()))
     }
 
     pub fn has_brief(&self, role: &str) -> bool {
@@ -313,15 +315,34 @@ impl Mailbox {
     }
 
     pub fn read_brief(&self, role: &str) -> Result<Brief> {
+        self.parse_brief(role, &self.brief_text(role)?)
+    }
+
+    pub fn read_spawned_brief(&self, role: &str, digest: &Digest) -> Result<Brief> {
+        let raw = self.brief_text(role)?;
+        if sha256_bytes(raw.as_bytes()) != *digest {
+            bail!(
+                "the brief of {role} is not the one that horch spawn wrote for this pane, so the \
+                 worker does not start; spawn the worker again"
+            );
+        }
+        self.parse_brief(role, &raw)
+    }
+
+    fn brief_text(&self, role: &str) -> Result<String> {
         let path = self.brief_read_path(role);
         private::check(&self.dir)?;
-        let raw = std::fs::read_to_string(&path).with_context(|| {
+        std::fs::read_to_string(&path).with_context(|| {
             format!(
                 "no brief at {} (spawn this worker with `horch spawn`)",
                 path.display()
             )
-        })?;
-        Brief::from_json(&raw).with_context(|| format!("parsing brief {}", path.display()))
+        })
+    }
+
+    fn parse_brief(&self, role: &str, raw: &str) -> Result<Brief> {
+        Brief::from_json(raw)
+            .with_context(|| format!("parsing brief {}", self.brief_read_path(role).display()))
     }
 
     pub fn role_taken(&self, role: &str) -> bool {
@@ -464,6 +485,25 @@ mod tests {
         let back = mb.read_brief("sonnet-1").unwrap();
         assert_eq!(back.claude_bin.as_deref(), Some("claude"));
         assert_eq!(back.codex_bin, None);
+    }
+
+    #[test]
+    fn a_spawned_brief_is_read_only_with_the_digest_of_its_spawn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mb = Mailbox::under(tmp.path(), "w1");
+        let spawned = mb.write_brief(&brief("sonnet-1")).unwrap();
+        let read = mb.read_spawned_brief("sonnet-1", &spawned).unwrap();
+        assert_eq!(read.task, "do the thing");
+
+        let mut later = brief("sonnet-1");
+        later.workdir = Some("/tmp/other".into());
+        mb.write_brief(&later).unwrap();
+        let err = mb.read_spawned_brief("sonnet-1", &spawned).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the brief of sonnet-1 is not the one that horch spawn wrote for this pane, so the \
+             worker does not start; spawn the worker again"
+        );
     }
 
     #[test]

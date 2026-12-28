@@ -60,7 +60,7 @@ fn launch(h: &Harness, teammate: &str) -> Launch {
     let spawned = h.run(&spawn);
     assert!(spawned.status.success(), "{teammate}: {spawned:?}");
     let pane = String::from_utf8_lossy(&spawned.stdout).trim().to_string();
-    let mut worker = h.horch(&["worker", &format!("{teammate}-1")]);
+    let mut worker = h.spawned_worker(&format!("{teammate}-1"));
     let out = worker.env("HERDR_PANE_ID", pane).output().unwrap();
     assert!(out.status.success(), "{teammate}: {out:?}");
     let argv = h

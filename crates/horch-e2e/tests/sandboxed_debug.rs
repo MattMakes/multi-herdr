@@ -72,7 +72,7 @@ fn run_with_a_boxed_worker() -> Harness {
         "--no-tile",
     ];
     let pane = ok(&h, &spawn);
-    let mut launch = h.horch(&["worker", "boxed-1"]);
+    let mut launch = h.spawned_worker("boxed-1");
     launch.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
     let o = launch.output().unwrap();
     assert!(o.status.success(), "{}", text(&o));
