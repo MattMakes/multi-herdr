@@ -84,7 +84,8 @@ phases:
       Pin through an entry point that stays, such as a command, a route or a public function, so that later phases can move the code behind it.
       Where the code has copies of 1 rule, pin an input on each side of each limit and each rounding for each copy, because copies can differ.
       Commit only tests that pass, use made data, and put no secret and no personal data in a file.
-      Change product code only to open a seam, in its own commit, and list that commit in docs/TESTING.md.
+      The repository check runs each new test. When no suite exists, write the first one in the way of the language, so that the check runs it.
+      Change product code only to open a seam, never in a frozen module, in its own commit, and list that commit in docs/TESTING.md.
       When 1 of the 2 files exists already, keep each section that this run does not own.
     done_when: "`docs/TESTING.md` holds the start commit and, for each module in scope, the pinned behaviors, the line coverage with its command, and each gap with its reason. `docs/TECH-DEBT.md` ranks the hotspots, each with its path, its problem and its priority. `{repo_check}` passes."
   - id: "02"
@@ -101,10 +102,11 @@ phases:
     gate: { ask: "Approve safety net and hotspot priority before code edits?" }
     goal: "Make the pinned hotspots readable: names that say what a thing is for, 1 job per function, errors handled where the code can act on them."
     rule: >-
-      Change only code that the safety net pins, no frozen module, and no expected value of a phase 01 test. Add a pin first when a change point has none.
+      Start your report with the answer of the operator at the gate, which `horch ledger show` prints for this task, and work in the order that it gives.
+      Change only code that the safety net of docs/TESTING.md pins, no frozen module, and no expected value of a phase 01 test. Add a pin first when a change point has none.
       The analyzer of the project sets the only numeric limits.
       When the code hides an error, report it where the operator of the app sees it, such as the log or the error stream, with the input that caused it. Write the test of the report first, use a separate commit, and keep each result that the app gives now.
-      Ask the operator before a repair changes a result.
+      Ask the operator before a repair changes a result. Only an approved change can change an expected value, and your report lists it with the old and the new value.
     done_when: "`docs/quality/02-complexity.md` lists each hotspot and each hidden error with its fix, or its row in `docs/TECH-DEBT.md`. `{repo_check}` passes."
   - id: "03"
     title: Safe named refactorings
@@ -156,6 +158,7 @@ phases:
     checks: [artifacts, repo]
     goal: Move business rules out of framework, vendor, file and network code, so that each rule runs in a test with none of them.
     rule: >-
+      Change the code yourself in this phase; a review report is not the result.
       Each layer rule has a check that runs in the repository check, or an import boundary. Break each rule on purpose to see its check fail, then undo the break.
       Add no package only for this check.
       Change no frozen module and no expected value of a phase 01 test.
@@ -196,7 +199,8 @@ phases:
       Each behavior that this phase changes (a timeout, a retry, a breaker) gets a test that shows the new behavior against a slow or absent dependency that the test controls, and never against a real service.
       Liveness checks only the process; dependency checks go to readiness or diagnostics, each with a timeout.
       When the app has no outbound call and is no service, change no code and say so.
-      Change no frozen module. When docs/RELIABILITY.md exists already, keep each section that this run does not own.
+      Change no frozen module. Change an expected value of a phase 01 test only when a timeout, a retry or a breaker of this phase decides the new result, and list the old and the new value in docs/RELIABILITY.md.
+      When docs/RELIABILITY.md exists already, keep each section that this run does not own.
     done_when: "`docs/RELIABILITY.md` has a row for every integration point, or says that none exists, and lists each behavior change with its test. `{repo_check}` passes."
   - id: "08"
     title: Size architecture for real load
@@ -213,7 +217,7 @@ phases:
     rule: >-
       Base each step on measured numbers where they exist and mark every estimate as such.
       Name the bottleneck resource and its measured capacity before any scaling step, and spend on a step only when it relieves that bottleneck and the load is past its trigger.
-      Ask the operator before a step adds a service, a store or a cost.
+      Make such a step in the code yourself; a plan is not the result. Ask the operator before a step adds a service, a store or a cost.
       Measure on this host with made data, and put no load on production. Keep each load test out of the repository check, because a busy host makes a time limit fail.
       When no step is past its trigger, change no code and say so. Change no frozen module and no expected value of a phase 01 test.
     done_when: "`docs/quality/08-load-sizing.md` records the load numbers with their source, the bottleneck, the triggers and the command of each measurement. `{repo_check}` passes."
@@ -241,7 +245,7 @@ phases:
   - id: "10"
     title: Compare the result with the hotspots of phase 01
     category: general
-    teammate: { primary: opus-architect, fallback: opus }
+    teammate: { primary: opus-hardening, fallback: opus }
     skills: [code-review, test-oracle-audit]
     after: ["06", "07", "08", "09"]
     inputs:
@@ -262,15 +266,18 @@ phases:
     goal: Prove with commands that each hotspot of phase 01 is gone or has an accepted reason, that the behavior is the same, that the tests fail on a fault, and that each part of the request is done.
     rule: >-
       Change no code of the repository. Trust no claim of an earlier report: read the code and run the commands again.
-      Export the start commit of docs/TESTING.md and the present code with `git archive` to 2 temporary folders, and delete both at the end.
+      Take the start commit and the hotspots from docs/TESTING.md and docs/TECH-DEBT.md as phase 01 committed them. A later change of the start commit, and a hotspot that left the list with no fix, are findings.
+      Export the start commit and the present code with `git archive` to 2 temporary folders, and delete both at the end.
       Give both copies the same inputs, those of the phase 01 tests and new ones at the limits of each rule. A difference is a finding, unless a report lists it as a decided change with its test.
       In the present copy, break each important rule in turn, and see a test fail at an assertion. A test that records the old output on purpose is a valid pin and not a finding.
-      Look in the git history for an expected value of a phase 01 test that a later phase changed, and read each seam commit of docs/TESTING.md.
-      A hotspot in a frozen module, or one that the operator accepted, is not a finding.
-      Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+      Look in the git history for a change of a frozen module, and for a phase 01 test that a later phase changed, deleted or skipped. Only a test that follows an entry point that moved, and a new value that a report lists as a decided change, are no findings. Read each seam commit of docs/TESTING.md.
+      A hotspot is not a finding when it is in a frozen module, when the operator accepted it, or when docs/TESTING.md gives the reason why no test can pin its code.
+      Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the file, the input, both results and an order to change the code or the test, because the fix worker gets only these lines and the path of this report.
+      Under the heading "Limits of a fix", list the frozen modules, and write that a fix changes no expected value of a phase 01 test and not the start commit, pins unpinned code before it changes it, and updates the report of the phase that it corrects.
+      When no fix can close a finding without a decision of the operator, such as a change of a public contract, send a QUESTION before you write the verdict, and do not finish before the answer comes. What the operator accepts is not an open finding.
       Put what nobody can test here, such as production load, under the heading "Not tested", and not as an open finding.
       Keep each command, input, break and output in the report, so that a new session can repeat the round.
-    done_when: "Each hotspot of `docs/TECH-DEBT.md` and each part of the request has its state before, its state now and its proof. The report gives the result of `{repo_check}`, the line coverage before and now, and each break with the test that failed. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
+    done_when: "Each hotspot that phase 01 listed in `docs/TECH-DEBT.md` and each part of the request has its state before, its state now and its proof. The report gives the result of `{repo_check}`, the line coverage before and now, and each break with the test that failed. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
 
 final_review: "10"
 deliverables: [docs/quality/10-result.md]

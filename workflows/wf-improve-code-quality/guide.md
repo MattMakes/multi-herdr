@@ -33,11 +33,13 @@ The results of the application stay the same, except for changes that a report n
 
 **Request.** Name the modules that people are afraid to change, and what must be true at the end. When neither the request nor the answers name a module, phase 01 stops and asks.
 
-**Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Rust, Godot or Swift package. For another repository, pass it with `--check`. When the project has no tests, use a command that builds or loads the code, and that also runs the tests that phase 01 adds.
+**Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Rust, Godot or Swift package. For another repository, pass it with `--check`. When the project has no tests, name the command that will run them, such as `npm test`. It can fail now. Phase 01 then writes the first tests, and its task is not done before the command passes.
 
 **Toolchain.** The workflow adds no program. The host needs the tools that build and test your application.
 
 **Access.** No account and no secret. The workers use made data, and they send nothing to a real service.
+
+**Private facts.** When the repository has a remote, horch pushes the run branch each time a task lands. The reports on it name suspect behavior and hidden errors. Write no customer name and no secret in the request or in an answer.
 
 **Existing documents.** The run writes `docs/TESTING.md`, `docs/TECH-DEBT.md`, `docs/ARCHITECTURE.md` and `docs/RELIABILITY.md`. When 1 of them exists, `horch workflow plan` stops and names it. To extend your document, add `--keep-report <path>`. The run then keeps the sections that it does not own. When the file is from an earlier run, use the commands that `plan` prints to move it away.
 
@@ -62,11 +64,11 @@ Replace `my-quality-run` with a short name for the run. For a long request, writ
 
 To limit the paths that the run can change, add 1 `--scope <path>` for each path, and end a folder with `/`. Include the code, its tests, the user docs and `docs/TECH-DEBT.md`, because several phases add rows to that file.
 
-The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-quality-run/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
+The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-quality-run/MAP.md` in a run with the same check command, because the last gate of the run uses it. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
 
 **Cost.** This is a long run. The estimate for a small application without a data store is 32 sessions and 102 USD at list price, with no fix round. The data store phase adds about 12 USD, and a fix round adds about 15 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
-**A shorter run.** Leave out a phase that does not fit with `--skip`, for example `--skip 08` for a tool that runs on 1 desk. Do not leave out phase 01, because each later phase needs its tests.
+**A shorter run.** Leave out a phase that does not fit with `--skip`, for example `--skip 08` for a tool that runs on 1 desk. Do not leave out phase 01, because each later phase needs its tests, and do not leave out phase 10, because no other phase proves that the behavior is the same.
 
 ## The phases
 
@@ -102,13 +104,14 @@ A worker can also ask you a question during a phase, for example before a repair
 ## When it goes wrong
 
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
-- **An answer was wrong.** Say no at the gate and tell the orchestrator the right answer. It cancels the tasks that wait, plans again into a new folder, and queues the new map. The most frequent case is `data_store=no` for an application that has one. To keep the finished tests, the new plan needs `--skip 01`. The question of the gate stays.
+- **An answer was wrong.** Say no at the gate and tell the orchestrator the right answer. It cancels the tasks that wait, plans again into a new folder, and queues the new map. The most frequent case is `data_store=no` for an application that has one. To keep the finished tests, the new plan needs `--skip 01`. The new tickets then do not name the 2 files of phase 01, so add this line to the request: "Phase 01 is done. Read docs/TESTING.md and docs/TECH-DEBT.md first." The question of the gate stays.
 - **A pinned behavior looks like a bug.** The tests keep it, and `docs/TECH-DEBT.md` lists it. Do not fix it in this run. Start `wf-bug-fix` after the run.
 - **2 copies of a rule give different results.** The run keeps both results and lists the difference. Decide after the run which one is right.
-- **A pinned test fails after a change.** The worker undoes the change. Never approve a new expected value to make a test pass.
-- **The code cannot run in a test.** Phase 01 makes the smallest edit that lets a test in, and lists the commit in `docs/TESTING.md`. What it cannot pin is a gap, and the later phases do not change it.
+- **A pinned test fails after a change.** The worker undoes the change. Never approve a new expected value to make a test pass. The only exceptions are a changed result that you approved, and a timeout, a retry or a breaker that `docs/RELIABILITY.md` lists.
+- **The code cannot run in a test.** Phase 01 makes the smallest edit that lets a test in, and lists the commit in `docs/TESTING.md`. What it cannot pin is a gap. A later phase pins the gap first, or does not change that code.
 - **The final review asks for changes.** horch adds a fix and a new review. It stops after 2 reviews and asks you if the run continues. Read the open lines `- [ ]` of `docs/quality/10-result.md` first. A yes starts the docs step with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue the fix and a new review.
-- **You want to undo 1 change after the merge.** Each refactoring is its own commit. `docs/quality/03-refactorings.md` lists them.
+- **The final review asks you a question.** A finding needs your decision, for example a change of a public command. Permit the change, or accept the hotspot as it is.
+- **You want to undo 1 change after the merge.** Each refactoring is its own commit on the run branch, and `docs/quality/03-refactorings.md` lists them. A squash merge, which is the default of horch, joins them into 1 commit. To undo them 1 by 1 later, merge the pull request with a merge commit.
 
 ## Next workflow
 
