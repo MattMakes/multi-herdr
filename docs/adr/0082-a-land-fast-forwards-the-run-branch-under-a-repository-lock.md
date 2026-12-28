@@ -30,6 +30,11 @@ of the repository comes between the fast-forward and the push.
   judged stays, so the next finish starts no new review round. A task that is
   no longer this worker's keeps its branch as it is: another worker can use
   the worktree now.
+- Only the commit that the check saw lands. `land::require_unchanged` reads the
+  worktree before each rebase and after each check, also in a broker land. A new
+  commit, an uncommitted edit or an untracked file stops the land, because an
+  edit that does not land can let the check pass. A check that leaves an
+  untracked file must have that file in `.gitignore`.
 - A finish can run detached, so the worker can edit or commit during the land.
   `land::put_back` undoes the rebase only while HEAD is the rebased head and no
   tracked file has an uncommitted edit. Else the branch stays on its rebase, and

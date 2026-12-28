@@ -5,9 +5,16 @@ use super::refused_socket_note;
 use crate::taskledger::finish::land::tests::{git, land_note, World, RUN_BRANCH};
 use crate::taskledger::finish::{self, CodexSandbox};
 
+fn ignore(w: &World, file: &str) {
+    let info = w.root.join(".git/info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("exclude"), format!("{file}\n")).unwrap();
+}
+
 #[test]
 fn a_codex_workers_check_gets_the_pane_tmpdir_and_codex_does_not() {
     let mut w = World::new("echo \"$TMPDIR\" > check-tmpdir");
+    ignore(&w, "check-tmpdir");
     let top = w.root.parent().unwrap().to_path_buf();
     let state = top.join("state");
     let pane_tmp = crate::harness::codex::pane_tmpdir(&state, "opus-1");
@@ -65,6 +72,7 @@ fn a_check_that_linux_codex_stops_at_a_unix_socket_names_that_cause() {
 #[test]
 fn trf_16_a_task_with_no_check_runs_the_run_default_check() {
     let mut w = World::shaped(|_| {});
+    ignore(&w, "ran-default");
     finish::set_default_check(w.store.conn(), &w.run.run_id, "false").unwrap();
     w.move_run_branch();
     let r = w.finish();
@@ -120,6 +128,7 @@ fn fu_a14_a_task_check_beats_check_none() {
         t.check_none = true;
         t.land_check = Some("touch ran-task".into());
     });
+    ignore(&w, "ran-task");
     finish::set_default_check(w.store.conn(), &w.run.run_id, "touch ran-default").unwrap();
     assert!(w.finish().complete);
     assert!(w.wt.join("ran-task").exists(), "the task check ran");

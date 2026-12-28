@@ -24,6 +24,8 @@ const MAX_LAND_TRIES: u32 = 5;
 
 const MAX_PUSH_TRIES: u32 = 3;
 
+const MAX_NAMED_FILES: usize = 5;
+
 pub const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
      horch ledger rebase-continue -- <paths>, or go back with horch ledger rebase-abort";
 
@@ -392,6 +394,7 @@ fn broker_stages(
         if let Some((_, why)) = check_in(cx, dir, log)? {
             return Err(Stop::Red(format!("after the rebase: {why}")));
         }
+        require_unchanged(&cx.tools.git, dir, &head)?;
         still_mine(store, cx)?;
         let git = &cx.tools.git;
         let target_before = git.rev(&cx.root, run_branch)?;
@@ -478,7 +481,7 @@ fn undo_rebase(git: &Git, dir: &Path, tip: &str, rebased: &str, stop: Stop) -> S
 
 fn put_back(git: &Git, dir: &Path, tip: &str, rebased: &str) -> Result<()> {
     if let Some(change) = change_since(git, dir, rebased, &git.dirty_tracked(dir)?)? {
-        bail!("{} changed during the land: {change}", dir.display());
+        bail!("{change}");
     }
     move_head(git, dir, rebased, tip)?;
     let files = git.try_run(dir, &["read-tree", "-m", "-u", rebased, tip])?;
@@ -489,19 +492,64 @@ fn put_back(git: &Git, dir: &Path, tip: &str, rebased: &str) -> Result<()> {
     Ok(())
 }
 
+enum Change {
+    Head { was: String, is: String },
+    Files(Vec<String>),
+}
+
+impl Change {
+    fn next_step(&self) -> &'static str {
+        match self {
+            Change::Head { .. } => "Run finish again, so that the check sees the new head",
+            Change::Files(_) => {
+                "Add a file that the check makes to .gitignore, or commit your own edit. \
+                 Then run finish again"
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Change {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Change::Head { was, is } => {
+                write!(f, "the head moved from {} to {}", short(was), short(is))
+            }
+            Change::Files(files) => {
+                let named = files[..files.len().min(MAX_NAMED_FILES)].join(", ");
+                write!(
+                    f,
+                    "the check, or an edit during the check, changed these files: {named}"
+                )?;
+                match files.len().saturating_sub(MAX_NAMED_FILES) {
+                    0 => Ok(()),
+                    more => write!(f, " and {more} more"),
+                }
+            }
+        }
+    }
+}
+
 fn change_since(
     git: &Git,
     dir: &Path,
     head: &str,
     uncommitted: &[String],
-) -> Result<Option<String>> {
-    let now = git.rev(dir, "HEAD")?;
-    if now != head {
-        let (now, head) = (short(&now), short(head));
-        return Ok(Some(format!("its head is {now} and not {head}")));
+) -> Result<Option<Change>> {
+    let is = git.rev(dir, "HEAD")?;
+    if is != head {
+        let was = head.to_string();
+        return Ok(Some(Change::Head { was, is }));
     }
-    let first = uncommitted.first();
-    Ok(first.map(|f| format!("{} uncommitted files, e.g. {}", uncommitted.len(), f.trim())))
+    let files: Vec<String> = uncommitted.iter().map(|line| file_of(line)).collect();
+    Ok((!files.is_empty()).then_some(Change::Files(files)))
+}
+
+fn file_of(status_line: &str) -> String {
+    let line = status_line.trim();
+    line.split_once(' ')
+        .map_or(line, |(_, file)| file.trim())
+        .to_string()
 }
 
 fn move_head(git: &Git, dir: &Path, from: &str, to: &str) -> Result<()> {
@@ -581,19 +629,31 @@ fn rebased_and_checked(
     head: &mut String,
 ) -> Result<(String, String), Stop> {
     let git = &cx.tools.git;
+    require_unchanged(git, dir, head)?;
     let target_before = git.rev(&cx.root, run_branch)?;
     rebase(store, cx, dir, run_branch, &target_before, log)?;
     *head = git.rev(dir, "HEAD")?;
     if let Some((_, why)) = check_in(cx, dir, log)? {
         return Err(Stop::Red(format!("after the rebase: {why}")));
     }
-    let new = git.rev(dir, "HEAD")?;
-    if git.is_ancestor(&cx.root, &target_before, &new) {
-        Ok((target_before, new))
+    require_unchanged(git, dir, head)?;
+    if git.is_ancestor(&cx.root, &target_before, head) {
+        Ok((target_before, head.clone()))
     } else {
         Err(Stop::Red(
             "the rebased branch does not contain the run branch".into(),
         ))
+    }
+}
+
+fn require_unchanged(git: &Git, dir: &Path, head: &str) -> Result<(), Stop> {
+    match change_since(git, dir, head, &git.dirty(dir)?)? {
+        None => Ok(()),
+        Some(change) => Err(Stop::Red(format!(
+            "in {}, {change}. Nothing landed, and the work is kept. {}",
+            dir.display(),
+            change.next_step()
+        ))),
     }
 }
 

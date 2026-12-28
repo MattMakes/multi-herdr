@@ -909,3 +909,117 @@ fn an_undone_rebase_leaves_the_files_of_the_tip() {
     assert_eq!(read(&w.wt, "README.md"), "README.md\n");
     assert_eq!(git(&w.wt, &["status", "--porcelain"]), "");
 }
+
+#[test]
+fn a_commit_made_during_a_green_land_check_does_not_land_until_a_check_saw_it() {
+    let mut w = World::new(&format!("test -e late.txt || ({COMMIT_LATE})"));
+    let before = run_tip(&w);
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &before);
+    assert!(note.contains("the head moved from"), "{note}");
+    assert_eq!(git(&w.wt, &["log", "-1", "--format=%s"]), "late");
+
+    assert!(w.finish().complete);
+    assert_eq!(run_tip(&w), w.head());
+}
+
+#[test]
+fn an_uncommitted_edit_that_lets_the_land_check_pass_lands_nothing() {
+    for file in [FEATURE, "forgotten.txt"] {
+        let mut w = World::new(&format!("echo fixed > {file}; grep -q fixed {file}"));
+        let before = run_tip(&w);
+
+        let r = w.finish();
+
+        let note = assert_not_landed(&w, &r, &before);
+        assert!(
+            note.contains(&format!("changed these files: {file}.")),
+            "{note}"
+        );
+        assert!(note.contains(".gitignore"), "{note}");
+        assert_eq!(read(&w.wt, file), "fixed\n");
+    }
+}
+
+#[test]
+fn a_land_note_names_at_most_5_changed_files() {
+    let mut w = World::new("touch f1 f2 f3 f4 f5 f6 f7");
+    let before = run_tip(&w);
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &before);
+    assert!(note.contains("f1, f2, f3, f4, f5 and 2 more."), "{note}");
+}
+
+#[test]
+fn a_commit_made_while_the_land_waits_for_the_lock_does_not_join_the_next_rebase() {
+    let mut w = World::new("true");
+    let held =
+        finish::locks::repo_land_lock(&w.tools.evidence_root, &w.root, "T-9 (PID 1)").unwrap();
+    let evidence = w.tools.evidence_root.join(w.task_id()).join(&w.worker);
+    let (root, wt) = (w.root.clone(), w.wt.clone());
+    let others = std::thread::spawn(move || {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let log = evidence.join("1-land.log");
+        while !std::fs::read_to_string(&log).is_ok_and(|t| t.contains("waiting for the land lock"))
+        {
+            assert!(std::time::Instant::now() < until, "the land never waited");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        commit(&wt, "late.txt");
+        let tree = format!("{RUN_BRANCH}^{{tree}}");
+        let moved = git(
+            &root,
+            &["commit-tree", "-p", RUN_BRANCH, "-m", "moved", &tree],
+        );
+        let run_ref = format!("refs/heads/{RUN_BRANCH}");
+        git(&root, &["update-ref", &run_ref, &moved]);
+        drop(held);
+        moved
+    });
+
+    let r = w.finish();
+
+    let moved = others.join().unwrap();
+    assert_not_landed(&w, &r, &moved);
+    assert_eq!(git(&w.wt, &["log", "-1", "--format=%s"]), "late.txt");
+}
+
+#[cfg(unix)]
+fn serve_broker(w: &mut World) -> crate::messaging::report::Server {
+    let env = crate::runtime::MapEnv::default()
+        .with("PATH", &std::env::var("PATH").unwrap())
+        .with("HOME", "/nonexistent");
+    let top = w._tmp.path().canonicalize().unwrap();
+    let executor = broker::LedgerExecutor {
+        ledger: top.join("ledger.sqlite3"),
+        git: "git".into(),
+        evidence_root: w.tools.evidence_root.clone(),
+        hooks: top.join("hooks"),
+        worktrees: None,
+        env: std::sync::Arc::new(env),
+    };
+    let identity = broker::Identity {
+        worker_id: w.worker.clone(),
+    };
+    let socket = top.join("b.sock");
+    w.tools.broker = Some(socket.clone());
+    broker::serve(socket, identity, Box::new(executor)).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broker_land_refuses_an_uncommitted_edit_that_lets_the_check_pass() {
+    let mut w = World::new("echo fixed > feature.txt; grep -q fixed feature.txt");
+    let before = run_tip(&w);
+    let _server = serve_broker(&mut w);
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &before);
+    assert!(note.contains("changed these files: feature.txt."), "{note}");
+    assert_eq!(read(&w.wt, FEATURE), "fixed\n");
+}
