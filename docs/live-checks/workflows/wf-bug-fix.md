@@ -1,0 +1,171 @@
+# Fires of wf-bug-fix
+
+## 2026-12-28T11:33:27Z
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 6bb1892f752491390e8fc734630bb825086fcd2e |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.355 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-notes |
+| answers | cause_known=no, data_damage=no, web_ui=yes, production=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/ledger/ledger.sqlite3 |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 10.36 |
+| permission prompts | 0 |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Reproduce the bug as a user meets it, with a failing test | active |
+| 02 | Find the root cause | active |
+| 03 | Fix the cause, and every sibling site | active |
+| 04 | Plan the data repair and its rollback | skip: the condition 'data_damage = yes' is false |
+| 05 | Repair the damaged data, first on a copy | skip: the condition 'data_damage = yes' is false |
+| 06 | Confirm the original steps and the regression test | active |
+| 07 | Post-incident note and the check that stops a repeat | skip: the condition 'production = yes' is false |
+| 08 | Update the user docs and the changelog | active |
+| 09 | Record a demo video of the changes | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | qa-engineer | 1 | 2.6 | 0.84 | done |
+| T-2 | 02 | debugger | 1 | 1.7 | 1.34 | done |
+| T-3 | 03 | debugger | 1 | 3.9 | 1.10 | done |
+| T-4 | 06 | qa-engineer | 1 | 6.8 | 1.19 | done |
+| T-5 | 08 | technical-writer | 1 | 1.2 | 0.58 | done |
+| T-6 | 09 | frontend-developer | 1 | 26.9 | 2.38 | done |
+| T-7 | - | comment-remover | 1 | 0.4 | 0.46 | done |
+| T-8 | - | comment-remover | 1 | 0.4 | 0.43 | done |
+| T-9 | - | comment-remover | 1 | 0.3 | 0.52 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/bug/01-repro.md && node --test | 0 |
+| T-2 | test -s docs/bug/02-cause.md | 0 |
+| T-3 | test -s docs/bug/03-fix.md && node --test | 0 |
+| T-4 | test -s docs/bug/06-verify.md && { if grep -q '^[[:space:]]*- \[ \]' docs/bug/06-verify.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/bug/06-verify.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | test -s docs/docs-changes.md && node --test | 0 |
+| T-6 | test -s docs/demo/README.md | 0 |
+| T-7 | none | - |
+| T-8 | none | - |
+| T-9 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 06 | 1 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 09 | Create a demo video of the changes? | yes | default | 2026-12-28T11:04:41Z | 2026-12-28T11:04:40Z |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| turn_end | turn-gate | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| turn_end | turn-gate | base | T-1 | pass |
+| turn_end | turn-gate | base | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| turn_end | turn-gate | base | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| turn_end | turn-gate | base | T-2 | block |
+| turn_end | turn-gate | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| turn_end | turn-gate | base | T-3 | pass |
+| turn_end | turn-gate | base | T-8 | pass |
+| turn_end | turn-gate | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| turn_end | turn-gate | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| turn_end | turn-gate | base | T-4 | pass |
+| turn_end | turn-gate | base | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| turn_end | turn-gate | base | T-5 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+| turn_end | turn-gate | base | T-9 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| turn_end | turn-gate | base | T-6 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/bug/01-repro.md | 2608 | be33229690bce291df69ad27f59fd53083798f96692a5b4a1b1d5066bf92b09b |
+| docs/bug/02-cause.md | 4621 | 7b19b0964b8aadff6b58342420cc60ce6a1884d8d3ca8860e328d0960526f3f3 |
+| docs/bug/03-fix.md | 4180 | e5fe25f0f24f6627e06345d0b458f80e472ab8ca6723a22ec328273bd04d6bde |
+| docs/bug/06-verify.md | 24764 | c56dd2dc60bcc87c15f8eca39fac9709f3b5499778d1f277a7e57118a2f43f7a |
+| docs/demo/README.md | 1510 | 8ad4eafff13d9e924b83cfb6d53924aef4eca1b4115116311603c3f790c5818e |
+| docs/docs-changes.md | 2224 | 8dc9a3a5d09f501b10d431b93cc684d5b6bd20ddee8d6aaa8c23fb40a3db1f7c |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE counter-after-1-delete: pass |
+| ORACLE counter-after-2-deletes: pass |
+| ORACLE counter-after-unknown-delete: pass |
+| ORACLE new-test: pass |
+
+### 10. Demo
+
+| path | result |
+| --- | --- |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s01-delete-note.mp4 | 14.0 s |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s02-second-tab.mp4 | 17.0 s |
+
+### 11. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 chosen from the request | pass | task phases: wf-bug-fix/01, wf-bug-fix/02, wf-bug-fix/03, wf-bug-fix/06, wf-bug-fix/08, wf-bug-fix/09 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | fail | absent: docs/bug/05-data-repair.md; absent: docs/bug/07-postmortem.md |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | fail | a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to queue the locked-database crash as a separate fix? |
+| 6 demo | pass | demo none, 2 videos longer than 3 s |
+
+### 12. Faults found
+
+| fault |
+| --- |
+| rule 3 outputs and final review: absent: docs/bug/05-data-repair.md; absent: docs/bug/07-postmortem.md |
+| rule 5 no other operator action: a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to skip the demo video?; a question that the workflow does not name: Do you want me to queue the locked-database crash as a separate fix? |
+
+Verdict: fail
