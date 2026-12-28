@@ -23,7 +23,7 @@ Never change data shape and the code that reads it in one step. Split the change
 
 1. **Expand.** Add the new shape beside the old one: a new nullable column, a new table, a new index (built online), a new enum value. Old code ignores it.
 2. **Dual write.** Deploy code that writes both the old and the new shape. Reads still use the old one.
-3. **Backfill.** Copy existing rows into the new shape in batches (see below). Verify.
+3. **Backfill.** Copy existing rows into the new shape in batches (see below). An old writer changes only the old shape, so start the last full pass, from the first key, after the last old writer has stopped: every host, job and open transaction. Verify.
 4. **Switch reads.** Deploy code that reads the new shape. Keep writing both, so a rollback of this deploy is safe.
 5. **Stop old writes.** Deploy code that writes only the new shape.
 6. **Contract.** After a full release cycle with no reads of the old shape, drop it in its own migration.
@@ -50,7 +50,7 @@ Small changes can merge steps, but only when you can show that old and new code 
 5. **Write the backfill as a batched, resumable job.** Not as one `UPDATE` over the whole table.
    - Process rows in key order, in batches small enough to finish in well under a second each (start with about 1,000 rows and measure).
    - Commit each batch. Record progress (the last key done) so that a restart continues.
-   - Make it idempotent: running it twice gives the same result. Only touch rows that still need it (`WHERE new_col IS NULL`).
+   - Make it idempotent: running it twice gives the same result. Touch each row whose new value differs from the value that the old column gives: `WHERE new_col IS DISTINCT FROM <converted old_col>` on PostgreSQL, `NOT (new_col <=> <converted old_col>)` on MySQL, `IS NOT` on SQLite. `WHERE new_col IS NULL` skips a stale value: new code wrote both columns, then old code wrote only the old one. Compare and write in 1 statement, so that a concurrent write is not overwritten. Never run the backfill after a deploy that stops old writes: the old column is then the stale one.
    - Throttle between batches, and stop when replica lag or error rate rises, if the repo has a way to see them.
    - Keep it out of the schema migration when it is large, so a slow backfill does not block deploys. Run it as a job or a script with a dry-run mode that prints the count it would change.
    Check: the dry run prints the row count, and a second real run changes 0 rows.
@@ -66,7 +66,7 @@ Small changes can merge steps, but only when you can show that old and new code 
 
 8. **Test against realistic data.** Run the migrations up from the current schema on a database with representative rows, including the bad rows from step 6. Run the test suite with the old code against the expanded schema, and the new code against it. Run `down` where the tool supports it, then `up` again. Where the repo has migration tests, add one. Use `tdd` for behaviour changes in the code.
 
-9. **Verify the result.** After the backfill, compare: row counts, a checksum or a sample of old against new values, the count of rows still unconverted (it should be 0), and the constraint validation. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
+9. **Verify the result.** After the last backfill pass and before the switch of reads, compare: row counts, the old and the new value of every row with the null-safe comparison of step 5 (0 rows may differ), and the constraint validation. Between 2 stores, compare a checksum of all rows per key range. A sample is not a proof. When a full compare is too slow, run it range by range, on a replica or a restored copy taken after that pass, and do not switch reads until every range is compared. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
 
 10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. In `DONE:` give the steps and which deploy each belongs to, the lock notes, the backfill command and its dry-run output, the verification queries, and the rollback path. If a step must wait for a release cycle (the contract step), say so; do not do it in the same change.
 

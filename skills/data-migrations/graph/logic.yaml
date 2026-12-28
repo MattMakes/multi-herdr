@@ -1,6 +1,6 @@
 schema_version: 1
 skill: data-migrations
-source_digest: "sha256:45d7a19f41acd11ccc4789cde2f1ac71164c77f88c48bf147ce09f165eb0ac1d"
+source_digest: "sha256:5a2bd8a3cc0c228a828dcef54e5722b6dc76b8a6f05f939156bd15c5f456798e"
 kind: procedure
 category: backend
 intent: >-
@@ -147,7 +147,7 @@ scenes:
     steps:
       - id: write-backfill
         when: "existing rows must be copied or fixed"
-        do: "Write the backfill as a batched job in key order with committed batches, saved progress, idempotent updates, throttling and a dry-run mode, kept out of the schema migration when large."
+        do: "Write the backfill as a batched job in key order with committed batches, saved progress, idempotent updates of each row whose new value differs from the value that the old column gives (null-safe, not only where it is null), throttling and a dry-run mode, kept out of the schema migration when large. Start the last full pass after the last old writer has stopped."
         check: "the dry run prints the row count and a second real run changes 0 rows"
         needs: [online-safe-ddl, handle-misfit-rows]
         optional: true
@@ -167,8 +167,8 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: verify-result
         when: "the backfill has run on test data"
-        do: "Compare row counts, a checksum or sample of old and new values, the count of unconverted rows and the constraint validation, and write the queries into the PR or runbook."
-        check: "the unconverted row count is 0 and the verification queries are written down"
+        do: "Compare row counts, the old and new value of every row (or a checksum of all rows per key range, never a sample) and the constraint validation, and write the queries into the PR or runbook."
+        check: "0 rows differ and the verification queries are written down"
         needs: [test-realistic-data]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
