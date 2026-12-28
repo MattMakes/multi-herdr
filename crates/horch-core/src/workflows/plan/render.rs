@@ -149,12 +149,22 @@ fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
     }
     if let Some(review_loop) = &ticket.review_loop {
         fields.push(format!(
-            "**Loop:** fix {} · max {}",
+            "**Loop:** fix {} · max {}{}",
             ticked(&review_loop.fix),
-            review_loop.max_rounds.unwrap_or(1)
+            review_loop.max_rounds.unwrap_or(1),
+            report_outside_own(ticket)
         ));
     }
     fields
+}
+
+fn report_outside_own(ticket: &PlannedPhase) -> String {
+    ticket
+        .artifacts
+        .iter()
+        .find(|path| path.ends_with(".md"))
+        .filter(|path| is_in_ai_docs(path))
+        .map_or(String::new(), |path| format!(" · report `{path}`"))
 }
 
 fn check(ticket: &PlannedPhase) -> Option<String> {

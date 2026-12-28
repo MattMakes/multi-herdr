@@ -1,3 +1,5 @@
+use std::path::{Component, Path};
+
 use super::{field_block, field_name, plain, version_of, MapItem, TicketFacts, TICKET_VERSION};
 use crate::roster::{Roster, Teammate};
 use crate::taskledger::tasks::{GateAnswer, GateSpec};
@@ -12,6 +14,7 @@ const GATE_SECONDS: std::ops::RangeInclusive<u32> = 5..=3600;
 pub struct LoopSpec {
     pub fix: Vec<String>,
     pub max_rounds: u8,
+    pub report: Option<String>,
 }
 
 pub(super) fn read(facts: &mut TicketFacts, text: &str) {
@@ -224,7 +227,8 @@ fn parse_fan_out(value: &str) -> Result<String, String> {
 fn parse_loop(value: &str) -> Result<LoopSpec, String> {
     loop_spec(value).ok_or_else(|| {
         format!(
-            "Loop {value} is not: fix `<phase id>`, `<phase id>` · max <{} to {}>",
+            "Loop {value} is not: fix `<phase id>`, `<phase id>` · max <{} to {}>, then optionally \
+             · report `<path>.md` with a path inside the project",
             LOOP_ROUNDS.start(),
             LOOP_ROUNDS.end()
         )
@@ -232,11 +236,27 @@ fn parse_loop(value: &str) -> Result<LoopSpec, String> {
 }
 
 fn loop_spec(value: &str) -> Option<LoopSpec> {
-    let (fix, limit) = value.split_once('·')?;
+    let (fix, rest) = value.split_once('·')?;
+    let (limit, report) = match rest.split_once('·') {
+        Some((limit, report)) => (limit, Some(loop_report(report)?)),
+        None => (rest, None),
+    };
     let fix = ticked_values(fix.trim().strip_prefix("fix")?)?;
     let max_rounds = limit.trim().strip_prefix("max")?.trim().parse().ok()?;
     let valid = fix.iter().all(|id| is_phase_id(id)) && LOOP_ROUNDS.contains(&max_rounds);
-    valid.then_some(LoopSpec { fix, max_rounds })
+    valid.then_some(LoopSpec {
+        fix,
+        max_rounds,
+        report,
+    })
+}
+
+fn loop_report(text: &str) -> Option<String> {
+    let path = one_ticked_value(text.trim().strip_prefix("report")?)?;
+    let is_inside_the_project = Path::new(&path)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    (is_inside_the_project && path.ends_with(".md")).then_some(path)
 }
 
 fn asks(question: &str) -> bool {
@@ -361,6 +381,7 @@ mod tests {
         let review_loop = LoopSpec {
             fix: vec!["04".into(), "05".into()],
             max_rounds: 3,
+            report: None,
         };
         assert_eq!(facts.review_loop, Some(review_loop));
     }
@@ -512,6 +533,30 @@ mod tests {
             "fix `04` · max many",
         ] {
             assert_refused(&format!("**Loop:** {value}"), "a.md:8: Loop", &[value]);
+        }
+    }
+
+    #[test]
+    fn a_loop_names_only_a_report_inside_the_project() {
+        let with = |report: &str| format!("**Loop:** fix `04` · max 2 · report {report}");
+        let named = with("`ai_docs/x/08-review.md`");
+        assert_eq!(problems_with(&named), Vec::<String>::new());
+        let review_loop = ticket_facts(&ticket(&named)).review_loop.unwrap();
+        assert_eq!(
+            review_loop.report.as_deref(),
+            Some("ai_docs/x/08-review.md")
+        );
+        for report in [
+            "",
+            "ai_docs/r.md",
+            "`ai_docs/r.txt`",
+            "`ai_docs/`",
+            "`/tmp/r.md`",
+            "`../r.md`",
+            "`ai_docs/../../r.md`",
+            "`ai_docs/r.md`, `b.md`",
+        ] {
+            assert_refused(&with(report), "a.md:8: Loop", &[report]);
         }
     }
 

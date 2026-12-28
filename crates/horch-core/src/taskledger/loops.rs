@@ -14,6 +14,7 @@ use super::model::{
     WorktreeMode,
 };
 use super::runs::{self, Run};
+use super::store::optional;
 use super::tasks::{self, GateSpec, NewTask, Task, ONE_OFF_TICKET};
 use super::util::{self, About};
 use crate::skill_graph::Category;
@@ -79,10 +80,11 @@ pub(super) fn report_of(
     let (path, text) = match outputs.iter().find(|path| is_markdown(path)) {
         Some(output) => (output.clone(), read_if_there(output)?),
         None => {
-            let own = facts.own.iter().map(PathBuf::from);
-            let path = own.into_iter().find(|path| is_markdown(path));
-            let path = path.with_context(|| {
-                format!("{} has a Loop, but no .md report in its Own", task.short())
+            let path = report_path(&facts).with_context(|| {
+                format!(
+                    "{} has a Loop, but its ticket names no .md report: pass it with --output <path>",
+                    task.short()
+                )
             })?;
             let text = landed_text(conn, task, &path)?;
             (path, text)
@@ -92,6 +94,12 @@ pub(super) fn report_of(
     Report::read(text)
         .with_context(|| format!("reading the verdict in {}", path.display()))
         .map(Some)
+}
+
+fn report_path(facts: &TicketFacts) -> Option<PathBuf> {
+    let named = facts.review_loop.as_ref()?.report.as_ref();
+    let mut own = facts.own.iter().filter(|path| is_markdown(Path::new(path)));
+    named.or_else(|| own.next()).map(PathBuf::from)
 }
 
 fn facts_of(task: &Task) -> TicketFacts {
@@ -116,6 +124,9 @@ fn landed_text(conn: &Connection, task: &Task, path: &Path) -> Result<Option<Str
             return Ok(Some(text));
         }
     }
+    if let Some(copy) = copy_from_removed_worktree(conn, task, path)? {
+        return read_if_there(&copy);
+    }
     let run = runs::get(conn, &task.run_id)?;
     let root = Path::new(&run.project_root);
     if let Some(branch) = &run.run_branch {
@@ -126,6 +137,25 @@ fn landed_text(conn: &Connection, task: &Task, path: &Path) -> Result<Option<Str
         }
     }
     read_if_there(&root.join(path))
+}
+
+fn copy_from_removed_worktree(
+    conn: &Connection,
+    task: &Task,
+    path: &Path,
+) -> Result<Option<PathBuf>> {
+    let Some(worktree) = finish::cleaned_worktree_of(conn, &task.task_id)? else {
+        return Ok(None);
+    };
+    let original = Path::new(&worktree.path).join(path);
+    let copy: Option<String> = optional(conn.query_row(
+        "SELECT evidence_path FROM run_files
+         WHERE task_id = ?1 AND original_path = ?2 AND evidence_path IS NOT NULL
+         ORDER BY rowid DESC LIMIT 1",
+        params![task.task_id, original.to_string_lossy()],
+        |r| r.get(0),
+    ))?;
+    Ok(copy.map(PathBuf::from))
 }
 
 struct Round<'a> {
@@ -449,11 +479,15 @@ fn hold_at(conn: &Connection, task: &Task, question: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::taskledger::finish::{complete, complete_with_outputs};
+    use crate::taskledger::model::RunFileKind;
     use crate::taskledger::runs::NewRun;
     use crate::taskledger::status::unsettled;
     use crate::taskledger::tasks::{ClaimOutcome, GateAnswer};
     use crate::taskledger::workers::{self, NewWorker};
     use crate::taskledger::Store;
+    use crate::workflows::catalog::WorkflowCatalog;
+    use crate::workflows::plan::{plan, render_ticket, PlanOptions};
+    use crate::workflows::schema::Workflow;
 
     const ACCEPT: &str = "# Review\n\n- [x] a\n\nVerdict: accept\n";
 
@@ -955,5 +989,139 @@ mod tests {
             open_findings(w.task("T-3").ticket_snapshot.as_deref().unwrap()),
             2
         );
+    }
+
+    const REPORT: &str = "ai_docs/feature/08-security.md";
+
+    fn planned_loop_tickets(workflow: &Workflow) -> Vec<String> {
+        let ids = workflow.phases.iter().map(|phase| phase.id.clone());
+        let answers = workflow.fire.answers.iter();
+        let options = PlanOptions {
+            answers: answers.map(|(id, a)| (id.clone(), a.0.clone())).collect(),
+            include: ids.collect(),
+            repo_check: Some("cargo test".into()),
+            ..PlanOptions::default()
+        };
+        let last = WorkflowCatalog::bundled().final_steps().unwrap();
+        let plan = plan(workflow, &last, &options).unwrap();
+        let reviews = plan.tickets.iter().filter(|t| t.review_loop.is_some());
+        reviews
+            .map(|t| render_ticket(&plan.id, "source", t, Path::new("/plans/request.md")))
+            .collect()
+    }
+
+    fn with_loop_reports_in_ai_docs(mut workflow: Workflow) -> Workflow {
+        for phase in &mut workflow.phases {
+            if phase.review_loop.is_some() {
+                for path in &mut phase.artifact {
+                    *path = path.replacen("docs/", "ai_docs/", 1);
+                }
+            }
+        }
+        workflow
+    }
+
+    fn world_with_a_planned_review() -> World {
+        let workflow = WorkflowCatalog::bundled().load("wf-new-feature").unwrap();
+        let tickets = planned_loop_tickets(&with_loop_reports_in_ai_docs(workflow));
+        let review = tickets.iter().find(|text| text.contains(REPORT)).unwrap();
+        let mut w = World::empty();
+        w.add("build", |new| new.phase = Some("wf-new-feature/06".into()));
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-new-feature/08".into());
+            new.ticket_snapshot = Some(review.clone());
+        });
+        w
+    }
+
+    fn write_report(checkout: &Path, text: &str) {
+        let path = checkout.join(REPORT);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn add_worktree(w: &World, status: &str) -> PathBuf {
+        let path = w.dir.path().join("worktree");
+        w.store
+            .conn()
+            .execute(
+                "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, created_at)
+                 VALUES ('wt', ?1, ?2, ?3, 'b', 'main', ?4, '2026-12-28T00:00:00Z')",
+                params![
+                    w.task("T-2").task_id,
+                    w.run.project_root,
+                    path.to_string_lossy(),
+                    status
+                ],
+            )
+            .unwrap();
+        path
+    }
+
+    fn open_findings_after_done(w: &mut World) -> usize {
+        let worker = w.claim("T-2");
+        complete(&mut w.store, &worker, "reviewed", None).unwrap();
+        open_findings(w.task("T-3").ticket_snapshot.as_deref().unwrap())
+    }
+
+    #[test]
+    fn a_planned_review_reads_its_ai_docs_report_in_the_main_checkout() {
+        let mut w = world_with_a_planned_review();
+        write_report(w.dir.path(), &changes(2));
+        assert_eq!(open_findings_after_done(&mut w), 2);
+    }
+
+    #[test]
+    fn the_ai_docs_report_in_the_worktree_comes_before_an_old_one_in_the_main_checkout() {
+        let mut w = world_with_a_planned_review();
+        write_report(w.dir.path(), &changes(1));
+        write_report(&add_worktree(&w, "open"), &changes(2));
+        assert_eq!(open_findings_after_done(&mut w), 2);
+    }
+
+    #[test]
+    fn the_ai_docs_report_of_a_removed_worktree_is_read_from_its_kept_copy() {
+        let mut w = world_with_a_planned_review();
+        write_report(w.dir.path(), &changes(1));
+        let original = add_worktree(&w, "cleaned").join(REPORT);
+        let root = evidence::root_of(w.store.conn()).unwrap();
+        let kept = Path::new("kept/08-security.md");
+        let copy = evidence::write_evidence(&root, kept, changes(2).as_bytes()).unwrap();
+        evidence::record_run_file(
+            w.store.conn(),
+            &evidence::NewRunFile {
+                run_id: &w.run.run_id,
+                task_id: Some(&w.task("T-2").task_id),
+                worker_id: None,
+                kind: RunFileKind::Report,
+                original_path: &original,
+                evidence_path: Some(&copy.path),
+                sha256: &copy.sha256,
+            },
+        )
+        .unwrap();
+        assert_eq!(open_findings_after_done(&mut w), 2);
+    }
+
+    #[test]
+    fn each_planned_loop_of_a_bundled_workflow_has_a_report_in_docs_and_in_ai_docs() {
+        let catalog = WorkflowCatalog::bundled();
+        let mut without_report = Vec::new();
+        for id in catalog.ids() {
+            let workflow = catalog.load(&id).unwrap();
+            let loops = workflow.phases.iter().filter(|p| p.review_loop.is_some());
+            let loops = loops.count();
+            let moved = with_loop_reports_in_ai_docs(workflow.clone());
+            for (place, workflow) in [("as bundled", workflow), ("in ai_docs", moved)] {
+                let tickets = planned_loop_tickets(&workflow);
+                assert_eq!(tickets.len(), loops, "{id}");
+                let missing = tickets
+                    .iter()
+                    .filter(|text| report_path(&map::ticket_facts(text)).is_none());
+                without_report.extend(missing.map(|_| format!("{id} {place}")));
+            }
+        }
+        assert_eq!(without_report, Vec::<String>::new());
     }
 }

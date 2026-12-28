@@ -33,7 +33,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Reviewers:** `<teammate>`, `<teammate>`    (optional)
 **Fan-out:** `<path of the MAP.md>`          (optional, only with Team)
 **Team:** `<teammate>`, `<teammate>`         (optional, only with Fan-out)
-**Loop:** fix `<phase id>`, `<phase id>` · max <1 to 5>   (optional)
+**Loop:** fix `<phase id>`, `<phase id>` · max <1 to 5> · report `<path>.md`   (optional, the report part too)
 ```
 
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
@@ -105,6 +105,11 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
     ticket and names `horch ledger add-map <map> --into T-<n>`.
   - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.
   - `Loop`: the phases that fix the findings of this review, and the highest number of review rounds.
+    The optional last part names the report with the verdict, a `.md` path inside the project.
+    `horch workflow plan` writes it when the report is in `ai_docs/`, because `Own` cannot name that
+    path. `horch ledger done` reads the first `.md` file of `--output`, else this report, else the
+    first `.md` file in `Own`. It looks in the worktree of the task, in the copy that the cleanup
+    kept, on the run branch, and in the main checkout, in this order.
 
 ### 1.2 Body
 
