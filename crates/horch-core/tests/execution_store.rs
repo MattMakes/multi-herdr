@@ -172,11 +172,15 @@ fn arc_17_old_reader_sees_compat_status() {
             ..Default::default()
         })
         .unwrap();
-        l.update(|records| {
-            records[i].set_state(state.clone());
-            Ok(())
-        })
-        .unwrap();
+        if state.is_terminal() {
+            l.end_live(&id, state.clone()).unwrap();
+        } else {
+            l.update(|records| {
+                records[i].set_state(state.clone());
+                Ok(())
+            })
+            .unwrap();
+        }
     }
 
     let raw = l.stored_json().unwrap();
