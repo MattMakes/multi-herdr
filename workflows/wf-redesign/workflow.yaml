@@ -331,7 +331,7 @@ phases:
     artifact: docs/redesign/13-review.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["09"], max_rounds: 3 }
+    loop: { fix: ["09", "08", "10", "11", "12"], max_rounds: 3 }
     goal: Judge the whole redesign against the direction, the old product and the keep list.
     rule: >-
       Change no code. Use the product as a person does, with the same made data, pages and states as the audit, at 390, 768 and 1440 px.
