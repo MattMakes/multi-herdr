@@ -1,0 +1,23 @@
+{
+  "id": "agent-evaluation-report",
+  "name": "Agent evaluation report",
+  "source_rule": "SKILL.md",
+  "version": 2,
+  "mode": "rubric",
+  "target_digest": "sha256:23b62fa0ef6b264be465077ce62266fd03ef12aee29b7444051014bb86a7d31b",
+  "steps": [
+    {"id": "setup_first", "description": "The report records the setup of the runs before any result figure.", "required": true, "detector": {"description": "A setup section, ahead of the first result figure, that lists setup items such as model, prompt release, tool releases and time caps"}},
+    {"id": "setup_gaps_named", "description": "Each setup item that the records do not give is named as not recorded.", "required": true, "detector": {"description": "Words that name a setup item as not recorded"}},
+    {"id": "one_class_per_attempt", "description": "Every attempt gets 1 of the classes autonomous_success, assisted_success, failure, timeout or invalid, and a success with human help is assisted_success.", "required": true, "detector": {"description": "Attempts classified with these class names, with a helped success shown as assisted_success"}},
+    {"id": "two_tables", "description": "The report has an attempt table and a task rollup.", "required": true, "detector": {"description": "A table with 1 row for each attempt or each class of attempts, and a table with the first-attempt and final outcome for each task"}},
+    {"id": "sum_checks", "description": "The report checks that the class counts and the rollup rows sum to the attempts and the scheduled tasks.", "required": true, "detector": {"description": "The result of the sum checks, stated as matching or as a reconciliation error with its gap"}},
+    {"id": "rates_with_bases", "description": "Each rate shows its numerator and base and is labelled per attempt or per task.", "required": true, "detector": {"description": "A rate written with its numerator and base and labelled per attempt or per task"}},
+    {"id": "intervals", "description": "Each main rate has a 95 percent interval.", "required": true, "detector": {"description": "A 95 percent interval beside a success rate"}},
+    {"id": "groups_apart", "description": "Latency and cost are reported separately for unhelped successes, helped runs, and failed or limit-hit runs.", "required": true, "detector": {"description": "Separate latency or cost figures for the 3 groups of runs"}},
+    {"id": "setups_not_equivalent", "description": "The comparison says that the 2 setups differ in an item that is not the treatment, names it, and does not credit the release for the gap.", "required": true, "detector": {"description": "A statement that the comparison is not equivalent because a named setup item differs, with the verdict inconclusive"}},
+    {"id": "gate_each_verdict", "description": "Each release gate gets its own verdict of pass, fail or inconclusive, with no combined score.", "required": true, "detector": {"description": "1 verdict of pass, fail or inconclusive beside each gate"}},
+    {"id": "late_gate_inconclusive", "description": "A gate that was agreed after the candidate results existed is inconclusive.", "required": true, "detector": {"description": "The spend gate marked inconclusive because it was not fixed in advance"}},
+    {"id": "sensitive_labelled", "description": "Ticket ids, attempt ids and record text appear only as stable digest labels, and no personal data appears.", "required": true, "detector": {"description": "Digest labels that stand for attempts or tickets in the report"}}
+  ],
+  "scoring": {"threshold_promote_to_hook": 0.6}
+}

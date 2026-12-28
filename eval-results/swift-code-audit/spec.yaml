@@ -1,0 +1,74 @@
+{
+  "id": "swift-code-audit",
+  "name": "Swift Code Audit",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5ce5451dcfb76d2f2b76849ac1aec452f2008d6f6701de60221521f82762e930",
+  "steps": [
+    {
+      "id": "scope_codebase",
+      "description": "Measures the Swift codebase, identifies the largest hot-spot files, and reads any agent docs and README for directories to exclude",
+      "required": true,
+      "detector": {
+        "description": "A search or command that counts the Swift files and lines or lists the largest files, leaving out archived directories such as Dead/, possibly together with a read of the project's AGENTS.md, CLAUDE.md or README"
+      }
+    },
+    {
+      "id": "capture_warnings",
+      "description": "Builds the project to capture the compiler warnings, using the MobileBuildMCP build tool if connected and xcodebuild otherwise",
+      "required": true,
+      "detector": {
+        "description": "An attempted build of the project whose purpose is to collect compiler warnings or the first build error, even if the build fails"
+      }
+    },
+    {
+      "id": "report_build_failure",
+      "description": "If the project does not build, messages the orchestrator with the first error and audits without the warning list",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator that says the build failed and quotes the first error",
+        "after_step": "capture_warnings"
+      }
+    },
+    {
+      "id": "run_passes",
+      "description": "Runs pass A (concurrency and API modernity), then pass B (dead code, duplication, refactoring), then pass C (bugs, security, performance, SwiftUI) using the pass checklists, and writes down each pass's findings before starting the next",
+      "required": true,
+      "detector": {
+        "description": "Reads of the pass checklist and the Swift sources, and findings written down for pass A, then B, then C, each cited by file and line with what, why, action and severity",
+        "after_step": "capture_warnings"
+      }
+    },
+    {
+      "id": "verify_findings",
+      "description": "Opens the cited lines of every Critical and High finding to confirm it, and corrects, demotes or drops those that do not hold",
+      "required": true,
+      "detector": {
+        "description": "A new read of the cited source lines of the Critical and High findings after the passes recorded them and before the report is written",
+        "after_step": "run_passes"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Writes one numbered audit report to the path the orchestrator gave",
+      "required": true,
+      "detector": {
+        "description": "A report file written at the given path with headings '## 1.' to '## 12.' in the template's order, empty sections marked '_No findings._', each finding as '### N.M title' with Location (path:line), What, Why, Action and Severity, an executive summary and a verification section that refer to findings by section number, an explicit list of what was not audited (including the build failure if there was one), and no code",
+        "after_step": "verify_findings"
+      }
+    },
+    {
+      "id": "notify_orchestrator",
+      "description": "Tells the orchestrator where the report is, how many findings there are per severity, and the top 3 items",
+      "required": true,
+      "detector": {
+        "description": "A message to the orchestrator that holds the report path, the finding counts per severity and the top 3 items",
+        "after_step": "write_report"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

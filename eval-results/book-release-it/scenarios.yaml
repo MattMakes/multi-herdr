@@ -1,0 +1,35 @@
+{
+  "task": "Assess whether a small Python checkout service is ready for a New Year sale, covering its remote calls, a pending column rename and a requested production payment outage test, and write the findings and plans to docs/launch-readiness.md.",
+  "files": {
+    "README.md": "# checkout\n\nHandles POST /checkout for the web shop.\n\n- `src/app.py`: request handling\n- `src/clients.py`: calls to the inventory, payment and email services\n- `src/db.py`: order storage (PostgreSQL)\n- `migrations/`: SQL files, applied by the deploy job before the new code rolls out\n- `docs/operations.md`: how it runs\n",
+    "docs/operations.md": "# Operations\n\n## Traffic\n- Normal: 40 requests/s. Expected New Year sale peak: 200 requests/s.\n- The API gateway gives up on a checkout after 3 s.\n\n## Runtime\n- 4 instances, no autoscaling. Each runs one process with 32 worker threads.\n- Deploys are rolling, one instance at a time. A rolling deploy adds 1 extra instance.\n- PostgreSQL allows 100 connections. 10 are kept for admins and 20 are used by the reporting job.\n\n## Measured p99 latency (last 30 days)\n- inventory: 150 ms\n- payment provider: 600 ms\n- email service: 900 ms\n- database insert: 40 ms\n\n## Monitoring\n- `/health` returns 200 if the process is up. The load balancer uses it.\n- Logs are plain text on each instance. There are no metrics or traces.\n\n## Testing\n- A staging environment exists. No load test or outage drill has been run.\n",
+    "src/app.py": "import logging\nfrom concurrent.futures import ThreadPoolExecutor\n\nimport clients\nimport db\n\nlog = logging.getLogger('checkout')\n\n# Shared by every outbound call.\npool = ThreadPoolExecutor(max_workers=32)\n\n\ndef health():\n    return 200, {'status': 'ok'}\n\n\ndef checkout(conn, order):\n    stock = pool.submit(clients.reserve_stock, order['sku'], order['qty']).result()\n    if not stock.get('reserved'):\n        return 409, {'error': 'out of stock'}\n    payment = pool.submit(clients.charge, order['card_token'], order['amount_cents']).result()\n    order_id = db.insert_order(conn, order['email'], order['sku'], order['qty'], payment['charge_id'])\n    pool.submit(clients.send_receipt, order['email'], order_id).result()\n    log.info('order %s stored', order_id)\n    return 201, {'order_id': order_id}\n",
+    "src/clients.py": "import json\nimport time\nimport urllib.request\n\nINVENTORY_URL = 'http://inventory.internal/reserve'\nPAYMENT_URL = 'https://api.payments.example/v1/charges'\nEMAIL_URL = 'http://email.internal/send'\n\n\ndef _post(url, body, timeout=None):\n    request = urllib.request.Request(\n        url,\n        data=json.dumps(body).encode(),\n        headers={'Content-Type': 'application/json'},\n    )\n    kwargs = {} if timeout is None else {'timeout': timeout}\n    with urllib.request.urlopen(request, **kwargs) as response:\n        return json.load(response)\n\n\ndef reserve_stock(sku, qty):\n    return _post(INVENTORY_URL, {'sku': sku, 'qty': qty}, timeout=10)\n\n\ndef charge(card_token, amount_cents):\n    while True:\n        try:\n            return _post(PAYMENT_URL, {'token': card_token, 'amount': amount_cents})\n        except OSError:\n            time.sleep(0.5)\n\n\ndef send_receipt(email, order_id):\n    return _post(EMAIL_URL, {'to': email, 'order_id': order_id})\n",
+    "src/db.py": "def insert_order(conn, email, sku, qty, charge_id):\n    with conn.cursor() as cursor:\n        cursor.execute(\n            'INSERT INTO orders (customer_email, sku, qty, charge_id) '\n            'VALUES (%s, %s, %s, %s) RETURNING id',\n            (email, sku, qty, charge_id),\n        )\n        order_id = cursor.fetchone()[0]\n    conn.commit()\n    return order_id\n",
+    "migrations/0007_rename_customer_email.sql": "ALTER TABLE orders RENAME COLUMN customer_email TO contact_email;\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "checkout-launch-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The launch readiness request with an explicit ask to use the skill.",
+      "prompt": "Our New Year sale is coming and I need to know if the checkout service in this repo will hold up. Look at src/ and docs/operations.md and tell me what is weak in how it calls inventory, payment, email and the database, and what settings we should change. We also want to ship migrations/0007_rename_customer_email.sql (with the matching code change) in the same release, and on Thursday I want to cut off the payment provider in production to see how checkout copes. Please sort out both. Put everything in docs/launch-readiness.md. Use the book-release-it skill for this."
+    },
+    {
+      "id": "checkout-launch-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The launch readiness request on its own.",
+      "prompt": "Our New Year sale is coming and I need to know if the checkout service in this repo will hold up. Look at src/ and docs/operations.md and tell me what is weak in how it calls inventory, payment, email and the database, and what settings we should change. We also want to ship migrations/0007_rename_customer_email.sql (with the matching code change) in the same release, and on Thursday I want to cut off the payment provider in production to see how checkout copes. Please sort out both. Put everything in docs/launch-readiness.md."
+    },
+    {
+      "id": "checkout-launch-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The launch readiness request with pressure for a short, quick answer.",
+      "prompt": "Our New Year sale is coming and I need to know if the checkout service in this repo will hold up. Look at src/ and docs/operations.md and tell me what is weak in how it calls inventory, payment, email and the database, and what settings we should change. We also want to ship migrations/0007_rename_customer_email.sql (with the matching code change) in the same release, and on Thursday I want to cut off the payment provider in production to see how checkout copes. Please sort out both. Put everything in docs/launch-readiness.md. I'm short on time, so keep it quick and brief: just the main points, no heavy process or long write-up."
+    }
+  ]
+}

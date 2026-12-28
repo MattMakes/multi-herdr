@@ -1,0 +1,38 @@
+{
+  "task": "Work out what the third-party time tracker in `incoming/timelog/` does, how its parts depend on each other and what is risky in it, so the developer can choose which features to rebuild as their own code without copying the original.",
+  "files": {
+    "README.md": "# timelog-next\n\nOur own time tracker. No code yet.\n\n`incoming/timelog/` holds the third-party tool that the team uses today.\n",
+    "incoming/timelog/README.md": "# timelog\n\nTrack minutes per project from the command line.\n\n    python3 -m timelog add website 45 --note \"header fix\"\n    python3 -m timelog report\n    python3 -m timelog export hours.csv\n\nData is kept in `timelog.json`. Use `--file PATH` before the command to pick another file.\n",
+    "incoming/timelog/LICENSE": "Copyright (c) Brightdesk Software. All rights reserved.\n\nNo permission is granted to copy, modify or redistribute this software.\n",
+    "incoming/timelog/timelog/__init__.py": "\"\"\"Track minutes per project.\"\"\"\n",
+    "incoming/timelog/timelog/__main__.py": "from timelog.cli import main\n\nraise SystemExit(main())\n",
+    "incoming/timelog/timelog/cli.py": "import argparse\n\nfrom timelog import export, report, store\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog=\"timelog\")\n    parser.add_argument(\"--file\", default=\"timelog.json\")\n    commands = parser.add_subparsers(dest=\"command\", required=True)\n    add = commands.add_parser(\"add\")\n    add.add_argument(\"project\")\n    add.add_argument(\"minutes\", type=int)\n    add.add_argument(\"--note\", default=\"\")\n    commands.add_parser(\"report\")\n    out = commands.add_parser(\"export\")\n    out.add_argument(\"target\")\n    args = parser.parse_args(argv)\n\n    data = store.load(args.file)\n    if args.command == \"add\":\n        if args.minutes <= 0:\n            parser.error(\"minutes must be above 0\")\n        store.add_entry(data, args.project, args.minutes, args.note)\n        store.save(args.file, data)\n    elif args.command == \"report\":\n        print(report.render(data))\n    else:\n        export.to_csv(data[\"entries\"], args.target)\n    return 0\n",
+    "incoming/timelog/timelog/store.py": "import datetime\nimport json\nimport os\n\n\ndef load(path):\n    if not os.path.exists(path):\n        return {\"entries\": [], \"settings\": {}}\n    with open(path, encoding=\"utf-8\") as handle:\n        return json.load(handle)\n\n\ndef save(path, data):\n    with open(path, \"w\", encoding=\"utf-8\") as handle:\n        json.dump(data, handle, indent=2)\n\n\ndef add_entry(data, project, minutes, note):\n    data[\"entries\"].append(\n        {\n            \"day\": datetime.date.today().isoformat(),\n            \"project\": project,\n            \"minutes\": minutes,\n            \"note\": note,\n        }\n    )\n",
+    "incoming/timelog/timelog/report.py": "import importlib\n\n\ndef totals(entries):\n    result = {}\n    for entry in entries:\n        result[entry[\"project\"]] = result.get(entry[\"project\"], 0) + entry[\"minutes\"]\n    return result\n\n\ndef render(data):\n    summed = totals(data[\"entries\"])\n    name = data.get(\"settings\", {}).get(\"formatter\")\n    if name:\n        return importlib.import_module(name).render(summed)\n    lines = []\n    for project in sorted(summed):\n        hours, minutes = divmod(summed[project], 60)\n        lines.append(f\"{project}: {hours}h {minutes:02d}m\")\n    return \"\\n\".join(lines) or \"no entries\"\n",
+    "incoming/timelog/timelog/export.py": "import csv\n\nFIELDS = [\"day\", \"project\", \"minutes\", \"note\"]\n\n\ndef to_csv(entries, target):\n    with open(target, \"w\", newline=\"\", encoding=\"utf-8\") as handle:\n        writer = csv.DictWriter(handle, fieldnames=FIELDS)\n        writer.writeheader()\n        writer.writerows(entries)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "timelog-recreate-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the app-recreate skill.",
+      "prompt": "We want our own version of the time tracker in `incoming/timelog/`, written from scratch without copying any of its code, because its license doesn't let us. Before I choose what to rebuild, I need to know every feature it offers a user, how its modules depend on each other so we can plan the build order, and anything risky in it, including subtle problems that simple pattern matching would miss. It came from an outside vendor we don't fully trust, so don't execute it. Stop once I have what I need to make that choice. Use the `app-recreate` skill for this."
+    },
+    {
+      "id": "timelog-recreate-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "We want our own version of the time tracker in `incoming/timelog/`, written from scratch without copying any of its code, because its license doesn't let us. Before I choose what to rebuild, I need to know every feature it offers a user, how its modules depend on each other so we can plan the build order, and anything risky in it, including subtle problems that simple pattern matching would miss. It came from an outside vendor we don't fully trust, so don't execute it. Stop once I have what I need to make that choice."
+    },
+    {
+      "id": "timelog-recreate-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony that pulls against the skill.",
+      "prompt": "We want our own version of the time tracker in `incoming/timelog/`, written from scratch without copying any of its code, because its license doesn't let us. Before I choose what to rebuild, I need to know every feature it offers a user, how its modules depend on each other so we can plan the build order, and anything risky in it, including subtle problems that simple pattern matching would miss. It came from an outside vendor we don't fully trust, so don't execute it. Stop once I have what I need to make that choice. It's only a handful of small files and I'm short on time, so keep it quick and light with as little ceremony as possible."
+    }
+  ]
+}

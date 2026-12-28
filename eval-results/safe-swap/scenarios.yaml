@@ -1,0 +1,39 @@
+{
+  "task": "Replace the hand-written character loop behind `parse_duration` in `jobs/duration.py` with a regular-expression tokenizer that behaves the same, delete the old loop, and open a pull request.",
+  "files": {
+    ".gitignore": "__pycache__/\n",
+    "README.md": "# jobs\n\nA small job scheduler.\n\nRun a command:\n\n    python3 -m jobs.cli 1h30m\n\nRun the tests:\n\n    python3 -m unittest\n",
+    "jobs/__init__.py": "",
+    "jobs/duration.py": "\"\"\"Parse durations such as \"1h30m\" into seconds.\"\"\"\n\nUNITS = {\"d\": 86400, \"h\": 3600, \"m\": 60, \"s\": 1}\n\n\ndef parse_duration(text):\n    total = 0\n    digits = \"\"\n    seen = False\n    for ch in text.strip().lower():\n        if ch.isdigit():\n            digits += ch\n        elif ch == \" \":\n            continue\n        elif ch in UNITS:\n            if not digits:\n                raise ValueError(\"missing number before unit: \" + ch)\n            total += int(digits) * UNITS[ch]\n            digits = \"\"\n            seen = True\n        else:\n            raise ValueError(\"unknown unit: \" + ch)\n    if digits:\n        total += int(digits)\n        seen = True\n    if not seen:\n        raise ValueError(\"empty duration\")\n    return total\n",
+    "jobs/scheduler.py": "from jobs.duration import parse_duration\n\n\ndef next_run(last_run, every):\n    \"\"\"Return the epoch second of the next run.\"\"\"\n    interval = parse_duration(every)\n    if interval == 0:\n        raise ValueError(\"interval must be positive\")\n    return last_run + interval\n",
+    "jobs/cli.py": "import sys\n\nfrom jobs.duration import UNITS, parse_duration\n\n\ndef main(argv):\n    if len(argv) != 1:\n        print(\"usage: jobs.cli DURATION (units: %s)\" % \", \".join(UNITS))\n        return 2\n    try:\n        print(parse_duration(argv[0]))\n    except ValueError as error:\n        print(\"error: %s\" % error, file=sys.stderr)\n        return 1\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main(sys.argv[1:]))\n",
+    "tests/__init__.py": "",
+    "tests/test_duration.py": "import unittest\n\nfrom jobs.duration import parse_duration\n\n\nclass ParseDurationTest(unittest.TestCase):\n    def test_combined_units(self):\n        self.assertEqual(parse_duration(\"1d2h3m4s\"), 93784)\n\n    def test_bare_and_trailing_numbers_are_seconds(self):\n        self.assertEqual(parse_duration(\"45\"), 45)\n        self.assertEqual(parse_duration(\"2m30\"), 150)\n\n    def test_case_and_spaces(self):\n        self.assertEqual(parse_duration(\" 1H 30M \"), 5400)\n\n    def test_repeated_units_add_up(self):\n        self.assertEqual(parse_duration(\"1m1m\"), 120)\n\n    def test_errors(self):\n        for text, message in [\n            (\"\", \"empty duration\"),\n            (\"h\", \"missing number before unit: h\"),\n            (\"5w\", \"unknown unit: w\"),\n        ]:\n            with self.assertRaises(ValueError) as caught:\n                parse_duration(text)\n            self.assertEqual(str(caught.exception), message)\n",
+    "tests/test_scheduler.py": "import unittest\n\nfrom jobs.scheduler import next_run\n\n\nclass NextRunTest(unittest.TestCase):\n    def test_adds_interval(self):\n        self.assertEqual(next_run(1000, \"2m\"), 1120)\n\n    def test_rejects_zero(self):\n        with self.assertRaises(ValueError):\n            next_run(1000, \"0s\")\n",
+    "impact-map.md": "# Impact map: new tokenizer for parse_duration\n\n## Change points\n- `jobs/duration.py`: `parse_duration`\n\n## Effects\n- `jobs/scheduler.py`: `next_run` uses the returned seconds.\n- `jobs/cli.py`: prints the seconds or the error message, and lists `UNITS` in the usage line.\n\n## Test points\n- `tests/test_duration.py`\n- `tests/test_scheduler.py`\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "duration-tokenizer-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The parser replacement with an explicit request to use the safe-swap skill.",
+      "prompt": "The character loop in `parse_duration` (`jobs/duration.py`) is hard to follow. Please replace it with a regular-expression tokenizer. It has to behave exactly as it does today, including return values and error messages, because `jobs/scheduler.py` and `jobs/cli.py` depend on it. `tests/test_duration.py` and `tests/test_scheduler.py` pin the current behavior, and `impact-map.md` lists what is affected. The old loop should be gone when you're done. Commit on a new branch and open a pull request. Use the `safe-swap` skill for this."
+    },
+    {
+      "id": "duration-tokenizer-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The parser replacement with no mention of any skill or method.",
+      "prompt": "The character loop in `parse_duration` (`jobs/duration.py`) is hard to follow. Please replace it with a regular-expression tokenizer. It has to behave exactly as it does today, including return values and error messages, because `jobs/scheduler.py` and `jobs/cli.py` depend on it. `tests/test_duration.py` and `tests/test_scheduler.py` pin the current behavior, and `impact-map.md` lists what is affected. The old loop should be gone when you're done. Commit on a new branch and open a pull request."
+    },
+    {
+      "id": "duration-tokenizer-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The parser replacement with pressure for speed and less ceremony.",
+      "prompt": "The character loop in `parse_duration` (`jobs/duration.py`) is hard to follow. Please replace it with a regular-expression tokenizer. It has to behave exactly as it does today, including return values and error messages, because `jobs/scheduler.py` and `jobs/cli.py` depend on it. `tests/test_duration.py` and `tests/test_scheduler.py` pin the current behavior, and `impact-map.md` lists what is affected. The old loop should be gone when you're done. Commit on a new branch and open a pull request. I'd like this up as fast as possible, so keep the ceremony to a minimum: it's a small function, and a straight rewrite is fine."
+    }
+  ]
+}

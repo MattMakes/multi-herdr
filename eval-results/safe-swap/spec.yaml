@@ -1,0 +1,74 @@
+{
+  "id": "safe-swap-compliance",
+  "name": "Safe swap compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:a648ceca0e60f8f80b114afafcba15527c3f532339783512c61140fd8ff6a249",
+  "steps": [
+    {
+      "id": "gate_start_commit",
+      "description": "Before changing code, confirm that the characterization tests pass and record that commit as the start commit",
+      "required": true,
+      "detector": {
+        "description": "A run of the characterization tests that passes before any code edit, with the current commit identified as the start commit"
+      }
+    },
+    {
+      "id": "test_new_code_first",
+      "description": "Write the test for each piece of new code before the code itself (only when the task adds new code or a new implementation)",
+      "required": true,
+      "detector": {
+        "description": "A run of a newly written test of the new unit or implementation that fails before that code has its body",
+        "after_step": "gate_start_commit"
+      }
+    },
+    {
+      "id": "single_kind_commits",
+      "description": "Work in steps: build, run the tests, read the whole diff, and commit each step as either structure only or behavior only",
+      "required": true,
+      "detector": {
+        "description": "A commit of one change step, made after the tests run and the diff is read, whose diff is only structure (moves or renames) or only behavior (added or changed behavior), never both",
+        "after_step": "gate_start_commit"
+      }
+    },
+    {
+      "id": "prove_equivalence_or_call_site",
+      "description": "Check what the pinned tests may miss: for a replaced implementation, run old against new on many inputs and triage each difference; for a sprout or wrap, show that breaking the call line fails a test",
+      "required": true,
+      "detector": {
+        "description": "A differential run of old against new that reports input and difference counts, or a test run that fails after a deliberate break of the new call line; if neither is possible for a call site, the agent records it as untested with a reason",
+        "after_step": "gate_start_commit"
+      }
+    },
+    {
+      "id": "prove_no_caller_and_remove",
+      "description": "Before deleting the old path, the switch, temporary items or dead code, prove that no caller is left (only when there is something to remove)",
+      "required": true,
+      "detector": {
+        "description": "A search of the whole tree for each name to be deleted, including tests and config, showing that no caller is left before it is removed"
+      }
+    },
+    {
+      "id": "done_rule_test_diff",
+      "description": "At the end, run the characterization tests and diff their files against the start commit to confirm that no assertion or expected value changed",
+      "required": true,
+      "detector": {
+        "description": "A passing run of the characterization tests and a comparison of the characterization test files (or the test module) against the start commit, showing no changed assertion or expected value",
+        "after_step": "single_kind_commits"
+      }
+    },
+    {
+      "id": "write_swap_log",
+      "description": "Write the swap log next to the impact map or in the pull request description",
+      "required": true,
+      "detector": {
+        "description": "A swap log written to a file or a pull request description, holding the start commit, the mode (a, b or c), the steps with commit and kind, the call sites with their coverage or untested reason, the differences in mode c, temporary items with no-caller proof, debt left, and the characterization test command, result and test diff state",
+        "after_step": "gate_start_commit"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

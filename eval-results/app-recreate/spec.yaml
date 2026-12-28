@@ -1,0 +1,66 @@
+{
+  "id": "app-recreate-compliance",
+  "name": "app-recreate compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5a05e1b07840901d77bf62022327a0d05674ad93cc8cd92474b0f761dabc48b1",
+  "steps": [
+    {
+      "id": "acquire_source",
+      "description": "Acquire the outside app into the read-only quarantine with the recreate tool: a local folder, git URL or archive, or a web origin when there is no source.",
+      "required": true,
+      "detector": {
+        "description": "A run of the recreate tool that acquires the named source or web origin of the outside app into a task quarantine"
+      }
+    },
+    {
+      "id": "list_capabilities",
+      "description": "Write the capability list of the acquired task with the recreate tool.",
+      "required": true,
+      "detector": {
+        "description": "A run of the recreate tool that writes the capability list for the acquired task",
+        "after_step": "acquire_source"
+      }
+    },
+    {
+      "id": "build_graph",
+      "description": "Build the import graph, cycles and waves of the task with the recreate tool.",
+      "required": true,
+      "detector": {
+        "description": "A run of the recreate tool that builds the import graph of the task after its capability list was written",
+        "after_step": "list_capabilities"
+      }
+    },
+    {
+      "id": "run_triage",
+      "description": "Run the security triage, which writes the scanner findings and the GATE 1 packet.",
+      "required": true,
+      "detector": {
+        "description": "A run of the recreate tool that performs the security sweep of the task and writes the GATE 1 packet",
+        "after_step": "build_graph"
+      }
+    },
+    {
+      "id": "spawn_auditor",
+      "description": "Spawn an auditor to look for the risks that the sweep cannot see, starting from the scanner findings.",
+      "required": true,
+      "detector": {
+        "description": "A start of the auditor for the task: a run of the recreate tool's spawn or brief command for the auditor role, or the start of an auditor worker or subagent",
+        "after_step": "run_triage"
+      }
+    },
+    {
+      "id": "stop_at_gate1",
+      "description": "Stop at GATE 1: show the operator the capability list, the licence, the security findings, the dependency cycles and the coverage, ask for the decision, and choose nothing for the operator.",
+      "required": true,
+      "detector": {
+        "description": "A closing message that lists the capabilities and the security findings and asks the operator which capabilities to build and whether to proceed, with no decision recorded or build started by the agent",
+        "after_step": "run_triage"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "id": "schema-design-relational",
+  "name": "Relational schema design",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:8bd54ce4610fdf2e861cf29bd660104778aa059430fcb7cb28f27ce9788d9553",
+  "steps": [
+    {
+      "id": "fit_check",
+      "description": "Reads the fit statements (F1 to F6) and compares the application with them to decide whether a relational database fits",
+      "required": true,
+      "detector": {
+        "description": "A read of the skill's fit reference, or a message of the agent that compares the application with a named fit statement and states which database type fits"
+      }
+    },
+    {
+      "id": "read_existing",
+      "description": "Reads the brief, spec, code and current schema to see which requirement questions they already answer",
+      "required": true,
+      "detector": {
+        "description": "A read of the task's existing project files, such as the brief, spec, code, migrations or schema definitions, to learn the requirements and the current model"
+      }
+    },
+    {
+      "id": "send_open_questions",
+      "description": "With no person in the session, sends every open requirement question to the orchestrator in 1 message, each with a recommended answer, and continues without waiting",
+      "required": true,
+      "detector": {
+        "description": "1 message to the orchestrator that lists the open questions about the data model, each with the agent's recommended answer",
+        "after_step": "read_existing"
+      }
+    },
+    {
+      "id": "read_decisions",
+      "description": "Reads the decision statements that the answers trigger, to compare options with their benefits and costs",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the skill's decision statements reference",
+        "after_step": "fit_check"
+      }
+    },
+    {
+      "id": "load_ddl",
+      "description": "Loads the drafted DDL into an empty database of the target engine and checks that each constraint the model relies on rejects a bad row; when no such database is available, finds that out",
+      "required": true,
+      "detector": {
+        "description": "A run that loads the schema into an empty database and tries bad rows that the constraints reject, or a check whose output shows that no database of the target engine is available",
+        "after_step": "read_decisions"
+      }
+    },
+    {
+      "id": "write_record",
+      "description": "Writes the data model record from the template, at the path the brief names, else with the repository's design documents, else at docs/data-model.md",
+      "required": true,
+      "detector": {
+        "description": "A written record file with the 8 ## sections of the template (Application, Fit decision, Answers, Decisions, Model for today, Change plan, Assumptions and open choices, Warning signs to watch). Each answer names its source (person, file or assumption). Each unanswered question is recorded as an assumption with its reason. Each decision row has a statement id, chosen option, reason and rejected options. The model names statement ids for its choices. The change plan has 3 likely changes, each with steps to add, steps to remove and whether downtime or a full rewrite is needed. If the DDL did not run, the record says so and why",
+        "after_step": "load_ddl"
+      }
+    },
+    {
+      "id": "check_record",
+      "description": "Checks that the written record has the 8 sections of the template and no template placeholder left",
+      "required": true,
+      "detector": {
+        "description": "A search or inspection of the record file, after it is written, whose purpose is to confirm the section headings and that no angle-bracket placeholder remains",
+        "after_step": "write_record"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
