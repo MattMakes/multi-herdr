@@ -56,6 +56,8 @@ class Player:
             if time.monotonic() >= deadline:
                 self.log("stuck", screen=self.host.screen(self.host.pane))
                 return "time limit"
+            if self.host.accept_channel_dialog():
+                self.log("channel-dialog", answer="enter")
             time.sleep(self.pace.poll)
         self.say("request", self.spec["request"])
         while time.monotonic() < deadline:

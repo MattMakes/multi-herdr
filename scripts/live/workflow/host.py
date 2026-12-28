@@ -16,6 +16,7 @@ WAIT_SECS = 60
 SEND_TRIES = 3
 SEND_WAIT_SECS = 20
 STOP_WAIT_SECS = 10
+CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I am using this for local development")
 PROBE_SCRIPT = "p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; command -v horch; horch --version; printenv UI_PROP_TESTER_BIN; echo end"
 
 
@@ -139,6 +140,13 @@ class Host:
         with contextlib.suppress(Refused, subprocess.TimeoutExpired):
             return self.herdr("pane", "read", pane, "--source", "visible")
         return ""
+
+    def accept_channel_dialog(self) -> bool:
+        shown = self.screen(self.pane)
+        if not all(part in shown for part in CHANNEL_DIALOG):
+            return False
+        self.herdr("pane", "send-keys", self.pane, "enter")
+        return True
 
     def send(self, text: str) -> bool:
         transcript = self.transcript()

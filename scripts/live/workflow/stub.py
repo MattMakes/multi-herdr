@@ -15,6 +15,7 @@ LIFE_SECS = 150
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
+DIALOG = "Loading development channels\nChannels: server:horch\n\u276f 1. I am using this for local development"
 
 
 def option(name: str) -> str:
@@ -165,8 +166,25 @@ class Orchestrator:
                 self.spawned.add(task["task_id"])
                 horch("spawn", "sonnet", "--exact", "--force")
 
+    def show(self, text: str) -> None:
+        command = [os.environ["HORCH_HERDR_BIN"], "pane", "test-state", self.pane, "--text", text]
+        subprocess.run(command, check=True, capture_output=True)
+
+    def confirmed(self) -> bool:
+        return any(
+            entry.get("argv") == ["pane", "send-keys", self.pane, "enter"]
+            for entry in jsonl(Path(os.environ["HORCH_FAKE_LOG"]))
+        )
+
+    def wait_for_confirmation(self, deadline: float) -> None:
+        self.show(DIALOG)
+        while not self.confirmed() and time.monotonic() < deadline:
+            time.sleep(0.3)
+        self.show("")
+
     def run(self) -> None:
         deadline = time.monotonic() + LIFE_SECS
+        self.wait_for_confirmation(deadline)
         self.session.user("briefing")
         self.session.reply("Ready.")
         while time.monotonic() < deadline:
