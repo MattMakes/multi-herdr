@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createApi, postHeaders, readToken } from '../review-ui/api.js';
+import { setImmediate as nextTick } from 'node:timers/promises';
+import { createApi,postHeaders, readToken } from '../review-ui/api.js';
 import { blocks, resolveRef, sectionOf, splitLines } from '../review-ui/doc.js';
 import { esc, inline, prose } from '../review-ui/escape.js';
 import { barHtml, documentHtml, fullHtml, mainHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
@@ -395,8 +396,8 @@ const noteFields = ({ step, kind, start, end, text, go }) => ({ step, kind, star
 test('a line range note keeps its range, kind and step tag', () => {
   const { model, draft } = withLineNotes();
   assert.deepEqual(collect(model, draft).notes.map(noteFields), [
-    { step: 'Document text', kind: 'change', start: 5, end: 6, text: 'Shorter.', go: 0 },
-    { step: 'Document text', kind: 'question', start: 12, end: 12, text: 'Why?', go: 1 }
+    { step: 'Document text', kind: 'change', start: 5, end: 6, text: 'Shorter.', go: 'L5' },
+    { step: 'Document text', kind: 'question', start: 12, end: 12, text: 'Why?', go: 'L12' }
   ]);
 });
 
@@ -733,4 +734,243 @@ test('the full document bar counts line comments', () => {
   assert.match(barHtml(model, draft), /0 line comments/);
   addLineNote(draft, 5, 6);
   assert.match(barHtml(model, draft), /1 line comment</);
+});
+
+const PAGE_STATE = {
+  document: ['# Plan', '', '## One', '', 'Text one.', '', '## Two', '', 'Text two.', '', '## Tail', '', 'Outside.'].join('\n'),
+  blob: 'b1', target: 'spec', slug: 'demo', round: 1, draft: null, thread: [], sent: null,
+  walkthrough: { title: 'T', steps: [{ id: 's1', title: 'One', body: 'x', spec_refs: ['One'] }, { id: 's2', title: 'Two', body: 'y', spec_refs: ['Two'] }] }
+};
+const OUTSIDE_LINE = 13;
+const STEP_ONE_LINE = 5;
+const SEND_STEP = 2;
+
+const ASK_BOX = /<textarea id="aq" data-ask="([^"]*)"[^>]*>([^<]*)<\/textarea>/;
+const askBoxIn = html => {
+  const [, step, text] = html.match(ASK_BOX) ?? [];
+  return step ? { id: 'aq', dataset: { ask: step }, value: text } : null;
+};
+
+const pageNode = extra => ({
+  textContent: '', className: '', innerHTML: '', dataset: {}, disabled: false,
+  setAttribute: () => undefined, getAttribute: () => null, focus: () => undefined, scrollIntoView: () => undefined,
+  replaceChildren(child) { this.textContent = child?.textContent ?? ''; },
+  ...extra
+});
+
+function mainNode(seen) {
+  let html = '';
+  let askBox = null;
+  return Object.defineProperties(pageNode({ focus: () => { seen.moves += 1; } }), {
+    innerHTML: { get: () => html, set: next => { html = next; askBox = askBoxIn(next); } },
+    askBox: { get: () => askBox }
+  });
+}
+
+const noteBox = (seen, main, selector) =>
+  main.innerHTML.includes(selector.slice(1, -1)) ? pageNode({ focus: () => { seen.focused = selector; } }) : null;
+
+function pageDocument(seen) {
+  const main = mainNode(seen);
+  const nodes = new Map([['#main', main]]);
+  const nodeFor = selector => nodes.get(selector) ?? nodes.set(selector, pageNode()).get(selector);
+  const querySelector = selector => {
+    if (selector === '#aq') return main.askBox;
+    return selector.startsWith('[data-lt=') ? noteBox(seen, main, selector) : nodeFor(selector);
+  };
+  return { querySelector, querySelectorAll: () => [], createElement: () => pageNode(), activeElement: null, body: {}, title: '' };
+}
+
+const okResponse = body => ({ ok: true, json: async () => body });
+
+function pageServer() {
+  const held = new Map();
+  const reads = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
+  const drafts = [];
+  const hold = path => new Promise(resolve => held.set(path, resolve));
+  const keepDraft = (path, body) => path === '/api/draft' && drafts.push(JSON.parse(body));
+  const fetch = async (path, init) => {
+    keepDraft(path, init.body);
+    return path in reads ? okResponse(reads[path]) : hold(path);
+  };
+  const answer = (path, body) => held.get(path)(okResponse(body));
+  const refuse = (path, status) => held.get(path)({ ok: false, status });
+  return { fetch, drafts, answer, refuse };
+}
+
+function installGlobals(t, globals) {
+  const restore = name => () => delete globalThis[name];
+  for (const [name, value] of Object.entries(globals)) {
+    globalThis[name] = value;
+    t.after(restore(name));
+  }
+}
+
+const settleReplies = async () => {
+  for (let turn = 0; turn < 5; turn += 1) await nextTick();
+};
+
+let pageCount = 0;
+
+async function openPage(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const seen = { moves: 0, focused: '', stored: new Map() };
+  const handlers = {};
+  const server = pageServer();
+  const document = pageDocument(seen);
+  installGlobals(t, {
+    document, fetch: server.fetch, scrollY: 0, scrollTo: () => undefined, setInterval: () => 0, CSS: { escape: String },
+    localStorage: { getItem: key => seen.stored.get(key) ?? null, setItem: (key, value) => seen.stored.set(key, value) },
+    addEventListener: (type, handle) => { handlers[type] = handle; }
+  });
+  pageCount += 1;
+  await import(`../review-ui/app.js?page=${pageCount}`);
+  await settleReplies();
+  return pageActions({ seen, handlers, server, document });
+}
+
+function pageActions({ seen, handlers, server, document }) {
+  const main = document.querySelector('#main');
+  const click = (dataset, id = '') => handlers.click({ target: { closest: () => ({ id, dataset, disabled: false }) } });
+  const type = (dataset, value, box = { dataset }) => handlers.input({ target: Object.assign(box, { value }) });
+  const askBox = () => document.querySelector('#aq');
+  return {
+    seen, main, click, type, askBox, drafts: server.drafts,
+    goStep: index => click({ go: String(index) }),
+    typeQuestion: text => type(askBox().dataset, text, askBox()),
+    typeComment: (step, text) => type({ comment: step }, text),
+    chooseVerdict: value => handlers.change({ target: { dataset: { verdict: value }, value } }),
+    toast: () => document.querySelector('#live').textContent,
+    reply: async (path, body) => { server.answer(path, body); await settleReplies(); },
+    refuse: async (path, status) => { server.refuse(path, status); await settleReplies(); }
+  };
+}
+
+async function askOnStepOne(t, question) {
+  const page = await openPage(t);
+  page.typeQuestion(question);
+  page.click({}, 'ask');
+  return page;
+}
+
+const answerQuestion = page => page.reply('/api/ask', { ok: true });
+
+test('a late answer to Send question keeps the text in the question box of another step', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(1);
+  page.typeQuestion('typing in step two');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, 'typing in step two');
+});
+
+test('the sent question leaves the box of its step when it is unchanged', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(1);
+  await answerQuestion(page);
+  page.goStep(0);
+  assert.equal(page.askBox().value, '');
+});
+
+test('the sent question leaves the box that is still on the screen', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, '');
+});
+
+test('text added to the question while it was sent stays in the box and in the draft', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.typeQuestion('Why one? And why not two?');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, 'Why one? And why not two?');
+  page.goStep(1);
+  page.goStep(0);
+  assert.equal(page.askBox().value, 'Why one? And why not two?');
+});
+
+test('an answer that arrives on Check and send reports the question as sent', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(SEND_STEP);
+  await answerQuestion(page);
+  assert.equal(page.toast(), 'Question sent.');
+});
+
+async function sendReview(t) {
+  const page = await openPage(t);
+  page.chooseVerdict('revise');
+  page.goStep(SEND_STEP);
+  page.click({}, 'submit');
+  return page;
+}
+
+const answerSubmit = page => page.reply('/api/submit', { ok: true, round: 1, result: 'annotated', path: 'p' });
+const storedDraft = page => JSON.parse(page.seen.stored.get('horch-review:demo:spec:b1'));
+
+test('a late answer to Send review does not move the person who went back to a step', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  const moves = page.seen.moves;
+  await answerSubmit(page);
+  assert.equal(page.seen.moves, moves);
+});
+
+test('a comment typed while the review was sent stays saved and counts as not sent', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.typeComment('s1', 'one more thing');
+  await answerSubmit(page);
+  assert.equal(storedDraft(page).comment.s1, 'one more thing');
+  page.goStep(SEND_STEP);
+  assert.match(page.main.innerHTML, />Send as round 2</);
+});
+
+test('a comment typed while the review was sent goes to the server after the reply, on the new round', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.typeComment('s1', 'one more thing');
+  t.mock.timers.tick(1000);
+  const whileSending = page.drafts.filter(draft => draft.comment.s1).length;
+  await answerSubmit(page);
+  t.mock.timers.tick(1000);
+  assert.equal(whileSending, 0);
+  assert.deepEqual(page.drafts.map(draft => [draft.comment.s1, draft.basis]).at(-1), ['one more thing', 1]);
+});
+
+test('an unchanged review that arrived leaves no draft in the browser', async t => {
+  const page = await sendReview(t);
+  await answerSubmit(page);
+  assert.equal(storedDraft(page), null);
+  assert.match(page.main.innerHTML, />Sent</);
+});
+
+test('a Send review that fails after the person left the send screen still says so', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  await page.refuse('/api/submit', 500);
+  assert.match(page.toast(), /^Could not send\./);
+});
+
+async function editFromSendScreen(t, line) {
+  const page = await openPage(t);
+  page.click({}, 't-full');
+  page.click({ add: String(line), end: String(line) });
+  page.type({ lt: String(line) }, 'my note');
+  page.click({ mode: 'walk' });
+  page.goStep(SEND_STEP);
+  const [, go] = page.main.innerHTML.match(/data-go="([^"]*)">Edit</);
+  page.seen.focused = '';
+  page.click({ go });
+  return page;
+}
+
+test('Edit on a note outside every step opens the full document at that note', async t => {
+  const page = await editFromSendScreen(t, OUTSIDE_LINE);
+  assert.match(page.main.innerHTML, /<h2>Full document<\/h2>/);
+  assert.equal(page.seen.focused, `[data-lt="${OUTSIDE_LINE}"]`);
+});
+
+test('Edit on a note inside a step opens the step with its document text and that note', async t => {
+  const page = await editFromSendScreen(t, STEP_ONE_LINE);
+  assert.match(page.main.innerHTML, /<h2>One<\/h2>/);
+  assert.match(page.main.innerHTML, /<details class="spec" id="spx" open>/);
+  assert.equal(page.seen.focused, `[data-lt="${STEP_ONE_LINE}"]`);
 });

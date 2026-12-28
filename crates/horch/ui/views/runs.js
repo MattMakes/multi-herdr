@@ -324,7 +324,7 @@ const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, div
 
 function pickTab(element, ctx) {
   rememberBoard(ctx.storage, element.dataset.board);
-  ctx.setRuns({ board: element.dataset.board }, { push: true });
+  ctx.setRuns({ board: element.dataset.board, dive: [] }, { push: true });
 }
 
 const ownActions = {

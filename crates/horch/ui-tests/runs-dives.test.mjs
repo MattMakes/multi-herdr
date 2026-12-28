@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as state from '../ui/state.js';
+import runs from '../ui/views/runs.js';
 import dives from '../ui/views/runs/dives.js';
 import fileViewer from '../ui/views/runs/file-viewer.js';
 import { ApiError } from '../ui/api.js';
@@ -490,3 +492,19 @@ test('the Task deep dive says that a check which passed on round 2 did not pass 
   assert.match(firstCheckText(false), /First check:\s+not passed on round 1/);
   assert.match(firstCheckText(true), /First check:\s+passed\s/);
 });
+
+const divedState = () => state.pushDive(state.openRun(state.decode('?view=runs'), { run: 'run-board' }), 'task:T-9');
+
+function clickTab(board) {
+  let value = divedState();
+  const setRuns = patch => { value = state.setRuns(value, patch); };
+  runs.actions['run-tab']({ dataset: { board } }, { storage: { setItem: () => undefined }, setRuns });
+  return value.runs;
+}
+
+for (const board of ['verdict', 'map']) {
+  test(`a click on the ${board} tab closes the deep dive and shows that board`, () => {
+    const shown = clickTab(board);
+    assert.deepEqual([shown.board, shown.dive], [board, []]);
+  });
+}

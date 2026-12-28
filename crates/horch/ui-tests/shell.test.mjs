@@ -881,7 +881,7 @@ test('a mode, tab and run click change the URL state and the tab click is rememb
   view.actions['run-mode']({ dataset: { mode: 'triage' } }, ctx);
   view.actions['run-tab']({ dataset: { board: 'map' } }, ctx);
   view.actions['run-pick']({ dataset: { run: 'old' } }, ctx);
-  assert.deepEqual(changes, [['set', { mode: 'triage', dive: [] }, { push: true }], ['set', { board: 'map' }, { push: true }], ['open', { run: 'old' }]]);
+  assert.deepEqual(changes, [['set', { mode: 'triage', dive: [] }, { push: true }], ['set', { board: 'map', dive: [] }, { push: true }], ['open', { run: 'old' }]]);
   assert.equal(ctx.storage.getItem('horch.telemetry.runBoard.view'), 'map');
 });
 

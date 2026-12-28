@@ -3,10 +3,12 @@ import { esc } from './escape.js';
 import { barHtml, mainHtml, navHtml, qaHtml, sectionsHtml } from './render.js';
 import {
   addLineNote,
+  changedSinceSend,
   createModel,
   draftBasis,
   draftKey,
   goTo,
+  goToLine,
   markRead,
   pollUpdate,
   recordSend,
@@ -26,7 +28,7 @@ const SEND_FAILED_TEXT = 'Could not send. Your review is saved in this browser. 
 
 const $ = selector => document.querySelector(selector);
 const api = createApi((path, init) => fetch(path, init), readToken(document));
-const app = { model: null, draft: null, stale: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
+const app = { model: null, draft: null, stale: false, sending: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
 
 const clearToast = () => $('#live').replaceChildren();
 
@@ -71,7 +73,7 @@ const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
 function save() {
   writeLocal(draftKey(app.model), app.draft);
   clearTimeout(app.saveTimer);
-  app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
+  if (!app.sending) app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
 }
 
 const hasData = element => name => element.dataset?.[name] !== undefined;
@@ -162,13 +164,18 @@ const staleNotice = update => (update.stale ? STALE_TEXT : '');
 
 const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
 
-async function askAbout(button, step, text) {
+function forgetSentQuestion(stepId, typed) {
+  if (app.draft.ask[stepId] === typed) app.draft.ask[stepId] = '';
+  const box = $('#aq');
+  if (box?.dataset.ask === stepId && box.value === typed) box.value = '';
+}
+
+async function askAbout(button, step, typed) {
   button.disabled = true;
-  const reply = await api.ask(step.id, text);
-  app.draft.ask[step.id] = '';
+  const reply = await api.ask(step.id, typed.trim());
+  forgetSentQuestion(step.id, typed);
   save();
   await poll();
-  $('#aq').value = '';
   button.disabled = false;
   toast(reply.ok ? 'Question sent.' : 'Saved, but the terminal did not answer. Tell the orchestrator there.');
 }
@@ -180,36 +187,49 @@ function askFailed(button) {
 
 function sendQuestion(button) {
   const step = app.model.steps[app.draft.at];
-  const text = $('#aq').value.trim();
+  const typed = $('#aq').value;
   const failed = askFailed.bind(undefined, button);
-  if (step && text) askAbout(button, step, text).catch(failed);
+  if (step && typed.trim()) askAbout(button, step, typed).catch(failed);
 }
 
 const failText = error => (String(error?.message).includes('409') ? CONFLICT_TEXT : SEND_FAILED_TEXT);
 
-function sendFailed(button, error) {
-  button.disabled = false;
+const onSendScreen = () => app.draft.mode === 'walk' && app.draft.at >= app.model.steps.length;
+
+function showSendFailure(text) {
   const message = $('#sendmsg');
   message.className = 'hint err';
-  message.textContent = failText(error);
+  message.textContent = text;
 }
 
-const keepDraftAfter = reply => (reply.ok ? writeLocal(draftKey(app.model), null) : save());
+function sendFailed(button, error) {
+  app.sending = false;
+  button.disabled = false;
+  save();
+  const show = onSendScreen() ? showSendFailure : toast;
+  show(failText(error));
+}
 
-function submitted(reply) {
-  clearTimeout(app.saveTimer);
-  recordSend(app.model, app.draft, reply);
+const arrivedWhole = reply => reply.ok && !changedSinceSend(app.model, app.draft);
+
+const keepDraftAfter = reply => (arrivedWhole(reply) ? writeLocal(draftKey(app.model), null) : save());
+
+function submitted(sent, reply) {
+  app.sending = false;
+  recordSend(app.model, app.draft, reply, sent);
   keepDraftAfter(reply);
-  drawTop();
+  if (onSendScreen()) drawTop();
   toast(sendNotice(reply));
 }
 
 function submit(button) {
   button.disabled = true;
   clearTimeout(app.saveTimer);
+  app.sending = true;
+  const sent = submitPayload(app.model, app.draft);
   api
-    .submit(submitPayload(app.model, app.draft))
-    .then(submitted)
+    .submit(sent)
+    .then(submitted.bind(undefined, sent))
     .catch(sendFailed.bind(undefined, button));
 }
 
@@ -223,6 +243,14 @@ function go(target, data) {
   goTo(app.model, app.draft, data.go);
   save();
   drawTop();
+}
+
+function editLine(target, data) {
+  const line = Number(data.go.slice(1));
+  goToLine(app.model, app.draft, line);
+  save();
+  drawTop();
+  $(`[data-lt="${line}"]`).focus();
 }
 
 function next() {
@@ -255,6 +283,7 @@ function dismissOlder() {
 }
 
 const CLICKS = [
+  [(t, d) => d.go?.startsWith('L'), editLine],
   [(t, d) => d.go !== undefined, go],
   [t => t.id === 'next', next],
   [(t, d) => t.id === 't-walk' || d.mode === 'walk', () => setMode('walk')],
