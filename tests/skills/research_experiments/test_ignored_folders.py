@@ -2,7 +2,6 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-import textwrap
 import unittest
 
 from script_page import SKILLS
@@ -19,9 +18,8 @@ COMMITTED = [
 
 
 def ignore_lines():
-    text = (SKILLS / "research-ground-rules/SKILL.md").read_text(encoding="utf-8")
-    block = re.search(r"^  ```gitignore\n(.*?)^  ```$", text, re.MULTILINE | re.DOTALL)[1]
-    return textwrap.dedent(block)
+    text = (SKILLS / "research-ground-rules/references/templates.md").read_text(encoding="utf-8")
+    return re.search(r"^```gitignore\n(.*?)^```$", text, re.MULTILINE | re.DOTALL)[1]
 
 
 class IgnoredFolders(unittest.TestCase):
