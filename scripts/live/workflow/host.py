@@ -265,5 +265,6 @@ class Host:
 
     def end_marked(self, stopped: list) -> None:
         stopped.extend(self.signal_marked(signal.SIGTERM))
-        if not wait_until(lambda: not self.marked_pids(), STOP_WAIT_SECS):
-            self.signal_marked(signal.SIGKILL)
+        if wait_until(lambda: not self.marked_pids(), STOP_WAIT_SECS):
+            return
+        self.signal_marked(signal.SIGKILL)
