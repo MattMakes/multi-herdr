@@ -85,6 +85,10 @@ impl Step {
     pub fn as_str(self) -> &'static str {
         STEP_NAMES[self as usize]
     }
+
+    fn is_after_the_compaction(self) -> bool {
+        matches!(self, Step::WaitIdleAfter | Step::RestoreMode | Step::Resume)
+    }
 }
 
 impl std::fmt::Display for Step {
@@ -130,7 +134,14 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
             ports.log(fail.step, &format!("failed: {}", fail.reason));
             let text = format!("step {}: {}", fail.step, fail.reason);
             best_effort(ports, fail.step, ports.record_event(EVENT_FAILED, &text));
-            let line = fill(&plan.failed_tmpl, pre, None, fail.step, &fail.reason);
+            let mut line = fill(&plan.failed_tmpl, pre, None, fail.step, &fail.reason);
+            if fail.step.is_after_the_compaction() {
+                line.push_str(&format!(
+                    " The session is compacted and got no resume line. \
+                     Tell {} to read {} and to continue.",
+                    plan.role, plan.handoff
+                ));
+            }
             best_effort(ports, fail.step, ports.report(&line));
         }
     }
@@ -294,11 +305,28 @@ fn poll_clock(ports: &dyn JobPorts, plan: &JobPlan, sent: &Sent) -> Poll {
     }
 }
 
+const RESUME_TRIES: u8 = 3;
+
 fn resume(ports: &dyn JobPorts, plan: &JobPlan) -> Result<(), JobFailure> {
-    if !wait_next_stop(ports, plan)? {
-        ports.log(Step::Resume, "the pane closed; no resume line");
-        return Ok(());
+    let mut tries = 1;
+    loop {
+        if !wait_next_stop(ports, plan)? {
+            ports.log(Step::Resume, "the pane closed; no resume line");
+            break Ok(());
+        }
+        match type_resume_line(ports, plan) {
+            Err(fail) if tries < RESUME_TRIES => {
+                let text = format!("try {tries} of {RESUME_TRIES}: {}", fail.reason);
+                ports.log(fail.step, &text);
+            }
+            typed => break typed,
+        }
+        tries += 1;
+        ports.sleep(plan.resend_after);
     }
+}
+
+fn type_resume_line(ports: &dyn JobPorts, plan: &JobPlan) -> Result<(), JobFailure> {
     if let Some(restored) = ports.restore_mode() {
         ports.log(Step::RestoreMode, "back to the launch mode");
         restored.map_err(|e| failed(Step::RestoreMode, format!("{e:#}")))?;
@@ -633,8 +661,12 @@ mod tests {
             [
                 "send /compact",
                 "restore-mode",
+                "restore-mode",
+                "restore-mode",
                 "event compact-failed step restore-mode: the menu did not open",
-                "report failed at restore-mode: the menu did not open",
+                "report failed at restore-mode: the menu did not open \
+                 The session is compacted and got no resume line. \
+                 Tell codex-plan-1 to read h.md and to continue.",
             ]
         );
     }

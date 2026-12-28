@@ -536,6 +536,7 @@ struct Fake {
     plan_pane: bool,
     restore_error: Option<&'static str>,
     closed: bool,
+    refused_resumes: Cell<usize>,
 }
 
 const GONE: &str = "gone";
@@ -560,6 +561,7 @@ impl Fake {
             plan_pane: false,
             restore_error: None,
             closed: false,
+            refused_resumes: Cell::new(0),
         }
     }
 
@@ -600,6 +602,11 @@ impl JobPorts for Fake {
     }
 
     fn send(&self, line: &str) -> anyhow::Result<()> {
+        let refused = self.refused_resumes.get();
+        if line.starts_with("Resume") && refused > 0 {
+            self.refused_resumes.set(refused - 1);
+            anyhow::bail!("the server is busy");
+        }
         self.trace.borrow_mut().push(format!("send {line}"));
         self.sends.borrow_mut().push(line.into());
         Ok(())
@@ -950,6 +957,44 @@ fn a_plan_pane_goes_back_to_its_launch_mode_when_the_job_fails() {
         assert_eq!(run(&f, &plan(1)).unwrap_err().step, step);
         assert_eq!(restores(&f), 1, "{step}");
     }
+}
+
+#[test]
+fn a_backend_that_refuses_the_resume_line_twice_still_gets_it_typed() {
+    let f = Fake::new(&["idle"], Some(1));
+    f.refused_resumes.set(2);
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compacted");
+    assert_eq!(
+        *f.sends.borrow(),
+        [
+            "/compact keep X",
+            "Resume from ai_docs/handoffs/sonnet-1-whats-next.md"
+        ]
+    );
+}
+
+const NO_RESUME_LINE: &str = " The session is compacted and got no resume line. \
+     Tell sonnet-1 to read ai_docs/handoffs/sonnet-1-whats-next.md and to continue.";
+
+#[test]
+fn a_job_that_never_types_the_resume_line_tells_the_orchestrator_to_do_it() {
+    let refused = Fake::new(&["idle"], Some(1));
+    refused.refused_resumes.set(3);
+    let no_prompt = Fake::new(&statuses(&[("idle", 2), ("unknown", 1)]), Some(1));
+    for (f, step) in [(refused, Step::Resume), (no_prompt, Step::WaitIdleAfter)] {
+        assert_eq!(run(&f, &plan(1)).unwrap_err().step, step);
+        let reports = f.reports.borrow();
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].ends_with(NO_RESUME_LINE), "{reports:?}");
+    }
+}
+
+#[test]
+fn a_job_that_fails_before_the_compaction_asks_for_no_resume_line() {
+    let f = Fake::new(&["idle"], None);
+    run(&f, &plan(1)).unwrap_err();
+    assert!(!f.reports.borrow()[0].contains("resume line"));
 }
 
 #[test]
