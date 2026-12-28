@@ -4,12 +4,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from ledger import HELD_BY_QUOTA, Ledger, append_text, jsonl
 from player import operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
+from prompts import CLOSED_ITSELF, PROMPT_LIMIT_SECS, PROMPTS_PER_PHASE
 from workflow_spec import uses_skill, UI_PROP_TESTER
 
 COLUMNS = {
@@ -161,11 +163,26 @@ def setting_rows(facts: Facts) -> list:
     ]
 
 
+def prompts_of(facts: Facts) -> list:
+    return [entry for entry in facts.operator if entry["kind"] == "prompt"]
+
+
+def prompt_text(entry: dict) -> str:
+    command = " ".join(entry["command"].split())[:200]
+    return f"{entry['task']} {entry['teammate']}, {entry['seconds']} s, {entry['closed']}: {command}"
+
+
+def prompt_rows(facts: Facts) -> list:
+    entries = prompts_of(facts)
+    listed = [(f"prompt {number}", prompt_text(entry)) for number, entry in enumerate(entries, 1)]
+    return [("permission prompts", len(entries)), *listed]
+
+
 def run_rows(facts: Facts) -> list:
     spent = f"{sum(facts.costs().values()):.2f}"
     ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
-    return fixed_rows(facts) + setting_rows(facts) + ended + replaced + tester_rows(facts)
+    return fixed_rows(facts) + setting_rows(facts) + ended + replaced + prompt_rows(facts) + tester_rows(facts)
 
 
 def checked_workers(facts: Facts) -> list:
@@ -399,11 +416,37 @@ def rule_outputs(facts: Facts) -> tuple:
     return judged(faults, f"each output exists, the final review says {wanted_verdict(facts)}")
 
 
+def is_slow_prompt(entry: dict, limit: float) -> bool:
+    return entry["closed"] != CLOSED_ITSELF or entry["seconds"] > limit
+
+
+def slow_prompts(facts: Facts) -> list:
+    limit = facts.fire.get("prompt_limit", PROMPT_LIMIT_SECS)
+    return [
+        f"a prompt of {entry['task']} was not closed by itself in {limit:.0f} s ({entry['seconds']} s, {entry['closed']})"
+        for entry in prompts_of(facts)
+        if is_slow_prompt(entry, limit)
+    ]
+
+
+def crowded_phases(facts: Facts) -> list:
+    counted = Counter(entry["phase"] for entry in prompts_of(facts)).items()
+    crowded = [(phase, count) for phase, count in counted if count > PROMPTS_PER_PHASE]
+    return [f"{count} prompts in phase {phase}, more than {PROMPTS_PER_PHASE}" for phase, count in crowded]
+
+
+def operator_faults(entry: dict) -> list:
+    stuck = ["the fire was stuck"] if entry["kind"] == "stuck" else []
+    lost = [f"the {entry['kind']} text was not delivered"] if entry.get("delivered") is False else []
+    unnamed = entry["kind"] == "unnamed-question"
+    asked = [f"a question that the workflow does not name: {entry['text']}"] if unnamed else []
+    return stuck + lost + asked
+
+
 def rule_operator(facts: Facts) -> tuple:
-    found = [entry["kind"] for entry in facts.operator if entry["kind"] in ("blocked", "stuck")]
-    lost = [entry["kind"] for entry in facts.operator if entry.get("delivered") is False]
-    faults = [f"a pane was {kind}" for kind in found] + [f"the {kind} text was not delivered" for kind in lost]
-    return judged(faults, "only the request, answers and gates")
+    faults = [fault for entry in facts.operator for fault in operator_faults(entry)]
+    found = faults + slow_prompts(facts) + crowded_phases(facts)
+    return judged(found, "only the request, answers and gates")
 
 
 def has_default_answer(facts: Facts, task: dict) -> bool:

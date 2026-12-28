@@ -13,6 +13,8 @@ from ledger import Ledger, append_text, jsonl
 from runfolder import require_below
 
 LIFE_SECS = 420
+PROMPT_WAIT_SECS = 180
+EXTRA_QUESTION = "Shall I also rename the files?"
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
@@ -48,6 +50,10 @@ class Session:
 
     def user(self, text: str) -> None:
         self.write({"type": "user", "message": {"role": "user", "content": text}})
+
+    def turn_part(self, role: str, block: dict) -> None:
+        message = {"id": uuid.uuid4().hex, "role": role, "content": [block]}
+        self.write({"type": role, "message": message})
 
     def reply(self, text: str) -> None:
         message = {"id": uuid.uuid4().hex, "role": "assistant", "stop_reason": "end_turn"}
@@ -154,18 +160,28 @@ class Orchestrator:
             horch("ledger", "auto-spawn", "pause")
         horch("ledger", "add-map", "tickets/MAP.md")
 
-    def act(self, text: str) -> None:
+    def answer_of(self, text: str):
+        if self.heard == 2:
+            return self.queue
+        if text.startswith("My answers"):
+            return report
         gate = functools.partial(answer_gate, expected=self.plan["expected"])
-        answer = answer_demo if "demo video" in text else gate
-        action = self.queue if self.heard == 2 else answer
-        action(text)
+        return answer_demo if "demo video" in text else gate
+
+    def act(self, text: str) -> None:
+        self.answer_of(text)(text)
+
+    def closing_line(self) -> str:
+        extra = self.heard == 2 and self.plan.get("extra_question")
+        working = EXTRA_QUESTION if extra else WAITING
+        return working if self.heard > 1 else QUESTION
 
     def hear(self, text: str) -> None:
         self.session.user(text)
         self.heard += 1
         if self.heard > 1:
             self.act(text)
-        self.session.reply(WAITING if self.heard > 1 else QUESTION)
+        self.session.reply(self.closing_line())
 
     def write_late_file(self, ledger: Ledger) -> None:
         late = project() / self.plan["late"]
@@ -265,6 +281,39 @@ def finish_in(worktree: Path) -> None:
         claim_foreign(foreign)
 
 
+def seen(kind: str, command: str) -> bool:
+    log = Path(os.environ["HORCH_LEDGER_DB"]).parent.parent / "operator.jsonl"
+    return any(entry["kind"] == kind and entry.get("command") == command for entry in jsonl(log))
+
+
+def wait_until_seen(kind: str, command: str) -> None:
+    deadline = time.monotonic() + PROMPT_WAIT_SECS
+    while not seen(kind, command) and time.monotonic() < deadline:
+        time.sleep(0.3)
+
+
+def set_status(status: str) -> None:
+    pane = os.environ["HERDR_PANE_ID"]
+    command = [os.environ["HORCH_HERDR_BIN"], "pane", "test-state", pane, "--status", status]
+    subprocess.run(command, check=True, capture_output=True)
+
+
+def show_prompt(session: Session, command: str, extra_secs: float) -> None:
+    session.turn_part("assistant", {"type": "tool_use", "id": command, "name": "Bash", "input": {"command": command}})
+    set_status("blocked")
+    wait_until_seen("blocked", command)
+    time.sleep(extra_secs)
+    set_status("working")
+    wait_until_seen("prompt", command)
+    session.turn_part("user", {"type": "tool_result", "tool_use_id": command, "content": "blocked"})
+
+
+def show_prompts(session: Session, phase: str) -> None:
+    waits = plan().get("prompts", {}).get(phase, [])
+    for number, extra_secs in enumerate(waits, 1):
+        show_prompt(session, f"rm -rf $SCRATCH/{phase}-{number}", extra_secs)
+
+
 def deliver(phase: str) -> None:
     owned = next(found["owns"] for found in plan()["phases"] if found["id"] == phase)
     time.sleep(WORK_SECS)
@@ -278,6 +327,7 @@ def work(session: Session) -> None:
     session.user("briefing")
     phase = claimed_phase()
     if phase:
+        show_prompts(session, phase)
         deliver(phase)
     session.reply("Done.")
 

@@ -23,6 +23,8 @@ TESTER = str(ROOT / "target/debug/ui-prop-tester")
 HANG_SECS = 900
 FIRE_LIMIT = "6"
 QUOTA_LIMIT = "2"
+PROMPT_LIMIT = "30"
+LONG_PROMPT_SECS = 35
 GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
 SEED = """#!/bin/sh
 set -eu
@@ -115,6 +117,7 @@ def live_variables(base: Path, folder: Path) -> dict:
         "LIVE_WORKFLOW_EVIDENCE": str(folder / "evidence"),
         "LIVE_WORKFLOW_POLL": "0.5",
         "LIVE_WORKFLOW_QUIET": "3",
+        "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
     }
 
 
@@ -252,6 +255,7 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_gate(case)
     check_processes(case, foreign)
     check_limits(case)
+    check_prompt_listed(case)
     check_typed_lines(case)
 
 
@@ -305,10 +309,39 @@ def fast_quota() -> dict:
     return {"schema": 1, "pools": {pool: {"windows": [window]} for pool in pools}}
 
 
+def change_plan(case: Case, demo: str, foreign: int = 0, **added) -> Case:
+    write(case.folder / "plan.json", json.dumps({**stub_plan(demo, foreign), **added}))
+    return case
+
+
+def check_prompt_listed(case: Case) -> None:
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
+    listed = "| permission prompts | 1 |" in text and "| prompt 1 | T-1 sonnet, " in text
+    said = listed and "closed by itself: rm -rf $SCRATCH/01-1 |" in text
+    check("a prompt that closes by itself in time is no fault and is listed", said, report_of(case))
+
+
+def faulty_case(base: Path) -> Case:
+    prompts = {"01": [0, 0, 0, 0], "02": [LONG_PROMPT_SECS]}
+    return change_plan(Case(base, "h", "none"), "none", prompts=prompts, extra_question=True)
+
+
+def check_faults(case: Case) -> None:
+    code = case.fire()
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
+    failed = code == 1 and text.rstrip().endswith("Verdict: fail")
+    shown = report_of(case)
+    slow = "a prompt of T-2 was not closed by itself in 30 s" in text
+    check("a prompt that stays open longer than the limit is a fault", failed and slow, shown)
+    check("more than 3 prompts in 1 phase are a fault", failed and "4 prompts in phase 01, more than 3" in text, shown)
+    named = "a question that the workflow does not name: Shall I also rename the files?" in text
+    check("a question that the workflow does not name is a fault", failed and named, shown)
+
+
 def quota_case(base: Path) -> Case:
     case = Case(base, "f", "none")
     write(case.folder / "quota.json", json.dumps(fast_quota()))
-    write(case.folder / "plan.json", json.dumps({**stub_plan("none", 0), "quota": True}))
+    change_plan(case, "none", quota=True)
     case.env["HORCH_QUOTA_FILE"] = str(case.folder / "quota.json")
     return case
 
@@ -408,11 +441,12 @@ def both_at_once(first, second) -> None:
 
 
 def check_fires(base: Path, foreign: subprocess.Popen) -> None:
-    full = Case(base, "a", "yes", foreign=foreign.pid)
+    full = change_plan(Case(base, "a", "yes"), "yes", foreign.pid, prompts={"01": [0]})
     refused_demo = Case(base, "b", "no")
     both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
     silent_demo = Case(base, "c", "none")
     both_at_once(functools.partial(check_demo_none, silent_demo), functools.partial(check_quota, quota_case(base)))
+    check_faults(faulty_case(base))
     if full.base:
         check_verify(full, base / "fixtures")
 

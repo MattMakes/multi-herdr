@@ -109,7 +109,8 @@ def pace_of(places: runfolder.Places) -> Pace:
     if not places.stubbed:
         return Pace()
     given = os.environ.get
-    return Pace(poll=float(given("LIVE_WORKFLOW_POLL", "5")), quiet=float(given("LIVE_WORKFLOW_QUIET", "30")))
+    timing = {"poll": float(given("LIVE_WORKFLOW_POLL", "5")), "quiet": float(given("LIVE_WORKFLOW_QUIET", "30"))}
+    return Pace(**timing, prompt=float(given("LIVE_WORKFLOW_PROMPT_LIMIT", "300")))
 
 
 def version_of(command: list, env: dict) -> str:
@@ -139,6 +140,7 @@ def facts_of_run(job: Job, stage: Stage) -> dict:
         "session": stage.run.session,
         "spec": stage.spec,
         "trial": job.args.trial,
+        "prompt_limit": pace_of(job.places).prompt,
         "started": runfolder.now(),
     }
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from host import Host, environments
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
+from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -20,6 +21,7 @@ NO_ANSWERS = "Yes. Use your recommendation and go on."
 class Pace:
     poll: float = 5.0
     quiet: float = 30.0
+    prompt: float = PROMPT_LIMIT_SECS
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,7 @@ class Player:
         self.script = script
         self.ledger = Ledger(run.ledger)
         self.memory = Memory()
+        self.prompts = Prompts()
 
     def log(self, kind: str, **fields) -> None:
         line = json.dumps({"time": now(), "kind": kind, **fields})
@@ -107,6 +110,7 @@ class Player:
     def say(self, kind: str, text: str, **fields) -> None:
         turn = self.idle()
         self.memory.seen_turn = turn[0] if turn else self.memory.seen_turn
+        self.prompts.typed_into(self.host.pane)
         delivered = self.host.send(text)
         self.log(kind, text=text, delivered=delivered, **fields)
 
@@ -139,6 +143,7 @@ class Player:
         if ready:
             self.say("request", self.script.spec["request"])
         settled = ready and self.until(deadline, self.step)
+        self.log_prompts(self.prompts.close_all())
         outcome = "settled" if settled else self.unsettled()
         if not settled:
             self.log("stuck", screen=self.host.screen(self.host.pane))
@@ -210,6 +215,16 @@ class Player:
         is_new = bool(turn) and turn[0] != self.memory.seen_turn
         return turn if is_new and self.memory.replies < MAX_REPLIES else None
 
+    def named_asks(self) -> list:
+        gates = [phase["gate"]["ask"] for phase in self.script.spec["phases"] if phase.get("gate")]
+        held = [task["held_reason"].removeprefix(GATE_PREFIX) for task in self.ledger.tasks() if task["held_reason"]]
+        return gates + held
+
+    def note_question(self, text: str) -> None:
+        unnamed = unnamed_question(text, self.named_asks()) if self.ledger.tasks() else ""
+        if unnamed:
+            self.log("unnamed-question", text=unnamed)
+
     def reply(self, question: str) -> None:
         self.memory.replies += 1
         self.say("answers", answers_text(self.script.spec["answers"]), question=question)
@@ -218,6 +233,7 @@ class Player:
         turn = self.new_turn()
         identity, text = turn or (self.memory.seen_turn, "")
         self.memory.seen_turn = identity
+        self.note_question(text if turn else "")
         if turn and needs_reply(text, self.ledger):
             self.reply(text)
 
@@ -241,11 +257,36 @@ class Player:
         listed = ("pane", "list", "--workspace", self.host.workspace)
         return self.host.result(*listed).get("panes", []) if self.host.answers(*listed) else []
 
+    def worker_of(self, pane: str) -> dict:
+        found = [worker for worker in self.ledger.workers() if worker["pane_id"] == pane]
+        return max(found, key=lambda worker: worker["spawned_at"] or "", default={})
+
+    def pending_in(self, pane: str) -> str:
+        session = self.host.session if pane == self.host.pane else self.worker_of(pane).get("session_id")
+        return self.host.transcript_of(session or "").pending_command()
+
+    def owner_of(self, pane: str) -> dict:
+        worker = self.worker_of(pane)
+        unowned = {"name": "-", "phase": None}
+        task = next((task for task in self.ledger.tasks() if task["task_id"] == worker.get("task_id")), unowned)
+        phase = phase_of(task) or task["name"]
+        return {"task": task["name"], "phase": phase, "teammate": worker.get("persona") or "-"}
+
+    def log_prompts(self, records: list) -> None:
+        for record in records:
+            self.log("prompt", **record)
+
+    def follow_prompts(self, found: dict) -> None:
+        self.log_prompts(self.prompts.ended(found))
+        for pane in self.prompts.fresh(found):
+            self.prompts.add(pane, found[pane], self.owner_of(pane))
+            self.log("blocked", pane=pane, command=found[pane], screen=self.host.screen(pane))
+
     def watch_panes(self) -> None:
-        blocked = [pane["pane_id"] for pane in self.panes() if pane.get("agent_status") == "blocked"]
-        fresh = [found for found in blocked if self.memory.once("blocked", found)]
-        for pane in fresh:
-            self.log("blocked", pane=pane, screen=self.host.screen(pane))
+        listed = self.panes()
+        blocked = [pane["pane_id"] for pane in listed if pane.get("agent_status") == "blocked"]
+        if listed:
+            self.follow_prompts({pane: self.pending_in(pane) for pane in blocked})
 
     def board_is_clean(self) -> bool:
         runs = self.ledger.rows("SELECT run_id FROM runs")

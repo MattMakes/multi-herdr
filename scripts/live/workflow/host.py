@@ -172,9 +172,12 @@ class Host:
         self.session = record["session_id"]
         self.pane = self.result("pane", "list", "--workspace", self.workspace)["panes"][0]["pane_id"]
 
-    def transcript(self) -> Transcript:
+    def transcript_of(self, session: str) -> Transcript:
         config = self.env.get("CLAUDE_CONFIG_DIR") or Path(self.env["HOME"]) / ".claude"
-        return Transcript(Path(config), self.session)
+        return Transcript(Path(config), session)
+
+    def transcript(self) -> Transcript:
+        return self.transcript_of(self.session)
 
     def screen(self, pane: str) -> str:
         shown = self.run_herdr("pane", "read", pane, "--source", "visible")

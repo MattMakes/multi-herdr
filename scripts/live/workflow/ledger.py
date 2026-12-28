@@ -103,6 +103,11 @@ def texts_of(entries: list, identity: str) -> str:
     return "\n".join(block.get("text", "") for block in blocks if block.get("type") == "text")
 
 
+def command_of(use: dict) -> str:
+    given = use.get("input") or {}
+    return given.get("command") or f"{use.get('name')} {json.dumps(given)}"
+
+
 class Transcript:
     def __init__(self, config_dir: Path, session: str):
         self.config_dir = config_dir
@@ -122,6 +127,16 @@ class Transcript:
         if last.get("type") != "assistant" or message.get("stop_reason") not in ENDED:
             return None
         return message.get("id"), texts_of(messages, message.get("id"))
+
+    def blocks(self) -> list:
+        contents = [entry.get("message", {}).get("content") for entry in self.messages()]
+        return [block for content in contents if isinstance(content, list) for block in content]
+
+    def pending_command(self) -> str:
+        blocks = self.blocks()
+        answered = {block.get("tool_use_id") for block in blocks if block.get("type") == "tool_result"}
+        pending = [block for block in blocks if block.get("type") == "tool_use" and block.get("id") not in answered]
+        return command_of(pending[0]) if pending else ""
 
     def user_count(self) -> int:
         return sum(1 for entry in self.messages() if entry["type"] == "user")
