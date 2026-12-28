@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-capture
-source_digest: "sha256:a672975a86229eb885bfedf65c80035b4f2d5cc2ca31d34e47b4ec532d7ce4ed"
+source_digest: "sha256:008c4027efc19de67dd545959c6ab4191aa92f07483a3baa5be257f282588ab9"
 kind: procedure
 category: video
 intent: >-

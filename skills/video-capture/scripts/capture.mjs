@@ -429,16 +429,11 @@ async function emitRamp(frames) {
   tel.speed_ramps.push({ in_sec: t0, out_sec: tNow(), factor: r.F, pad_in_sec: r.P, pad_out_sec: r.P });
 }
 
-const captionMinSec = (text) => 1 + 0.4 * text.split(/\s+/).filter(Boolean).length;
-const captionLeftMs = () => Math.max(0, captionMinSec(caption.text) - (tNow() - caption.t_sec)) * 1000;
-async function endCaption() {
-  await h.hold(captionLeftMs());
-  Object.assign(tel.captions.at(-1), { end_sec: tNow() });
-  caption = NO_CAPTION;
-}
-function startCaption(text, at) {
-  caption = { text, at, t_sec: tNow() };
-  tel.captions.push({ text, t_sec: caption.t_sec });
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+const captionMinSec = (words) => (words ? 1 + 0.4 * words : 0);
+const captionLeftMs = ({ text, t_sec }) => Math.max(0, captionMinSec(wordCount(text)) - (tNow() - t_sec)) * 1000;
+function recordCaption({ text, t_sec }) {
+  return text && tel.captions.push({ text, t_sec, end_sec: tNow() });
 }
 
 const h = {
@@ -481,8 +476,9 @@ const h = {
   },
   async zoomTo(sel, scale = 1.6) { const b = await h.box(sel); h.zoom(scale, +(b.x / W).toFixed(4), +(b.y / H).toFixed(4)); },
   async caption(text, at = 'bottom') {
-    if (caption.text) await endCaption();
-    if (text) startCaption(text, at);
+    await h.hold(captionLeftMs(caption));
+    recordCaption(caption);
+    caption = { text, at, t_sec: tNow() };
   },
   term: (data) => evaluate(`termWrite(${JSON.stringify(data)})`),
   async termType(text) {
@@ -522,7 +518,7 @@ try {
 } finally {
   ff.stdin.end(); const code = await timed('encode-finish', () => ffDone);
   tel.duration_sec = +(out / fps).toFixed(4);
-  if (caption.text) tel.captions.at(-1).end_sec = tel.duration_sec;
+  recordCaption(caption);
   writeFileSync(join(projectDir, 'captures', `${sceneId}.json`), JSON.stringify(tel, null, 2) + '\n');
   ws.close(); await timed('chrome-exit', stopChrome); live.chrome = null; rmSync(userDir, { recursive: true, force: true });
   await releaseLock(lock);

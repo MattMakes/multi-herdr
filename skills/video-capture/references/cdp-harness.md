@@ -27,8 +27,8 @@ in about 25 s.
   a terminal scene and a scene with 2 captions in a temp folder. Each must pass `check_plate.py`. A
   page with `console.error` and a live request must make the capture exit
   1. 3 runs of the web scene must give identical decoded frames. A missing
-  Chrome binary (`CHROME_PATH` set to a missing file) must exit 2. It runs in
-  about 10 s. `--timings` prints the real time of each phase.
+  Chrome binary (`CHROME_PATH` set to a missing file) must exit 2. It takes
+  up to about 1 minute on a busy machine. `--timings` prints the real time of each phase.
 - `python3 "<skill-dir>/scripts/check_plate.py" --self-test` gates 17
   synthetic plates: size, rate, length, blank and frozen pictures, sidecars,
   zoom plans and captions.
