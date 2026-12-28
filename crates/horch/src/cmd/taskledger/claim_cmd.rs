@@ -18,6 +18,7 @@ use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish::claim::claim_task;
 use horch_core::taskledger::finish::hooks::after_claim;
+use horch_core::taskledger::gates::{self, AnsweredBy, Release};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
@@ -227,7 +228,8 @@ fn print_claim(
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c, &claim_delivery(ctx, store, &c, claimant)));
+            let delivery = claim_delivery(ctx, store, &c, claimant)?;
+            output::print(&render_claim(&c, &delivery));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -305,6 +307,7 @@ pub struct ClaimDelivery {
     pub load_first_failure: Option<String>,
     pub triggers: String,
     pub language_rules: Option<String>,
+    pub gate_releases: Vec<Release>,
 }
 
 impl ClaimDelivery {
@@ -314,6 +317,7 @@ impl ClaimDelivery {
             load_first_failure: None,
             triggers: String::new(),
             language_rules: None,
+            gate_releases: Vec::new(),
         }
     }
 }
@@ -323,7 +327,7 @@ fn claim_delivery(
     store: &mut Store,
     c: &Claimed,
     claimant: &Claimant,
-) -> ClaimDelivery {
+) -> Result<ClaimDelivery> {
     let delivery = match graph_delivery(ctx, store, c, claimant.persona.as_deref()) {
         Ok(delivery) => delivery,
         Err(e) => {
@@ -331,10 +335,11 @@ fn claim_delivery(
             ClaimDelivery::ticket_skills_only(c)
         }
     };
-    ClaimDelivery {
+    Ok(ClaimDelivery {
         language_rules: claim_rules(ctx, c, claimant),
+        gate_releases: gates::releases(store.conn(), &c.task.task_id)?,
         ..delivery
-    }
+    })
 }
 
 fn claim_rules(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Option<String> {
@@ -464,6 +469,7 @@ fn graph_delivery(
         load_first_failure,
         triggers,
         language_rules: None,
+        gate_releases: Vec::new(),
     })
 }
 
@@ -524,6 +530,7 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
         out.push_str("\n\n");
     }
     render_ticket(c, &mut out);
+    render_gate_releases(&delivery.gate_releases, &mut out);
     if let Some(p) = &t.phase {
         out.push_str(&format!("Phase: {p}.\n"));
     }
@@ -579,6 +586,24 @@ fn render_ticket(c: &Claimed, out: &mut String) {
             "Check (changed by horch ledger set-check): {}\n",
             c.task.check_label()
         ));
+    }
+}
+
+fn render_gate_releases(releases: &[Release], out: &mut String) {
+    for Release {
+        question,
+        answer,
+        by,
+    } in releases
+    {
+        out.push_str(&match by {
+            AnsweredBy::Operator => format!(
+                "The operator answered the gate of this task.\n  Question: {question}\n  Answer: {answer}\nThe answer limits your work: do only what it approves, also when the ticket asks for more.\n"
+            ),
+            AnsweredBy::Default => format!(
+                "The gate of this task opened by its default. The operator did not answer.\n  Question: {question}\n  Result: {answer}\n"
+            ),
+        });
     }
 }
 

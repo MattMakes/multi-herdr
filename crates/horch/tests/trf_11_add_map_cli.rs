@@ -944,11 +944,10 @@ fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
     let refused = w.run(&["ledger", "requeue", "T-1", "approved"]);
     assert_ne!(refused.code, 0, "{}", refused.out);
     let command = refused.err.split_once("horch ledger ").unwrap().1.trim();
-    assert_eq!(command, "add-map tickets/parts/MAP.md --into T-1");
-    let args: Vec<&str> = std::iter::once("ledger")
-        .chain(command.split(' '))
-        .collect();
-    let out = w.ok(&args);
+    let answer = "\"<the words of the operator>\"";
+    let shown = [&EXPAND[1..EXPAND.len() - 1], &[answer]].concat().join(" ");
+    assert_eq!(command, shown);
+    let out = w.ok(EXPAND);
     for line in [
         "T-3 queued for rust-developer: A.",
         "Review raised from light to full, the mode of T-1.",
@@ -975,13 +974,12 @@ fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
 #[test]
 fn add_map_into_refuses_again_and_a_second_time() {
     let w = fan_out_world("full");
-    let into = ["ledger", "add-map", "tickets/parts/MAP.md", "--into", "T-1"];
-    let again = w.run(&[&into[..], &["--again"]].concat());
+    let again = w.run(&[EXPAND, &["--again"]].concat());
     assert_ne!(again.code, 0, "{}", again.out);
     assert!(again.err.contains("cannot be used with"), "{}", again.err);
-    let out = w.ok(&into);
+    let out = w.ok(EXPAND);
     assert!(!out.contains("raised"), "{out}");
-    let second = w.run(&into);
+    let second = w.run(EXPAND);
     assert_ne!(second.code, 0, "{}", second.out);
     assert!(second.err.contains("T-1 is already done"), "{}", second.err);
     assert_eq!(w.task_count(), 3);
@@ -1017,7 +1015,15 @@ fn add_map_gives_a_ticket_with_a_loop_its_own_worktree() {
 }
 
 const FAN_OUT_BESIDE_CODE: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [Split](split.md) | | operator: Split it? |\n| 02 | [Code](code.md) | | |\n";
-const EXPAND: &[&str] = &["ledger", "add-map", "tickets/parts/MAP.md", "--into", "T-1"];
+const EXPAND: &[&str] = &[
+    "ledger",
+    "add-map",
+    "tickets/parts/MAP.md",
+    "--into",
+    "T-1",
+    "--answer",
+    "approved",
+];
 
 fn fan_out_beside_code() -> World {
     let w = World::new();

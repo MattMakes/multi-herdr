@@ -3,6 +3,7 @@ use rusqlite::{params, Connection};
 
 use super::{add_many, blockers, gate, get, refuse_queued, NewTask, Task};
 use crate::taskledger::finish::group::waits_for_no_task;
+use crate::taskledger::gates::{self, AnsweredBy, Release};
 use crate::taskledger::map::{self, TicketFacts, TICKET_VERSION};
 use crate::taskledger::model::{Actor, EventKind, ReviewMode, TaskStatus};
 use crate::taskledger::runs::Run;
@@ -29,12 +30,14 @@ impl Task {
         conn: &Connection,
         run: &Run,
         mut items: Vec<(String, NewTask)>,
+        answer: Option<&str>,
     ) -> Result<Expanded> {
         let placeholder = get(conn, &self.task_id)?;
         let facts = map::ticket_facts(placeholder.ticket_snapshot.as_deref().unwrap_or_default());
         refuse_placeholder(conn, &placeholder, &facts)?;
         refuse_items(&placeholder, &facts.team, &items)?;
         refuse_queued(conn, &run.run_id, &items)?;
+        let opened = answered_gate(&placeholder, &facts, answer)?;
         let floor = stored_review(placeholder.review_mode.as_deref())?;
         let mut raised = Vec::new();
         for (key, new) in &mut items {
@@ -49,6 +52,11 @@ impl Task {
         }
         let dependents = placeholder.direct_dependents(conn)?;
         let tasks = add_many(conn, run, &items, Actor::Orchestrator)?;
+        if let Some(opened) = &opened {
+            for task in &tasks {
+                gates::record_release(conn, task, opened)?;
+            }
+        }
         for dependent in &dependents {
             dependent.also_wait_for(conn, &tasks)?;
         }
@@ -134,6 +142,30 @@ fn refuse_items(placeholder: &Task, team: &[String], items: &[(String, NewTask)]
         bail!("{}\nNothing was queued.", problems.join("\n"));
     }
     Ok(())
+}
+
+fn answered_gate(
+    placeholder: &Task,
+    facts: &TicketFacts,
+    answer: Option<&str>,
+) -> Result<Option<Release>> {
+    let t = placeholder.short();
+    let answer = answer.filter(|text| !text.trim().is_empty());
+    match (placeholder.gate_question(), answer) {
+        (Some(question), Some(answer)) => Ok(Some(Release {
+            question: question.to_string(),
+            answer: answer.to_string(),
+            by: AnsweredBy::Operator,
+        })),
+        (Some(question), None) => bail!(
+            "{t} waits at an operator gate: {question}. Give the answer of the operator, word for word: {}\nNothing was queued.",
+            gates::expansion_command(placeholder, facts.fan_out.as_deref().unwrap_or_default())
+        ),
+        (None, Some(_)) => {
+            bail!("{t} waits at no operator gate, so --answer answers nothing. Nothing was queued.")
+        }
+        (None, None) => Ok(None),
+    }
 }
 
 fn stored_review(mode: Option<&str>) -> Result<ReviewMode> {
@@ -246,7 +278,8 @@ pub(super) fn refuse_requeue(task: &Task) -> Result<()> {
     let ticket = task.ticket_snapshot.as_deref().unwrap_or_default();
     if let Some(fan_out) = map::ticket_facts(ticket).fan_out {
         bail!(
-            "{t} is a fan-out ticket, so no worker claims it. Queue the tickets of its map: horch ledger add-map {fan_out} --into {t}",
+            "{t} is a fan-out ticket, so no worker claims it. Queue the tickets of its map: {}",
+            gates::expansion_command(task, &fan_out),
             t = task.short()
         );
     }
@@ -296,9 +329,18 @@ mod tests {
         }
 
         fn expand(&mut self, items: Vec<(String, NewTask)>) -> Result<Expanded> {
+            let answer = self.placeholder.is_gate_hold().then_some("approved");
+            self.expand_with(items, answer)
+        }
+
+        fn expand_with(
+            &mut self,
+            items: Vec<(String, NewTask)>,
+            answer: Option<&str>,
+        ) -> Result<Expanded> {
             let (run, placeholder) = (&self.run, &self.placeholder);
             self.store
-                .immediate(|tx| placeholder.expand_into(tx, run, items))
+                .immediate(|tx| placeholder.expand_into(tx, run, items, answer))
         }
 
         fn refusal(&mut self, items: Vec<(String, NewTask)>) -> String {
@@ -363,6 +405,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(events, 1);
+    }
+
+    #[test]
+    fn expand_into_refuses_an_answer_when_no_gate_asks() {
+        let mut w = World::new(FAN_OUT, |_| {});
+        let before = w.shape();
+        let refused = w.expand_with(two_items(), Some("only F1")).unwrap_err();
+        assert!(refused.to_string().contains("--answer"), "{refused}");
+        assert_eq!(w.shape(), before);
     }
 
     #[test]

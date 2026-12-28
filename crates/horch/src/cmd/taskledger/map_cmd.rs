@@ -48,6 +48,11 @@ pub struct AddMapArgs {
     /// the run branch does not have it.
     #[arg(long, value_name = "T-n", conflicts_with = "again")]
     into: Option<String>,
+    /// With --into: the answer of the operator to the gate of the ticket, word
+    /// for word. A ticket that waits at a gate needs it. Each queued ticket
+    /// shows it in its claim.
+    #[arg(long, value_name = "TEXT", requires = "into")]
+    answer: Option<String>,
     /// With --dry-run: print the problems and the shortlists as JSON.
     #[arg(long)]
     json: bool,
@@ -335,7 +340,12 @@ fn queue_items(
         let added = tasks::add_many(conn, run, &items, Actor::Orchestrator)?;
         return Ok((added, Vec::new()));
     };
-    let expanded = tasks::resolve(conn, &run.run_id, key)?.expand_into(conn, run, items)?;
+    let expanded = tasks::resolve(conn, &run.run_id, key)?.expand_into(
+        conn,
+        run,
+        items,
+        args.answer.as_deref(),
+    )?;
     let placeholder = &expanded.placeholder;
     let raised = expanded.raised.iter().map(|raised| {
         format!(

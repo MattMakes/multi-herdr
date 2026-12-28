@@ -14,6 +14,8 @@ mod browser_exclusive;
 mod browser_mcp;
 #[path = "builds.rs"]
 mod builds;
+#[path = "claim_gate_answer_cli.rs"]
+mod claim_gate_answer_cli;
 #[path = "compact_native_race.rs"]
 mod compact_native_race;
 #[path = "context_cli.rs"]

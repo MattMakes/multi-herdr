@@ -7,7 +7,7 @@ use super::expand::refuse_requeue;
 use super::{get, ticket_sha, GateAnswer, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
 use crate::taskledger::finish;
-use crate::taskledger::gates;
+use crate::taskledger::gates::{self, AnsweredBy, Release};
 use crate::taskledger::map;
 use crate::taskledger::model::{
     Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, ReviewMode, RunFileKind,
@@ -74,13 +74,23 @@ impl Task {
             default.as_str()
         );
         match default {
-            GateAnswer::Yes => release(
-                conn,
-                self,
-                &format!("by its gate: {reason}"),
-                &reason,
-                Actor::Watchdog,
-            ),
+            GateAnswer::Yes => {
+                if let Some(question) = self.gate_question() {
+                    let opened = Release {
+                        question: question.to_string(),
+                        answer: format!("no answer in {timeout_s} s, default yes"),
+                        by: AnsweredBy::Default,
+                    };
+                    gates::record_release(conn, self, &opened)?;
+                }
+                release(
+                    conn,
+                    self,
+                    &format!("by its gate: {reason}"),
+                    &reason,
+                    Actor::Watchdog,
+                )
+            }
             GateAnswer::No => cancel_by(conn, self, &reason, Actor::Watchdog),
         }
     }
@@ -91,6 +101,7 @@ fn cancel_by(conn: &Connection, task: &Task, reason: &str, by: Actor) -> Result<
         bail!("{} is already {}", task.short(), task.status);
     }
     let why = format!("task cancelled: {reason}");
+    gates::record_refusal(conn, task, reason, by)?;
     conn.execute(
         &format!(
             "UPDATE tasks SET status = {cancelled}, summary = COALESCE(summary, ?2), updated_at = ?3,
@@ -545,7 +556,16 @@ pub fn repeat_by_operator(conn: &Connection, task: &Task, why: &str) -> Result<T
 }
 
 fn release_by_operator(conn: &Connection, task: &Task, how: &str, reason: &str) -> Result<Task> {
+    let question = gates::question_to_release(conn, task)?;
     let released = release(conn, task, how, reason, Actor::Orchestrator)?;
+    if let Some(question) = question {
+        let answered = Release {
+            question,
+            answer: reason.to_string(),
+            by: AnsweredBy::Operator,
+        };
+        gates::record_release(conn, task, &answered)?;
+    }
     gates::record_operator_answer(conn, &task.task_id, GateAnswer::Yes, &util::now())?;
     Ok(released)
 }

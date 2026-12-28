@@ -200,8 +200,8 @@ fn gate_wait(t: &Task, question: &str, with_default: Option<&Gate>) -> String {
     let next = match (with_default, gates::fan_out_map(t)) {
         (Some(gate), _) => default_wait(gate),
         (None, Some(map)) => format!(
-            "Queue the tickets of its map with horch ledger add-map {map} --into {}",
-            t.short()
+            "Queue the tickets of its map with {}",
+            gates::expansion_command(t, &map)
         ),
         (None, None) => format!(
             "Open it with horch ledger requeue {} \"<reason>\"",

@@ -3,11 +3,13 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{params, Connection, Row, Transaction, TransactionBehavior};
 
 use super::map;
-use super::model::{FileMode, RunStatus, TaskStatus};
+use super::model::{Actor, EventKind, FileMode, RunStatus, TaskStatus};
 use super::outbox;
 use super::runs::{self, Run};
+use super::sql_words::word;
 use super::store::{optional, Store};
 use super::tasks::{self, GateAnswer, Task};
+use super::util::{self, About};
 use super::wakes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +58,17 @@ pub struct Answered {
     pub earlier: Option<GivenAnswer>,
     pub outcome: Outcome,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub question: String,
+    pub answer: String,
+    pub by: AnsweredBy,
+}
+
+const ANSWERED: &str = "The operator answered the gate: ";
+const NOT_ANSWERED: &str = "The gate opened with no answer of the operator: ";
+const REFUSED: &str = "The gate was refused: ";
 
 pub fn open_ready(store: &Store, run: &Run, now: &str) -> Result<Vec<Gate>> {
     if held(store.conn(), run)?.is_empty() {
@@ -297,6 +310,85 @@ pub(super) fn record_operator_answer(
     Ok(())
 }
 
+pub fn releases(conn: &Connection, task_id: &str) -> Result<Vec<Release>> {
+    Ok(gate_notes(conn, task_id)?
+        .iter()
+        .filter_map(|note| {
+            let read = |start, by| {
+                let (question, answer) = note.strip_prefix(start)?.split_once('\n')?;
+                Some(Release {
+                    question: question.to_string(),
+                    answer: answer.to_string(),
+                    by,
+                })
+            };
+            read(ANSWERED, AnsweredBy::Operator).or_else(|| read(NOT_ANSWERED, AnsweredBy::Default))
+        })
+        .collect())
+}
+
+pub(super) fn question_to_release(conn: &Connection, task: &Task) -> Result<Option<String>> {
+    if task.status()? != TaskStatus::Cancelled {
+        return Ok(task.gate_question().map(str::to_string));
+    }
+    let notes = gate_notes(conn, &task.task_id)?;
+    let refused = notes.last().and_then(|note| note.strip_prefix(REFUSED));
+    Ok(refused.and_then(|text| Some(text.split_once('\n')?.0.to_string())))
+}
+
+pub(super) fn record_release(conn: &Connection, task: &Task, release: &Release) -> Result<()> {
+    let (start, actor) = match release.by {
+        AnsweredBy::Operator => (ANSWERED, Actor::Orchestrator),
+        AnsweredBy::Default => (NOT_ANSWERED, Actor::Watchdog),
+    };
+    let text = format!("{start}{}\n{}", release.question, release.answer);
+    note(conn, task, actor, &text)
+}
+
+pub(super) fn record_refusal(
+    conn: &Connection,
+    task: &Task,
+    reason: &str,
+    by: Actor,
+) -> Result<()> {
+    let Some(question) = task.gate_question() else {
+        return Ok(());
+    };
+    note(conn, task, by, &format!("{REFUSED}{question}\n{reason}"))
+}
+
+fn note(conn: &Connection, task: &Task, actor: Actor, text: &str) -> Result<()> {
+    let about = About {
+        run: Some(&task.run_id),
+        task: Some(&task.task_id),
+        worker: None,
+    };
+    util::event(conn, &about, actor, EventKind::Note, text)
+}
+
+fn gate_notes(conn: &Connection, task_id: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT text FROM events
+         WHERE task_id = ?1 AND kind = {note} AND mail_id IS NULL
+           AND actor IN ({orchestrator}, {watchdog})
+         ORDER BY event_id",
+        note = word(EventKind::Note),
+        orchestrator = word(Actor::Orchestrator),
+        watchdog = word(Actor::Watchdog)
+    ))?;
+    let texts = stmt
+        .query_map([task_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(texts
+        .into_iter()
+        .filter(|text| {
+            [ANSWERED, NOT_ANSWERED, REFUSED]
+                .iter()
+                .any(|start| text.starts_with(start))
+        })
+        .collect())
+}
+
 fn seconds_after(at: &str, seconds: i64) -> Result<String> {
     let at = crate::clock::parse(at).with_context(|| format!("'{at}' is not a time"))?;
     Ok(crate::clock::stamp(at + chrono::Duration::seconds(seconds)))
@@ -333,6 +425,14 @@ pub(super) fn held(conn: &Connection, run: &Run) -> Result<Vec<Gate>> {
 pub(super) fn fan_out_map(task: &Task) -> Option<String> {
     let ticket = task.ticket_snapshot.as_deref().unwrap_or_default();
     map::ticket_facts(ticket).fan_out
+}
+
+pub(super) fn expansion_command(task: &Task, map: &str) -> String {
+    let command = format!("horch ledger add-map {map} --into {}", task.short());
+    match task.is_gate_hold() {
+        true => format!("{command} --answer \"<the words of the operator>\""),
+        false => command,
+    }
 }
 
 fn reread(conn: &Connection, task_id: &str) -> Result<Gate> {

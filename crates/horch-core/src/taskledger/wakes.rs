@@ -220,7 +220,8 @@ pub(super) fn gate_release(task: &Task) -> String {
     let t = task.short();
     match gates::fan_out_map(task) {
         Some(map) => format!(
-            "Ask the operator, then queue the tickets of its map with horch ledger add-map {map} --into {t}."
+            "Ask the operator, then queue the tickets of its map with {}.",
+            gates::expansion_command(task, &map)
         ),
         None => format!(
             "Ask the operator, then open the gate with horch ledger requeue {t} \"<reason>\"."
