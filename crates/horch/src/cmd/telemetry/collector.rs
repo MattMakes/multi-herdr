@@ -18,7 +18,8 @@ use horch_core::taskledger::searches::SearchRecord;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
-    read_searches, read_step_reports, LoadSource, MeasuredLoad, SkillTelemetry, TranscriptLoads,
+    read_searches, read_step_reports, searches_mark, LoadSource, MeasuredLoad, SearchesMark,
+    SkillTelemetry, TranscriptLoads,
 };
 use horch_core::usage::Locations;
 
@@ -260,6 +261,8 @@ pub struct Running {
     live: Live,
     ledger_db: Option<PathBuf>,
     ledger_watch: LedgerWatch,
+    searches_mark: SearchesMark,
+    pub searches_read: u64,
     transcripts: TranscriptLoads,
     joined: Option<JoinedLoads>,
     _lock: CollectorLock,
@@ -312,6 +315,8 @@ impl Running {
             live,
             ledger_db: None,
             ledger_watch: LedgerWatch::default(),
+            searches_mark: SearchesMark::default(),
+            searches_read: 0,
             transcripts: TranscriptLoads::default(),
             joined: None,
             _lock: lock,
@@ -339,23 +344,48 @@ impl Running {
 
     fn refresh_skill_usage(&mut self) {
         let telemetry = self.joined_loads_if_changed();
-        let ledger = self.ledger_db.as_deref().and_then(|db| {
-            let read = |_: &_| Ok((read_step_reports(db)?, read_searches(db)?));
-            self.ledger_watch.read_if_changed(db, read).ok().flatten()
-        });
-        if telemetry.is_none() && ledger.is_none() {
+        let current = self.live.wake.skill_graph.usage();
+        let (steps, searches) = self.skill_records_if_changed(&current.steps);
+        if telemetry.is_none() && steps.is_none() && searches.is_none() {
             return;
         }
-        let cache = &self.live.wake.skill_graph;
-        let mut usage = SkillUsage::clone(&cache.usage());
+        let mut usage = SkillUsage::clone(&current);
         if let Some(telemetry) = telemetry {
             usage.telemetry = telemetry;
         }
-        if let Some((steps, searches)) = ledger {
+        if let Some(steps) = steps {
             usage.steps = steps;
+        }
+        if let Some(searches) = searches {
             usage.searches = searches;
         }
-        cache.set_usage(usage);
+        self.live.wake.skill_graph.set_usage(usage);
+    }
+
+    fn skill_records_if_changed(
+        &mut self,
+        known_steps: &[SkillStepReport],
+    ) -> (Option<Vec<SkillStepReport>>, Option<Vec<SearchRecord>>) {
+        let Some(db) = self.ledger_db.as_deref() else {
+            return (None, None);
+        };
+        let known_mark = &self.searches_mark;
+        let read = self.ledger_watch.read_if_changed(db, |conn| {
+            let steps = read_step_reports(db)?;
+            let mark = searches_mark(conn)?;
+            let searches = (mark != *known_mark)
+                .then(|| read_searches(db))
+                .transpose()?;
+            Ok((steps, mark, searches))
+        });
+        let Some((steps, mark, searches)) = read.ok().flatten() else {
+            return (None, None);
+        };
+        let is_emptied = mark == SearchesMark::default() && self.searches_mark != mark;
+        self.searches_mark = mark;
+        self.searches_read += searches.as_ref().map_or(0, |rows| rows.len() as u64);
+        let steps = (steps != known_steps).then_some(steps);
+        (steps, searches.or(is_emptied.then(Vec::new)))
     }
 
     fn joined_loads_if_changed(&mut self) -> Option<SkillTelemetry> {
@@ -580,6 +610,25 @@ mod tests {
         let loaded = usage_after_a_tick(&mut running);
         assert_eq!(loaded.telemetry.loads.len(), 3);
         assert!(Arc::ptr_eq(&loaded, &usage_after_a_tick(&mut running)));
+    }
+
+    #[test]
+    fn a_ledger_write_that_adds_no_search_reads_no_search() {
+        use horch_core::taskledger::Store;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("ledger.sqlite3");
+        record_search(&db);
+        let mut running = running_over(&tmp.path().join("state"), &tmp.path().join("home"));
+        running.ledger_db = Some(db.clone());
+        let first = usage_after_a_tick(&mut running);
+        assert_eq!((first.searches.len(), running.searches_read), (1, 1));
+
+        let write =
+            "INSERT INTO projects (project_id, root, created_at) VALUES ('p1', '/repo', '')";
+        Store::open(&db).unwrap().conn().execute(write, []).unwrap();
+        assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
+        assert_eq!(running.searches_read, 1);
     }
 
     #[test]

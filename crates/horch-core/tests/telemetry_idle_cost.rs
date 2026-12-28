@@ -40,6 +40,7 @@ fn session(id: &str) -> Record {
 struct Ledger {
     dir: tempfile::TempDir,
     cache: SessionCache,
+    seconds: i64,
 }
 
 impl Ledger {
@@ -47,6 +48,7 @@ impl Ledger {
         let ledger = Ledger {
             dir: tempfile::tempdir().unwrap(),
             cache: SessionCache::default(),
+            seconds: 0,
         };
         ledger.write(|records| records.extend((0..count).map(|i| session(&format!("s{i}")))));
         ledger
@@ -61,9 +63,16 @@ impl Ledger {
     }
 
     fn refresh(&mut self) -> (bool, u64, u64) {
-        let (rows, parsed) = (self.cache.rows_read, self.cache.records_parsed);
-        let changed = self.cache.refresh(&self.db(), Some(&self.db()));
+        let work = self.refresh_after(2);
         self.assert_same_as_a_full_read();
+        work
+    }
+
+    fn refresh_after(&mut self, seconds: i64) -> (bool, u64, u64) {
+        let (rows, parsed) = (self.cache.rows_read, self.cache.records_parsed);
+        self.seconds += seconds;
+        let db = self.db();
+        let changed = self.cache.refresh(&db, Some(&db), at(self.seconds));
         let cache = &self.cache;
         (
             changed,
@@ -163,9 +172,112 @@ fn a_replaced_and_a_deleted_ledger_file_are_seen() {
     assert_eq!(ledger.records().len(), 2);
 
     remove_ledger(&ledger.db());
-    assert!(ledger.cache.refresh(&ledger.db(), Some(&ledger.db())));
+    assert!(ledger.refresh_after(2).0);
     assert_eq!(ledger.records(), []);
-    assert!(!ledger.cache.refresh(&ledger.db(), Some(&ledger.db())));
+    assert!(!ledger.refresh_after(2).0);
+}
+
+const COLD_SESSIONS: usize = 5000;
+const WARM_SESSIONS: usize = 3;
+
+fn busy_ledger() -> Ledger {
+    let mut ledger = Ledger::with_sessions(COLD_SESSIONS);
+    ledger.write(|records| {
+        for old in records.iter_mut() {
+            old.updated_at = "2026-09-20T12:00:00Z".into();
+        }
+        records.extend((0..WARM_SESSIONS).map(|i| session(&format!("warm{i}"))));
+    });
+    let all = (COLD_SESSIONS + WARM_SESSIONS) as u64;
+    assert_eq!(ledger.refresh(), (true, all, all));
+    ledger
+}
+
+fn delete_session(ledger: &Ledger, id: &str) {
+    let store = Store::open(&ledger.db()).unwrap();
+    let delete = "DELETE FROM session_records WHERE record_id = ?1";
+    assert_eq!(store.conn().execute(delete, [id]).unwrap(), 1);
+}
+
+#[test]
+fn a_write_to_a_large_ledger_reads_only_the_sessions_that_can_change() {
+    let mut ledger = busy_ledger();
+    let warm = WARM_SESSIONS as u64;
+    ledger.write(|records| records[COLD_SESSIONS].task = "changed".into());
+    assert_eq!(ledger.refresh(), (true, warm, 1));
+
+    ledger.write(|records| records.push(session("new")));
+    assert_eq!(ledger.refresh(), (true, warm + 1, 1));
+
+    delete_session(&ledger, "warm1");
+    assert_eq!(ledger.refresh(), (true, warm, 0));
+}
+
+#[test]
+fn a_deleted_old_session_of_a_large_ledger_disappears_at_the_next_read() {
+    let mut ledger = busy_ledger();
+    delete_session(&ledger, "s7");
+    assert!(ledger.refresh().0);
+    assert!(ledger.records().iter().all(|r| r.record_id != "s7"));
+}
+
+#[test]
+fn a_live_session_of_a_large_ledger_shows_at_the_next_read_when_it_is_old() {
+    let mut ledger = busy_ledger();
+    ledger.write(|records| {
+        records[7].status = "working".into();
+        records[7].state = None;
+    });
+    ledger.refresh_after(30);
+    ledger.write(|records| records[7].task = "changed".into());
+    assert_eq!(ledger.refresh(), (true, WARM_SESSIONS as u64 + 1, 1));
+    assert_eq!(ledger.records()[7].task, "changed");
+}
+
+#[test]
+fn a_changed_old_session_of_a_large_ledger_shows_without_a_second_write() {
+    let mut ledger = busy_ledger();
+    ledger.write(|records| records[7].task = "changed".into());
+    assert_eq!(ledger.refresh_after(2), (false, WARM_SESSIONS as u64, 0));
+
+    let all = (COLD_SESSIONS + WARM_SESSIONS) as u64;
+    assert_eq!(ledger.refresh_after(30), (true, all, 1));
+    assert_eq!(ledger.records()[7].task, "changed");
+    assert_eq!(ledger.refresh_after(30), (false, 0, 0));
+}
+
+fn add_worker(ledger: &Ledger) -> String {
+    let add = |tx: &rusqlite::Transaction| {
+        let run = NewRun {
+            slug: "r1".into(),
+            ..NewRun::default()
+        };
+        let worker = NewWorker {
+            run_id: runs::create(tx, Path::new("/repo"), &run)?.run_id,
+            persona: "opus".into(),
+            role: Some("opus-domain-1".into()),
+            ..NewWorker::default()
+        };
+        workers::insert(tx, &worker)
+    };
+    Store::open(&ledger.db()).unwrap().immediate(add).unwrap()
+}
+
+fn touch_worker(ledger: &Ledger, worker: &str, column: &str) {
+    let sql = format!("UPDATE workers SET {column} = '2030-01-01T00:00:00Z' WHERE worker_id = ?1");
+    let store = Store::open(&ledger.db()).unwrap();
+    assert_eq!(store.conn().execute(&sql, [worker]).unwrap(), 1);
+}
+
+#[test]
+fn a_check_in_of_a_worker_changes_no_record_and_its_progress_does() {
+    let mut ledger = Ledger::with_sessions(1);
+    let worker = add_worker(&ledger);
+    ledger.refresh();
+    touch_worker(&ledger, &worker, "last_checkin_at");
+    assert!(!ledger.refresh().0);
+    touch_worker(&ledger, &worker, "last_progress_at");
+    assert!(ledger.refresh().0);
 }
 
 fn remove_ledger(db: &Path) {
@@ -178,22 +290,7 @@ fn remove_ledger(db: &Path) {
 fn a_new_worker_of_the_task_ledger_is_seen() {
     let mut ledger = Ledger::with_sessions(1);
     ledger.refresh();
-    Store::open(&ledger.db())
-        .unwrap()
-        .immediate(|tx| {
-            let run = NewRun {
-                slug: "r1".into(),
-                ..NewRun::default()
-            };
-            let worker = NewWorker {
-                run_id: runs::create(tx, Path::new("/repo"), &run)?.run_id,
-                persona: "opus".into(),
-                role: Some("opus-domain-1".into()),
-                ..NewWorker::default()
-            };
-            workers::insert(tx, &worker)
-        })
-        .unwrap();
+    add_worker(&ledger);
     assert!(ledger.refresh().0);
     let records = ledger.records();
     assert!(records.iter().any(|r| r.role == "opus-domain-1"));

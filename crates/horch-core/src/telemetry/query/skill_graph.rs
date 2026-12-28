@@ -189,6 +189,24 @@ fn open_ledger_with(ledger_db: &Path, table: &str) -> Result<Option<Store>> {
     Ok(has_table.then_some(store))
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchesMark {
+    newest: i64,
+    followed: i64,
+}
+
+pub fn searches_mark(conn: &rusqlite::Connection) -> Result<SearchesMark> {
+    let sql = "SELECT (SELECT coalesce(max(search_id), 0) FROM searches),
+                      (SELECT count(followed_at) FROM search_hits)";
+    conn.query_row(sql, [], |r| {
+        Ok(SearchesMark {
+            newest: r.get(0)?,
+            followed: r.get(1)?,
+        })
+    })
+    .context("reading how many searches are recorded")
+}
+
 pub fn read_searches(ledger_db: &Path) -> Result<Vec<SearchRecord>> {
     match open_ledger_with(ledger_db, "searches")? {
         Some(store) => list_searches(store.conn(), None).context("reading the recorded searches"),

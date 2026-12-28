@@ -435,14 +435,14 @@ impl Collector {
     }
 
     pub fn ledgers(&mut self) -> Vec<Record> {
-        self.refresh_records().to_vec()
+        self.refresh_records(clock::now()).to_vec()
     }
 
-    fn refresh_records(&mut self) -> Arc<Vec<Record>> {
+    fn refresh_records(&mut self, now: DateTime<Utc>) -> Arc<Vec<Record>> {
         let legacy_changed = self.refresh_legacy();
-        let ledger_changed = self
-            .sessions
-            .refresh(&self.session_db, self.task_ledger.as_deref());
+        let ledger_changed =
+            self.sessions
+                .refresh(&self.session_db, self.task_ledger.as_deref(), now);
         let unchanged = self
             .records
             .take()
@@ -499,7 +499,7 @@ impl Collector {
     fn tick_steps(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Ticked> {
         let start = Instant::now();
         self.claude_is_fresh = false;
-        let merged = self.refresh_records();
+        let merged = self.refresh_records(now);
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
         self.skill_loads.tick(&self.state_root);

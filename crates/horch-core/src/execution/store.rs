@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 
 use crate::execution::legacy::{
     HistoryEntry, LedgerRecordV1, LedgerWindow, KIND_ORCHESTRATOR, KIND_WORKER, STATUS_WORKING,
@@ -555,6 +555,12 @@ pub struct LedgerWatch {
     has_read: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum LedgerFile {
+    Known,
+    New,
+}
+
 struct WatchedLedger {
     file: (u64, u64),
     store: Store,
@@ -567,25 +573,42 @@ impl LedgerWatch {
         db: &Path,
         read: impl FnOnce(&rusqlite::Connection) -> Result<T>,
     ) -> Result<Option<T>> {
+        self.read_file_if_changed(db, |conn, _| read(conn))
+    }
+
+    fn read_again(&mut self) {
+        if let Some(open) = &mut self.open {
+            open.read_version = None;
+        }
+    }
+
+    fn read_file_if_changed<T: Default>(
+        &mut self,
+        db: &Path,
+        read: impl FnOnce(&rusqlite::Connection, LedgerFile) -> Result<T>,
+    ) -> Result<Option<T>> {
         let Ok(meta) = std::fs::metadata(db) else {
             self.open = None;
             return Ok(std::mem::take(&mut self.has_read).then(T::default));
         };
         let file = file_identity(&meta);
-        let watched = match self.open.take().filter(|open| open.file == file) {
-            Some(open) => open,
-            None => WatchedLedger {
-                file,
-                store: Store::open(db)?,
-                read_version: None,
-            },
+        let (watched, opened) = match self.open.take().filter(|open| open.file == file) {
+            Some(open) => (open, LedgerFile::Known),
+            None => {
+                let new = WatchedLedger {
+                    file,
+                    store: Store::open(db)?,
+                    read_version: None,
+                };
+                (new, LedgerFile::New)
+            }
         };
         let watched = self.open.insert(watched);
         let version = data_version(watched.store.conn())?;
         if watched.read_version == Some(version) {
             return Ok(None);
         }
-        let value = read(watched.store.conn())?;
+        let value = read(watched.store.conn(), opened)?;
         watched.read_version = Some(version);
         self.has_read = true;
         Ok(Some(value))
@@ -594,19 +617,22 @@ impl LedgerWatch {
 
 #[derive(Default)]
 pub struct SessionCache {
-    sessions: LedgerWatch,
-    task_ledger: LedgerWatch,
-    rows: Vec<Arc<SessionRow>>,
-    workers: WorkersByRoot,
+    sessions: RowCache<SessionRow>,
+    workers: RowCache<LedgerWorker>,
+    workers_by_root: WorkersByRoot,
     pub rows_read: u64,
     pub records_parsed: u64,
 }
 
 impl SessionCache {
-    pub fn refresh(&mut self, db: &Path, task_ledger: Option<&Path>) -> bool {
-        let sessions = self.refresh_sessions(db).unwrap_or(false);
-        let workers = task_ledger
-            .is_some_and(|task_ledger| self.refresh_workers(task_ledger).unwrap_or(false));
+    pub fn refresh(&mut self, db: &Path, task_ledger: Option<&Path>, now: DateTime<Utc>) -> bool {
+        let sessions = self.sessions.refresh(db, now).unwrap_or(false);
+        let workers = task_ledger.is_some_and(|db| self.workers.refresh(db, now).unwrap_or(false));
+        if workers {
+            self.workers_by_root = by_root(self.workers.rows().cloned());
+        }
+        self.rows_read = self.sessions.rows_read + self.workers.rows_read;
+        self.records_parsed = self.sessions.rows_parsed;
         sessions || workers
     }
 
@@ -615,73 +641,236 @@ impl SessionCache {
         state_root: &Path,
         legacy: Vec<(PathBuf, Vec<LedgerRecordV1>)>,
     ) -> Vec<ProjectRecords> {
-        merge_projects(state_root, legacy, &self.rows, &self.workers)
-    }
-
-    fn refresh_sessions(&mut self, db: &Path) -> Result<bool> {
-        let read = self
-            .sessions
-            .read_if_changed(db, |conn| reread_session_rows(conn, &self.rows))?;
-        let Some(read) = read else {
-            return Ok(false);
-        };
-        self.rows_read += read.rows_read;
-        self.records_parsed += read.records_parsed;
-        self.rows = read.rows;
-        Ok(true)
-    }
-
-    fn refresh_workers(&mut self, task_ledger: &Path) -> Result<bool> {
-        let read = self
-            .task_ledger
-            .read_if_changed(task_ledger, |conn| workers_by_root(conn, None))?;
-        let Some(workers) = read else {
-            return Ok(false);
-        };
-        self.rows_read += workers.values().map(|rows| rows.len() as u64).sum::<u64>();
-        self.workers = workers;
-        Ok(true)
+        merge_projects(
+            state_root,
+            legacy,
+            self.sessions.rows(),
+            &self.workers_by_root,
+        )
     }
 }
 
-#[derive(Default)]
-struct RereadRows {
-    rows: Vec<Arc<SessionRow>>,
+const COLD_AFTER_H: i64 = 24;
+const COLD_ROWS_PER_SECOND: i64 = 1000;
+const COLD_WAIT_MAX_S: i64 = 30;
+
+trait LedgerRow: Sized {
+    const SELECT: &'static str;
+    const ROW_NUMBER: &'static str;
+    const COUNT: &'static str;
+
+    fn read(row: &rusqlite::Row<'_>, known: Option<&Arc<Self>>) -> Result<Option<Arc<Self>>>;
+    fn may_change(&self, cold_before: &str) -> bool;
+}
+
+struct RowCache<T> {
+    watch: LedgerWatch,
+    rows: BTreeMap<i64, Option<Arc<T>>>,
+    stored: i64,
+    all_read_at: Option<DateTime<Utc>>,
+    owes_cold_rows: bool,
     rows_read: u64,
-    records_parsed: u64,
+    rows_parsed: u64,
 }
 
-fn reread_session_rows(
-    conn: &rusqlite::Connection,
-    known: &[Arc<SessionRow>],
-) -> Result<RereadRows> {
-    let known: HashMap<&str, &Arc<SessionRow>> = known
-        .iter()
-        .map(|row| (row.record.record_id.as_str(), row))
-        .collect();
-    let mut stmt = conn.prepare(SESSION_ROWS)?;
-    let mut rows = stmt.query([None::<&str>])?;
-    let mut read = RereadRows::default();
-    while let Some(row) = rows.next()? {
-        read.rows_read += 1;
-        let unchanged = known
-            .get(row.get_ref("record_id")?.as_str()?)
-            .filter(|old| old.is_stored_as(row).unwrap_or(false));
-        if let Some(old) = unchanged {
-            read.rows.push(Arc::clone(old));
-            continue;
+impl<T> Default for RowCache<T> {
+    fn default() -> Self {
+        RowCache {
+            watch: LedgerWatch::default(),
+            rows: BTreeMap::new(),
+            stored: 0,
+            all_read_at: None,
+            owes_cold_rows: false,
+            rows_read: 0,
+            rows_parsed: 0,
         }
-        read.records_parsed += 1;
-        let parsed = SessionRow::parse(RawRow::from_row(row)?);
-        read.rows.extend(parsed.map(Arc::new));
+    }
+}
+
+impl<T: LedgerRow> RowCache<T> {
+    fn rows(&self) -> impl Iterator<Item = &Arc<T>> {
+        self.rows.values().flatten()
+    }
+
+    fn refresh(&mut self, db: &Path, now: DateTime<Utc>) -> Result<bool> {
+        let cold_due = self.cold_rows_are_due(now);
+        if self.owes_cold_rows && cold_due {
+            self.watch.read_again();
+        }
+        let (known, stored) = (&self.rows, self.stored);
+        let read = self.watch.read_file_if_changed(db, |conn, file| {
+            let tx = conn.unchecked_transaction()?;
+            let warm = if cold_due || file == LedgerFile::New {
+                None
+            } else {
+                read_warm_rows(&tx, known, stored, now)?
+            };
+            warm.map_or_else(|| read_all_rows(&tx, known), Ok).map(Some)
+        })?;
+        Ok(match read {
+            None => false,
+            Some(None) => {
+                *self = RowCache {
+                    watch: std::mem::take(&mut self.watch),
+                    rows_read: self.rows_read,
+                    rows_parsed: self.rows_parsed,
+                    ..RowCache::default()
+                };
+                true
+            }
+            Some(Some(read)) => self.keep(read, now),
+        })
+    }
+
+    fn cold_rows_are_due(&self, now: DateTime<Utc>) -> bool {
+        let wait = Duration::milliseconds(self.stored * 1000 / COLD_ROWS_PER_SECOND)
+            .min(Duration::seconds(COLD_WAIT_MAX_S));
+        self.all_read_at.is_none_or(|at| (now - at).abs() >= wait)
+    }
+
+    fn keep(&mut self, read: RowsRead<T>, now: DateTime<Utc>) -> bool {
+        self.rows_read += read.rows.len() as u64;
+        self.stored = read.stored;
+        self.owes_cold_rows = !read.is_all;
+        if read.is_all {
+            self.all_read_at = Some(now);
+        }
+        let is_known: Vec<bool> = (read.rows.iter())
+            .map(|(number, row)| is_same_row_kept(self.rows.get(number), row.as_ref()))
+            .collect();
+        let new = is_known.iter().filter(|known| !**known).count();
+        self.rows_parsed += new as u64;
+        let known = self.rows.len();
+        if read.is_all {
+            self.rows = read.rows.into_iter().collect();
+        } else {
+            read.gone.iter().for_each(|number| {
+                self.rows.remove(number);
+            });
+            self.rows.extend(read.rows);
+        }
+        new > 0 || !read.gone.is_empty() || self.rows.len() != known
+    }
+}
+
+struct RowsRead<T> {
+    rows: Vec<(i64, Option<Arc<T>>)>,
+    gone: Vec<i64>,
+    stored: i64,
+    is_all: bool,
+}
+
+fn is_same_row_kept<T>(known: Option<&Option<Arc<T>>>, read: Option<&Arc<T>>) -> bool {
+    match (known, read) {
+        (Some(Some(known)), Some(read)) => Arc::ptr_eq(known, read),
+        (Some(None), None) => true,
+        _ => false,
+    }
+}
+
+fn read_all_rows<T: LedgerRow>(
+    conn: &rusqlite::Connection,
+    known: &BTreeMap<i64, Option<Arc<T>>>,
+) -> Result<RowsRead<T>> {
+    let mut stmt = conn.prepare(&format!("{} ORDER BY {}", T::SELECT, T::ROW_NUMBER))?;
+    let rows = rows_of(stmt.query([])?, known)?;
+    Ok(RowsRead {
+        rows,
+        gone: Vec::new(),
+        stored: conn.query_row(T::COUNT, [], |r| r.get(0))?,
+        is_all: true,
+    })
+}
+
+fn read_warm_rows<T: LedgerRow>(
+    conn: &rusqlite::Connection,
+    known: &BTreeMap<i64, Option<Arc<T>>>,
+    stored: i64,
+    now: DateTime<Utc>,
+) -> Result<Option<RowsRead<T>>> {
+    let newest = known.keys().next_back().copied().unwrap_or(0);
+    let cold_before = crate::clock::stamp(now - Duration::hours(COLD_AFTER_H));
+    let warm = known.iter().filter(|(number, row)| {
+        **number == newest || row.as_ref().is_none_or(|row| row.may_change(&cold_before))
+    });
+    let mut one = conn.prepare(&format!("{} WHERE {} = ?1", T::SELECT, T::ROW_NUMBER))?;
+    let (mut rows, mut gone) = (Vec::new(), Vec::new());
+    for (number, _) in warm {
+        match rows_of(one.query([number])?, known)?.pop() {
+            Some(row) => rows.push(row),
+            None => gone.push(*number),
+        }
+    }
+    let mut later = conn.prepare(&format!("{} WHERE {} > ?1", T::SELECT, T::ROW_NUMBER))?;
+    let new = rows_of(later.query([newest])?, known)?;
+    let expected = stored + new.len() as i64 - gone.len() as i64;
+    rows.extend(new);
+    let stored: i64 = conn.query_row(T::COUNT, [], |r| r.get(0))?;
+    Ok((stored == expected).then_some(RowsRead {
+        rows,
+        gone,
+        stored,
+        is_all: false,
+    }))
+}
+
+fn rows_of<T: LedgerRow>(
+    mut rows: rusqlite::Rows<'_>,
+    known: &BTreeMap<i64, Option<Arc<T>>>,
+) -> Result<Vec<(i64, Option<Arc<T>>)>> {
+    let mut read = Vec::new();
+    while let Some(row) = rows.next()? {
+        let number: i64 = row.get("row_number")?;
+        let known = known.get(&number).and_then(Option::as_ref);
+        read.push((number, T::read(row, known)?));
     }
     Ok(read)
 }
 
-fn merge_projects(
+impl LedgerRow for SessionRow {
+    const SELECT: &'static str = "SELECT rowid AS row_number, project_root, slug, record_json
+         FROM session_records";
+    const ROW_NUMBER: &'static str = "rowid";
+    const COUNT: &'static str = "SELECT count(*) FROM session_records";
+
+    fn read(row: &rusqlite::Row<'_>, known: Option<&Arc<Self>>) -> Result<Option<Arc<Self>>> {
+        if let Some(known) = known.filter(|known| known.is_stored_as(row).unwrap_or(false)) {
+            return Ok(Some(Arc::clone(known)));
+        }
+        Ok(SessionRow::parse(RawRow::from_row(row)?).map(Arc::new))
+    }
+
+    fn may_change(&self, cold_before: &str) -> bool {
+        self.record.execution_status().is_live() || self.record.updated_at.as_str() >= cold_before
+    }
+}
+
+impl LedgerRow for LedgerWorker {
+    const SELECT: &'static str = WORKER_ROWS;
+    const ROW_NUMBER: &'static str = "w.rowid";
+    const COUNT: &'static str = "SELECT count(*) FROM workers";
+
+    fn read(row: &rusqlite::Row<'_>, known: Option<&Arc<Self>>) -> Result<Option<Arc<Self>>> {
+        let mut read = LedgerWorker::from_row(row)?;
+        read.worker.last_checkin_at = None;
+        read.worker.last_progress_source = None;
+        read.worker.stall_rounds = 0;
+        Ok(Some(match known.filter(|known| ***known == read) {
+            Some(known) => Arc::clone(known),
+            None => Arc::new(read),
+        }))
+    }
+
+    fn may_change(&self, cold_before: &str) -> bool {
+        worker_state(&self.worker).is_live()
+            || worker_updated(&self.worker).is_none_or(|at| at.as_str() >= cold_before)
+    }
+}
+
+fn merge_projects<'a>(
     state_root: &Path,
     legacy: Vec<(PathBuf, Vec<LedgerRecordV1>)>,
-    session_rows: &[Arc<SessionRow>],
+    session_rows: impl IntoIterator<Item = &'a Arc<SessionRow>>,
     workers: &WorkersByRoot,
 ) -> Vec<ProjectRecords> {
     let mut by_path: std::collections::BTreeMap<PathBuf, (Option<String>, Vec<LedgerRecordV1>)> =
@@ -1244,7 +1433,9 @@ fn render_records(records: &[LedgerRecordV1], out: &mut String) {
     }
 }
 
+#[derive(PartialEq)]
 struct LedgerWorker {
+    project_root: String,
     worker: crate::taskledger::workers::Worker,
     task: Option<String>,
     run: Option<String>,
@@ -1252,12 +1443,24 @@ struct LedgerWorker {
 }
 
 impl LedgerWorker {
+    fn from_row(row: &rusqlite::Row<'_>) -> Result<LedgerWorker> {
+        let seq: Option<i64> = row.get("task_seq")?;
+        let title: Option<String> = row.get("task_title")?;
+        Ok(LedgerWorker {
+            project_root: row.get("project_root")?,
+            worker: Worker::from_row(row)?,
+            task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
+            run: row.get("run_slug")?,
+            row_number: row.get("row_number")?,
+        })
+    }
+
     fn age_key(&self) -> (Option<&str>, i64) {
         (self.worker.spawned_at.as_deref(), self.row_number)
     }
 }
 
-type WorkersByRoot = HashMap<String, Vec<LedgerWorker>>;
+type WorkersByRoot = HashMap<String, Vec<Arc<LedgerWorker>>>;
 
 fn read_workers(db: &Path, root: Option<&str>) -> WorkersByRoot {
     if !db.is_file() {
@@ -1268,36 +1471,37 @@ fn read_workers(db: &Path, root: Option<&str>) -> WorkersByRoot {
         .unwrap_or_default()
 }
 
+const WORKER_ROWS: &str = "SELECT w.*, t.seq AS task_seq, t.title AS task_title,
+        r.slug AS run_slug, p.root AS project_root, w.rowid AS row_number
+     FROM workers w
+     JOIN runs r ON r.run_id = w.run_id
+     JOIN projects p ON p.project_id = r.project_id
+     LEFT JOIN tasks t ON t.task_id = w.task_id";
+
 fn workers_by_root(conn: &rusqlite::Connection, root: Option<&str>) -> Result<WorkersByRoot> {
-    let mut stmt = conn.prepare(
-        "SELECT w.*, t.seq AS task_seq, t.title AS task_title, r.slug AS run_slug,
-                p.root AS project_root, w.rowid AS row_number
-         FROM workers w
-         JOIN runs r ON r.run_id = w.run_id
-         JOIN projects p ON p.project_id = r.project_id
-         LEFT JOIN tasks t ON t.task_id = w.task_id
-         WHERE ?1 IS NULL OR p.root = ?1",
-    )?;
+    let mut stmt = conn.prepare(&format!("{WORKER_ROWS} WHERE ?1 IS NULL OR p.root = ?1"))?;
     let mut rows = stmt.query([root])?;
-    let mut workers = WorkersByRoot::new();
+    let mut workers = Vec::new();
     while let Some(row) = rows.next()? {
-        let seq: Option<i64> = row.get("task_seq")?;
-        let title: Option<String> = row.get("task_title")?;
-        let worker = LedgerWorker {
-            worker: Worker::from_row(row)?,
-            task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
-            run: row.get("run_slug")?,
-            row_number: row.get("row_number")?,
-        };
-        workers
-            .entry(row.get("project_root")?)
-            .or_default()
-            .push(worker);
+        workers.push(Arc::new(LedgerWorker::from_row(row)?));
     }
-    for rows in workers.values_mut() {
+    Ok(by_root(workers))
+}
+
+fn by_root(workers: impl IntoIterator<Item = Arc<LedgerWorker>>) -> WorkersByRoot {
+    let mut by_root = WorkersByRoot::new();
+    for worker in workers {
+        match by_root.get_mut(&worker.project_root) {
+            Some(rows) => rows.push(worker),
+            None => {
+                by_root.insert(worker.project_root.clone(), vec![worker]);
+            }
+        }
+    }
+    for rows in by_root.values_mut() {
         rows.sort_unstable_by(|a, b| b.age_key().cmp(&a.age_key()));
     }
-    Ok(workers)
+    by_root
 }
 
 fn worker_state(w: &crate::taskledger::workers::Worker) -> ExecutionStatus {

@@ -1,9 +1,9 @@
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use horch_core::messaging::channel;
 use horch_core::messaging::delivery;
 use horch_core::messaging::mail::{
@@ -42,26 +42,10 @@ struct Courier<'a> {
 pub fn courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
     let mail = Mail::under(&ctx.paths.state_root, workspace);
     mail.ensure_dir()?;
-    let Some(lock) = acquire_lock(&mail)? else {
+    let Some(lock) = mail.lock_courier()? else {
         return Ok(());
     };
     Courier::new(ctx, workspace, mail, lock).run()
-}
-
-fn acquire_lock(mail: &Mail) -> Result<Option<File>> {
-    let lock_path = mail.dir().join("courier.lock");
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
-        .with_context(|| format!("opening {}", lock_path.display()))?;
-    match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("locking {}", lock_path.display())),
-    }
 }
 
 fn send_if_idle(herdr: &PaneHost, id: &str, idle: bool, line: &str) -> bool {
@@ -583,12 +567,12 @@ mod tests {
     fn a_held_lock_leaves_the_second_courier_without_one() {
         let tmp = tempfile::tempdir().unwrap();
         let (_ctx, mail) = courier_for(tmp.path());
-        let first = super::acquire_lock(&mail).unwrap();
+        let first = mail.lock_courier().unwrap();
         assert!(first.is_some());
-        assert!(super::acquire_lock(&mail).unwrap().is_none());
+        assert!(mail.lock_courier().unwrap().is_none());
         drop(first);
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while super::acquire_lock(&mail).unwrap().is_none() {
+        while mail.lock_courier().unwrap().is_none() {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the dropped lock stayed held for 5 s"
@@ -601,7 +585,7 @@ mod tests {
     fn an_empty_queue_stops_and_mail_that_arrives_meanwhile_retries() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, mail) = courier_for(tmp.path());
-        let lock = super::acquire_lock(&mail).unwrap().unwrap();
+        let lock = mail.lock_courier().unwrap().unwrap();
         let courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
         assert!(matches!(courier.settle_empty().unwrap(), super::Step::Stop));
 
@@ -610,7 +594,7 @@ mod tests {
             courier.settle_empty().unwrap(),
             super::Step::Retry
         ));
-        assert!(super::acquire_lock(&mail).unwrap().is_none());
+        assert!(mail.lock_courier().unwrap().is_none());
     }
 
     fn orchestrator_mail(
@@ -879,7 +863,7 @@ mod tests {
     fn trf_04_a_courier_with_pending_mail_and_no_target_does_not_exit() {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, mail) = courier_for(tmp.path());
-        let lock = super::acquire_lock(&mail).unwrap().unwrap();
+        let lock = mail.lock_courier().unwrap().unwrap();
         let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
         mail.enqueue("sonnet-1", "[sonnet-1] NOTE: x").unwrap();
         let pending = mail.pending().unwrap();

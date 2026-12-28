@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::fs::File;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -106,6 +106,22 @@ impl Mail {
 
     pub fn ensure_dir(&self) -> Result<()> {
         private::ensure_dir(&self.dir)
+    }
+
+    pub fn lock_courier(&self) -> Result<Option<File>> {
+        let path = self.dir.join("courier.lock");
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("opening {}", path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(lock)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(error) => Err(error).with_context(|| format!("locking {}", path.display())),
+        }
     }
 
     pub fn roles(&self) -> Result<Vec<(String, Mail)>> {
@@ -763,6 +779,10 @@ pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> R
     let Some(exe) = ctx.bins.current_exe.clone() else {
         bail!("the mail courier cannot start: the horch binary path is unknown");
     };
+    let mail = Mail::under(&ctx.paths.state_root, workspace);
+    if matches!(mail.lock_courier(), Ok(None)) {
+        return Ok(());
+    }
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["mail", "courier", "--workspace", workspace])
         .env("HORCH_STATE_DIR", &ctx.paths.state_root)
@@ -1041,6 +1061,24 @@ mod tests {
         assert_eq!(worker.ack_all().unwrap(), 2);
         assert!(worker.pending().unwrap().is_empty());
         assert_eq!(orchestrator.pending().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_courier_starts_only_when_no_other_courier_holds_the_workspace() {
+        use crate::runtime::{MapEnv, RuntimeContext};
+        let root = tempfile::tempdir().unwrap();
+        let env = MapEnv::new("/")
+            .with_exe("/nonexistent/horch")
+            .with("HORCH_STATE_DIR", root.path().to_str().unwrap());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        mail.enqueue("worker", "DONE: the first line").unwrap();
+
+        let running = mail.lock_courier().unwrap().unwrap();
+        start_courier(&ctx, "w1").unwrap();
+
+        running.unlock().unwrap();
+        assert!(start_courier(&ctx, "w1").is_err());
     }
 
     #[cfg(unix)]
