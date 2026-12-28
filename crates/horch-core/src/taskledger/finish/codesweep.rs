@@ -302,6 +302,8 @@ struct State {
     redo: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     open_critical: Vec<Finding>,
+    #[serde(default)]
+    base_commit: Option<String>,
 }
 
 fn review_mode(task: &Task) -> ReviewMode {
@@ -962,6 +964,38 @@ fn round_diff(cx: &Ctx<'_>, base: &str, since_tree: Option<&str>, round: u32) ->
     })
 }
 
+fn follow_rebase(cx: &Ctx<'_>, base: &str, mut state: State) -> State {
+    let Some(now) = base_commit(cx, base) else {
+        return state;
+    };
+    if let Some(before) = state.base_commit.filter(|before| *before != now) {
+        state.tree = replay(cx, &state.tree, &before, &now).unwrap_or_default();
+        state.since_tree = state
+            .since_tree
+            .and_then(|tree| replay(cx, &tree, &before, &now));
+    }
+    state.base_commit = Some(now);
+    state
+}
+
+fn base_commit(cx: &Ctx<'_>, base: &str) -> Option<String> {
+    cx.tools
+        .git
+        .run(&cx.dir, &["merge-base", base, "HEAD"])
+        .ok()
+}
+
+fn replay(cx: &Ctx<'_>, tree: &str, before: &str, now: &str) -> Option<String> {
+    if tree.is_empty() {
+        return None;
+    }
+    let from = format!("--merge-base={before}");
+    cx.tools
+        .git
+        .run(&cx.dir, &["merge-tree", "--write-tree", &from, now, tree])
+        .ok()
+}
+
 fn queued_note(round: u32, shorts: &[String], personas: &Personas) -> String {
     let persona = personas.primary;
     let note = format!(
@@ -1098,6 +1132,7 @@ fn queue_round(
         ids: before.ids,
         last_id: before.last_id,
         open_critical,
+        base_commit: base_commit(cx, base),
         ..State::default()
     };
     let (state, shorts, stop) = add_round(store, cx, old, empty, &planned)?;
@@ -1794,7 +1829,7 @@ fn sweep(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
             "the code-sweep skill was not found. Install the dev plugin's code-sweep skill, or set HORCH_CODE_SWEEP_DIR to its folder (the one that holds reviewers/)",
         ));
     };
-    let mut state = match load(cx) {
+    let mut state = match load(cx).map(|state| follow_rebase(cx, &base, state)) {
         Some(state) if state.stands(&tree, max_rounds(mode)) => state,
         old => return queue_round(store, cx, skill, &base, &tree, old.as_ref()),
     };
@@ -2077,7 +2112,7 @@ mod tests {
         );
     }
 
-    use crate::taskledger::finish::land::tests::{git, World};
+    use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
     use crate::taskledger::finish::{self, FinishReport};
     use crate::taskledger::model::StepName;
     use crate::taskledger::workers::{self, NewWorker};
@@ -2783,6 +2818,7 @@ mod tests {
                 "ids": {},
                 "last_id": 0,
                 "redo": false,
+                "base_commit": git(&w.wt, &["rev-parse", RUN_BRANCH]),
             })
         );
     }
@@ -2840,6 +2876,86 @@ mod tests {
             );
             assert!(!patch.contains("feature.txt"), "{lost}: {patch}");
         }
+    }
+
+    fn land_another_task(w: &World, files: &[&str]) {
+        git(&w.root, &["checkout", "--quiet", RUN_BRANCH]);
+        for file in files {
+            std::fs::write(w.root.join(file), "another task\n").unwrap();
+            git(&w.root, &["add", file]);
+        }
+        git(&w.root, &["commit", "--quiet", "-m", "another task"]);
+        git(&w.root, &["checkout", "--quiet", "main"]);
+    }
+
+    #[test]
+    fn a_round_after_a_rebase_reviews_no_change_of_another_task() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[]);
+        assert!(w.finish().complete);
+        land_another_task(&w, &["other.txt"]);
+        commit(&w, "second.txt");
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        w.finish();
+        let patch = round_patch(&w, 2);
+        assert!(patch.contains("second.txt"), "{patch}");
+        assert!(
+            !patch.contains("other.txt") && !patch.contains("feature.txt"),
+            "{patch}"
+        );
+        round_in(&w, &["All good.\n"]);
+        w.finish();
+        land_another_task(&w, &["third-task.txt"]);
+        commit(&w, "third.txt");
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        w.finish();
+        let patch = round_patch(&w, 3);
+        assert!(
+            patch.contains("second.txt") && patch.contains("b/third.txt"),
+            "{patch}"
+        );
+        assert!(
+            !patch.contains("third-task.txt") && !patch.contains("feature.txt"),
+            "{patch}"
+        );
+    }
+
+    #[test]
+    fn a_rebase_without_a_new_change_keeps_the_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        land_another_task(&w, &["other.txt"]);
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: waiting for reviewer tasks T-2, T-3"),
+            "{}",
+            note(&r)
+        );
+        round_in(&w, &[]);
+        let r = w.finish();
+        assert!(r.complete, "{}", note(&r));
+        assert_eq!(note(&r), "round 1: PASS");
+    }
+
+    #[test]
+    fn a_round_reviews_the_whole_branch_when_the_last_tree_conflicts_with_the_new_base() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[]);
+        assert!(w.finish().complete);
+        land_another_task(&w, &["other.txt", "feature.txt"]);
+        git(&w.wt, &["reset", "--quiet", "--hard", RUN_BRANCH]);
+        commit(&w, "feature.txt");
+        commit(&w, "second.txt");
+        w.finish();
+        let patch = round_patch(&w, 2);
+        assert!(
+            patch.contains("b/feature.txt") && patch.contains("b/second.txt"),
+            "{patch}"
+        );
+        assert!(!patch.contains("other.txt"), "{patch}");
     }
 
     #[test]
