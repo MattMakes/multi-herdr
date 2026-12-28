@@ -42,11 +42,13 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn note(&self) -> &'static str {
-        match self.codex {
-            Some(_) => " in the codex sandbox, which lets it write only the worktree and the horch state dir",
-            None => "",
-        }
+    fn note(&self) -> String {
+        self.codex.map_or_else(String::new, |(codex, _)| {
+            format!(
+                " in the codex sandbox, which lets it write only the worktree and {}",
+                codex.open_folders()
+            )
+        })
     }
 }
 

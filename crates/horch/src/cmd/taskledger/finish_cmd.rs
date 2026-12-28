@@ -4,7 +4,9 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
+use horch_core::harness::pane_check::PaneCheck;
 use horch_core::hooks::Host;
+use horch_core::messaging::broker::Broker;
 use horch_core::messaging::delivery;
 use horch_core::messaging::message::MAX_INLINE;
 use horch_core::runtime::RuntimeContext;
@@ -423,8 +425,12 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
             bin: ctx.bins.harness.codex.clone(),
             state_root: ctx.paths.state_root.clone(),
             personas: Vec::new(),
+            pane: ctx
+                .broker_parent
+                .as_deref()
+                .map(|socket| PaneCheck::of(&ctx.bins.harness.codex, socket)),
         },
-        broker: ctx.broker_socket.clone(),
+        broker: ctx.broker_socket.clone().map(Broker::Socket),
         hooks: None,
     }
 }
@@ -435,12 +441,14 @@ pub fn tools_with_hooks(ctx: &RuntimeContext) -> finish::Tools {
             eprintln!("horch ledger: NOTE: no hook runs, because the roster does not load: {e:#}");
         })
         .ok();
+    let tools = tools(ctx);
+    let host = Host {
+        pane_check: tools.codex.pane.clone(),
+        ..Host::from_context(ctx)
+    };
     finish::Tools {
-        hooks: roster.map(|roster| LedgerHooks {
-            host: Host::from_context(ctx),
-            roster,
-        }),
-        ..tools(ctx)
+        hooks: roster.map(|roster| LedgerHooks { host, roster }),
+        ..tools
     }
 }
 

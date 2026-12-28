@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use horch_core::harness::pane_check::PaneCheck;
+use horch_core::harness::pane_sandbox::{self, PaneSandbox};
 use horch_core::harness::HarnessKind;
 use horch_core::hooks::spec::{LaunchLevels, RunLimit, Session, Spec, TaskFile, TaskLevels};
 use horch_core::hooks::{run_event, HookInput, Host, Verdict};
@@ -46,6 +48,7 @@ fn world() -> World {
         codex: root.join("codex"),
         git: "git".into(),
         rustfmt: "rustfmt".into(),
+        pane_check: None,
     };
     World {
         _tmp: tmp,
@@ -682,6 +685,35 @@ fn rust_format_of_a_codex_worker_starts_in_the_codex_sandbox() {
     let argv = std::fs::read_to_string(seen).unwrap();
     assert!(argv.starts_with("sandbox\n"), "{argv}");
     assert!(argv.contains("\nrustfmt\n--emit\nstdout\n"), "{argv}");
+}
+
+#[test]
+fn rust_format_in_the_parent_of_a_pane_starts_each_program_in_the_check_of_the_pane() {
+    let mut world = cargo_world(&[("rust-toolchain", "1.90\n")]);
+    let cat = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\ncat\n";
+    world.host.rustfmt = world.script("rustfmt", cat);
+    world.with_rustup(cat);
+    let seen = world.root.join("seen");
+    let codex = format!(
+        "#!/bin/sh\n[ \"$1\" = sandbox ] || exit 0\n\
+         while [ \"$1\" != -- ]; do shift; done\nshift\necho \"$*\" >> '{}'\nexec \"$@\"\n",
+        seen.display()
+    );
+    let codex = world.script("codex", &codex);
+    let socket = world.root.join("horch-broker/r1.sock");
+    pane_sandbox::record(&socket, Ok(PaneSandbox::default())).unwrap();
+    world.host.pane_check = Some(PaneCheck::of(&codex, &socket));
+    world.commit(&[("src/lib.rs", GOOD)], "work");
+
+    world.passes(&world.rust_format());
+
+    let seen = std::fs::read_to_string(seen).unwrap();
+    let started: Vec<&str> = seen.lines().collect();
+    assert_eq!(started.len(), 2, "{seen}");
+    let which = "/rustup which --toolchain 1.90 rustfmt";
+    assert!(started[0].ends_with(which), "{seen}");
+    let format = "/pinned-rustfmt --emit stdout --edition 2021";
+    assert!(started[1].ends_with(format), "{seen}");
 }
 
 #[test]

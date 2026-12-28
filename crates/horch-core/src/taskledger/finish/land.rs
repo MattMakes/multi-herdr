@@ -9,7 +9,7 @@ use super::locks::{
     broker_lock, land_lock_noted, lock_stale_age, write_note_keeping_waits, LAND_LOCK, PUSH_LOCK,
 };
 use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
-use crate::messaging::broker::{self, Reply, Request};
+use crate::messaging::broker::{Broker, Reply, Request};
 use crate::taskledger::debug;
 use crate::taskledger::evidence::write_log;
 use crate::taskledger::git::{Git, Out};
@@ -67,8 +67,8 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(o);
     }
     let dir = PathBuf::from(&wt.path);
-    if let Some(socket) = &cx.tools.broker {
-        return land_by_broker(store, cx, &wt, socket, log);
+    if let Some(broker) = &cx.tools.broker {
+        return land_by_broker(store, cx, &wt, broker, log);
     }
     match land_stages(store, cx, &wt, &dir, &run_branch, &log) {
         Ok((_lock, landed)) => {
@@ -336,10 +336,10 @@ fn land_by_broker(
     store: &mut Store,
     cx: &Ctx<'_>,
     wt: &WorktreeRow,
-    socket: &Path,
+    broker: &Broker,
     log: PathBuf,
 ) -> Result<Outcome> {
-    match broker_stages(store, cx, wt, socket, &log) {
+    match broker_stages(store, cx, wt, broker, &log) {
         Ok((reply, files)) => {
             record_changed_files(store, cx, &files)?;
             advanced(cx, wt, reply, log)
@@ -383,7 +383,7 @@ fn broker_stages(
     store: &Store,
     cx: &Ctx<'_>,
     wt: &WorktreeRow,
-    socket: &Path,
+    broker: &Broker,
     log: &Path,
 ) -> Result<(Reply, Vec<String>), Stop> {
     let dir = Path::new(&wt.path);
@@ -393,7 +393,7 @@ fn broker_stages(
     still_mine(store, cx)?;
     land_started(store, cx, wt, run_branch)?;
     for _ in 0..MAX_LAND_TRIES {
-        let head = broker_rebase(store, cx, socket, run_branch, log)?;
+        let head = broker_rebase(store, cx, broker, run_branch, log)?;
         if let Some((_, why)) = check_in(cx, dir, log)? {
             return Err(Stop::Red(format!("after the rebase: {why}")));
         }
@@ -402,7 +402,7 @@ fn broker_stages(
         let git = &cx.tools.git;
         let target_before = git.rev(&cx.root, run_branch)?;
         let files = git.changed_files_range(&cx.root, &target_before, &head)?;
-        if let Some(reply) = broker_advance(cx, socket, run_branch, &head)? {
+        if let Some(reply) = broker_advance(cx, broker, run_branch, &head)? {
             return Ok((reply, files));
         }
     }
@@ -412,11 +412,11 @@ fn broker_stages(
 fn broker_rebase(
     store: &Store,
     cx: &Ctx<'_>,
-    socket: &Path,
+    broker: &Broker,
     run_branch: &str,
     log: &Path,
 ) -> Result<String, Stop> {
-    let reply = broker::send(socket, &Request::LandRebase {})?;
+    let reply = broker.send(&Request::LandRebase {})?;
     if reply.conflict {
         let files = sorted_once(reply.files);
         let target = cx.tools.git.rev(&cx.root, run_branch)?;
@@ -433,14 +433,14 @@ fn broker_rebase(
 
 fn broker_advance(
     cx: &Ctx<'_>,
-    socket: &Path,
+    broker: &Broker,
     run_branch: &str,
     head: &str,
 ) -> Result<Option<Reply>, Stop> {
     let request = Request::LandAdvance {
         tested: head.to_string(),
     };
-    match broker::send(socket, &request) {
+    match broker.send(&request) {
         Ok(reply) => Ok(Some(reply)),
         Err(_) if !cx.tools.git.is_ancestor(&cx.root, run_branch, head) => Ok(None),
         Err(e) => Err(Stop::Error(e)),
@@ -1123,8 +1123,8 @@ fn land_again(
     if landed.is_empty() {
         return Ok(Outcome::pass(&landed, None, "already landed"));
     }
-    if let Some(socket) = &cx.tools.broker {
-        return push_again_by_broker(cx, socket, &landed, run_branch, log);
+    if let Some(broker) = &cx.tools.broker {
+        return push_again_by_broker(cx, broker, &landed, run_branch, log);
     }
     if remote_has(git, &cx.root, remote, run_branch, &landed) {
         return Ok(Outcome::pass(&landed, None, "already landed"));
@@ -1159,7 +1159,7 @@ fn pushed_again(run_branch: &str, remote: &str, landed: &str, log: &Path) -> Res
 
 fn push_again_by_broker(
     cx: &Ctx<'_>,
-    socket: &Path,
+    broker: &Broker,
     landed: &str,
     run_branch: &str,
     log: &Path,
@@ -1167,7 +1167,7 @@ fn push_again_by_broker(
     let request = Request::LandAdvance {
         tested: landed.to_string(),
     };
-    let reply = broker::send(socket, &request)?;
+    let reply = broker.send(&request)?;
     let remote = cx.run.remote.as_deref().unwrap_or_default();
     match pushed_by_broker(cx, run_branch, &reply) {
         Pushed::Failed(why) => Ok(Outcome::fail("landed, not pushed", None, &why)),
@@ -1192,10 +1192,7 @@ fn land_shared(store: &mut Store, cx: &Ctx<'_>, run_branch: &str, log: &Path) ->
         }
     }
     if let Some(remote) = &cx.run.remote {
-        let push = git.try_network(
-            &cx.root,
-            &["push", remote, &format!("{run_branch}:{run_branch}")],
-        )?;
+        let push = git.push_branch(&cx.root, remote, run_branch)?;
         if !push.ok {
             return Ok(Outcome::fail("not pushed", None, &push.stderr));
         }

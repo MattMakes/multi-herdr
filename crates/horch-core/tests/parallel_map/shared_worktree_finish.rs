@@ -618,7 +618,7 @@ echo "$1 $2" >> "$here/gh.calls"
 case "$2" in
 create)
   while [ $# -gt 0 ]; do
-    if [ "$1" = --body ]; then printf '%s' "$2" > "$here/body.md"; fi
+    if [ "$1" = --body-file ]; then cp "$2" "$here/body.md"; fi
     shift
   done
   echo https://github.com/o/r/pull/7 ;;
@@ -683,6 +683,7 @@ fn with_hooks(mut w: World, hooks: Value) -> World {
             codex: "codex".into(),
             git: "git".into(),
             rustfmt: "rustfmt".into(),
+            pane_check: None,
         },
         roster,
     });

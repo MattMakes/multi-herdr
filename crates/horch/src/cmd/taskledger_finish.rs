@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use horch_core::ids::WorkspaceId;
+use horch_core::messaging::broker::{Broker, Identity, LedgerExecutor};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
@@ -12,8 +14,10 @@ use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
+use horch_core::taskledger::tasks;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
+use horch_core::vcs::outside_root;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{
@@ -435,10 +439,33 @@ fn run_finish(
     let mut tools = tools_with_hooks(ctx);
     tools.reviewers_down = reviewers_down(ctx);
     tools.codex.personas = codex_personas(ctx);
+    if let Some(socket) = &ctx.broker_parent {
+        work_for_the_pane(ctx, store, wid, socket, &mut tools)?;
+    }
     if rereview {
         finish::rereview(store, &tools, wid)?;
     }
     finish::finish(store, &tools, wid)
+}
+
+fn work_for_the_pane(
+    ctx: &RuntimeContext,
+    store: &Store,
+    wid: &str,
+    socket: &Path,
+    tools: &mut finish::Tools,
+) -> Result<()> {
+    let task_id = workers::get(store.conn(), wid)?.task_id;
+    let task = tasks::get(store.conn(), &task_id.context("this worker holds no task")?)?;
+    let group = task.worktree_group.as_deref();
+    let group = group.and_then(|g| outside_root::of_group(&ctx.paths.state_root, &task.run_id, g));
+    let exec = LedgerExecutor::of_pane(ctx, socket, group)?;
+    let identity = Identity {
+        worker_id: wid.to_string(),
+    };
+    tools.git = exec.git_for(&identity)?;
+    tools.broker = Some(Broker::Here(Arc::new(exec), identity));
+    Ok(())
 }
 
 fn answer_reviews_in(ctx: &RuntimeContext, store: &Store, wid: &str) -> Result<()> {

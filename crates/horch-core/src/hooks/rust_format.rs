@@ -120,6 +120,7 @@ impl Formatter<'_> {
             .args(["which", "--toolchain", toolchain, "rustfmt"])
             .envs([NO_INSTALL])
             .current_dir(&self.top);
+        let rustup = self.call.host.sandboxed(&self.top, rustup)?;
         let ran = command::feed(rustup, Vec::new(), self.deadline, LONGEST_PATH)?;
         let status = ran.status.context("rustup reached the time limit")?;
         ensure!(status.success(), "{}", ran.errors.trim_end());
@@ -157,7 +158,7 @@ impl Rustfmt {
         } else {
             let mut command = Command::new(&words[0]);
             command.args(&words[1..]).envs([NO_INSTALL]);
-            command
+            call.host.sandboxed(&self.folder, command)?
         };
         command.current_dir(&self.folder);
         Ok(command)

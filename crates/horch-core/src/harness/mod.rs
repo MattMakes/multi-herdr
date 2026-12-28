@@ -10,6 +10,8 @@ pub mod inventory;
 pub mod launch;
 pub(crate) mod none;
 pub mod opencode;
+pub mod pane_check;
+pub mod pane_sandbox;
 pub(crate) mod pi;
 pub mod prime;
 pub mod trust;

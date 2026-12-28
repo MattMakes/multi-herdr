@@ -86,7 +86,9 @@ pub(super) fn feed_with_its_env(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    command.env_remove(broker::ENV);
+    for key in broker::PANE_ENV {
+        command.env_remove(key);
+    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().with_context(|| {
@@ -253,6 +255,7 @@ mod tests {
             codex: "codex".into(),
             git: "git".into(),
             rustfmt: "rustfmt".into(),
+            pane_check: None,
         };
         let session = Session {
             spec: Spec {

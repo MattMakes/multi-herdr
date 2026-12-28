@@ -217,7 +217,8 @@ fn a_command_of_the_pane_runs_in_the_parent_with_the_environment_of_the_brief() 
         .or_else(|_| tempfile::tempdir())
         .unwrap();
     let (mut ctx, brief, teammate, _) = broker_pane(tmp.path());
-    let script = "#!/bin/sh\necho \"$HORCH_ROLE|$HORCH_BROKER_SOCKET|$*\"\necho why >&2\nexit 3\n";
+    let script = "#!/bin/sh\necho \"$HORCH_ROLE|$HORCH_BROKER_SOCKET|$HORCH_BROKER_PARENT|$*\"\n\
+                  echo why >&2\nexit 3\n";
     ctx.bins.horch_exe = tmp.path().join("horch");
     std::fs::write(&ctx.bins.horch_exe, script).unwrap();
     crate::runtime::process::make_executable(&ctx.bins.horch_exe).unwrap();
@@ -228,7 +229,8 @@ fn a_command_of_the_pane_runs_in_the_parent_with_the_environment_of_the_brief() 
     let line = r#"{"verb": "horch", "args": ["ledger", "progress", "step 1"]}"#;
     let reply = serde_json::to_value(ask_broker(&socket, line)).unwrap();
 
-    let stdout = format!("{}||ledger progress step 1\n", brief.role);
+    let parent = socket.display();
+    let stdout = format!("{}||{parent}|ledger progress step 1\n", brief.role);
     assert_eq!(
         reply,
         serde_json::json!({"ok": true, "code": 3, "stdout": stdout, "stderr": "why\n"})

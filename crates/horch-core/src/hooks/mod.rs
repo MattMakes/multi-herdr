@@ -16,10 +16,12 @@ mod turn_gate;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
 
+use crate::harness::pane_check::PaneCheck;
 use crate::roster::hooks::{BuiltinHook, HookAction, HookEntry, HookEvent, HookTool, OnFail};
 use crate::roster::Roster;
 use crate::runtime::RuntimeContext;
@@ -142,6 +144,7 @@ pub struct Host {
     pub codex: PathBuf,
     pub git: PathBuf,
     pub rustfmt: PathBuf,
+    pub pane_check: Option<PaneCheck>,
 }
 
 impl Host {
@@ -155,6 +158,14 @@ impl Host {
             codex: ctx.bins.harness.codex.clone(),
             git: ctx.bins.harness.git.clone(),
             rustfmt: "rustfmt".into(),
+            pane_check: None,
+        }
+    }
+
+    fn sandboxed(&self, dir: &Path, command: Command) -> Result<Command> {
+        match &self.pane_check {
+            Some(check) => check.sandboxed(dir, &command),
+            None => Ok(command),
         }
     }
 }

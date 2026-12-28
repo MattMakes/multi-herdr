@@ -9,7 +9,7 @@ use rusqlite::{params, Connection};
 use super::land::{about, has_nothing_to_land, is_landed, remote_has};
 use super::{archive_beside, cleaned_worktree, Ctx, Outcome, WorktreeRow};
 use crate::clock;
-use crate::messaging::broker::{self, Request};
+use crate::messaging::broker::{Broker, Request};
 use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, RunFileKind, WorktreeStatus};
@@ -266,8 +266,8 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         });
     };
     archive_ignored_outputs(store, cx, &wt)?;
-    if let Some(socket) = &cx.tools.broker {
-        return cleanup_by_broker(cx, &wt, socket);
+    if let Some(broker) = &cx.tools.broker {
+        return cleanup_by_broker(cx, &wt, broker);
     }
     let run_branch = cx
         .run
@@ -388,9 +388,9 @@ fn tell_not_kept(conn: &Connection, cx: &Ctx<'_>, files: &[String]) -> Result<()
     util::event(conn, &about(cx), Actor::Horch, EventKind::Progress, &text)
 }
 
-fn cleanup_by_broker(cx: &Ctx<'_>, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
+fn cleanup_by_broker(cx: &Ctx<'_>, wt: &WorktreeRow, broker: &Broker) -> Result<Outcome> {
     let request = removal_request(&cx.tools.git, wt, cx.run.run_branch.as_deref())?;
-    Ok(match broker::send(socket, &request) {
+    Ok(match broker.send(&request) {
         Ok(_) => Outcome::pass("removed", None, &format!("{} is gone", wt.path)),
         Err(e) => Outcome::fail("kept", None, &format!("the worktree stays: {e:#}")),
     })

@@ -43,23 +43,26 @@ fn pr_creates_the_pull_request_and_writes_the_section_of_the_task() {
     );
     let calls = gh_calls(&state);
     assert_eq!(calls.len(), 3, "{calls:?}");
+    let file = w.log(&id, "2-pr-body.md").to_string_lossy().into_owned();
     assert_eq!(
         calls[0],
         [
-            "pr", "create", "--base", "main", "--head", RUN_BRANCH, "--title", "feature", "--body",
-            &created
+            "pr",
+            "create",
+            "--base",
+            "main",
+            "--head",
+            RUN_BRANCH,
+            "--title=feature",
+            "--body-file",
+            &file
         ]
     );
     assert_eq!(calls[1], ["pr", "view", "7", "--json", "body,headRefOid"]);
-    let file = w.log(&id, "2-pr-body.md");
-    assert_eq!(
-        calls[2],
-        ["pr", "edit", "7", "--body-file", &file.to_string_lossy()]
-    );
-    assert_eq!(
-        std::fs::read_to_string(state.join("edited")).unwrap(),
-        section
-    );
+    assert_eq!(calls[2], ["pr", "edit", "7", "--body-file", &file]);
+    let sent = |name: &str| std::fs::read_to_string(state.join(name)).unwrap();
+    assert_eq!(sent("created"), created);
+    assert_eq!(sent("edited"), section);
     let run = runs::get(w.store.conn(), &w.run.run_id).unwrap();
     assert_eq!(run.pr_number, Some(7));
     assert_eq!(run.pr_url.as_deref(), Some("https://github.com/o/r/pull/7"));
@@ -127,7 +130,7 @@ fn pr_title_is_the_run_title_and_never_the_slug() {
     view(&state, "", &git(&path, &["rev-parse", "HEAD"]));
     assert!(w.finish(&id).complete);
     let calls = gh_calls(&state);
-    assert_eq!(calls[0][6..8], ["--title", "Parse CSV"]);
+    assert_eq!(calls[0][6], "--title=Parse CSV");
 }
 
 #[test]
@@ -148,8 +151,9 @@ fn pr_title_of_a_one_off_task_holds_1_line_and_no_private_path() {
     );
     assert!(w.finish(&id).complete);
     let calls = gh_calls(&state);
-    assert_eq!(calls[0][7], "Fix read fast");
-    assert!(calls[0][9].contains("### Fix read fast\n"), "{calls:?}");
+    assert_eq!(calls[0][6], "--title=Fix read fast");
+    let body = std::fs::read_to_string(state.join("created")).unwrap();
+    assert!(body.contains("### Fix read fast\n"), "{body}");
 }
 
 #[test]
@@ -448,7 +452,7 @@ fn pr_body_holds_no_task_id_worker_commit_or_file() {
     let head = git(&path, &["rev-parse", "HEAD"]);
     view(&state, "", &head);
     assert!(w.finish(&id).complete);
-    let created = visible(&gh_calls(&state)[0][9]);
+    let created = visible(&std::fs::read_to_string(state.join("created")).unwrap());
     for noise in ["T-1", "opus", "Landed by", "feature.txt", "r1", "land:"] {
         assert!(!created.contains(noise), "{noise} in {created}");
     }

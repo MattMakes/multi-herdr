@@ -7,6 +7,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::claude_project::{instructions_to_read, unsafe_file};
 use super::launch::model_for;
+use super::pane_sandbox::PaneSandbox;
 use serde_json::{json, Value};
 
 use super::{
@@ -311,6 +312,23 @@ fn push_settings_arg(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) ->
         cmd.arg("--settings").arg(arg);
     }
     Ok(())
+}
+
+pub(super) fn pane_sandbox(
+    env: &LaunchEnv,
+    teammate: &Teammate,
+    cmd: &Command,
+) -> Result<PaneSandbox> {
+    let mut args = cmd.get_args().skip_while(|arg| *arg != "--settings");
+    let settings = args.nth(1).and_then(|text| text.to_str());
+    let settings = settings.context("the pane has no settings")?;
+    let settings: Value = serde_json::from_str(settings).context("reading the pane settings")?;
+    let operator = operator_settings(env);
+    for (doc, source) in operator_docs(&operator, teammate.setting_sources.as_deref()) {
+        PaneSandbox::require_no_operator_deny(&doc, &source)?;
+    }
+    let workdir = env.workdir.as_deref().context("the pane has no folder")?;
+    PaneSandbox::of(&settings, workdir, env.home())
 }
 
 fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> Result<OsString> {

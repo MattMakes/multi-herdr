@@ -143,6 +143,12 @@ impl Branches {
     }
 }
 
+fn body_file(cx: &Ctx<'_>, body: &str) -> Result<String> {
+    let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
+    std::fs::write(&file, body).with_context(|| format!("writing {}", file.display()))?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
 fn create_pr(
     store: &Store,
     cx: &Ctx<'_>,
@@ -154,13 +160,14 @@ fn create_pr(
     let summary = first.map_or_else(String::new, |s| s.note.markdown("##"));
     let body = text.written_into(&summary, cx);
     let title = prnote::public_title(run.title.as_deref().unwrap_or(&cx.task.title));
+    let file = body_file(cx, &body)?;
     let url = gh::create_pr(
         &cx.tools.git,
         &cx.tools.gh,
         &cx.root,
         &branches.run,
         Some(&branches.base),
-        &["--title", &title, "--body", &body],
+        &[&format!("--title={title}"), "--body-file", &file],
     )
     .map_err(|fault| advise(fault, "horch ledger finish"))?;
     let url = url.lines().last().unwrap_or_default().trim().to_string();
@@ -200,13 +207,12 @@ fn sync_pr_body(
     .context("reading gh pr view --json body,headRefOid")?;
     let body = text.written_into(&view.body, cx);
     if body != view.body {
-        let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
-        std::fs::write(&file, &body)?;
+        let file = body_file(cx, &body)?;
         gh(
             &cx.tools.git,
             &cx.tools.gh,
             &cx.root,
-            &["pr", "edit", n, "--body-file", &file.to_string_lossy()],
+            &["pr", "edit", n, "--body-file", &file],
         )?;
     }
     for section in &text.sections {

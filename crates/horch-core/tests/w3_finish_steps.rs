@@ -239,7 +239,7 @@ d="$(dirname "$0")/ghstate"
 n=$(ls "$d/calls" | wc -l | tr -d ' ')
 printf '%s\0' "$@" > "$d/calls/$n"
 case "$1 $2" in
-"pr create") printf 'Creating pull request\nhttps://github.com/o/r/pull/7\n';;
+"pr create") cat "$9" > "$d/created"; printf 'Creating pull request\nhttps://github.com/o/r/pull/7\n';;
 "pr view") cat "$d/view.json";;
 "pr edit") cat "$5" > "$d/edited";;
 esac

@@ -78,6 +78,10 @@ const PUSH: [&str; 6] = [
     "--",
 ];
 
+const FETCH: [&str; 4] = ["fetch", "--no-recurse-submodules", "--no-auto-gc", "--"];
+
+const LS_REMOTE: [&str; 2] = ["ls-remote", "--"];
+
 const POINTER_LIMIT: u64 = 4096;
 
 const SUBMODULE_MODE: &str = "160000 ";
@@ -150,10 +154,10 @@ pub(crate) fn limit_of(args: &[&str]) -> Duration {
     {
         return limit;
     }
-    if args.first() == Some(&"push") {
-        return network::bound(args);
+    match args.first() {
+        Some(&("push" | "fetch" | "ls-remote")) => network::bound(args),
+        _ => LOCAL_LIMIT,
     }
-    LOCAL_LIMIT
 }
 
 pub type Stop = Arc<AtomicBool>;
@@ -627,15 +631,43 @@ impl Hardened {
     }
 
     fn push(&self, bin: &Path, dir: &Path, remote: &str, branch: &str) -> Result<Out> {
+        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.with_remote(bin, dir, &["--push"], remote, &PUSH, &refs)
+    }
+
+    fn read_remote(&self, bin: &Path, dir: &Path, args: &[&str]) -> Result<Out> {
+        let command: &[&str] = match args.first() {
+            Some(&"fetch") => &FETCH,
+            Some(&"ls-remote") => &LS_REMOTE,
+            _ => &[],
+        };
+        match args {
+            [_, remote, rf] if !command.is_empty() => {
+                self.with_remote(bin, dir, &[], remote, command, rf)
+            }
+            _ => Ok(Out::refused(format!(
+                "the hardened runner does not run git {}",
+                args.join(" ")
+            ))),
+        }
+    }
+
+    fn with_remote(
+        &self,
+        bin: &Path,
+        dir: &Path,
+        direction: &[&str],
+        remote: &str,
+        command: &[&str],
+        refs: &str,
+    ) -> Result<Out> {
         let place = self.place(dir)?;
         if remote.is_empty() || remote.starts_with('-') {
             return Ok(Out::refused(format!("{remote:?} is not a remote name")));
         }
         let mut cmd = self.user_command(bin, &place)?;
-        let named = self.spawn(
-            self.user_command(bin, &place)?,
-            &["remote", "get-url", "--push", remote],
-        )?;
+        let get_url = [&["remote", "get-url"], direction, &[remote]].concat();
+        let named = self.spawn(self.user_command(bin, &place)?, &get_url)?;
         if !named.ok {
             return Ok(named);
         }
@@ -649,10 +681,7 @@ impl Hardened {
         for config in PUSH_CONFIG {
             cmd.arg("-c").arg(config);
         }
-        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
-        let mut args = PUSH.to_vec();
-        args.extend([remote, &refs]);
-        self.spawn(cmd, &args)
+        self.spawn(cmd, &[command, &[remote, refs]].concat())
     }
 
     fn undo_submodules(&self, bin: &Path, dir: &Path) -> Result<()> {
@@ -899,10 +928,8 @@ impl Git {
 
     pub fn try_network(&self, dir: &Path, args: &[&str]) -> Result<Out> {
         assert_no_open_write("git over the network");
-        if self.hardened.is_some() {
-            return Ok(Out::refused(
-                "the hardened runner runs no network git command".into(),
-            ));
+        if let Some(h) = &self.hardened {
+            return h.read_remote(self.runner.bin(), dir, args);
         }
         network_out(network::output(self.runner.bin(), dir, args))
     }
@@ -1756,13 +1783,59 @@ mod tests {
     }
 
     #[test]
-    fn no_network_command_runs() {
+    fn a_network_command_other_than_a_read_of_1_ref_is_refused() {
         let w = world();
+        for args in [
+            &["fetch", "origin"][..],
+            &["push", "origin", "feat"],
+            &["fetch", "--all", "origin", "feat"],
+        ] {
+            let out = w.hard.try_network(&w.root, args).unwrap();
 
-        let out = w.hard.try_network(&w.root, &["fetch", "origin"]).unwrap();
+            assert!(!out.ok);
+            assert!(out.stderr.contains("does not run"), "{}", out.stderr);
+        }
+    }
 
-        assert!(!out.ok);
-        assert!(out.stderr.contains("no network"), "{}", out.stderr);
+    #[test]
+    fn a_ref_of_a_named_remote_is_read_and_no_hook_runs() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        add_remote(&w, "origin", &remote.to_string_lossy());
+        assert!(w.hard.push_branch(&w.root, "origin", "feat").unwrap().ok);
+        let tracking = "refs/remotes/origin/feat";
+        w.plain
+            .run(&w.root, &["update-ref", "-d", tracking])
+            .unwrap();
+        let marker = w.top.join("marker");
+        let hooks = w.root.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        script(&hooks.join("reference-transaction"), &marker);
+
+        let read = |args: &[&str]| w.hard.try_network(&w.root, args).unwrap();
+        let listed = read(&["ls-remote", "origin", "refs/heads/feat"]);
+        let fetched = read(&["fetch", "origin", "feat"]);
+
+        let head = w.plain.rev(&w.root, "feat").unwrap();
+        assert_eq!(listed.stdout, format!("{head}\trefs/heads/feat"));
+        assert!(fetched.ok, "{}", fetched.stderr);
+        assert_eq!(w.hard.rev(&w.root, tracking).unwrap(), head);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_read_goes_only_to_a_remote_that_the_repository_names() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        let marker = w.top.join("marker");
+        let program = format!("--upload-pack=touch {}", marker.display());
+        for name in [&remote.to_string_lossy(), "", "absent", program.as_str()] {
+            for command in ["fetch", "ls-remote"] {
+                let out = w.hard.try_network(&w.root, &[command, name, "feat"]);
+                assert!(!out.unwrap().ok, "{command} {name}");
+            }
+        }
+        assert!(!marker.exists());
     }
 
     fn bare(w: &World, name: &str) -> PathBuf {

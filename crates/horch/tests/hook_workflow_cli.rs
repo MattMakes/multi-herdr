@@ -82,6 +82,7 @@ fn tools(world: &World) -> Tools {
         codex: "codex".into(),
         git: "git".into(),
         rustfmt: "rustfmt".into(),
+        pane_check: None,
     };
     let roster = Roster::builtin().unwrap();
     Tools {

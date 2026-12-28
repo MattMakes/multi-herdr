@@ -79,6 +79,7 @@ const COMMANDS: &[PaneCommand] = &[
         options: &["--no-section"],
         files: Slot::Argument,
     },
+    plain(&["ledger", "finish"], &["--rereview"]),
     PaneCommand {
         words: &["ledger", "done"],
         options: &["--unlanded"],
@@ -211,6 +212,17 @@ impl Commands {
     }
 }
 
+fn is_a_step_of_finish(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::LandRebase {}
+            | Request::LandAdvance { .. }
+            | Request::WorktreeRemove {}
+            | Request::CleanCopyNew { .. }
+            | Request::CleanCopyRemove {}
+    )
+}
+
 pub struct PaneExecutor {
     pub ledger: LedgerExecutor,
     pub commands: Commands,
@@ -222,6 +234,9 @@ impl Executor for PaneExecutor {
     }
 
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply> {
+        if is_a_step_of_finish(request) {
+            bail!("only horch ledger finish does this, and the parent of this pane runs it");
+        }
         self.ledger.run(identity, request, stop)
     }
 

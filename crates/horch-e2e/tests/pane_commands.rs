@@ -1,12 +1,17 @@
 #![cfg(unix)]
 
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use horch_core::messaging::mail::Mail;
 use horch_core::runtime::process::make_executable;
 use horch_core::taskledger::Store;
 use horch_e2e::bin_dir;
-use horch_e2e::harness::{fixtures, repo_root, Harness};
+use horch_e2e::harness::{fixtures, repo_root, wait_for, Harness};
+
+use crate::taskledger::support::{add_remote_and_gh, git_in};
 
 const BOXED: &str = "---\nname: boxed\nbrief_description: Test-only boxed.\noffered: false\n\
      base: fleet-worker\nagent: claude\nmodel: opus\nsandbox: {}\n---\nTest-only teammate.\n";
@@ -27,6 +32,26 @@ fn ok(h: &Harness, args: &[&str]) -> String {
 }
 
 fn world(name: &str) -> Harness {
+    world_with(name, &["--check", "true"])
+}
+
+fn world_with(name: &str, run_options: &[&str]) -> Harness {
+    let h = fleet(name);
+    queue_the_feature(&h, run_options);
+    h
+}
+
+fn queue_the_feature(h: &Harness, run_options: &[&str]) {
+    let ticket = h.root.join("ticket.md");
+    std::fs::write(&ticket, "# Feature\n").unwrap();
+    let ticket = ticket.to_string_lossy().into_owned();
+    let run = [&["ledger", "run", "new", "boxed-run"], run_options].concat();
+    ok(h, &run);
+    let add = ["ledger", "add", "--file", &ticket, "--primary", "boxed"];
+    ok(h, &add);
+}
+
+fn fleet(name: &str) -> Harness {
     let mut h = Harness::new(name).with_git();
     std::fs::create_dir_all(h.root.join("ledger")).unwrap();
     let db = h.root.join("ledger/ledger.sqlite3");
@@ -49,15 +74,6 @@ fn world(name: &str) -> Harness {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", text(&o));
-    let ticket = h.root.join("ticket.md");
-    std::fs::write(&ticket, "# Feature\n").unwrap();
-    let ticket = ticket.to_string_lossy().into_owned();
-    ok(
-        &h,
-        &["ledger", "run", "new", "boxed-run", "--check", "true"],
-    );
-    let add = ["ledger", "add", "--file", &ticket, "--primary", "boxed"];
-    ok(&h, &add);
     h
 }
 
@@ -249,6 +265,283 @@ fn a_command_of_the_pane_starts_no_program_of_its_worktree() {
     assert!(marker.exists(), "the stand-in never ran: {}", text(&o));
 }
 
+const WORK: [&str; 3] = [
+    "horch ledger claim",
+    "{ echo work > worker.txt; }",
+    "horch ledger commit -m 'Add the work' -- worker.txt",
+];
+
+fn finish_world(name: &str, check: &str) -> Harness {
+    world_with(name, &["--steps", "check,land", "--check", check])
+}
+
+fn after(work: &[&str], mut results: Vec<(String, String)>) -> Vec<(String, String)> {
+    let rest = results.split_off(work.len());
+    for (command, (code, out)) in work.iter().zip(&results) {
+        assert_eq!(code, "0", "{command}: {out}");
+    }
+    rest
+}
+
+fn work_then(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
+    after(&WORK, commands_in_a_pane(h, &[&WORK, commands].concat()))
+}
+
+fn finish_mail(state: &Path) -> String {
+    wait_for("the mail of the finish", || {
+        let mail = Mail::to_role(state, "w1", "boxed-1").pending().ok()?;
+        let mut texts = mail.into_iter().map(|m| m.text);
+        texts.find(|text| text.starts_with("[horch] NOTE: ") && text.contains("finish"))
+    })
+}
+
+fn until(file: &Path) -> String {
+    format!(
+        "n=0; until test -f '{}'; do test $n -lt 600 || exit 1; n=$((n+1)); /bin/sleep 0.1; done",
+        file.display()
+    )
+}
+
+fn finish_in_an_open_pane(
+    h: &Harness,
+    commands: &[&str],
+    meanwhile: impl FnOnce() + Send,
+) -> (Vec<(String, String)>, String) {
+    let (results, mail) = in_an_open_pane(h, &[&WORK, commands].concat(), meanwhile);
+    (after(&WORK, results), mail)
+}
+
+fn in_an_open_pane(
+    h: &Harness,
+    commands: &[&str],
+    meanwhile: impl FnOnce() + Send,
+) -> (Vec<(String, String)>, String) {
+    let end = h.root.join("end");
+    let hold = until(&end);
+    let state = h.state.clone();
+    std::thread::scope(|scope| {
+        let mail = scope.spawn(|| {
+            meanwhile();
+            let mail = finish_mail(&state);
+            std::fs::write(&end, "").unwrap();
+            mail
+        });
+        let results = commands_in_a_pane(h, &[commands, &[&hold]].concat());
+        (results, mail.join().unwrap())
+    })
+}
+
+fn landed_file(h: &Harness) -> Option<String> {
+    let args = ["show", "fleet/boxed-run:worker.txt"];
+    let mut show = h.git_cmd(&args);
+    let o = show.current_dir(&h.project).output().unwrap();
+    o.status
+        .success()
+        .then(|| String::from_utf8(o.stdout).unwrap())
+}
+
+fn remove_the_sockets(h: &Harness) {
+    let mut folder = h.state.file_name().unwrap().to_os_string();
+    folder.push("-broker");
+    let folder = std::fs::read_dir(h.state.with_file_name(folder)).unwrap();
+    let paths = folder.map(|entry| entry.unwrap().path());
+    let sockets: Vec<_> = paths
+        .filter(|path| path.extension().is_some_and(|e| e == "sock"))
+        .collect();
+    assert_eq!(sockets.len(), 1, "{sockets:?}");
+    std::fs::remove_file(&sockets[0]).unwrap();
+}
+
+#[test]
+fn a_finish_goes_on_without_the_socket_of_its_pane_and_mails_the_result() {
+    let gate = tempfile::tempdir().unwrap();
+    let (asked, go) = (gate.path().join("asked"), gate.path().join("go"));
+    let h = finish_world("pane-fin", &until(&go));
+    let ask = format!("{{ echo x > '{}'; }}", asked.display());
+    let finish = "horch ledger finish";
+
+    let (results, mail) = finish_in_an_open_pane(&h, &[finish, finish, &ask], || {
+        wait_for("both requests", || asked.exists().then_some(()));
+        assert_eq!(landed_file(&h), None, "the check still runs");
+        remove_the_sockets(&h);
+        std::fs::write(&go, "").unwrap();
+    });
+
+    let (first, second) = (&results[0], &results[1]);
+    assert_eq!(first.0, "0", "{}", first.1);
+    assert!(first.1.contains("finish runs (PID "), "{}", first.1);
+    assert_eq!(first, second, "a second request starts no second finish");
+    assert!(mail.contains("every finish step passed"), "{mail}");
+    assert_eq!(landed_file(&h).as_deref(), Some("work\n"));
+}
+
+fn finish_lands_after(name: &str, meanwhile: &str, kind: &str, part: &str) {
+    let gate = tempfile::tempdir().unwrap();
+    let (asked, go) = (gate.path().join("asked"), gate.path().join("go"));
+    let h = finish_world(name, &until(&go));
+    std::fs::write(h.project.join("next.md"), "# Next\nread a.rs\n").unwrap();
+    let ask = format!("{{ echo x > '{}'; }}", asked.display());
+
+    let commands = ["horch ledger finish", meanwhile, &ask];
+    let (results, mail) = finish_in_an_open_pane(&h, &commands, || {
+        wait_for("both commands", || asked.exists().then_some(()));
+        assert_eq!(landed_file(&h), None, "the check still runs");
+        std::fs::write(&go, "").unwrap();
+    });
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    assert_eq!(results[1].0, "0", "{}", results[1].1);
+    let events = events(&h);
+    assert!(recorded(&events, kind, part), "{events:?}");
+    assert!(mail.contains("every finish step passed"), "{mail}");
+    assert_eq!(landed_file(&h).as_deref(), Some("work\n"));
+}
+
+#[test]
+fn a_finish_of_a_pane_that_waits_goes_on_and_lands() {
+    let wait = "horch ledger progress 'waiting: the finish'";
+    finish_lands_after("pane-wait", wait, "progress", "waiting: the finish");
+}
+
+#[test]
+fn a_finish_of_a_pane_that_compacts_goes_on_and_lands() {
+    let ready = "horch tell orchestrator \"[boxed-1] NOTE: COMPACT-READY $FILES/next.md\"";
+    finish_lands_after("pane-comp", ready, "note", "Compaction 1 of boxed-1 ready");
+}
+
+#[test]
+fn a_finish_of_a_pane_that_ended_mails_its_result_and_lands_nothing() {
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
+    let h = finish_world("pane-end", &until(&go));
+
+    let results = work_then(&h, &["horch ledger finish"]);
+    std::fs::write(&go, "").unwrap();
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    let mail = finish_mail(&h.state);
+    assert!(mail.contains("no longer this worker's"), "{mail}");
+    assert_eq!(landed_file(&h), None);
+}
+
+#[test]
+fn a_finish_in_the_parent_pushes_the_run_branch_and_opens_the_pull_request() {
+    let mut h = fleet("pane-pr");
+    add_remote_and_gh(&mut h, "fleet/boxed-run");
+    queue_the_feature(&h, &["--steps", "check,land,pr", "--check", "true"]);
+    let note = "## What changes\nA.\n\n## Why\nB.\n\n## Gotchas\nnone\n";
+    std::fs::write(h.project.join("note.md"), note).unwrap();
+    let pr_note = "horch ledger pr-note \"$FILES/note.md\"";
+
+    let (results, mail) = finish_in_an_open_pane(&h, &[pr_note, "horch ledger finish"], || {});
+
+    assert_eq!(results[1].0, "0", "{}", results[1].1);
+    assert!(mail.contains("every finish step passed"), "{mail}");
+    let show = ["show", "fleet/boxed-run:worker.txt"];
+    assert_eq!(git_in(&h, &h.root.join("remote.git"), &show), "work");
+    let calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
+    assert!(calls.contains("pr create "), "{calls}");
+    let body = std::fs::read_to_string(h.root.join("gh/body")).unwrap();
+    assert!(body.contains("<!-- horch:task T-1 -->"), "{body}");
+}
+
+fn queue_a_group_of_2(h: &Harness) {
+    let tickets = h.root.join("tickets");
+    std::fs::create_dir(&tickets).unwrap();
+    let map = "# Map\n\n| # | Title | Blocked by | Wave |\n|---|---|---|---|\n\
+         | 01 | [A](worker.md) | | 1 |\n| 02 | [B](sibling.md) | | 1 |\n";
+    std::fs::write(tickets.join("MAP.md"), map).unwrap();
+    for name in ["worker", "sibling"] {
+        let ticket = format!(
+            "# Write {name}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `boxed`\n\
+             **Kind:** feature\n**Category:** rust\n**Check:** `test -f worker.txt`\n\
+             **Own:** `{name}.txt`\n**Worktree:** pair\n\n## Goal\n\nWrite {name}.\n"
+        );
+        std::fs::write(tickets.join(format!("{name}.md")), ticket).unwrap();
+    }
+    let new = ["ledger", "run", "new", "boxed-run", "--steps", "check,land"];
+    ok(h, &new);
+    let map = tickets.join("MAP.md");
+    ok(h, &["ledger", "add-map", &map.to_string_lossy()]);
+}
+
+const JOIN: &str = "{ set -- $(horch ledger worktree new pair); cd \"$2\" && pwd; }";
+
+#[test]
+fn the_finish_of_the_last_member_in_the_parent_lands_the_group() {
+    let h = fleet("pane-group");
+    queue_a_group_of_2(&h);
+    let committed = h.root.join("committed");
+    let cancelled = h.root.join("cancelled");
+    let tell = format!("{{ echo x > '{}'; }}", committed.display());
+    let wait = until(&cancelled);
+    let work = [WORK[0], JOIN, WORK[1], WORK[2], &tell, &wait];
+    let commands = [&work[..], &["horch ledger finish"]].concat();
+
+    let (results, mail) = in_an_open_pane(&h, &commands, || {
+        wait_for("the commit", || committed.exists().then_some(()));
+        ok(&h, &["ledger", "cancel", "T-2", "not needed"]);
+        std::fs::write(&cancelled, "").unwrap();
+    });
+
+    assert!(results[1].1.trim().ends_with("/G-pair"), "{results:?}");
+    let finish = &after(&work, results)[0];
+    assert_eq!(finish.0, "0", "{}", finish.1);
+    assert!(mail.contains("land passed"), "{mail}");
+    assert_eq!(landed_file(&h).as_deref(), Some("work\n"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_check_of_a_finish_in_the_parent_writes_only_what_the_pane_may_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().canonicalize().unwrap().join("outside.txt");
+    let check = format!("echo in > inside.txt && echo out > '{}'", outside.display());
+    let h = finish_world("pane-chk", &check);
+
+    let (results, mail) = finish_in_an_open_pane(&h, &["horch ledger finish"], || {});
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    assert!(mail.contains("failed in the codex sandbox"), "{mail}");
+    assert!(mail.contains("folders that its pane may write"), "{mail}");
+    assert!(!outside.exists());
+    assert_eq!(landed_file(&h), None);
+    let codex = h.calls_of("codex");
+    let check = codex.iter().find(|call| call["argv"][0] == "sandbox");
+    let argv = check.unwrap()["argv"].as_array().unwrap();
+    assert!(argv.iter().any(|arg| arg == "pane-check"), "{argv:?}");
+}
+
+#[test]
+fn a_finish_without_codex_runs_no_check_and_says_what_is_missing() {
+    let marker = tempfile::tempdir().unwrap();
+    let ran = marker.path().join("ran");
+    let mut h = finish_world("pane-nocx", &format!("echo x > '{}'", ran.display()));
+    h.set("HORCH_CODEX_BIN", "/nonexistent/codex");
+
+    let (results, mail) = finish_in_an_open_pane(&h, &["horch ledger finish"], || {});
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    assert!(mail.contains("/nonexistent/codex does not start"), "{mail}");
+    assert!(!ran.exists());
+    assert_eq!(landed_file(&h), None);
+}
+
+#[test]
+fn a_finish_of_the_pane_starts_no_program_of_its_worktree() {
+    let h = finish_world("pane-fown", "true");
+    let marker = h.root.join("marker");
+    let own_git = own_git(&h, &marker);
+
+    let (results, mail) = finish_in_an_open_pane(&h, &[&own_git, "horch ledger finish"], || {});
+
+    assert_eq!(results[1].0, "0", "{}", results[1].1);
+    assert!(mail.contains("does not point at"), "{mail}");
+    let ran = std::fs::read_to_string(&marker);
+    assert!(ran.is_err(), "{ran:?}: {mail}");
+    assert_eq!(landed_file(&h), None);
+}
+
 #[test]
 fn a_file_over_the_limit_is_refused_before_it_is_sent() {
     let h = world("pane-big");
@@ -267,6 +560,42 @@ fn a_file_over_the_limit_is_refused_before_it_is_sent() {
         "{why}"
     );
     assert!(!why.contains("the parent process of this pane"), "{why}");
+}
+
+fn older_parent(socket: &Path) -> std::thread::JoinHandle<String> {
+    let listener = UnixListener::bind(socket).unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        let why = "not a broker request (unknown variant `horch`, expected one of `commit`)";
+        let refusal = serde_json::json!({"ok": false, "error": why});
+        writeln!(stream, "{refusal}").unwrap();
+        line
+    })
+}
+
+#[test]
+fn a_pane_with_an_older_parent_runs_its_command_itself() {
+    let h = world("pane-older");
+    let worker = ok(&h, &["ledger", "worker", "new", "--persona", "boxed"]);
+    let as_worker = |args: &[&str], socket: Option<&Path>| {
+        let mut command = h.horch(args);
+        command.env("HORCH_WORKER_ID", worker.trim());
+        command.envs(socket.map(|socket| ("HORCH_BROKER_SOCKET", socket)));
+        let o = command.output().unwrap();
+        assert!(o.status.success(), "{args:?}: {}", text(&o));
+    };
+    as_worker(&["ledger", "claim"], None);
+    let folder = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let socket = folder.path().join("r1.sock");
+    let parent = older_parent(&socket);
+
+    as_worker(&["ledger", "progress", "milestone one"], Some(&socket));
+
+    let asked = parent.join().unwrap();
+    assert!(asked.contains("\"verb\":\"horch\""), "{asked}");
+    assert!(recorded(&events(&h), "progress", "milestone one"));
 }
 
 #[test]

@@ -52,7 +52,7 @@ fn assert_feature_pr(h: &Harness) {
     assert!(body.starts_with("## What changes\n\nA feature."), "{body}");
     let gh_calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
     assert!(
-        gh_calls.contains("--title Add the feature --body"),
+        gh_calls.contains("--title=Add the feature --body-file"),
         "{gh_calls}"
     );
 }

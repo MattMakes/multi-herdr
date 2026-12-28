@@ -693,7 +693,9 @@ fn horch_command(program: impl AsRef<std::ffi::OsStr>, env: &[(String, String)])
     let mut cmd = Command::new(program);
     process::inherit_env(&mut cmd, env.iter().map(|(k, v)| (k, v)));
     cmd.env_remove(report::ENV);
-    cmd.env_remove(broker::ENV);
+    for key in broker::PANE_ENV {
+        cmd.env_remove(key);
+    }
     cmd
 }
 
@@ -915,7 +917,7 @@ mod tests {
     #[test]
     fn a_horch_command_of_the_parent_has_no_agent_socket() {
         let cmd = horch_command("horch", &[]);
-        for key in [report::ENV, broker::ENV] {
+        for key in [report::ENV, broker::ENV, broker::PARENT_ENV] {
             let removed = cmd.get_envs().any(|(k, v)| k == key && v.is_none());
             assert!(removed, "{key}");
         }

@@ -1,6 +1,7 @@
 use std::process::Command;
 
 use super::*;
+use crate::messaging::broker;
 use crate::taskledger::finish::{self, CodexSandbox, FinishReport, Tools};
 use crate::taskledger::model::{Actor, StepName, WorkKind};
 use crate::taskledger::runs::{self, NewRun, Run};
@@ -1006,7 +1007,7 @@ fn serve_broker(w: &mut World) -> crate::messaging::report::Server {
         worker_id: w.worker.clone(),
     };
     let socket = top.join("b.sock");
-    w.tools.broker = Some(socket.clone());
+    w.tools.broker = Some(broker::Broker::Socket(socket.clone()));
     broker::serve(socket, identity, Box::new(executor)).unwrap()
 }
 

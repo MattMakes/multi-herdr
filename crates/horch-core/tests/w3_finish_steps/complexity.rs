@@ -188,6 +188,7 @@ exec env -i HOME=\"$HOME\" PATH=\"$PATH\" SWEEP_PLACE=sandbox \"$@\"";
             bin,
             state_root,
             personas: vec!["opus".into()],
+            pane: None,
         };
         cargo_home
     }

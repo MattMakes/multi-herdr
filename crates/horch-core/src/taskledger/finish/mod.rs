@@ -13,7 +13,6 @@ pub mod locks;
 pub mod pr;
 pub mod prnote;
 
-use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -37,6 +36,8 @@ use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
 use super::worktree_ops::{add_recorded, insert_row, past_old_rows, taken, Place};
+use crate::harness::pane_check::{self, PaneCheck};
+use crate::messaging::broker::Broker;
 use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
@@ -51,7 +52,7 @@ pub struct Tools {
     pub shell: PathBuf,
     pub reviewers_down: Vec<(String, String)>,
     pub codex: CodexSandbox,
-    pub broker: Option<PathBuf>,
+    pub broker: Option<Broker>,
     pub hooks: Option<LedgerHooks>,
 }
 
@@ -60,10 +61,15 @@ pub struct CodexSandbox {
     pub bin: PathBuf,
     pub state_root: PathBuf,
     pub personas: Vec<String>,
+    pub pane: Option<PaneCheck>,
 }
 
 impl CodexSandbox {
     pub fn runs(&self, worker: &Worker) -> bool {
+        self.pane.is_some() || self.is_codex(worker)
+    }
+
+    fn is_codex(&self, worker: &Worker) -> bool {
         worker.harness.as_deref() == Some("codex")
             || worker
                 .persona
@@ -72,45 +78,34 @@ impl CodexSandbox {
     }
 
     fn command(&self, worker: &Worker, dir: &Path, inner: &Command) -> Result<Command> {
+        if let Some(pane) = &self.pane {
+            return pane.sandboxed(dir, inner);
+        }
         let role = worker.role.as_deref().unwrap_or(&worker.worker_id);
         let tmpdir = crate::harness::codex::pane_tmpdir(&self.state_root, role);
         std::fs::create_dir_all(&tmpdir)
             .with_context(|| format!("creating {}", tmpdir.display()))?;
         let cargo_home = self.state_root.join("cargo");
+        let uv_cache = tmpdir.join("uv");
+        let mut env = vec![
+            ("TMPDIR", tmpdir.as_path()),
+            ("UV_CACHE_DIR", uv_cache.as_path()),
+        ];
+        if cargo_home.is_dir() {
+            env.push(("CARGO_HOME", &cargo_home));
+        }
         let mut cmd = Command::new(&self.bin);
         cmd.args(crate::harness::codex::sandbox_args(&self.state_root, dir))
-            .arg("/usr/bin/env")
-            .arg(env_pair("TMPDIR", &tmpdir))
-            .arg(env_pair("UV_CACHE_DIR", tmpdir.join("uv")))
-            .args(
-                cargo_home
-                    .is_dir()
-                    .then(|| env_pair("CARGO_HOME", &cargo_home)),
-            )
             .current_dir(dir);
-        for (key, value) in inner.get_envs() {
-            match value {
-                Some(value) => cmd.arg(env_pair(key, value)),
-                None => cmd.env_remove(key),
-            };
-        }
-        if let Some(at) = inner.get_current_dir() {
-            cmd.args(["/bin/sh", "-c", RUN_AT, "sh"]).arg(at);
-        }
-        cmd.arg(inner.get_program())
-            .args(inner.get_args())
-            .env_remove("TMPDIR");
-        Ok(cmd)
+        Ok(pane_check::wrap(cmd, &env, inner))
     }
-}
 
-const RUN_AT: &str = "cd \"$1\" && shift && exec \"$@\"";
-
-fn env_pair(key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> OsString {
-    let mut pair = key.as_ref().to_os_string();
-    pair.push("=");
-    pair.push(value);
-    pair
+    fn open_folders(&self) -> &'static str {
+        match self.pane {
+            Some(_) => "the folders that its pane may write",
+            None => "the horch state dir",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -855,7 +850,7 @@ impl<'a> Attempt<'a> {
 impl Attempt<'_> {
     fn leave_worktree(&self) -> String {
         let root = self.root.to_string_lossy();
-        if self.tools.codex.runs(&self.w) {
+        if self.tools.codex.is_codex(&self.w) {
             format!("Set the working directory to {root} and run:")
         } else {
             format!(

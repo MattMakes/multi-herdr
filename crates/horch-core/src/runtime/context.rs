@@ -403,6 +403,7 @@ pub struct RuntimeContext {
     pub worker: Option<WorkerEnv>,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
+    pub broker_parent: Option<PathBuf>,
 }
 
 impl RuntimeContext {
@@ -447,6 +448,7 @@ impl RuntimeContext {
             worker: WorkerEnv::from_env(env),
             report_socket: nonempty_path(env, crate::messaging::report::ENV),
             broker_socket: nonempty_path(env, crate::messaging::broker::ENV),
+            broker_parent: nonempty_path(env, crate::messaging::broker::PARENT_ENV),
         })
     }
 

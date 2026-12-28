@@ -48,6 +48,7 @@ impl World {
             codex: root.join("codex"),
             git: "git".into(),
             rustfmt: "rustfmt".into(),
+            pane_check: None,
         };
         World {
             _tmp: tmp,

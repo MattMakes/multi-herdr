@@ -163,7 +163,8 @@ fn folder_list_names(tests: &std::path::Path, file: &str) -> bool {
     };
     let list = std::fs::read_to_string(tests.join(folder).join("mod.rs")).unwrap_or_default();
     let line = format!("mod {};", module.trim_end_matches(".rs"));
-    list.lines().any(|l| l == line)
+    list.lines()
+        .any(|l| l.trim_start_matches("pub(crate) ") == line)
 }
 
 #[test]

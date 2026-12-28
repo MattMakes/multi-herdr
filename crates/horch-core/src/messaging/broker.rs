@@ -12,7 +12,7 @@ use crate::digest::sha256_bytes;
 use crate::fsx;
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
-use crate::runtime::EnvSource;
+use crate::runtime::{EnvSource, ProcessEnv, RuntimeContext};
 use crate::taskledger::finish::clean_copy::{CopyOf, Place};
 use crate::taskledger::finish::group::{self as finish_group, MemberWork};
 use crate::taskledger::finish::land::{self, Advance, Rebased};
@@ -32,6 +32,10 @@ use crate::vcs::outside_root::{self, PaneRoots};
 pub use commands::{runs_in_the_parent, Commands, PaneExecutor, SentFile, MAX_FILE};
 
 pub const ENV: &str = "HORCH_BROKER_SOCKET";
+
+pub const PARENT_ENV: &str = "HORCH_BROKER_PARENT";
+
+pub const PANE_ENV: [&str; 2] = [ENV, PARENT_ENV];
 
 pub const MAX_REQUEST: usize = super::report::MAX_REQUEST;
 
@@ -226,6 +230,9 @@ impl Reply {
     pub fn accepted(self) -> Result<Reply> {
         match self.error {
             None if self.ok => Ok(self),
+            Some(why) if why.starts_with(UNKNOWN_TO_AN_OLDER_PARENT) => {
+                Err(NoAnswer::OlderParent.into())
+            }
             error => bail!("{}", error.unwrap_or_else(|| "refused".into())),
         }
     }
@@ -251,10 +258,13 @@ pub fn run_here(request: &Request, identity: &Identity, exec: &dyn Executor) -> 
     handle(&request_line(request)?, identity, exec).accepted()
 }
 
+const UNKNOWN_TO_AN_OLDER_PARENT: &str = "not a broker request (unknown variant `horch`";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoAnswer {
     NotThere,
     Ended,
+    OlderParent,
 }
 
 impl std::fmt::Display for NoAnswer {
@@ -267,6 +277,9 @@ impl std::fmt::Display for NoAnswer {
             NoAnswer::Ended => {
                 "the parent process of this pane ended before it answered, so the command can \
                  have run in part. End your turn"
+            }
+            NoAnswer::OlderParent => {
+                "the parent process of this pane is an older horch that runs no command for it"
             }
         })
     }
@@ -452,7 +465,48 @@ pub struct LedgerExecutor {
     pub env: Arc<dyn EnvSource + Send + Sync>,
 }
 
+impl std::fmt::Debug for LedgerExecutor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LedgerExecutor")
+            .field("ledger", &self.ledger)
+            .field("worktrees", &self.worktrees)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Broker {
+    Socket(PathBuf),
+    Here(Arc<LedgerExecutor>, Identity),
+}
+
+impl Broker {
+    pub fn send(&self, request: &Request) -> Result<Reply> {
+        match self {
+            Broker::Socket(socket) => send(socket, request),
+            Broker::Here(exec, identity) => run_here(request, identity, exec.as_ref()),
+        }
+    }
+}
+
 impl LedgerExecutor {
+    pub fn of_pane(
+        ctx: &RuntimeContext,
+        socket: &Path,
+        group: Option<PathBuf>,
+    ) -> Result<LedgerExecutor> {
+        let own = worktree_root(socket).context("the broker socket has no worktree root")?;
+        let ledger = ctx.paths.ledger_db.clone();
+        Ok(LedgerExecutor {
+            git: ctx.bins.harness.git.clone(),
+            evidence_root: ledger.with_file_name("evidence"),
+            hooks: hooks_dir(socket).context("the broker socket has no folder")?,
+            worktrees: Some(PaneRoots { own, group }),
+            env: Arc::new(ProcessEnv),
+            ledger,
+        })
+    }
+
     fn git_folder_record(&self, root: &Path) -> PathBuf {
         let name = sha256_bytes(runs::root_key(root).as_bytes()).hex();
         self.hooks.with_file_name(GIT_FOLDER_RECORDS).join(name)
@@ -478,6 +532,19 @@ impl LedgerExecutor {
             )
         })?;
         self.git_in(root, &recorded, stop)
+    }
+
+    fn git_of_task(&self, held: &Held<'_>, stop: &Stop) -> Result<Git> {
+        let mut git = self.git_of(Path::new(&held.run.project_root), stop)?;
+        for folder in held.outside() {
+            open_outside(&folder)?;
+            git = git.with_outside(&folder)?;
+        }
+        Ok(git)
+    }
+
+    pub fn git_for(&self, identity: &Identity) -> Result<Git> {
+        self.git_of_task(&Held::open(self, identity)?, &Stop::default())
     }
 
     fn certain_git_folder(&self, conn: &Connection, root: &Path) -> Result<PathBuf> {
@@ -554,11 +621,7 @@ impl Executor for LedgerExecutor {
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply> {
         let mut held = Held::open(self, identity)?;
         require_owner(identity, &held.claim())?;
-        let mut git = self.git_of(Path::new(&held.run.project_root), stop)?;
-        for folder in held.outside() {
-            open_outside(&folder)?;
-            git = git.with_outside(&folder)?;
-        }
+        let git = self.git_of_task(&held, stop)?;
         match request {
             Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
             Request::WorktreeDrop {

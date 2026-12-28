@@ -118,7 +118,7 @@ case "$cmd" in
 "pr create")
   while [ $# -gt 0 ]; do
     case "$1" in
-      --body) printf '%s' "$2" > "$st/body"; shift 2;;
+      --body-file) /bin/cat "$2" > "$st/body"; shift 2;;
       *) shift;;
     esac
   done
@@ -133,7 +133,7 @@ case "$cmd" in
 esac
 "#;
 
-pub(super) fn git_in(h: &Harness, dir: &Path, args: &[&str]) -> String {
+pub(crate) fn git_in(h: &Harness, dir: &Path, args: &[&str]) -> String {
     let mut c = h.git_cmd(args);
     c.current_dir(dir);
     let o = c.output().unwrap();
@@ -141,22 +141,21 @@ pub(super) fn git_in(h: &Harness, dir: &Path, args: &[&str]) -> String {
     out(&o).trim().to_string()
 }
 
-pub(super) fn finish_world(name: &str) -> Harness {
-    let mut h = world(name);
+pub(crate) fn add_remote_and_gh(h: &mut Harness, run_branch: &str) {
     let remote = h.root.join("remote.git");
     let root = h.root.clone();
     git_in(
-        &h,
+        h,
         &root,
         &["init", "--quiet", "--bare", &remote.to_string_lossy()],
     );
     git_in(
-        &h,
+        h,
         &h.project.clone(),
         &["remote", "add", "origin", &remote.to_string_lossy()],
     );
     git_in(
-        &h,
+        h,
         &h.project.clone(),
         &["push", "--quiet", "origin", "main"],
     );
@@ -165,7 +164,12 @@ pub(super) fn finish_world(name: &str) -> Harness {
     h.write_warmed("gh", FAKE_GH.as_bytes());
     h.set("HORCH_GH_BIN", h.bin.join("gh").to_string_lossy());
     h.set("FAKE_GH_DIR", gh_dir.to_string_lossy());
-    h.set("FAKE_GH_BRANCH", "fleet/alpha");
+    h.set("FAKE_GH_BRANCH", run_branch);
+}
+
+pub(super) fn finish_world(name: &str) -> Harness {
+    let mut h = world(name);
+    add_remote_and_gh(&mut h, "fleet/alpha");
     let cli = h.write_warmed(
         "fake-complexity",
         b"#!/bin/sh\necho '{\"files\":[],\"violations\":[]}'\n",

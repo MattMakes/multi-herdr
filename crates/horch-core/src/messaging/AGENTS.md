@@ -11,8 +11,8 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - `post.rs`: the send path. `send`, `answer` and `queue` are the only entries. They hold the `[role]` tag, the durable queue, the relay before the pane, the push budget, the start of the courier and the `events` row
 - `delivery.rs`, `message.rs`, `report.rs`: message forms and delivery
 - `channel.rs`: the channel relay
-- `broker.rs`: the git broker socket, for each ledger git write in a pane with a git broker: worktree, commit, land, group close and clean copy
-- `broker/commands.rs`: the `horch` commands that the parent of such a pane runs for it. `COMMANDS` is the closed list of commands, options and file arguments. The command gets the environment of the brief and nothing from the pane, and a file comes as text of at most 1 MiB. A test pins the list to `teammates/_base/codex-execpolicy.md`: change both together
+- `broker.rs`: the git broker socket, for each ledger git write in a pane with a git broker: worktree, commit, land, group close and clean copy. `Broker` says how a finish reaches it: `Socket` in the pane, `Here` in a parent that works for its pane (`HORCH_BROKER_PARENT` names the socket). A `horch` command that the parent runs, and each program that a finish starts, gets no variable of `PANE_ENV` from the pane
+- `broker/commands.rs`: the `horch` commands that the parent of such a pane runs for it. `COMMANDS` is the closed list of commands, options and file arguments. The command gets the environment of the brief and nothing from the pane, and a file comes as text of at most 1 MiB. A test pins the list to `teammates/_base/codex-execpolicy.md`: change both together. `ledger finish` is in the list, so `PaneExecutor` refuses the socket verbs that only a finish needs: the pane cannot state the result of its own check
 - `private.rs`: the checks and writes for private per-workspace dirs
 - The CLI side is `crates/horch/src/cmd/messaging.rs`, `messaging/done.rs`, `mail.rs` and `channel.rs`
 

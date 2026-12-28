@@ -431,6 +431,10 @@ pub(crate) fn run_flow_code(
     let adapter = req.teammate.agent.adapter();
     let launch = prepare_launch(ctx, &req)?;
     let (mut cmd, teammate) = launch_command(ctx, &req, &launch)?;
+    if let Some(socket) = broker_socket(ctx, &req) {
+        let sandbox = super::claude::pane_sandbox(&LaunchEnv::from_context(ctx), &teammate, &cmd);
+        super::pane_sandbox::record(&socket, sandbox)?;
+    }
     let decision = window_in_effect(launch.decision.clone(), &teammate, &cmd);
     record_window(ctx, &req, &decision);
     crate::runtime::process::scrub_child_env(&mut cmd);

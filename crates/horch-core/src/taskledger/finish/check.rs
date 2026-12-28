@@ -68,7 +68,9 @@ fn run_check(
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?);
     crate::runtime::process::scrub_child_env(&mut cmd);
-    cmd.env_remove(broker::ENV);
+    for key in broker::PANE_ENV {
+        cmd.env_remove(key);
+    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let child = cmd
@@ -243,9 +245,9 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
     let why = match checked {
         Checked::Passed => return Ok(None),
         Checked::Failed if sandboxed => format!(
-            "`{cmd}` failed in the codex sandbox, which lets it write only {} and \
-             the horch state dir; read {}{}",
+            "`{cmd}` failed in the codex sandbox, which lets it write only {} and {}; read {}{}",
             dir.display(),
+            cx.tools.codex.open_folders(),
             log.display(),
             refused_socket_note(cfg!(target_os = "linux"), &std::fs::read(log)?)
         ),

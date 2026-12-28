@@ -285,6 +285,7 @@ mod tests {
                 codex: "codex".into(),
                 git: "git".into(),
                 rustfmt: "rustfmt".into(),
+                pane_check: None,
             };
             let base = json!({ "turn_end": [gate] });
             let session = Session {

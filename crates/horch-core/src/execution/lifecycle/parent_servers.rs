@@ -102,8 +102,10 @@ fn pane_commands(
     env: &[(String, String)],
 ) -> broker::Commands {
     let (horch, env) = (ctx.bins.horch_exe.clone(), env.to_vec());
+    let parent = socket.to_path_buf();
     let run = move |args: &[String]| {
         horch_command(&horch, &env)
+            .env(broker::PARENT_ENV, &parent)
             .args(args)
             .stdin(std::process::Stdio::null())
             .output()
@@ -128,24 +130,12 @@ pub(super) fn start_broker(
     let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
         return Ok(None);
     };
-    let own = broker::worktree_root(&socket).context("the broker socket has no worktree root")?;
-    let roots = PaneRoots {
-        own,
-        group: group.map(Path::to_path_buf),
-    };
-    let opened = roots.folders().into_iter().map(OutsideRoot::open);
-    let opened = opened.collect::<Result<Vec<_>>>()?;
-    let ledger = ctx.paths.ledger_db.clone();
+    let ledger = broker::LedgerExecutor::of_pane(ctx, &socket, group.map(Path::to_path_buf))?;
+    let roots = ledger.worktrees.iter().flat_map(PaneRoots::folders);
+    let opened = roots.map(OutsideRoot::open).collect::<Result<Vec<_>>>()?;
     let exec = broker::PaneExecutor {
         commands: pane_commands(ctx, &socket, env),
-        ledger: broker::LedgerExecutor {
-            git: ctx.bins.harness.git.clone(),
-            evidence_root: ledger.with_file_name("evidence"),
-            hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
-            worktrees: Some(roots),
-            env: std::sync::Arc::new(crate::runtime::ProcessEnv),
-            ledger,
-        },
+        ledger,
     };
     let identity = broker::Identity {
         worker_id: worker_id.to_string(),

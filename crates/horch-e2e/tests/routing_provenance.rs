@@ -272,6 +272,7 @@ mod hooks_unsupported {
             codex: h.bin.join("codex"),
             git: "git".into(),
             rustfmt: "rustfmt".into(),
+            pane_check: None,
         }
     }
 }

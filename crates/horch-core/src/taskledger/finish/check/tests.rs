@@ -42,6 +42,7 @@ fn a_codex_workers_check_gets_the_pane_tmpdir_and_codex_does_not() {
         bin: fake,
         state_root: state,
         personas: vec!["opus".into()],
+        pane: None,
     };
     let seen = w.wt.join("check-tmpdir");
     let r = w.finish();

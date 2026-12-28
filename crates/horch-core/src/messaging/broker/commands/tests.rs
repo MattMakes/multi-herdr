@@ -39,7 +39,7 @@ fn rules(decision: ExecDecision) -> Vec<Vec<String>> {
 #[test]
 fn the_parent_runs_the_commands_that_a_codex_pane_may_run() {
     let mut mine: Vec<Vec<String>> = COMMANDS.iter().map(|c| words(c.words)).collect();
-    mine.extend([words(&["ledger", "finish"]), words(&["ledger", "worktree"])]);
+    mine.push(words(&["ledger", "worktree"]));
     mine.retain(|c| *c != words(&["inbox"]) && *c != words(&["ledger", "events"]));
     mine.sort();
 
@@ -64,7 +64,6 @@ fn a_command_outside_the_list_is_refused() {
         &["ledger", "cancel", "T-1", "why"],
         &["ledger", "commit", "-m", "m", "--", "a"],
         &["ledger", "complexity"],
-        &["ledger", "finish"],
         &["Ledger", "claim"],
         &["skills", "install", "x"],
         &["spawn", "opus"],
@@ -87,6 +86,8 @@ fn an_option_outside_the_list_of_its_command_is_refused() {
         ),
         (&["ledger", "done", "x", "--output=/etc/hosts"], "--output"),
         (&["ledger", "done", "x", "--findings"], "--findings"),
+        (&["ledger", "finish", "--run-steps"], "--run-steps"),
+        (&["ledger", "finish", "--wait"], "--wait"),
         (&["ledger", "debug", "x", "--evidence=/x"], "--evidence"),
         (&["skills", "search", "x", "--project", "/"], "--project"),
         (&["skills", "search", "x", "--skills-dir=/"], "--skills-dir"),
@@ -197,6 +198,37 @@ fn the_parent_writes_the_text_to_a_private_file_with_its_own_name() {
     ];
     assert_eq!(*seen.lock().unwrap(), expected);
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn the_pane_cannot_send_a_step_of_the_finish() {
+    let tmp = tempfile::tempdir().unwrap();
+    let exec = PaneExecutor {
+        ledger: LedgerExecutor {
+            ledger: tmp.path().join("ledger.sqlite3"),
+            git: "git".into(),
+            evidence_root: tmp.path().join("evidence"),
+            hooks: tmp.path().join("hooks"),
+            worktrees: None,
+            env: Arc::new(crate::runtime::MapEnv::default()),
+        },
+        commands: commands(tmp.path()).1,
+    };
+    let identity = Identity {
+        worker_id: "w1".into(),
+    };
+    let tested = "a".repeat(40);
+    let of = crate::taskledger::finish::clean_copy::CopyOf::Head;
+    for request in [
+        Request::LandRebase {},
+        Request::LandAdvance { tested },
+        Request::WorktreeRemove {},
+        Request::CleanCopyNew { of },
+        Request::CleanCopyRemove {},
+    ] {
+        let refused = exec.run(&identity, &request, &Stop::default()).unwrap_err();
+        assert!(refused.to_string().contains("only horch ledger finish"));
+    }
 }
 
 #[cfg(unix)]

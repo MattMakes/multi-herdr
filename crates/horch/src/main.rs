@@ -189,7 +189,10 @@ fn run() -> Result<std::process::ExitCode> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if horch_core::messaging::broker::runs_in_the_parent(&args) {
             let command = cli.command.ledger_command();
-            return cmd::taskledger_broker::run_in_the_parent(socket, args, command);
+            let ran = cmd::taskledger_broker::run_in_the_parent(socket, args, command)?;
+            if let Some(code) = ran {
+                return Ok(code);
+            }
         }
     }
     cli.command.warn_stale(&ctx);

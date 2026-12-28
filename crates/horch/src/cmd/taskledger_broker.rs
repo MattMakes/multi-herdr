@@ -52,7 +52,7 @@ pub fn run_in_the_parent(
     socket: &Path,
     args: Vec<String>,
     command: Option<&LedgerCommand>,
-) -> Result<ExitCode> {
+) -> Result<Option<ExitCode>> {
     let can_close = closes_the_pane(&args);
     let (args, paths) = command
         .and_then(words_and_files)
@@ -62,14 +62,15 @@ pub fn run_in_the_parent(
     let reply = match broker::send(socket, &Request::Horch { args, files }) {
         Err(e) if can_close && e.downcast_ref() == Some(&NoAnswer::Ended) => {
             eprintln!("horch: the worker is closing this pane");
-            return Ok(ExitCode::SUCCESS);
+            return Ok(Some(ExitCode::SUCCESS));
         }
+        Err(e) if e.downcast_ref() == Some(&NoAnswer::OlderParent) => return Ok(None),
         reply => reply?,
     };
     output::print(&reply.stdout.unwrap_or_default());
     eprint!("{}", reply.stderr.unwrap_or_default());
     let code = reply.code.context("the broker reply has no exit code")?;
-    Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
+    Ok(Some(ExitCode::from(u8::try_from(code).unwrap_or(1))))
 }
 
 fn closes_the_pane(args: &[String]) -> bool {

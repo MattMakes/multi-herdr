@@ -14,6 +14,7 @@ use super::codex_hooks::{
     BYPASS_HOOK_TRUST,
 };
 use super::launch::model_for;
+use super::pane_sandbox::{Access, PaneSandbox};
 use super::{
     generic_validate, CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared,
     Session, WindowInputs, Workdir,
@@ -1185,6 +1186,67 @@ pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
         dir.to_string_lossy().into_owned(),
         "--".into(),
     ]);
+    args
+}
+
+const CHECK_PROFILE: &str = "pane-check";
+
+const SYSTEM_READS: [&str; 8] = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/bin",
+    "/etc",
+    "/opt",
+    "/sbin",
+    "/usr",
+];
+
+pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<String> {
+    let mut rules = pane.rules();
+    for path in SYSTEM_READS.iter().map(PathBuf::from) {
+        if path.is_dir() {
+            rules.entry(path).or_insert(Access::Read);
+        }
+    }
+    rules.insert(dir.to_path_buf(), Access::Write);
+    rules.insert(dir.join(".git"), Access::Read);
+    rules.insert(tmpdir.to_path_buf(), Access::Write);
+    let folders: String = rules
+        .iter()
+        .map(|(path, access)| {
+            let access = match access {
+                Access::Closed => "none",
+                Access::Read => "read",
+                Access::Write => "write",
+            };
+            format!(",{}=\"{access}\"", toml_string(&path.to_string_lossy()))
+        })
+        .collect();
+    let domains: Vec<String> = pane
+        .domains
+        .iter()
+        .map(|domain| format!("{}=\"allow\"", toml_string(domain)))
+        .collect();
+    let p = CHECK_PROFILE;
+    let has_network = pane.loopback || !domains.is_empty();
+    let pairs = [
+        format!(
+            "permissions.{p}.filesystem={{\":minimal\"=\"read\",\":slash_tmp\"=\"none\",\
+             \":tmpdir\"=\"none\"{folders}}}"
+        ),
+        "features.network_proxy.enabled=true".to_string(),
+        format!("permissions.{p}.network.enabled={has_network}"),
+        format!("permissions.{p}.network.domains={{{}}}", domains.join(",")),
+        format!(
+            "permissions.{p}.network.allow_local_binding={}",
+            pane.loopback
+        ),
+    ];
+    let mut args = vec!["sandbox".to_string()];
+    args.extend(config_args(pairs));
+    args.extend(["-P".into(), p.into(), "-C".into()]);
+    args.extend([dir.to_string_lossy().into_owned(), "--".into()]);
     args
 }
 
