@@ -178,7 +178,7 @@ mod hooks_unsupported {
         let text = format!(
             "---\nname: {name}\nbrief_description: d\nbase: fleet-worker\nagent: {agent}\n\
          phase: implementation\nmodel: {model}\nfallbacks: {fallbacks}\nhooks:\n  \
-         pre_finish: [{{id: leave-marker, run: [/usr/bin/touch, {}]}}]\n---\nYou build.\n",
+         turn_end: [{{use: turn-gate}}]\n  pre_finish: [{{id: leave-marker, run: [/usr/bin/touch, {}]}}]\n---\nYou build.\n",
             marker.display()
         );
         std::fs::write(folder.join(format!("{name}.md")), text).unwrap();

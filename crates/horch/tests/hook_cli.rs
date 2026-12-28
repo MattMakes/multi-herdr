@@ -424,8 +424,7 @@ fn list_of_a_teammate_prints_the_merged_hooks_and_the_level_of_each() {
     let list = world.hook(&["list", "--teammate", "tester"]);
     assert_eq!(
         list.out,
-        "turn_end  turn-gate  base  block  5 s  on\n\
-         pre_finish  keep-landed-work  base  block  60 s  off\n\
+        "pre_finish  keep-landed-work  base  block  60 s  off\n\
          pre_finish  rust-format  teammate  warn  60 s  on\n\
          pre_finish  tickets-parse  teammate  warn  30 s  off for T-1 of run r1\n\
          post_check  check-ran-tests  base  warn  60 s  on\n",

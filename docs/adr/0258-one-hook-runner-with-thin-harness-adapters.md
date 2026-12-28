@@ -32,6 +32,16 @@ records `error`.
   environment or in telemetry.
 - In `match`, `*` matches any text, also a `/`, and `?` matches 1 character.
   The rule is the same for `command` and for `path`.
+- The base `fleet-worker` has `keep-landed-work`, `rust-format` and
+  `check-ran-tests`. It does not have `turn-gate`: that hook also refuses a stop
+  that does no harm, and it cannot tell a proven claim from an unproven one. A
+  teammate gets it with the line `turn_end: [{use: turn-gate}]` in its `hooks`.
+- The launch installs a native event only for the hooks of the base and the
+  teammate, because the task is not known yet. So a workflow or a phase that
+  names `turn-gate` has an effect only in a pane whose teammate has a `turn_end`
+  hook. `horch workflow check` refuses such a hook when a teammate of the phase
+  has none (rule V20). At a claim in such a pane, horch prints a `NOTE` with the
+  hook, and telemetry records `unsupported`.
 - After 1 refused stop, only `turn-gate` starts at the next `turn_end`, and it
   cannot block. So a turn always ends.
 - A pane with a sandbox or with `horch_access: report` runs only built-in

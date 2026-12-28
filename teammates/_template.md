@@ -204,8 +204,10 @@ categories: []
 #     pre_finish:
 #       - {use: rust-format, on_fail: warn}
 #       - {id: tickets-parse, run: [./check-tickets.sh], timeout_s: 30}
+#     post_check:
+#       - {use: check-ran-tests, skip: "this teammate runs no tests"}
 #     turn_end:
-#       - {use: turn-gate, skip: "this teammate waits for the operator"}
+#       - {use: turn-gate}
 hooks: {}
 
 # operator_skills copies skills from a directory on the operator's machine

@@ -92,10 +92,30 @@ fn limit_problems(subject: &Subject, spot: &Spot, phase: &Phase, hooks: &HookMap
             [
                 access_problems(t, hooks),
                 unenforced_block_problems(t, hooks),
+                uninstalled_turn_end_problems(subject, t, hooks),
             ]
             .concat()
         })
         .map(|text| problem(spot, text))
+        .collect()
+}
+
+fn uninstalled_turn_end_problems(subject: &Subject, t: &Teammate, hooks: &HookMap) -> Vec<String> {
+    let event = HookEvent::TurnEnd;
+    let installed = subject.around.roster.merged_hooks(t);
+    if installed.contains_key(&event) {
+        return Vec::new();
+    }
+    let brought = hooks.get(&event).into_iter().flatten();
+    brought
+        .map(|entry| {
+            format!(
+                "{}: {} runs only in a pane whose teammate has a turn_end hook too; \
+                 name it in the teammate file",
+                t.name,
+                name(event, entry)
+            )
+        })
         .collect()
 }
 
@@ -129,9 +149,11 @@ fn problem(spot: &Spot, text: String) -> Problem {
 
 #[cfg(test)]
 mod tests {
+    use crate::roster::Roster;
     use crate::workflows::catalog::FINAL_FILE;
+    use crate::workflows::testkit::{example_catalog, roster, skills, EXAMPLE};
     use crate::workflows::validate::tests::{assert_found, planted, planted_in, problems_of};
-    use crate::workflows::validate::Problem;
+    use crate::workflows::validate::{check, Problem, Surroundings};
 
     const NO_HOOKS: &str = "hooks: {}";
     const PHASE_02: &str = "  - id: \"02\"\n";
@@ -198,6 +220,44 @@ mod tests {
         let says = "opencode has no native hooks";
         assert_found(&problems, "V20", "phase 02 hooks", says);
         assert_eq!(at_phase_02("{}", blocks, "spec-writer"), []);
+    }
+
+    const GATED: &str = "{turn_end: [{use: turn-gate}]}";
+
+    #[test]
+    fn a_turn_end_hook_is_refused_when_a_teammate_of_the_phase_has_none() {
+        let says = "spec-writer: turn_end 'turn-gate' runs only in a pane whose teammate has a turn_end hook too";
+        for (workflow, phase) in [(GATED, "{}"), ("{}", GATED)] {
+            let problems = at_phase_02(workflow, phase, "spec-writer");
+            assert_found(&problems, "V20", "phase 02 hooks", says);
+        }
+        let skipped = "{turn_end: [{use: turn-gate, skip: not here}]}";
+        assert_eq!(at_phase_02("{}", skipped, "spec-writer"), []);
+    }
+
+    #[test]
+    fn a_turn_end_hook_is_valid_when_each_teammate_has_one() {
+        let mut gated = roster().clone();
+        for teammate in gated.teammates.values_mut() {
+            teammate.hooks = serde_yaml::from_str(GATED).unwrap();
+        }
+        assert_ne!(gated_workflow_with(roster()), []);
+        assert_eq!(gated_workflow_with(&gated), []);
+    }
+
+    fn gated_workflow_with(roster: &Roster) -> Vec<Problem> {
+        let catalog = example_catalog(|path, text| {
+            if path.ends_with("workflow.yaml") {
+                text.replace(NO_HOOKS, &format!("hooks: {GATED}"))
+            } else {
+                text.to_string()
+            }
+        });
+        let around = Surroundings {
+            roster,
+            skills: skills(),
+        };
+        check(&catalog, EXAMPLE, &around)
     }
 
     #[test]

@@ -7,8 +7,6 @@ description: >
   spawn carried a task and whether it is a resume. {project_facts} and
   {host} carry launch-time project knowledge and host capabilities.
 hooks:
-  turn_end:
-    - {use: turn-gate}
   pre_finish:
     - {use: keep-landed-work}
     - {use: rust-format}
