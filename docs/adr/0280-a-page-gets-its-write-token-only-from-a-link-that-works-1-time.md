@@ -13,8 +13,9 @@ browser writes `sessionStorage` to the disk as plain text.
 The review server keeps its token in its own process. The telemetry token must
 reach another process, `horch telemetry open`, so it is in
 `<state root>-broker/page-key/telemetry.json`. The folder is outside the state
-root, and the sandbox of each Codex write pane and of each sandboxed Claude pane
-closes it to reading. The file also holds the address of the server. `open` adds
+root. The sandbox of each sandboxed Claude pane closes it to reading, and so does
+each `codex sandbox` that horch starts: the check, the sweep, the land step and
+the `run` hooks of a Codex worker. The file also holds the address of the server. `open` adds
 a key only when that address is the one in `server.json`, because `server.json`
 is in the state root.
 
@@ -35,4 +36,10 @@ Both servers refuse to be shown in a frame (`frame-ancestors 'none'`).
 - The `GET` routes stay open to each local process. They change nothing.
 - The key is in the arguments of the browser command for a short time. When
   another process uses it first, the page says that its link was used before.
+- The profile of a Codex pane does not close the folder to reading. While a
+  profile denies a read, Codex 0.177.3 keeps its sandbox on a command that an
+  execpolicy rule allows. Each plain `horch` command of the briefing then runs in
+  the sandbox, and the worker cannot claim, report or finish
+  ([ADR 0142](0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)).
+  The pane cannot write the folder.
 - A new kind of sandboxed pane must close the folder of `page_key_dir` too.

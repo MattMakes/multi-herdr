@@ -1088,7 +1088,8 @@ the server sends no CORS header.
 | `quota-overrides.json` | the active manual overrides | until cleared or expired |
 
 The write token is in `<state root>-broker/page-key/telemetry.json`, mode
-`0600`. Sandboxed Claude and Codex workers cannot read that folder.
+`0600`. Sandboxed Claude workers and the checks of Codex workers cannot read
+that folder.
 
 The collector deletes a month file at start when the whole month is older
 than 400 days.

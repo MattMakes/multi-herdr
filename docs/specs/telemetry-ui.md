@@ -385,7 +385,7 @@ horch quota clear <pool> [--window <name>] [--scope <model>] [--state]
 }
 ```
 
-- **Write token**: a random UUID as 32 lowercase hex characters, new at each collector start. It is not in `server.json`. `<state root>-broker/page-key/telemetry.json` (mode `0600`, folder mode `0700`) holds `{"url", "token"}`, is written before `server.json` and is removed on clean collector exit. The sandbox of a Codex write pane and of each sandboxed Claude pane closes the folder `page-key` to reading.
+- **Write token**: a random UUID as 32 lowercase hex characters, new at each collector start. It is not in `server.json`. `<state root>-broker/page-key/telemetry.json` (mode `0600`, folder mode `0700`) holds `{"url", "token"}`, is written before `server.json` and is removed on clean collector exit. The sandbox of each sandboxed Claude pane, and of the check, the sweep, the land step and the `run` hooks of a Codex worker, closes the folder `page-key` to reading. The profile of a Codex pane does not (ADR 0280).
 - **Link key**: a new 32 hex character nonce, then the SHA-256 hex digest of `horch page key:<nonce>:<token>`. `horch telemetry open` makes it from the private file, and only when the `url` in that file is the `url` in `server.json`. The server accepts each key 1 time (`POST /api/unlock`, section 6.3).
 - **Port selection**:
   1. If `HORCH_TELEMETRY_PORT` env var is set (test seam): bind `127.0.0.1:<val>` only (supports `0` for OS-assigned ephemeral port).

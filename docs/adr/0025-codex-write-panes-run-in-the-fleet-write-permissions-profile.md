@@ -10,8 +10,8 @@ read-only, because a later pane loads it. Each git config of the repository
 stays read-only too, because git and horch read it outside the sandbox
 (ADR 0271).
 Everything else stays read-only, `/tmp` and the system temp dir as well.
-`state_root` is the 1 extra writable root: `horch` keeps mail and telemetry in
-it, and the pane's `TMPDIR` lives under it. Its folder `tmp` is also a root of
+`state_root` is the 1 extra writable root: the pane's `TMPDIR` and its handoff
+file live under it. Its folder `tmp` is also a root of
 its own, so that no command can move or replace it. The task ledger is
 read-only
 ([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)).

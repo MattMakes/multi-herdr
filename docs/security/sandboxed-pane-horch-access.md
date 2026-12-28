@@ -1439,7 +1439,8 @@ sandbox of Codex, and horch gives it no socket of a pane host.
   The live results are in
   [hooks-codex.md](../live-checks/hooks-codex.md).
 - Not closed here: R6 for a Codex pane. The state root stays writable, except
-  the folders in `READ_ONLY_STATE_DIRS`.
+  the folders in `READ_ONLY_STATE_DIRS`, which also hold the mail, the messages
+  and the telemetry.
 
 ## The task ledger is closed to a Codex pane (T-858, run `ecc-adoption`)
 

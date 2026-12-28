@@ -1,13 +1,16 @@
 # The state root is a codex pane's 1 extra writable root
 
 `Codex::prepare` in `crates/horch-core/src/harness/codex.rs` makes the
-state root the pane's 1 extra writable root. `horch tell` spools long
-messages there, and `horch skills read` records a skill load. An execpolicy
-`allow` lifts the sandbox only for a command that matches its prefix, so
-`horch skills read x | head` runs sandboxed and needs the root. The task ledger
-and the session records are not in it: `horch note x; echo $?` is refused with
-the plain command to run
+state root the pane's 1 extra writable root. The `TMPDIR` of the pane and its
+handoff file are there. An execpolicy `allow` lifts the sandbox only for a
+command that matches its prefix, so `horch tell orchestrator x | cat` runs
+sandboxed. The folders `mail`, `messages` and `telemetry` are read-only there,
+because horch acts on their files and a file does not prove who wrote it. Such
+a command is refused with the plain command to run, and so is one that writes
+the task ledger or the session records
 ([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)).
+`horch skills read x | head` still prints the skill, and the load is not
+recorded.
 A write or plan pane gets the root inside `FLEET_WRITE_PROFILE`, which keeps the folders of
 `READ_ONLY_STATE_DIRS` read-only
 ([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)).

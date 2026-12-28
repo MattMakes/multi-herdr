@@ -89,7 +89,8 @@ fn main() -> std::process::ExitCode {
             let sandbox = ProcessEnv.var("CODEX_SANDBOX");
             let command = plain_command(&argv);
             let hint = codex_sandbox_hint(&e, sandbox.as_deref(), &command)
-                .or_else(|| closed_ledger_hint(&e, &command));
+                .or_else(|| closed_ledger_hint(&e, &command))
+                .or_else(|| refused_write_hint(&e, sandbox.as_deref(), &command));
             if let Some(hint) = hint {
                 eprintln!("horch: {hint}");
             }
@@ -134,6 +135,25 @@ fn codex_sandbox_hint(
         format!(
             "this ran inside the Codex sandbox, which blocks herdr's socket and the \
              channel relay. It is not a fleet failure. {}",
+            run_alone(command)
+        )
+    })
+}
+
+fn refused_write_hint(
+    e: &anyhow::Error,
+    codex_sandbox: Option<&str>,
+    command: &str,
+) -> Option<String> {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    let refused = e
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|e| matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem));
+    (codex_sandbox.is_some() && refused).then(|| {
+        format!(
+            "this ran inside the Codex sandbox, which refused a write. It closes the \
+             mail and the telemetry of horch, also for a script. {}",
             run_alone(command)
         )
     })
@@ -554,6 +574,26 @@ mod tests {
         assert!(hint.contains("also for a script"), "{hint}");
         let other = anyhow::anyhow!("roster: no teammate named 'x'");
         assert_eq!(closed_ledger_hint(&other, &command), None);
+    }
+
+    #[test]
+    fn a_write_that_the_codex_sandbox_refuses_names_the_plain_command() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem};
+        let failed = |kind| anyhow::Error::from(std::io::Error::from(kind)).context("horch tell");
+        let command = plain_command(&["horch", "tell", "orchestrator", "it is red"].map(String::from));
+        for kind in [PermissionDenied, ReadOnlyFilesystem] {
+            let hint = refused_write_hint(&failed(kind), Some("seatbelt"), &command).unwrap();
+            assert!(
+                hint.ends_with("\n  horch tell orchestrator 'it is red'"),
+                "{hint}"
+            );
+            assert!(hint.contains("also for a script"), "{hint}");
+            assert_eq!(refused_write_hint(&failed(kind), None, &command), None);
+        }
+        assert_eq!(
+            refused_write_hint(&failed(NotFound), Some("seatbelt"), &command),
+            None
+        );
     }
 
     #[cfg(unix)]

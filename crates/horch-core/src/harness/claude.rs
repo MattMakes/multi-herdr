@@ -1524,7 +1524,7 @@ mod tests {
         .is_none()
     }
 
-    const CLOSED_DIRS: [&str; 10] = [
+    const CLOSED_DIRS: [&str; 13] = [
         "/state/horch/skill-bundles",
         "/state/horch/pi",
         "/state/horch/prime",
@@ -1534,6 +1534,9 @@ mod tests {
         "/state/horch/browser-bin",
         "/state/horch/channels",
         "/state/horch/report",
+        "/state/horch/mail",
+        "/state/horch/messages",
+        "/state/horch/telemetry",
         "/home/op/.horch",
     ];
 
@@ -2070,7 +2073,7 @@ mod tests {
             "{full}"
         );
         assert!(
-            !listed(&full["sandbox"]["filesystem"]["denyWrite"], &dir),
+            listed(&full["sandbox"]["filesystem"]["denyWrite"], &dir),
             "{full}"
         );
         assert!(!reported.to_string().contains(&dir), "{reported}");

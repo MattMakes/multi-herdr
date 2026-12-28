@@ -568,6 +568,7 @@ fn profile_form_args(
         &ctx.paths.state_root,
         workdir,
         &read_only_ledger(&ctx.paths, workdir),
+        None,
     );
     let value = serde_json::to_string(&tmpdir.to_string_lossy()).context("encoding TMPDIR")?;
     prepared.extra_args.push("-c".into());
@@ -1212,7 +1213,12 @@ fn git_access(workdir: &Path) -> &'static str {
     }
 }
 
-fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf]) -> Vec<String> {
+fn fleet_write_profile_args(
+    state_root: &Path,
+    workdir: &Path,
+    ledger: &[PathBuf],
+    denied_read: Option<PathBuf>,
+) -> Vec<String> {
     let p = FLEET_WRITE_PROFILE;
     let git = git_access(workdir);
     let records: BTreeSet<PathBuf> = read_only_session_records(state_root)
@@ -1224,7 +1230,7 @@ fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf
         .chain(records)
         .map(|path| format!(",{}=\"read\"", toml_string(&path.to_string_lossy())))
         .collect::<String>();
-    let page_key = page_key_dir(state_root)
+    let denied_read = denied_read
         .map(|dir| format!(",{}=\"none\"", toml_string(&dir.to_string_lossy())))
         .unwrap_or_default();
     let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
@@ -1237,7 +1243,7 @@ fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf
         format!(
             "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"{git}\",\
              \".agents\"=\"write\",\".aws\"=\"write\"}},\
-             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}{page_key}}}"
+             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}{denied_read}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
         format!("{network}.enabled=true"),
@@ -1271,7 +1277,12 @@ const CHECK_VARIABLES: &str = "shell_environment_policy.inherit=\"core\"";
 
 pub(crate) fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
-    args.extend(fleet_write_profile_args(state_root, dir, &[]));
+    args.extend(fleet_write_profile_args(
+        state_root,
+        dir,
+        &[],
+        page_key_dir(state_root),
+    ));
     args.extend(config_args([CHECK_VARIABLES.to_string()]));
     args.extend([
         "-P".into(),
@@ -3074,7 +3085,7 @@ cat"#
     }
 
     #[test]
-    fn a_write_pane_and_its_check_do_not_read_the_page_key() {
+    fn the_check_of_a_write_pane_does_not_read_the_page_key() {
         let filesystem = filesystem_for(Path::new("/w"));
         let entry = page_key_entry("/s/horch");
         assert!(filesystem.contains(&entry), "{filesystem}");
@@ -3082,6 +3093,24 @@ cat"#
             page_key_dir(Path::new("/s/horch")).unwrap(),
             Path::new("/s/horch-broker/page-key")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_denies_no_read_so_codex_runs_its_plain_horch_commands_outside_the_sandbox() {
+        use crate::roster::PermissionMode::*;
+        for mode in [Plan, AcceptEdits, Auto] {
+            let teammate = Teammate {
+                permission_mode: Some(mode),
+                ..Default::default()
+            };
+            let (_, pairs) = config_pairs(&teammate);
+            let filesystem = pairs
+                .iter()
+                .find(|pair| pair.starts_with("permissions.fleet_write.filesystem="))
+                .unwrap();
+            assert!(!filesystem.contains("=\"none\""), "{mode:?}: {filesystem}");
+        }
     }
 
     #[cfg(unix)]
@@ -3151,10 +3180,9 @@ cat"#
                     format!(
                         "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
                          \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
-                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{},{}}}",
+                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{}}}",
                         read_only_entries(&state),
-                        closed.join(","),
-                        page_key_entry(&state)
+                        closed.join(",")
                     ),
                     format!(
                         "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{state}/tmp\"=true}}"
