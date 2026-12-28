@@ -254,18 +254,19 @@ phases:
     artifact: docs/opt/09-result.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["05", "06", "03", "04", "07", "08", "01"], max_rounds: 3 }
+    loop: { fix: ["05", "06", "03", "04", "07", "08"], max_rounds: 3 }
     goal: Prove with new measurements that each target holds, that the behavior is the same, and that each thing the request asks for is done.
     rule: >-
       Change no code. Trust no number of an earlier report: run the commands of docs/PERFORMANCE.md again.
       Export the start commit of docs/PERFORMANCE.md with `git archive` to a temporary folder, and run each measurement on that copy and on the present code in turn, on the same host. Delete the copy at the end.
       Compare each flow, also the flows that nobody changed, and measure at the peak load when the answers give one.
       On a busy host, measure again before you list a missed target.
-      Run the repository check and each guard of docs/opt/08-budgets.md. Look in the git history for an assertion of a phase 01 test that a later phase changed. Only a change that an earlier report lists with the approval of the operator is no finding.
+      Run the repository check and each guard of docs/opt/08-budgets.md. Look in the git history for a change of a later phase to docs/PERFORMANCE.md, to a phase 01 script or to an assertion of a phase 01 test. Only a change of an assertion that an earlier report lists with the approval of the operator is no finding.
+      No fix changes the baseline, because such a fix can fake a gain. When the baseline itself has a fault, such as a wrong command, workload or phase 01 test, do not list it as an open finding. Send a QUESTION to the operator with the fault and the correct measurement, and do not finish before the answer comes. Then measure the start commit and the present code again in the way of the answer, and write the fault, the answer and the new values under the heading "Corrected baseline".
       Check each part of the request, each module change of docs/opt/03-modules.md and each row of docs/RELIABILITY.md in the code. Look in the git history for a change of a frozen module.
       Send no load to a real service or to production: use the stand-ins of docs/PERFORMANCE.md.
       Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the flow or the file, the command, the value, the target, and an order to change the code, because the fix worker gets only these lines and the path of this report.
-      Under the heading "Limits of a fix", list the frozen modules, and write that a fix changes no assertion of a test, runs nothing on a production store, keeps a speed change only with a gain larger than the spread, and updates the report of the phase that it corrects.
+      Under the heading "Limits of a fix", list the frozen modules, and write that a fix changes no assertion of a test, no phase 01 script and not docs/PERFORMANCE.md, runs nothing on a production store, keeps a speed change only with a gain larger than the spread, and updates the report of the phase that it corrects.
       When no fix can close a finding, such as a target that stays missed with no fix left in the ranking, send a QUESTION before you write the verdict, and do not finish before the answer comes. A value that the operator accepts is the new target, and not an open finding.
       Put what nobody can measure here, such as production traffic, under the heading "Not tested", and not as an open finding.
       Keep each command, its workload and its output in the report, so that a new session can repeat the round.

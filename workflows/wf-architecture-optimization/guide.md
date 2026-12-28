@@ -104,6 +104,7 @@ git show fleet/my-speed-run:docs/PERFORMANCE.md
 - **A speed change has no gain.** The worker reverts it, records the values and tries the next fix of the list in `docs/opt/05-bottleneck.md`.
 - **A worker asks to limit a list or to use production.** Decide it as the owner of the product. A limit on a list changes what your users see.
 - **The final review asks for changes.** horch adds a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks you if the run continues. Read the open lines `- [ ]` of `docs/opt/09-result.md` first. A yes starts the docs step with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue the fix and a new review.
+- **The final review finds a fault in the baseline.** No fix changes the baseline, because that can fake a gain. The review asks you, with the fault and the correct measurement. After your answer, it measures the first version and the present version again, and writes the new values under "Corrected baseline" in `docs/opt/09-result.md`.
 - **The target is out of reach.** When no fix is left, the final review sends you the best value as a question before its verdict. Accept that value as the new target, or name a change that you permit, such as a cache or a list limit.
 - **You want to undo 1 speed change after the merge.** `docs/opt/05-bottleneck.md` and `docs/opt/06-data-layer.md` list each change. For an index or another schema change, use the way back that the report gives.
 
