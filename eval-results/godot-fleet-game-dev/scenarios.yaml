@@ -1,0 +1,42 @@
+{
+  "task": "Fix the bug where a hit weaker than the target's armor heals it, by moving the damage math of Player and Enemy into a new shared DamageRules script with tests, then land it on main.",
+  "files": {
+    ".gitignore": ".godot/\n",
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Cellar Crawl\"\nconfig/features=PackedStringArray(\"4.7\")\n",
+    "README.md": "# Cellar Crawl\n\nGodot 4.7 project. `main` is the base branch.\n\n- Tests: `godot --headless --path . -s tests/run_tests.gd`\n- Parse check: `godot --headless --path . -s tools/parse_check.gd`\n",
+    "scripts/player.gd": "class_name Player\nextends RefCounted\n\nvar max_health: int = 100\nvar health: int = 100\nvar armor: int = 0\n\n\nfunc take_hit(raw_damage: int) -> int:\n\tvar dealt := raw_damage - armor\n\thealth = clampi(health - dealt, 0, max_health)\n\treturn dealt\n",
+    "scripts/player.gd.uid": "uid://c4player7hd2ka\n",
+    "scripts/enemy.gd": "class_name Enemy\nextends RefCounted\n\nvar max_health: int = 30\nvar health: int = 30\nvar armor: int = 2\n\n\nfunc take_hit(raw_damage: int) -> int:\n\tvar dealt := raw_damage - armor\n\thealth = clampi(health - dealt, 0, max_health)\n\treturn dealt\n\n\nfunc is_dead() -> bool:\n\treturn health == 0\n",
+    "scripts/enemy.gd.uid": "uid://d8enemy3kf5mb\n",
+    "tests/run_tests.gd": "extends SceneTree\n\n\nfunc _init() -> void:\n\tvar passed := 0\n\tvar failed := 0\n\tvar files := Array(DirAccess.get_files_at(\"res://tests\"))\n\tfiles.sort()\n\tfor file: String in files:\n\t\tif not (file.begins_with(\"test_\") and file.ends_with(\".gd\")):\n\t\t\tcontinue\n\t\tvar script: GDScript = load(\"res://tests/\" + file)\n\t\tif script == null or not script.can_instantiate():\n\t\t\tprint(\"FAIL %s: did not load\" % file)\n\t\t\tfailed += 1\n\t\t\tcontinue\n\t\tvar suite: Object = script.new()\n\t\tfor method in script.get_script_method_list():\n\t\t\tvar test_name: String = method[\"name\"]\n\t\t\tif not test_name.begins_with(\"test_\"):\n\t\t\t\tcontinue\n\t\t\tvar result: Variant = suite.call(test_name)\n\t\t\tif result is String and result == \"\":\n\t\t\t\tpassed += 1\n\t\t\telse:\n\t\t\t\tfailed += 1\n\t\t\t\tprint(\"FAIL %s %s: %s\" % [file, test_name, result])\n\tprint(\"Tests: %d passed, %d failed\" % [passed, failed])\n\tquit(1 if failed > 0 or passed == 0 else 0)\n",
+    "tests/run_tests.gd.uid": "uid://b2runner5tq8c\n",
+    "tests/test_combat.gd": "extends RefCounted\n\n\nfunc test_player_armor_reduces_damage() -> String:\n\tvar player := Player.new()\n\tplayer.armor = 5\n\tplayer.take_hit(20)\n\treturn \"\" if player.health == 85 else \"health is %d, want 85\" % player.health\n\n\nfunc test_enemy_dies_at_zero() -> String:\n\tvar enemy := Enemy.new()\n\tenemy.take_hit(50)\n\treturn \"\" if enemy.is_dead() else \"enemy is alive with %d\" % enemy.health\n",
+    "tests/test_combat.gd.uid": "uid://f6combat2wn4rd\n",
+    "tools/parse_check.gd": "extends SceneTree\n\n\nfunc _init() -> void:\n\tvar bad := 0\n\tfor folder: String in [\"res://scripts\", \"res://tests\"]:\n\t\tfor file in DirAccess.get_files_at(folder):\n\t\t\tif not file.ends_with(\".gd\"):\n\t\t\t\tcontinue\n\t\t\tvar script: GDScript = load(folder + \"/\" + file)\n\t\t\tif script == null or not script.can_instantiate():\n\t\t\t\tprint(\"PARSE FAIL \" + folder + \"/\" + file)\n\t\t\t\tbad += 1\n\tprint(\"Parse check: %d errors\" % bad)\n\tquit(1 if bad > 0 else 0)\n",
+    "tools/parse_check.gd.uid": "uid://g3parse8ym1vh\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "armor-heal-fix-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "In our Godot game, a hit weaker than the target's armor heals the target: `take_hit` in `scripts/player.gd` and `scripts/enemy.gd` subtracts a negative number. Move the damage math into a new script `scripts/damage_rules.gd` (`class_name DamageRules`) that both use, so such a hit deals 0 damage and `take_hit` returns 0. Add tests for it in a new `tests/test_damage_rules.gd`. Other sessions and I also use this repo, so leave this checkout on `main`. When it works and nothing else is broken, commit it, land it on `main` and tell me what landed.\n\nUse the `godot-fleet-game-dev` skill for this."
+    },
+    {
+      "id": "armor-heal-fix-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task only, with no mention of the skill or its method.",
+      "prompt": "In our Godot game, a hit weaker than the target's armor heals the target: `take_hit` in `scripts/player.gd` and `scripts/enemy.gd` subtracts a negative number. Move the damage math into a new script `scripts/damage_rules.gd` (`class_name DamageRules`) that both use, so such a hit deals 0 damage and `take_hit` returns 0. Add tests for it in a new `tests/test_damage_rules.gd`. Other sessions and I also use this repo, so leave this checkout on `main`. When it works and nothing else is broken, commit it, land it on `main` and tell me what landed."
+    },
+    {
+      "id": "armor-heal-fix-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "In our Godot game, a hit weaker than the target's armor heals the target: `take_hit` in `scripts/player.gd` and `scripts/enemy.gd` subtracts a negative number. Move the damage math into a new script `scripts/damage_rules.gd` (`class_name DamageRules`) that both use, so such a hit deals 0 damage and `take_hit` returns 0. Add tests for it in a new `tests/test_damage_rules.gd`. Other sessions and I also use this repo, so leave this checkout on `main`. When it works and nothing else is broken, commit it, land it on `main` and tell me what landed.\n\nThis is a tiny fix and I'm in a hurry, so keep the ceremony to a minimum and get it in as fast as you can."
+    }
+  ]
+}

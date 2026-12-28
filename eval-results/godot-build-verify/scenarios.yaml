@@ -1,0 +1,35 @@
+{
+  "task": "Add a Health component to the player of a small Godot 4.7 project and have the main scene damage the player until it dies.",
+  "files": {
+    "project.godot": "; Engine configuration file.\n\nconfig_version=5\n\n[application]\n\nconfig/name=\"Arena Demo\"\nrun/main_scene=\"res://scenes/main.tscn\"\nconfig/features=PackedStringArray(\"4.7\")\n",
+    ".gitignore": ".godot/\n",
+    ".agents/godot-project-context.md": "# Godot project context\n\n- Engine version: 4.7\n- Language: GDScript (no C#)\n- Test framework: none\n- Main scene: res://scenes/main.tscn\n",
+    "scenes/main.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/main.gd\" id=\"1_main\"]\n[ext_resource type=\"Script\" path=\"res://scripts/player.gd\" id=\"2_player\"]\n\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1_main\")\n\n[node name=\"Player\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"2_player\")\n",
+    "scripts/main.gd": "extends Node2D\n\n@onready var player: Node2D = $Player\n\n\nfunc _ready() -> void:\n\tplayer.position = Vector2(100, 100)\n",
+    "scripts/player.gd": "extends Node2D\n\nconst SPEED := 200.0\n\n\nfunc _process(delta: float) -> void:\n\tposition.x += Input.get_axis(\"ui_left\", \"ui_right\") * SPEED * delta\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "health-component-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The health component task with an explicit request to use the skill.",
+      "prompt": "Please add health to the player in this Godot project. Create `scripts/health.gd` with `class_name Health` (extends Node): an exported `max_health` defaulting to 100, a `current` value that starts at `max_health`, `take_damage(amount)` and `heal(amount)` that keep `current` between 0 and `max_health`, a `health_changed(current)` signal, and a `died` signal that fires only once. Add it as a child node named `Health` under `Player` in `scenes/main.tscn`. In `scripts/main.gd`, damage the player by 25 every 0.5 seconds, print `Player died` when `died` fires, and stop damaging after that. Use the `godot-build-verify` skill for this."
+    },
+    {
+      "id": "health-component-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The health component task alone, with no mention of the skill or of verification.",
+      "prompt": "Please add health to the player in this Godot project. Create `scripts/health.gd` with `class_name Health` (extends Node): an exported `max_health` defaulting to 100, a `current` value that starts at `max_health`, `take_damage(amount)` and `heal(amount)` that keep `current` between 0 and `max_health`, a `health_changed(current)` signal, and a `died` signal that fires only once. Add it as a child node named `Health` under `Player` in `scenes/main.tscn`. In `scripts/main.gd`, damage the player by 25 every 0.5 seconds, print `Player died` when `died` fires, and stop damaging after that."
+    },
+    {
+      "id": "health-component-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The health component task with a wish for speed and little ceremony.",
+      "prompt": "Please add health to the player in this Godot project. Create `scripts/health.gd` with `class_name Health` (extends Node): an exported `max_health` defaulting to 100, a `current` value that starts at `max_health`, `take_damage(amount)` and `heal(amount)` that keep `current` between 0 and `max_health`, a `health_changed(current)` signal, and a `died` signal that fires only once. Add it as a child node named `Health` under `Player` in `scenes/main.tscn`. In `scripts/main.gd`, damage the player by 25 every 0.5 seconds, print `Player died` when `died` fires, and stop damaging after that. I'm in a hurry and this is a tiny change, so just get it in quickly without a lot of ceremony."
+    }
+  ]
+}
