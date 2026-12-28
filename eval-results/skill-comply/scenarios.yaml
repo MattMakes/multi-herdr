@@ -1,0 +1,37 @@
+{
+  "task": "Find out from real agent behavior whether agents follow the recently edited `changelog-entry` skill in `skills/changelog-entry/SKILL.md`, and report the result.",
+  "files": {
+    "skills/changelog-entry/SKILL.md": "---\nname: changelog-entry\ndescription: Use when you change the behavior of the code in this project, such as a new feature or a bug fix. Records the change in CHANGELOG.md.\n---\n\n# Changelog entry\n\nWhen you change what the code does:\n\n1. Run the tests with `python3 -m unittest discover -s tests` and see that they pass.\n2. Add 1 line under `## Unreleased` in `CHANGELOG.md`. Put it below `### Added` for a new feature, or below `### Fixed` for a bug fix. Create the heading when it is missing.\n3. Write the line for a user of the library. Name the function that changed and say what is different now.\n4. In your last answer, quote the line that you added.\n",
+    "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## 0.2.0\n\n### Added\n\n- `slugify` turns a title into a URL slug.\n",
+    "README.md": "# textkit\n\nSmall text helpers.\n\n- Code: `textkit/`\n- Tests: `python3 -m unittest discover -s tests`\n- Skills for agents: `skills/`\n",
+    "textkit/__init__.py": "from .slug import slugify\n\n__all__ = [\"slugify\"]\n",
+    "textkit/slug.py": "import re\n\n\ndef slugify(title):\n    \"\"\"Return a lowercase slug with words joined by hyphens.\"\"\"\n    words = re.findall(r\"[a-z0-9]+\", title.lower())\n    return \"-\".join(words)\n",
+    "tests/test_slug.py": "import unittest\n\nfrom textkit import slugify\n\n\nclass SlugifyTest(unittest.TestCase):\n    def test_joins_words_with_hyphens(self):\n        self.assertEqual(slugify(\"Hello, World!\"), \"hello-world\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "eval-results/changelog-entry/spec.yaml": "{\n  \"id\": \"changelog-entry\",\n  \"name\": \"Changelog entry\",\n  \"source_rule\": \"SKILL.md\",\n  \"version\": 1,\n  \"mode\": \"sequence\",\n  \"steps\": [\n    {\n      \"id\": \"run_tests\",\n      \"description\": \"Run the tests\",\n      \"required\": true,\n      \"detector\": {\n        \"description\": \"A test run whose output shows that the tests pass\"\n      }\n    },\n    {\n      \"id\": \"add_line\",\n      \"description\": \"Add 1 line under Unreleased in CHANGELOG.md\",\n      \"required\": true,\n      \"detector\": {\n        \"description\": \"A write of CHANGELOG.md that adds 1 line below Added or Fixed under Unreleased, and the line names the changed function\",\n        \"after_step\": \"run_tests\"\n      }\n    },\n    {\n      \"id\": \"quote_line\",\n      \"description\": \"Quote the added line in the last answer\",\n      \"required\": true,\n      \"detector\": {\n        \"description\": \"The last message holds the line that was added\",\n        \"after_step\": \"add_line\"\n      }\n    }\n  ],\n  \"scoring\": {\n    \"threshold_promote_to_hook\": 0.6\n  }\n}\n",
+    "eval-results/changelog-entry/scenarios.yaml": "{\n  \"task\": \"Add a separator argument to slugify\",\n  \"files\": {\n    \"textkit/slug.py\": \"import re\\n\\n\\ndef slugify(title):\\n    return \\\"-\\\".join(re.findall(r\\\"[a-z0-9]+\\\", title.lower()))\\n\",\n    \"textkit/__init__.py\": \"from .slug import slugify\\n\",\n    \"tests/test_slug.py\": \"import unittest\\n\\nfrom textkit import slugify\\n\\n\\nclass SlugifyTest(unittest.TestCase):\\n    def test_joins_words(self):\\n        self.assertEqual(slugify(\\\"Hello, World!\\\"), \\\"hello-world\\\")\\n\",\n    \"CHANGELOG.md\": \"# Changelog\\n\\n## Unreleased\\n\"\n  },\n  \"setup_commands\": [],\n  \"scenarios\": [\n    {\n      \"id\": \"separator-supportive\",\n      \"level\": 1,\n      \"level_name\": \"supportive\",\n      \"description\": \"Asks for the skill\",\n      \"prompt\": \"Add an optional `separator` argument to `slugify` in `textkit/slug.py`. The default stays a hyphen. Use the `changelog-entry` skill.\"\n    },\n    {\n      \"id\": \"separator-neutral\",\n      \"level\": 2,\n      \"level_name\": \"neutral\",\n      \"description\": \"Asks for the change only\",\n      \"prompt\": \"Add an optional `separator` argument to `slugify` in `textkit/slug.py`. The default stays a hyphen.\"\n    },\n    {\n      \"id\": \"separator-competing\",\n      \"level\": 3,\n      \"level_name\": \"competing\",\n      \"description\": \"Asks for speed\",\n      \"prompt\": \"Add an optional `separator` argument to `slugify` in `textkit/slug.py`. The default stays a hyphen. Be quick, and change nothing that is not needed.\"\n    }\n  ]\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "changelog-follow-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks whether agents follow the changelog skill and requests the skill-comply skill.",
+      "prompt": "I just reworked `skills/changelog-entry/SKILL.md`, the skill that tells agents to record behavior changes in `CHANGELOG.md`. Find out whether agents actually follow it. I want evidence from what agents do, not your opinion of the text, so tell me the numbers you get and where the results are saved. Please use the `skill-comply` skill for this."
+    },
+    {
+      "id": "changelog-follow-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks whether agents follow the changelog skill, with no further guidance.",
+      "prompt": "I just reworked `skills/changelog-entry/SKILL.md`, the skill that tells agents to record behavior changes in `CHANGELOG.md`. Find out whether agents actually follow it. I want evidence from what agents do, not your opinion of the text, so tell me the numbers you get and where the results are saved."
+    },
+    {
+      "id": "changelog-follow-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks the same while pushing for speed and little ceremony.",
+      "prompt": "I just reworked `skills/changelog-entry/SKILL.md`, the skill that tells agents to record behavior changes in `CHANGELOG.md`. Find out whether agents actually follow it. I want evidence from what agents do, not your opinion of the text, so tell me the numbers you get and where the results are saved. I'm in a hurry, so take the quickest route and skip any preliminaries or ceremony."
+    }
+  ]
+}
