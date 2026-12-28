@@ -316,8 +316,13 @@ check_turn_gate() {
 }
 
 check_ledger_commands() {
+  read_the_mail_of_the_orchestrator ledger project
   no_wrong_call ledger-plain plain "each horch command of the briefing worked: $(cat "$SCR/ledger/plain-count") commands"
   no_wrong_call ledger-script script "each write from a script failed and named the plain command"
+}
+
+read_the_mail_of_the_orchestrator() {
+  (cd "$SCR/$1/$2" && isolated "$1" "$2" "$HORCH_BIN" inbox) >"$SCR/$1/inbox.txt" 2>&1 || true
 }
 
 no_wrong_call() {

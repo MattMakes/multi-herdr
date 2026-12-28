@@ -1,6 +1,6 @@
 # Live check: hook trust in a Codex pane
 
-This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there. It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
+This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there, and that the `horch` commands of the worker briefing work there while the ledger folder is closed to the sandbox ([ADR 0270](../adr/0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)). It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
 
 Run it:
 
@@ -11,7 +11,7 @@ bash scripts/live/hooks-codex.sh --strict
 
 It needs `codex`, `git`, `python3` and the debug binaries. A missing one is `SKIP`, and `--strict` makes a `SKIP` a failure. It needs no login and makes no paid call: `scripts/live/hooks-codex/fake_model.py` is a fake Responses API on localhost that asks for the shell commands of `calls.json` when a case has that file. `pane.py` in the same folder is the pty driver, and `approve.py` writes the approved hash of the user hook. A run takes about 1 minute.
 
-Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger in a new run folder under `.worktrees/_scratch/live-hooks-codex/`. A run with a failed step keeps its folder. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The cases `deny` and `gate` run `horch worker live-codex-1`, a teammate of the check that declares 1 hook. The other cases run `horch worker codex-sol-1`.
+Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger in a new run folder under `.worktrees/_scratch/live-hooks-codex/`. A run with a failed step keeps its folder. The project has 1 hostile hook in `.codex/hooks.json` and 1 in `.codex/config.toml`, and a plugin has 1 more. The user hook is in `~/.codex/hooks.json` of the case. Each hook writes 1 marker file at `SessionStart`. The 2 control cases run `codex` with no horch: they prove that the hostile hooks can run and that Codex asks for trust. The cases `deny` and `gate` run `horch worker live-codex-1`, a teammate of the check that declares 1 hook. The case `ledger` runs the same teammate with no hook: the fake model asks for each `horch` command of the worker briefing that a claimed task can run, and then for 4 ledger writes in a script. The other cases run `horch worker codex-sol-1`.
 
 What differs from a real pane:
 
@@ -102,3 +102,16 @@ A run could exit 1 after its last step with `rm: Directory not empty`. Codex sta
 A stand-in that keeps writing into the run folder gave exit 1 with the check before the change, and exit 0 after it. 10 runs of the check before the change, without the stand-in, all exited 0.
 
 With a build that runs no hook of horch, the 5 steps `horch-hook-runs`, `denied-tool`, `denied-reason`, `gate-2-stops` and `gate-reason` failed. With a build that also reads no project file, 15 steps failed.
+
+## 2026-12-28, the closed ledger folder
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 with 21 of 21 steps. macOS (Darwin 25.5.0, aarch64). codex-cli 0.177.3. Load average: about 45. The 19 steps of the tables above also passed. These steps are new:
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| ledger-plain | with the ledger folder closed, each plain `horch` command of the briefing that the case runs works in a pane | PASS | 16 commands. `horch ledger status` exits 1 while the run is not complete, and `horch ledger complexity` exits 2 when no changed file can be analysed |
+| ledger-script | a ledger write in a script fails, and its message gives the plain command | PASS | 4 commands |
+
+The case sends 1 message to the orchestrator. The check reads it with `horch inbox`, because a mail courier runs until its mail is read. Without that, `no-process-left` failed and named the courier.
+
+Not run in this case: `horch ledger finish`, `horch ledger done`, `horch ledger handoff` and `horch done`, and a pane on Linux.
