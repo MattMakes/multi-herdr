@@ -128,11 +128,7 @@ function repaint(store, ctx, root) {
 
 const markStale = store => Object.assign(store, { stale: true });
 
-function show(store, seq, ctx, root, change, answer) {
-  if (seq !== store.seq) return;
-  change(store, answer);
-  repaint(store, ctx, root);
-}
+const show = (store, seq, ctx, root, change, answer) => seq === store.seq && repaint(change(store, answer), ctx, root);
 
 function live(store, ctx, root) {
   store.seq += 1;
