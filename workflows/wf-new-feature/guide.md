@@ -64,7 +64,7 @@ Replace `my-feature` with a short name for the run. For a long request, write it
 ## The phases
 
 1. **Know the code, then the goal.** The map of the code comes before the spec, so that the spec names the behaviour that must stay. The spec comes before each design, because the design must serve the criteria.
-2. **Decide what is expensive to change.** A large change gets a design with its contracts and its rollback. A change of stored data gets a migration order. Both come before the tickets, because each ticket must follow them.
+2. **Decide what is expensive to change.** A large change gets a design with its contracts and its rollback. A change that needs a migration or alters stored data gets a migration order. Both come before the tickets, because each ticket must follow them.
 3. **Build in slices.** Each ticket works from end to end, so slices can land in parallel, and a wrong slice shows early.
 4. **Attack and look.** The security review and the page review run at the same time, because neither changes code. They run in sessions that built nothing.
 5. **Prove.** The last phase uses the program as a person does, and proves each criterion. It comes after the 2 reviews, because their fixes change the code.
@@ -77,7 +77,7 @@ Answer 4 questions before the run starts:
 
 - `size`: say `small` when the change is in 1 file area and adds no interface. Say `large` when it adds a component, a store or a contract that other code depends on. Otherwise keep `standard`.
 - `web_ui`: say `yes` when a page in a browser changes. The page review and the demo step then run.
-- `data_change`: say `yes` when the change alters data that is already stored: a new or changed column in a table that exists, or a new format of the stored records. Say `no` when each table and record that exists stays as it is, for example when the program only adds a new, empty table. A due date for each note is a new column, so the answer is `yes`. A list of tags for each note can go into a new table, so the answer is `no`.
+- `data_change`: say `yes` for a new or changed column, for a new format of stored records, and for each new table in a project that keeps migration files. Say `no` when each table and record that exists stays as it is and the project has no migration files, for example when the program itself makes a new, empty table. A due date for each note is a new column, so the answer is `yes`. A list of tags for each note goes into a new table, so the answer is `yes` with migration files and `no` without them.
 - `trust_boundary`: say `yes` when the change adds an entry point for outside input, a permission, a secret or a call to an outside service. Say `no` for a new field or filter of an entry point that exists, when the same callers use it and no caller sees data that was hidden before. When you are not sure, keep the default `yes`. With `no`, there is no security review, but a filter can still carry an injection. So the builder writes a test with an injection for each new input, and the last proof attacks each new input again. The code review has no order to look for an injection.
 
 The run stops at these gates:
