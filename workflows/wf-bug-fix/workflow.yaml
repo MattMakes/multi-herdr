@@ -185,7 +185,7 @@ phases:
     artifact: docs/bug/06-verify.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["03"], max_rounds: 3 }
+    loop: { fix: ["03", "05"], max_rounds: 3 }
     goal: Prove that a user no longer meets the bug, and that a test fails when the bug comes back.
     rule: >-
       Change no file except the report. Do each experiment in a copy of the repository in a temporary folder.
