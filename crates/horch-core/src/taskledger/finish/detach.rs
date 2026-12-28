@@ -36,6 +36,10 @@ pub fn run_path(evidence_root: &Path, task_id: &str, worker_id: &str) -> PathBuf
         .join("finish-run.json")
 }
 
+fn settled_path(run: &Path) -> PathBuf {
+    run.with_file_name("finish-run.settled.json")
+}
+
 pub fn log_path(run: &Path) -> PathBuf {
     run.with_file_name("finish-run.log")
 }
@@ -57,10 +61,14 @@ pub fn record(path: &Path, pid: u32) -> Result<RunFile> {
         .with_context(|| format!("reading the start time of the detached finish (PID {pid})"))?;
     let run = RunFile { pid, started };
     std::fs::create_dir_all(path.parent().expect("a worker folder"))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&run)?)?;
-    std::fs::rename(&tmp, path)?;
+    write_whole(path, &serde_json::to_vec(&run)?)?;
     Ok(run)
+}
+
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
 }
 
 pub fn wait_for_record(path: &Path) -> bool {
@@ -92,6 +100,12 @@ impl LostFinish {
         state(&self.path) != Detached::Lost(self.run)
     }
 
+    fn record_settled(&self) -> Result<()> {
+        let settled = serde_json::to_vec(&(self.run, &self.note))?;
+        write_whole(&settled_path(&self.path), &settled)?;
+        Ok(())
+    }
+
     pub fn told(&self) {
         if !self.is_settled() {
             clear(&self.path);
@@ -107,7 +121,10 @@ pub fn settle_lost(store: &mut Store, evidence_root: &Path, run: &Run) -> Result
         };
         let path = run_path(evidence_root, task_id, &w.worker_id);
         if matches!(state(&path), Detached::Lost(_)) {
-            lost.extend(store.immediate(|tx| settle(tx, &w.worker_id, task_id, path))?);
+            if let Some(finish) = store.immediate(|tx| settle(tx, &w.worker_id, task_id, path))? {
+                finish.record_settled()?;
+                lost.push(finish);
+            }
         }
     }
     Ok(lost)
@@ -129,6 +146,14 @@ fn settle(
     };
     if !is_live(&w) || w.task_id.as_deref() != Some(task_id) {
         return Ok(None);
+    }
+    if let Some(note) = settled_note(&path, run) {
+        return Ok(Some(LostFinish {
+            role: w.role,
+            note,
+            path,
+            run,
+        }));
     }
     let task = tasks::get(conn, task_id)?;
     let stopped = fail_running_steps(conn, &w, task_id)?;
@@ -156,6 +181,12 @@ fn settle(
         path,
         run,
     }))
+}
+
+fn settled_note(path: &Path, run: RunFile) -> Option<String> {
+    let bytes = std::fs::read(settled_path(path)).ok()?;
+    let (settled, note): (RunFile, String) = serde_json::from_slice(&bytes).ok()?;
+    (settled == run).then_some(note)
 }
 
 fn fail_running_steps(conn: &Connection, w: &Worker, task_id: &str) -> Result<Vec<String>> {
@@ -265,6 +296,13 @@ mod tests {
             settle_lost(&mut self.store, self.dir.path(), &self.run).unwrap()
         }
 
+        fn lost_events(&self) -> i64 {
+            let sql = "SELECT count(*) FROM events WHERE kind = ?1";
+            let kind = [EventKind::StepFailed.as_str()];
+            let conn = self.store.conn();
+            conn.query_row(sql, kind, |r| r.get(0)).unwrap()
+        }
+
         fn waits(&self) -> usize {
             workers::live_waits(self.store.conn(), &self.worker)
                 .unwrap()
@@ -296,6 +334,30 @@ mod tests {
         lost[0].told();
         assert!(!path.exists());
         assert_eq!(w.settle(), []);
+    }
+
+    #[test]
+    fn a_lost_finish_that_nobody_can_be_told_about_is_recorded_1_time() {
+        let mut w = world();
+        w.step(1, StepName::Check, StepStatus::Running, None);
+        w.run_file(1);
+
+        let first = w.settle();
+        let later: Vec<_> = (0..3).flat_map(|_| w.settle()).collect();
+
+        assert_eq!(later.len(), 3, "each pass tries to tell the worker");
+        assert!(later.iter().all(|lost| lost.note == first[0].note));
+        assert_eq!(w.lost_events(), 1);
+    }
+
+    #[test]
+    fn a_2nd_lost_finish_of_the_same_worker_is_recorded_too() {
+        let mut w = world();
+        for offset in [1, 2] {
+            w.run_file(offset);
+            w.settle()[0].told();
+        }
+        assert_eq!(w.lost_events(), 2);
     }
 
     #[test]

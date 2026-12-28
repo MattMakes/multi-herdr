@@ -12,3 +12,5 @@
   the task is gone. The step fails and names the folder.
 - A worktree whose repository is gone no longer stops the other work of a
   watchdog pass. `horch ledger` records the reason on that worktree.
+- A lost finish that horch cannot report to its worker is recorded 1 time, and
+  not again in each watchdog pass.
