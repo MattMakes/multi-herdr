@@ -49,6 +49,10 @@ def planned(cli: Cli, workflow: str, found: dict, repo) -> dict:
     return json.loads(cli.output(*fixed, *answer_flags(found)))
 
 
+def declared_paths(artifact) -> list:
+    return [artifact] if isinstance(artifact, str) else list(artifact or [])
+
+
 def phase_row(phase: dict, active: dict) -> dict:
     found = active.get(phase["id"])
     when = phase.get("when")
@@ -58,6 +62,7 @@ def phase_row(phase: dict, active: dict) -> dict:
         "title": phase.get("title", ""),
         "active": bool(found),
         "reason": "active" if found else skipped,
+        "declared": declared_paths(phase.get("artifact")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }
 

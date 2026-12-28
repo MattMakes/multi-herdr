@@ -12,6 +12,7 @@ from ledger import HELD_BY_QUOTA, Ledger, append_text, jsonl
 from player import operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
 from prompts import CLOSED_ITSELF, PROMPT_LIMIT_SECS, PROMPTS_PER_PHASE
+from rules import Board, names_question, skipped_deliverables
 from workflow_spec import uses_skill, UI_PROP_TESTER
 
 COLUMNS = {
@@ -125,7 +126,8 @@ class Facts:
 
     def artifacts(self) -> list:
         listed = [path for phase in self.delivering_phases() for path in phase.get("artifacts") or []]
-        return sorted(set(listed + self.spec["deliverables"]))
+        skipped = skipped_deliverables(self.spec)
+        return sorted(set(listed + [path for path in self.spec["deliverables"] if path not in skipped]))
 
     def costs(self) -> dict:
         saved = self.run.base / "cost/report.json"
@@ -177,11 +179,36 @@ def prompt_rows(facts: Facts) -> list:
     return [("permission prompts", len(entries)), *listed]
 
 
+def unnamed_questions(facts: Facts) -> list:
+    waits = facts.ledger.rows("SELECT * FROM task_waits")
+    held = [wait["cause_ref"] or "" for wait in waits if wait["reason"] == "held"]
+    asked = [entry for entry in facts.operator if entry["kind"] == "unnamed-question"]
+    unnamed = [entry for entry in asked if not names_question(entry["text"], facts.spec, held)]
+    board = Board(facts.tasks, waits, facts.events)
+    return [(entry, board.excuse(entry["time"])) for entry in unnamed]
+
+
+def question_row(number: int, entry: dict, excuse: str) -> tuple:
+    ruled = f"no fault, {excuse}" if excuse else "fault"
+    return (f"unnamed question {number}", f"{entry['time']} {ruled}: {entry['text']}")
+
+
+def question_rows(facts: Facts) -> list:
+    found = unnamed_questions(facts)
+    listed = [question_row(number, *question) for number, question in enumerate(found, 1)]
+    return [("questions that the workflow does not name", len(found)), *listed]
+
+
+def skipped_row(facts: Facts) -> tuple:
+    return ("deliverables that no active phase writes", ", ".join(skipped_deliverables(facts.spec)) or "none")
+
+
 def run_rows(facts: Facts) -> list:
     spent = f"{sum(facts.costs().values()):.2f}"
     ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
-    return fixed_rows(facts) + setting_rows(facts) + ended + replaced + prompt_rows(facts) + tester_rows(facts)
+    started = fixed_rows(facts) + [skipped_row(facts)] + setting_rows(facts)
+    return started + ended + replaced + prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
 
 
 def checked_workers(facts: Facts) -> list:
@@ -437,14 +464,17 @@ def crowded_phases(facts: Facts) -> list:
 def operator_faults(entry: dict) -> list:
     stuck = ["the fire was stuck"] if entry["kind"] == "stuck" else []
     lost = [f"the {entry['kind']} text was not delivered"] if entry.get("delivered") is False else []
-    unnamed = entry["kind"] == "unnamed-question"
-    asked = [f"a question that the workflow does not name: {entry['text']}"] if unnamed else []
-    return stuck + lost + asked
+    return stuck + lost
+
+
+def question_faults(facts: Facts) -> list:
+    waited = [entry for entry, excuse in unnamed_questions(facts) if not excuse]
+    return [f"a question that the workflow does not name: {entry['text']}" for entry in waited]
 
 
 def rule_operator(facts: Facts) -> tuple:
     faults = [fault for entry in facts.operator for fault in operator_faults(entry)]
-    found = faults + slow_prompts(facts) + crowded_phases(facts)
+    found = faults + question_faults(facts) + slow_prompts(facts) + crowded_phases(facts)
     return judged(found, "only the request, answers and gates")
 
 

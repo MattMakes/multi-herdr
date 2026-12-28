@@ -8,7 +8,8 @@ from pathlib import Path
 
 from host import Host, environments, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
-from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
+from prompts import PROMPT_LIMIT_SECS, Prompts
+from rules import names_question, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -47,10 +48,6 @@ class Memory:
 
 def operator_log(run: RunFolder) -> list:
     return jsonl(run.base / "operator.jsonl")
-
-
-def needs_reply(text: str, ledger: Ledger) -> bool:
-    return not ledger.is_finished() and ("?" in text or not ledger.tasks())
 
 
 def answers_text(answers: dict) -> str:
@@ -158,21 +155,17 @@ class Player:
     def tick(self) -> None:
         self.watch_workers()
         self.watch_panes()
-        open_defaults = self.ledger.open_default_gates()
-        self.answer_demo(open_defaults)
-        self.answer_waiting(bool(open_defaults))
+        self.hear_orchestrator()
+        self.answer_demo(self.ledger.open_default_gates())
+        self.answer_waiting()
 
     def fresh_gates(self, held: list) -> list:
         return [task for task in held if ("gate", task["task_id"], task["held_reason"]) not in self.memory.done]
 
-    def answer_waiting(self, has_default: bool) -> None:
-        held = self.ledger.held_gates()
-        fresh = self.fresh_gates(held)
-        asking = not held and not has_default
+    def answer_waiting(self) -> None:
+        fresh = self.fresh_gates(self.ledger.held_gates())
         if fresh:
             self.answer_gate(fresh[0])
-        if asking:
-            self.answer_question()
 
     def answer_demo(self, open_defaults: list) -> None:
         text = {"yes": ACCEPT_DEMO, "no": REFUSE_DEMO}.get(self.script.spec["demo"])
@@ -215,31 +208,27 @@ class Player:
 
     def new_turn(self):
         turn = self.idle()
-        is_new = bool(turn) and turn[0] != self.memory.seen_turn
-        return turn if is_new and self.memory.replies < MAX_REPLIES else None
+        return turn if turn and turn[0] != self.memory.seen_turn else None
 
-    def named_asks(self) -> list:
-        gates = [phase["gate"]["ask"] for phase in self.script.spec["phases"] if phase.get("gate")]
-        held = [task["held_reason"].removeprefix(GATE_PREFIX) for task in self.ledger.tasks() if task["held_reason"]]
-        return gates + held
-
-    def note_question(self, text: str) -> None:
-        asks = self.named_asks()
-        unnamed = unnamed_question(text, asks) if self.ledger.tasks() else ""
-        if unnamed:
-            self.log("unnamed-question", text=unnamed)
+    def log_unnamed(self, message: str) -> None:
+        held = [task["held_reason"] or "" for task in self.ledger.tasks()]
+        unnamed = [asked for asked in questions_in(message) if not names_question(asked, self.script.spec, held)]
+        self.write_log({"kind": "unnamed-question", "text": asked} for asked in unnamed)
 
     def reply(self, question: str) -> None:
         self.memory.replies += 1
         self.say("answers", answers_text(self.script.spec["answers"]), question=question)
 
-    def answer_question(self) -> None:
+    def interview(self, message: str) -> None:
+        if self.memory.replies < MAX_REPLIES:
+            self.reply(message)
+
+    def hear_orchestrator(self) -> None:
         turn = self.new_turn()
-        identity, text = turn or (self.memory.seen_turn, "")
-        self.memory.seen_turn = identity
-        self.note_question(text if turn else "")
-        if turn and needs_reply(text, self.ledger):
-            self.reply(text)
+        if turn:
+            self.memory.seen_turn, message = turn
+            listen = self.log_unnamed if self.ledger.tasks() else self.interview
+            listen(message)
 
     def unchecked_workers(self) -> list:
         live = self.ledger.live_workers()

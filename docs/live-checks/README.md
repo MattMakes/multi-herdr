@@ -89,8 +89,13 @@ scripts/live/workflow.sh --self-test
   no answer, is no fault. The Run table lists each one with its task,
   teammate, command and seconds. It is a fault when it stays open longer, when
   1 phase has more than 3, or when the script types into its pane.
-- A question to the operator that no gate of the workflow names is a fault,
-  after the tasks are queued. The questions before that are the interview.
+- The script answers each message before the tasks are queued, which is the
+  interview. After that it answers only the gates.
+- A question after the tasks are queued that no gate of the workflow names gets
+  no reply, and the Run table lists it. It is no fault when the run had already
+  settled, or when no task waited for it and the run settled without an answer.
+- A deliverable that only skipped phases declare is not asked for. The Run table
+  lists each one.
 - Exit 5 and `Verdict: held by quota`: the fire reached its limit while
   `horch` refused a worker for the pace or the usage of a pool, and no worker
   ran. This is no failure of the workflow. Run it again later.

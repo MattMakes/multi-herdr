@@ -15,7 +15,6 @@ from runfolder import require_below
 
 LIFE_SECS = 420
 PROMPT_WAIT_SECS = 180
-EXTRA_QUESTION = "Shall I also rename the files?"
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
@@ -171,8 +170,12 @@ class Orchestrator:
 
     def closing_line(self) -> str:
         extra = self.heard == 2 and self.plan.get("extra_question")
-        working = EXTRA_QUESTION if extra else WAITING
+        working = extra or WAITING
         return working if self.heard > 1 else QUESTION
+
+    def works(self) -> bool:
+        waits = self.plan.get("waits_for_answer") and self.heard == 2
+        return self.heard > 1 and not waits
 
     def hear(self, text: str) -> None:
         self.session.user(text)
@@ -220,8 +223,7 @@ class Orchestrator:
         fresh = self.messages()
         for text in fresh:
             self.hear(text)
-        working = self.heard > 1
-        if working:
+        if self.works():
             self.progress()
         time.sleep(0.3)
 

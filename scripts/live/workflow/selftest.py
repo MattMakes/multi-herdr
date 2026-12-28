@@ -1,9 +1,11 @@
+import contextlib
 import functools
 import json
 import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -12,13 +14,30 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from evidence import Facts, rule_operator, rule_outputs, run_rows
 from host import environments, wait_until
 from ledger import jsonl
 from runfolder import Places, git
+from workflow_spec import phase_rows
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
+NAMED_QUESTION = "Approve docs/stub/late.md?"
+EXTRA_QUESTION = "Shall I also rename the files?"
+WAITING_LIMIT = "0.75"
+JUDGED_SCHEMA = """
+CREATE TABLE runs (run_branch TEXT, started_at TEXT);
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT);
+CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT);
+CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
+CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1');
+"""
+JUDGED_COLUMNS = {
+    "tasks": "task_id, status, created_at, finished_at",
+    "task_waits": "task_id, reason, sub_reason, cause_ref, ended_at",
+    "events": "actor, kind, mail_id, at",
+}
 ASK_DEMO = "Create a demo video of the changes?"
 TESTER = str(ROOT / "target/debug/ui-prop-tester")
 HANG_SECS = 900
@@ -329,7 +348,31 @@ def check_prompt_listed(case: Case) -> None:
 
 def faulty_case(base: Path) -> Case:
     prompts = {"01": [0, 0, 0, 0], "02": [LONG_PROMPT_SECS]}
-    return change_plan(Case(base, "h", "none"), "none", prompts=prompts, extra_question=True)
+    both = f"{NAMED_QUESTION}\n{EXTRA_QUESTION}"
+    return change_plan(Case(base, "h", "none"), "none", prompts=prompts, extra_question=both)
+
+
+def waiting_case(base: Path) -> Case:
+    case = Case(base, "i", "none")
+    return change_plan(case, "none", extra_question=EXTRA_QUESTION, waits_for_answer=True)
+
+
+def replies_of(case: Case) -> list:
+    return [entry["question"] for entry in case.operator() if entry["kind"] == "answers"]
+
+
+def unnamed_of(case: Case) -> list:
+    return [entry["text"] for entry in case.operator() if entry["kind"] == "unnamed-question"]
+
+
+def check_waiting(case: Case) -> None:
+    code = case.fire(limit=WAITING_LIMIT)
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
+    stopped = code == 1 and "| end of the run | time limit |" in text
+    named = f"a question that the workflow does not name: {EXTRA_QUESTION}" in text
+    check("an orchestrator that waits for an unnamed question stops at the time limit", stopped, report_of(case))
+    check("the question that it waits for fails rule 5", named and "| 5 no other operator action | fail |" in text, report_of(case))
+    check("an unnamed question gets no reply", replies_of(case) == ["Which size do you want?"], str(replies_of(case)))
 
 
 def check_faults(case: Case) -> None:
@@ -340,8 +383,10 @@ def check_faults(case: Case) -> None:
     slow = "a prompt of T-2 was not closed by itself in 30 s" in text
     check("a prompt that stays open longer than the limit is a fault", failed and slow, shown)
     check("more than 3 prompts in 1 phase are a fault", failed and "4 prompts in phase 01, more than 3" in text, shown)
-    named = "a question that the workflow does not name: Shall I also rename the files?" in text
-    check("a question that the workflow does not name is a fault", failed and named, shown)
+    listed = "| unnamed question 1 |" in text and "a question that the workflow does not name" not in text
+    check("an unnamed question with work going on is listed and is no fault", listed, shown)
+    check("a message with a named question records only the unnamed one", unnamed_of(case) == [EXTRA_QUESTION], shown)
+    check("such a message gets no interview reply", replies_of(case) == ["Which size do you want?"], str(replies_of(case)))
 
 
 def quota_case(base: Path) -> Case:
@@ -452,7 +497,8 @@ def check_fires(base: Path, foreign: subprocess.Popen) -> None:
     both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
     silent_demo = Case(base, "c", "none")
     both_at_once(functools.partial(check_demo_none, silent_demo), functools.partial(check_quota, quota_case(base)))
-    check_faults(faulty_case(base))
+    faulty, waiting = faulty_case(base), waiting_case(base)
+    both_at_once(functools.partial(check_faults, faulty), functools.partial(check_waiting, waiting))
     if full.base:
         check_verify(full, base / "fixtures")
 
@@ -516,7 +562,98 @@ def check_places(base: Path) -> None:
     check("the scratch folder of each repository layout is in its checkout", not wrong, "; ".join(wrong))
 
 
+def at(second: int) -> str:
+    return f"2026-01-01T00:00:{second:02}Z"
+
+
+def done_at(second: int) -> tuple:
+    return ("t1", "done", at(0), at(second))
+
+
+def judged_phase(number: str, active: bool) -> dict:
+    path = f"docs/{number}.md"
+    written = {"artifacts": [path] if active else None, "declared": [path]}
+    return {"id": number, "active": active, "gate": None, "skills": [], **written}
+
+
+def judged_spec() -> dict:
+    phases = [judged_phase("05", False), judged_phase("06", True), judged_phase("07", True)]
+    wanted = ["docs/05.md", "docs/06.md", "docs/07.md"]
+    fixed = {"id": WORKFLOW, "fixture": "stub", "answers": {}, "demo": "-", "final_review": "06"}
+    return {**fixed, "phases": phases, "deliverables": wanted}
+
+
+def ledger_of(path: Path, tables: dict) -> None:
+    path.parent.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(path)) as ledger, ledger:
+        ledger.executescript(JUDGED_SCHEMA)
+        for table, rows in tables.items():
+            marks = ", ".join("?" * len(rows[0]))
+            ledger.executemany(f"INSERT INTO {table} ({JUDGED_COLUMNS[table]}) VALUES ({marks})", rows)
+
+
+def judged_run(folder: Path, **tables) -> Facts:
+    ledger_of(folder / "ledger/ledger.sqlite3", tables)
+    asked = {"time": at(30), "kind": "unnamed-question", "text": EXTRA_QUESTION}
+    write(folder / "operator.jsonl", json.dumps(asked) + "\n")
+    write(folder / "state/policy.json", json.dumps({"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 3}))
+    write(folder / "project/docs/06.md", "Verdict: accept\n")
+    fire = {key: "-" for key in ("commit", "horch_version", "harness", "model", "outcome")}
+    where = {"base": str(folder), "state": str(folder / "state"), "session": "judged"}
+    return Facts({**fire, **where, "spec": judged_spec()})
+
+
+def check_rule_outputs(folder: Path) -> None:
+    facts = judged_run(folder)
+    found = rule_outputs(facts)
+    check("rule 3 asks only for the output of an active phase", found == ("fail", "absent: docs/07.md"), str(found))
+    listed = ("deliverables that no active phase writes", "docs/05.md")
+    rows = run_rows(facts)
+    check("the record lists the deliverable of a skipped phase", listed in rows, str(rows))
+    write(folder / "project/docs/07.md", "written\n")
+    check("a skipped phase is no fault of rule 3", rule_outputs(facts)[0] == "pass", str(rule_outputs(facts)))
+
+
+def check_declared_artifact() -> None:
+    skipped = [{"id": "05", "artifact": "docs/05.md"}, {"id": "06", "artifact": ["docs/06.md", "docs/06.json"]}]
+    found = [row.get("declared") for row in phase_rows(skipped, [])]
+    wanted = [["docs/05.md"], ["docs/06.md", "docs/06.json"]]
+    check("the spec holds the declared artifacts of a skipped phase", found == wanted, str(found))
+
+
+def question_cases() -> tuple:
+    gate = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
+    held = ("t1", "held", "operator_hold", "operator: which name?", at(40))
+    early = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
+    late = [("worker", "question", "m1", at(20)), ("orchestrator", "answered", "m1", at(40))]
+    working = {"tasks": [done_at(50)], "task_waits": [gate], "events": early}
+    stopped = {"tasks": [("t1", "queued", at(0), None)]}
+    return (
+        ("a question after the end of the run is no fault", "pass", {"tasks": [done_at(10)]}),
+        ("an unanswered question with work going on is no fault", "pass", working),
+        ("a question that stopped the run is a fault", "fail", stopped),
+        ("a question while a task waits for the operator is a fault", "fail", {**working, "task_waits": [held]}),
+        ("a question while a worker waits for an answer is a fault", "fail", {**working, "events": late}),
+    )
+
+
+def check_rule_questions(base: Path) -> None:
+    for number, (case, expected, tables) in enumerate(question_cases()):
+        facts = judged_run(base / f"question-{number}", **tables)
+        result, detail = rule_operator(facts)
+        rows = run_rows(facts)
+        listed = any(EXTRA_QUESTION in str(value) for _, value in rows)
+        check(case, result == expected and listed, f"{result}: {detail}; rows {rows}")
+
+
+def check_rules(base: Path) -> None:
+    check_rule_outputs(base / "outputs")
+    check_rule_questions(base)
+    check_declared_artifact()
+
+
 def run_cases(base: Path) -> None:
+    check_rules(base / "rules")
     check_places(base)
     make_fixtures(base)
     check_refusals(base)
