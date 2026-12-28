@@ -92,6 +92,25 @@ seed_project() {
     bash "$WORKFLOWS/$fixture.oracle/seed.sh" "$id" "$project" || selftest_stop "$id" "seed.sh failed"
 }
 
+folder_of_the_run() {
+    local source
+    source=$(git --git-dir "$1/.git" reflog show --format=%gs HEAD 2>/dev/null | sed -n 's/^clone: from //p' | tail -1)
+    echo "${source:-$1}"
+}
+
+judged_folder() {
+    local project=$1 clone
+    if [ -z "${JUDGE_A_CLONE:-}" ]; then
+        echo "$project"
+        return
+    fi
+    clone=$(mktemp -d "$WORK/clone.XXXXXX")/project
+    seed_commit "$project" "Finish the run" &&
+        seed_git "$WORK" clone -q --no-hardlinks "$project" "$clone" &&
+        seed_git "$clone" remote remove origin &&
+        echo "$clone"
+}
+
 expect_faults() {
     local id=$1 log=$2 name
     shift 2
@@ -105,10 +124,11 @@ selftest() {
     shift 2
     local oracle="$WORKFLOWS/$fixture.oracle"
     make_work
-    local project="$WORK/project" log="$WORK/verify.log"
+    local project="$WORK/project" log="$WORK/verify.log" judged
     seed_project "$fixture" "$id" "$project"
     if declare -F plant >/dev/null; then plant "$project"; fi
-    if bash "$oracle/verify.sh" "$id" "$project" >"$log" 2>&1; then
+    judged=$(judged_folder "$project") || selftest_stop "$id" "the seed has no clone"
+    if bash "$oracle/verify.sh" "$id" "$judged" >"$log" 2>&1; then
         cat "$log"
         selftest_stop "$id" "verify.sh passed on the seed"
     fi
@@ -116,7 +136,8 @@ selftest() {
     expect_faults "$id" "$log" "$@"
     seed_git "$project" clean -fdxq
     apply_solution "$oracle/solution/$id" "$project" || selftest_stop "$id" "the solution does not apply"
-    if ! bash "$oracle/verify.sh" "$id" "$project" >"$log" 2>&1; then
+    judged=$(judged_folder "$project") || selftest_stop "$id" "the solution has no clone"
+    if ! bash "$oracle/verify.sh" "$id" "$judged" >"$log" 2>&1; then
         sed 's/^/solution  /' "$log"
         selftest_stop "$id" "verify.sh failed on the solution"
     fi
@@ -130,24 +151,34 @@ processes_of_run() {
     grep -F "$WORK" <<<"$all" | grep -vF "ps axeww -o" | cut -c 1-120
 }
 
-selftest_fault() (
-    fixture=$1 id=$2 fault=$3
-    shift 3
+judge_changed_solution() {
+    fixture=$1 id=$2 change=$3 code=0
     make_work
     project="$WORK/project" log="$WORK/verify.log"
     seed_project "$fixture" "$id" "$project"
     apply_solution "$WORKFLOWS/$fixture.oracle/solution/$id" "$project" || selftest_stop "$id" "the solution does not apply"
-    "$fault" "$project" || selftest_stop "$id" "$fault does not apply"
-    code=0
-    ORACLE_RUN="$WORK" bounded "$FAULT_LIMIT" bash "$WORKFLOWS/$fixture.oracle/verify.sh" "$id" "$project" \
+    "$change" "$project" || selftest_stop "$id" "$change does not apply"
+    judged=$(judged_folder "$project") || selftest_stop "$id" "$change has no clone"
+    ORACLE_RUN="$WORK" bounded "$FAULT_LIMIT" bash "$WORKFLOWS/$fixture.oracle/verify.sh" "$id" "$judged" \
         >"$log" 2>&1 || code=$?
-    sed "s/^/$fault  /" "$log"
+    sed "s/^/$change  /" "$log"
     left=$(processes_of_run)
-    [ "$code" -ne 0 ] || selftest_stop "$id" "verify.sh passed with $fault"
-    [ "$code" -ne "$LIMIT_PASSED" ] || selftest_stop "$id" "verify.sh does not end with $fault"
-    [ -z "$left" ] || selftest_stop "$id" "with $fault these processes stay: $left"
+    [ "$code" -ne "$LIMIT_PASSED" ] || selftest_stop "$id" "verify.sh does not end with $change"
+    [ -z "$left" ] || selftest_stop "$id" "with $change these processes stay: $left"
+}
+
+selftest_fault() (
+    judge_changed_solution "$1" "$2" "$3"
+    shift 3
+    [ "$code" -ne 0 ] || selftest_stop "$id" "verify.sh passed with $change"
     expect_faults "$id" "$log" "$@"
-    echo "SELFTEST $id with $fault: pass"
+    echo "SELFTEST $id with $change: pass"
+)
+
+selftest_good() (
+    judge_changed_solution "$1" "$2" "$3"
+    [ "$code" -eq 0 ] || selftest_stop "$id" "verify.sh failed with $change"
+    echo "SELFTEST $id with $change: pass"
 )
 
 selftest_skip() {

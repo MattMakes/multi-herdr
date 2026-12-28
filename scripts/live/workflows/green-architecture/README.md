@@ -25,6 +25,15 @@ A climbing hall sells places in courses. Today the desk writes each booking in a
 - Time for release 1: 6 weeks.
 - Stack: Python and PostgreSQL. The developer knows both.
 - Demand: not checked. The owner of the hall accepts this as a risk.
+- Payment: a customer pays when booking. A booking holds its place for 15 minutes without a payment. A customer who cancels in time gets the whole price back. The desk also takes cash, so it can book a place when the payment service is down.
+- Waiting list: the 2 hours start when the service sends the email, and include the payment. After 2 hours the place goes to the next person. A place that becomes free less than 2 hours before the course goes to the desk.
+- Access: a customer has no account. Each email has a secret link to the booking. Each of the 4 people at the desk has a login.
+- Data: the name, the email address and the bookings of a customer. The payment service keeps the payment records that the tax law asks for. The booking service keeps only the id of each payment.
+- Hosting: 1 small rented server in the country of the hall, for at most 50 EUR a month. The hall accepts 1 hour without the service in a month. No booking that a customer saw as booked may be lost.
+- The owner chooses the payment service and the email service later. The documents name what the hall needs from each one, and no vendor.
+- The hall has 1 building, 1 language (English) and 1 currency (EUR).
+
+The owner knows nothing more. When this file does not give a fact, take the simplest answer and write it down as an assumption.
 
 ## Documents
 
