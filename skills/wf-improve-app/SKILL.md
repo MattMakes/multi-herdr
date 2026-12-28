@@ -5,7 +5,7 @@ description: Use when a shipped app with users runs fine yet is awkward to use, 
 
 # Improve a shipped app
 
-This skill improves the experience of an app that already runs and has users. It does not change code. It produces decisions and ranked fixes, and it stores every result as Markdown under the project's `docs/` folder, so the next session picks up where this one stopped.
+This skill improves the experience of an app that already runs and has users. It does not change code. The fleet workflow also builds the fixes and the new text in the code, in phases 05 and 06. It produces decisions and ranked fixes, and it stores every result as Markdown under the project's `docs/` folder, so the next session picks up where this one stopped.
 
 - Plan file: `docs/APP-EXPERIENCE-JOURNEY.md`
 - Stage methods, intake questions and skip rules: `references/app-journey.md`
