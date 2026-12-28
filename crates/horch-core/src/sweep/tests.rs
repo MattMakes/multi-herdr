@@ -564,6 +564,12 @@ fn trf_45_the_sweep_ends_session_records_and_writes_no_json() {
     }])
     .unwrap();
     std::fs::write(old.path(), &json).unwrap();
+    let imported = old.read().unwrap();
+    old.update(|records| {
+        records.extend(imported);
+        Ok(())
+    })
+    .unwrap();
 
     let applied = w.sweep(Duration::ZERO);
 

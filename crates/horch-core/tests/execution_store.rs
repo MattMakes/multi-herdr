@@ -24,6 +24,17 @@ fn fixture_store(tmp: &Path, name: &str) -> ExecutionStore {
     store
 }
 
+fn import(store: &ExecutionStore) -> Vec<LedgerRecordV1> {
+    let old = store.read().unwrap();
+    store
+        .update(|records| {
+            records.extend(old.iter().cloned());
+            Ok(())
+        })
+        .unwrap();
+    old
+}
+
 fn ledger() -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
     let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
@@ -36,7 +47,7 @@ fn arc_17_legacy_ledgers_load_and_resume() {
     let mut resumed = 0;
     for name in LEDGERS {
         let store = fixture_store(tmp.path(), name);
-        let records = store.read().unwrap();
+        let records = import(&store);
         assert!(!records.is_empty(), "{name} loads no records");
         for r in &records {
             assert_eq!(r.state, None, "{name}: a legacy record has no state");
@@ -77,7 +88,7 @@ fn arc_17_roundtrip_byte_identical() {
     let tmp = tempfile::tempdir().unwrap();
     for name in LEDGERS {
         let store = fixture_store(tmp.path(), name);
-        store.update(|_| Ok(())).unwrap();
+        import(&store);
         let saved = store.stored_json().unwrap().into_bytes();
         let want = std::fs::read(oracle_ledger(&format!("{name}.saved.json"))).unwrap();
         assert!(
@@ -421,6 +432,7 @@ fn reads_a_ledger_written_by_the_bash_version() {
     assert_eq!(r.role, "codex-sol-1");
     assert_eq!(r.phase, None);
     assert_eq!(r.session_id, None);
+    import(&l);
     l.append("3f2b", "note", "still going").unwrap();
     assert_eq!(l.get("3f2b").unwrap().history.len(), 2);
 }

@@ -13,11 +13,13 @@ use crate::execution::legacy::{
 use crate::execution::model::{
     Execution, ExecutionKind, ExecutionStatus, FailureKind, LaunchStage, SessionState, Task,
 };
+use crate::execution::plan::PlanError;
 use crate::execution::records::push_event;
 use crate::ids::{IdError, PaneId, WorkspaceId};
 use crate::runtime::Paths;
 use crate::skills::activation::ResolvedSkillRef;
 use crate::taskledger::runs::root_key;
+use crate::taskledger::store::refused_write;
 use crate::taskledger::workers::Worker;
 use crate::taskledger::Store;
 use crate::telemetry::cursor::file_identity;
@@ -508,13 +510,29 @@ fn session_row(conn: &rusqlite::Connection, slug: &str, id: &str) -> Result<Opti
     Ok(row.and_then(SessionRow::parse))
 }
 
-fn read_session_rows(db: &Path, slug: Option<&str>) -> Vec<SessionRow> {
+fn read_session_rows(db: &Path, slug: Option<&str>) -> Result<Vec<SessionRow>> {
+    read_ledger(db, |conn| session_rows(conn, slug))
+        .with_context(|| format!("reading the session records in {}", db.display()))
+}
+
+fn read_ledger<T: Default>(
+    db: &Path,
+    read: impl Fn(&rusqlite::Connection) -> Result<T>,
+) -> Result<T> {
     if !db.is_file() {
-        return Vec::new();
+        return Ok(T::default());
     }
-    crate::taskledger::Store::open(db)
-        .and_then(|store| session_rows(store.conn(), slug))
-        .unwrap_or_default()
+    match Store::open(db) {
+        Err(e) if refused_write(&e) => Store::read_closed(db, |store| read(store.conn())),
+        opened => read(opened?.conn()),
+    }
+}
+
+fn or_reported<T: Default>(read: Result<T>) -> T {
+    read.unwrap_or_else(|e| {
+        eprintln!("horch: {e:#}");
+        T::default()
+    })
 }
 
 fn merge_legacy(legacy: Vec<LedgerRecordV1>, rows: Vec<LedgerRecordV1>) -> Vec<LedgerRecordV1> {
@@ -539,12 +557,12 @@ pub fn read_all_projects(
     db: &Path,
     task_ledger: Option<&Path>,
 ) -> Vec<ProjectRecords> {
-    let rows: Vec<Arc<SessionRow>> = read_session_rows(db, None)
+    let rows: Vec<Arc<SessionRow>> = or_reported(read_session_rows(db, None))
         .into_iter()
         .map(Arc::new)
         .collect();
     let workers = task_ledger
-        .map(|db| read_workers(db, None))
+        .map(|db| or_reported(read_workers(db, None)))
         .unwrap_or_default();
     merge_projects(state_root, read_all_ledgers(state_root), &rows, &workers)
 }
@@ -988,17 +1006,37 @@ impl ExecutionStore {
     pub fn read(&self) -> Result<Vec<LedgerRecordV1>> {
         let mut records = self.read_file()?;
         if let Some((db, project)) = &self.task_ledger {
-            overlay_task_ledger(&mut records, db, project);
+            overlay_task_ledger(&mut records, db, project)?;
         }
         Ok(records)
     }
 
+    pub fn old_file_refusal(&self, key: &str) -> Result<Option<PlanError>> {
+        let has = |records: &[LedgerRecordV1]| records.iter().any(|r| r.matches(key));
+        let mut stored = self.read_stored()?;
+        if let Some((db, project)) = &self.task_ledger {
+            overlay_task_ledger(&mut stored, db, project)?;
+        }
+        Ok(
+            (!has(&stored) && has(&self.read_legacy()?)).then(|| PlanError::NotResumable {
+                id: key.to_string(),
+                reason: format!(
+                "only the old session file {} has a record for {key}, and horch resumes only a \
+                 session of its ledger. If you trust that file, run `horch ledger import`, then \
+                 resume again",
+                self.path.display()
+            ),
+            }),
+        )
+    }
+
+    fn read_stored(&self) -> Result<Vec<LedgerRecordV1>> {
+        let rows = read_session_rows(&self.db, Some(&self.slug))?;
+        Ok(rows.into_iter().map(|r| r.record).collect())
+    }
+
     fn read_file(&self) -> Result<Vec<LedgerRecordV1>> {
-        let rows = read_session_rows(&self.db, Some(&self.slug));
-        Ok(merge_legacy(
-            self.read_legacy()?,
-            rows.into_iter().map(|r| r.record).collect(),
-        ))
+        Ok(merge_legacy(self.read_legacy()?, self.read_stored()?))
     }
 
     pub fn stored_json(&self) -> Result<String> {
@@ -1128,13 +1166,13 @@ impl ExecutionStore {
 
     pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> Result<T>) -> Result<T> {
         let mut store = self.open_db()?;
-        let legacy = self.read_legacy()?;
         let snapshot = Snapshot::read(store.conn(), &self.slug)?;
         store.immediate(|tx| {
             let Snapshot {
-                stored, records, ..
+                stored,
+                mut records,
+                ..
             } = snapshot.refresh(tx, &self.slug)?;
-            let mut records = merge_legacy(legacy, records);
             let out = f(&mut records)?;
             self.write(tx, &stored, &mut records)?;
             Ok(out)
@@ -1449,13 +1487,9 @@ impl LedgerWorker {
 
 type WorkersByRoot = HashMap<String, Vec<Arc<LedgerWorker>>>;
 
-fn read_workers(db: &Path, root: Option<&str>) -> WorkersByRoot {
-    if !db.is_file() {
-        return WorkersByRoot::new();
-    }
-    crate::taskledger::Store::open(db)
-        .and_then(|store| workers_by_root(store.conn(), root))
-        .unwrap_or_default()
+fn read_workers(db: &Path, root: Option<&str>) -> Result<WorkersByRoot> {
+    read_ledger(db, |conn| workers_by_root(conn, root))
+        .with_context(|| format!("reading the workers in {}", db.display()))
 }
 
 const WORKER_ROWS: &str = "SELECT w.*, t.seq AS task_seq, t.title AS task_title,
@@ -1723,9 +1757,14 @@ fn synthesized_record(
     r
 }
 
-pub fn overlay_task_ledger(records: &mut Vec<LedgerRecordV1>, db: &Path, project: &Path) {
+pub fn overlay_task_ledger(
+    records: &mut Vec<LedgerRecordV1>,
+    db: &Path,
+    project: &Path,
+) -> Result<()> {
     let root = root_key(project);
-    overlay_workers(records, &read_workers(db, Some(&root)), &root);
+    overlay_workers(records, &read_workers(db, Some(&root))?, &root);
+    Ok(())
 }
 
 fn overlay_workers(records: &mut Vec<LedgerRecordV1>, workers: &WorkersByRoot, root: &str) {
@@ -2416,12 +2455,44 @@ mod trf_45_tests {
         assert_eq!(store.read().unwrap()[0].record_id, "old-1");
         assert!(!store.db().exists(), "a read creates no file");
 
-        store.mark_running("old-1").unwrap();
+        assert!(store.mark_running("old-1").is_err());
+        add(&store, "r-1");
+        let stored = store.read_stored().unwrap();
+        assert_eq!(stored.len(), 1, "no write takes an old record");
         assert_eq!(std::fs::read_to_string(store.path()).unwrap(), text);
-        let rows = read_session_rows(store.db(), Some("-repo"));
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].record.execution_status(), ExecutionStatus::Running);
-        assert_eq!(store.read().unwrap().len(), 1, "no duplicate");
+        assert_eq!(store.read().unwrap().len(), 2);
+
+        let refused = store.old_file_refusal("old-1").unwrap().unwrap();
+        assert!(
+            refused.to_string().contains("horch ledger import"),
+            "{refused}"
+        );
+        assert!(store.old_file_refusal("r-1").unwrap().is_none());
+        assert!(store.old_file_refusal("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_ledger_that_horch_cannot_read_is_an_error_and_not_an_empty_list() {
+        let (_tmp, store) = store_with(&["r-1"]);
+        std::fs::write(store.db(), "not a database, and long enough to be read").unwrap();
+        let refused = format!("{:#}", store.read().unwrap_err());
+        assert!(
+            refused.contains("reading the session records in"),
+            "{refused}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_records_in_a_closed_folder_are_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, store) = store_with(&["r-1"]);
+        let folder = store.db().parent().unwrap();
+        let mode = |mode| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode));
+        mode(0o500).unwrap();
+        let read = store.read();
+        mode(0o700).unwrap();
+        assert_eq!(read.unwrap().len(), 1);
     }
 
     #[test]

@@ -73,12 +73,23 @@ impl World {
             codex,
             record("rec-s2", "sonnet-2", "claude", "sonnet", MISSING),
         ]);
-        let path =
-            horch_core::execution::store::ExecutionStore::for_project(root.join("state"), PROJECT)
-                .path()
-                .to_path_buf();
-        std::fs::write(path, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
-        World { _tmp: tmp, root }
+        let w = World { _tmp: tmp, root };
+        w.change_records(|records| records.extend(ledger.as_array().unwrap().iter().cloned()));
+        w
+    }
+
+    fn change_records(&self, change: impl FnOnce(&mut Vec<serde_json::Value>)) {
+        horch_core::execution::store::ExecutionStore::for_project(self.root.join("state"), PROJECT)
+            .update(|stored| {
+                let mut records = stored
+                    .iter()
+                    .map(serde_json::to_value)
+                    .collect::<Result<_, _>>()?;
+                change(&mut records);
+                *stored = serde_json::from_value(records.into())?;
+                Ok(())
+            })
+            .unwrap();
     }
 
     fn horch(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -648,14 +659,7 @@ fn assert_codex(r: &serde_json::Value) {
 
 impl World {
     fn add_record(&self, rec: serde_json::Value) {
-        let ledger = horch_core::execution::store::ExecutionStore::for_project(
-            self.root.join("state"),
-            PROJECT,
-        );
-        let mut records: Vec<serde_json::Value> =
-            serde_json::from_str(&std::fs::read_to_string(ledger.path()).unwrap()).unwrap();
-        records.push(rec);
-        std::fs::write(ledger.path(), serde_json::to_string(&records).unwrap()).unwrap();
+        self.change_records(|records| records.push(rec));
     }
 
     fn json_row(&self, role: &str) -> serde_json::Value {
@@ -832,18 +836,15 @@ fn ctx_21_windows_table_names_the_compact_at_source() {
 #[test]
 fn ctx_25_cli_counts_native_and_horch_compactions() {
     let w = World::new();
-    let ledger =
-        horch_core::execution::store::ExecutionStore::for_project(w.root.join("state"), PROJECT);
-    let mut records: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(ledger.path()).unwrap()).unwrap();
-    let opus = records.iter_mut().find(|r| r["role"] == "opus-1").unwrap();
-    opus["history"]
-        .as_array_mut()
-        .unwrap()
-        .push(serde_json::json!(
-            {"at": "2026-09-20T10:06:00Z", "event": "compacted", "text": "marker at 10:05"}
-        ));
-    std::fs::write(ledger.path(), serde_json::to_string(&records).unwrap()).unwrap();
+    w.change_records(|records| {
+        let opus = records.iter_mut().find(|r| r["role"] == "opus-1").unwrap();
+        opus["history"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!(
+                {"at": "2026-09-20T10:06:00Z", "event": "compacted", "text": "marker at 10:05"}
+            ));
+    });
 
     let table = w.stdout(&["context"], &[]);
     assert_eq!(cell(&table, "opus-1", "COMPACTIONS"), "0n/1h", "\n{table}");

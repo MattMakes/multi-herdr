@@ -71,7 +71,12 @@ impl World {
             "project": project, "workspace_id": WORKSPACE
         }]);
         let store = ExecutionStore::for_project(self.path("state"), project.to_str().unwrap());
-        std::fs::write(store.path(), record.to_string()).unwrap();
+        store
+            .update(|records| {
+                *records = serde_json::from_value(record)?;
+                Ok(())
+            })
+            .unwrap();
     }
 
     fn transcribe(&self, line: serde_json::Value) {
