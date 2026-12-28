@@ -35,10 +35,11 @@ pub(crate) fn write_warmed(path: &Path, script: &str, args: &[&str]) -> std::pro
 pub(crate) fn git_wrapper(top: &Path, on: &str, does: &str) -> Git {
     let bin = top.join("git-wrapper");
     let script = format!(
-        "#!/bin/sh\n{HORCH_DIES}\ncase \" $* \" in {on}) {does} ;; esac\nexec git \"$@\"\n"
+        "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{HORCH_DIES}\n\
+         case \" $* \" in {on}) {does} ;; esac\nexec git \"$@\"\n"
     );
-    std::fs::write(&bin, script).unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warmed = write_warmed(&bin, &script, &["warm"]);
+    assert!(warmed.status.success(), "warming {} failed", bin.display());
     Git::new(bin)
 }
 
