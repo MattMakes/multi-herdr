@@ -797,7 +797,18 @@ CREATE TABLE IF NOT EXISTS schema_moves (
     to_version INTEGER NOT NULL,
     at_us INTEGER NOT NULL,
     live_processes TEXT NOT NULL
-);";
+);
+CREATE INDEX IF NOT EXISTS workers_by_run ON workers(run_id);
+CREATE INDEX IF NOT EXISTS workers_by_task ON workers(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workers_by_target ON workers(target_task_id)
+    WHERE target_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workers_by_role ON workers(workspace_id, role);
+CREATE INDEX IF NOT EXISTS workers_by_status ON workers(status, spawned_at);
+CREATE INDEX IF NOT EXISTS checks_by_worker ON checks(worker_id);
+CREATE INDEX IF NOT EXISTS tasks_by_parent ON tasks(parent_task_id)
+    WHERE parent_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS worktrees_by_task ON worktrees(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox(run_id);";
 
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
@@ -1113,7 +1124,7 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     }
     if current < 16 {
         tx.execute_batch(V16)
-            .context("adding the gate defaults and the review loops")?;
+            .context("adding the gate defaults, the review loops and the polling indexes")?;
     }
     step_back::record_upgrade(&tx, current)?;
     tx.pragma_update(None, "user_version", VERSION)?;
@@ -2146,6 +2157,26 @@ mod v15_tests {
         assert!(accepts(
             "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 3, 1)"
         ));
+    }
+
+    #[test]
+    fn a_second_upgrade_to_schema_16_keeps_the_schema_of_the_first() {
+        let (_dir, path) = version_14_file();
+        let schema_of = |conn: &Connection| -> Vec<(String, Option<String>)> {
+            let sql = "SELECT name, sql FROM sqlite_master ORDER BY name";
+            let mut objects = conn.prepare(sql).unwrap();
+            let objects = objects.query_map([], |r| Ok((r.get(0)?, r.get(1)?)));
+            objects.unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        };
+        let first = crate::taskledger::Store::open(&path).unwrap();
+        let after_the_first = schema_of(first.conn());
+        let back_to_15 = first.conn().pragma_update(None, "user_version", 15);
+        back_to_15.unwrap();
+        drop(first);
+
+        let second = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(schema_of(second.conn()), after_the_first);
     }
 
     #[test]

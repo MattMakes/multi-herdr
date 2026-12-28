@@ -988,4 +988,176 @@ mod tests {
         });
         assert!(bad.is_err());
     }
+
+    thread_local! {
+        static STATEMENTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn record_statement(event: rusqlite::trace::TraceEvent<'_>) {
+        if let rusqlite::trace::TraceEvent::Stmt(statement, _) = event {
+            STATEMENTS.with_borrow_mut(|seen| seen.extend(statement.expanded_sql()));
+        }
+    }
+
+    fn plans_of(store: &mut Store, work: impl FnOnce(&mut Store)) -> Vec<String> {
+        use rusqlite::trace::TraceEventCodes;
+        STATEMENTS.take();
+        let on = TraceEventCodes::SQLITE_TRACE_STMT;
+        store.conn.trace_v2(on, Some(record_statement)).unwrap();
+        work(store);
+        let statements = STATEMENTS.take();
+        let reads = statements.iter().filter(|sql| sql.starts_with("SELECT"));
+        reads.flat_map(|sql| plan_of(store, sql)).collect()
+    }
+
+    fn plan_of(store: &Store, sql: &str) -> Vec<String> {
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut statement = store.conn.prepare(&explain).unwrap();
+        let steps = statement.query_map([], |r| r.get("detail")).unwrap();
+        steps.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    struct NeverSpawns;
+
+    impl crate::taskledger::auto_spawn::Spawner for NeverSpawns {
+        fn spawn(
+            &self,
+            _: &crate::taskledger::auto_spawn::SpawnRequest<'_>,
+        ) -> crate::taskledger::auto_spawn::SpawnOutcome {
+            unreachable!("a pass that is on hold starts no worker")
+        }
+    }
+
+    fn pass_on_hold(store: &mut Store, run_id: &str) {
+        use crate::routing::policy::Policy;
+        use crate::routing::quota::{QuotaFile, QuotaView};
+        use crate::runtime::machine::{GpuClass, Known, MachineSnapshot};
+        use crate::taskledger::auto_spawn::{reconcile_spawns, Capacity};
+        let policy = Policy::default();
+        let machine = MachineSnapshot {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            cpus: Known::Unknown,
+            load_average_1m: None,
+            mem_total_bytes: Known::Unknown,
+            mem_available_bytes: Known::Unknown,
+            disk_free_bytes: Known::Unknown,
+            disk_total_bytes: Known::Unknown,
+            gpu: GpuClass::Unknown,
+            max_open_files: Known::Unknown,
+            max_processes: Known::Unknown,
+        };
+        let now = crate::clock::now();
+        let capacity = Capacity {
+            foreign_ledger: Some("another ledger"),
+            policy: &policy,
+            machine: &machine,
+            quota: &QuotaView::new(QuotaFile::default(), now, policy.clone(), false),
+            roster: &Default::default(),
+        };
+        reconcile_spawns(store, run_id, &capacity, &NeverSpawns).unwrap();
+    }
+
+    struct Polled {
+        _dir: tempfile::TempDir,
+        store: Store,
+        run: crate::taskledger::runs::Run,
+        task_id: String,
+    }
+
+    fn polled_ledger() -> Polled {
+        use crate::taskledger::model::Actor;
+        use crate::taskledger::{runs, tasks, workers};
+        let dir = temp();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let new_run = runs::NewRun {
+            slug: "s".into(),
+            ..Default::default()
+        };
+        let (run, task_id) = store
+            .immediate(|tx| {
+                let run = runs::create(tx, dir.path(), &new_run)?;
+                let task = tasks::NewTask::work("a", "a.md", "dev");
+                let task = tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+                let worker = workers::NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "reviewer".into(),
+                    ..Default::default()
+                };
+                let worker = workers::insert(tx, &worker)?;
+                let place = "UPDATE workers SET workspace_id = 'w1', role = 'dev-1'
+                             WHERE worker_id = ?1";
+                tx.execute(place, [&worker])?;
+                Ok((run, task.task_id))
+            })
+            .unwrap();
+        Polled {
+            _dir: dir,
+            store,
+            run,
+            task_id,
+        }
+    }
+
+    const POLLED_TABLES: &[&str] = &["checks", "outbox", "r", "tasks", "w", "workers"];
+
+    fn assert_uses(indexes: &[&str], poll: impl FnOnce(&mut Store, &str, &str)) {
+        let mut ledger = polled_ledger();
+        let (run_id, task_id) = (ledger.run.run_id, ledger.task_id);
+        let plans = plans_of(&mut ledger.store, |s| poll(s, &run_id, &task_id));
+        for index in indexes {
+            let used = plans
+                .iter()
+                .any(|step| step.contains(&format!(" INDEX {index} ")));
+            assert!(used, "no query uses {index}: {plans:#?}");
+        }
+        let scans = plans.iter().filter(|step| {
+            let table = step.strip_prefix("SCAN ").and_then(|t| t.split(' ').next());
+            table.is_some_and(|table| POLLED_TABLES.contains(&table))
+        });
+        assert_eq!(scans.collect::<Vec<_>>(), Vec::<&String>::new());
+    }
+
+    #[test]
+    fn a_pass_of_the_automatic_spawn_reads_no_whole_table() {
+        let indexes = ["workers_by_run", "workers_by_status", "workers_by_target"];
+        assert_uses(&indexes, |store, run, _| pass_on_hold(store, run));
+    }
+
+    #[test]
+    fn the_attempts_of_each_task_come_from_an_index() {
+        assert_uses(&["workers_by_task"], |store, _, task| {
+            crate::taskledger::workers::attempts_at(store.conn(), task).unwrap();
+        });
+    }
+
+    #[test]
+    fn the_worker_of_a_role_and_its_last_check_come_from_an_index() {
+        assert_uses(&["workers_by_role", "checks_by_worker"], |store, _, _| {
+            crate::taskledger::workers::role_state(store.conn(), "w1", "dev-1").unwrap();
+        });
+    }
+
+    #[test]
+    fn the_reviews_of_a_task_come_from_an_index() {
+        assert_uses(&["tasks_by_parent"], |store, run, _| {
+            let run = crate::taskledger::runs::get(store.conn(), run).unwrap();
+            let now = crate::taskledger::util::now();
+            crate::taskledger::watchdog::reviews_waiting(store.conn(), &run, &now).unwrap();
+        });
+    }
+
+    #[test]
+    fn the_board_of_a_run_comes_from_indexes() {
+        assert_uses(&["workers_by_run", "worktrees_by_task"], |store, run, _| {
+            crate::taskledger::outbox::board(store.conn(), run, true).unwrap();
+        });
+    }
+
+    #[test]
+    fn the_messages_of_a_run_come_from_an_index() {
+        assert_uses(&["outbox_by_run"], |store, run, _| {
+            crate::taskledger::outbox::last_text(store.conn(), run, "heartbeat:").unwrap();
+        });
+    }
 }
