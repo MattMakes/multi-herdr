@@ -870,6 +870,7 @@ impl Landing {
         for (key, value) in &self.env {
             child.env(key, value);
         }
+        crate::runtime::process::scrub_child_env(&mut child);
         child
             .status()
             .with_context(|| format!("running check: {command}"))
