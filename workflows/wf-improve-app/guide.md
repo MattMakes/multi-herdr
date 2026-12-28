@@ -17,7 +17,7 @@ Use another workflow in these cases:
 
 ## What you get
 
-- The corrected application: visual order, feedback, undo, wording, speed and accessibility. Each changed behavior has a test.
+- The corrected application: visual order, feedback, undo, wording, speed and accessibility. Each changed behavior has a test, or written steps in the browser when the test tools of the repository cannot reach it.
 - `docs/CUSTOMER.md`: the job that people use the application for, and the numbered user evidence.
 - `docs/DESIGN.md`: 1 list of all faults with their severity, and the values for spacing, type and color.
 - `docs/POSITIONING.md`: the message of each screen, with the old and the new words.
@@ -78,9 +78,9 @@ To limit the files that the workers change, add `--scope <path>` for each file o
 ## The phases
 
 1. **Know the job (01).** Each later finding cites the evidence of this phase. Without it, the run corrects what the workers dislike and not what stops your users.
-2. **Find the faults (02, 03).** 2 workers audit the application at the same time. One rates faults against usability rules. The other looks at what people misread. Neither reads the other, so 1 worker does not lead the other.
+2. **Find the faults (02, 03).** 2 workers audit the application at the same time. One rates faults against usability rules. The other looks at what people misread. Neither reads the report of the other, so 1 worker does not lead the other.
 3. **Correct from large to small (04, 05, 06).** Phase 04 merges the 2 audits into 1 list, gives each fault 1 owner, and corrects the visual order. Feedback and undo come next. The wording follows, because the feedback adds new texts.
-4. **Check the prompts (07).** It decides which claims are true and if the way out is easy. It changes no code. It runs only with `paywall=yes`.
+4. **Check the prompts (07).** It decides which claims stay, and gives the new words or the new way out. It changes no code. It runs only with `paywall=yes`.
 5. **Measure (08).** Speed and accessibility come after the last change of layout and text, because an earlier test would judge screens that still change. This phase also makes the prompt changes of phase 07.
 6. **Judge and decide (09, 10).** The reviewer built nothing. It repeats each user complaint in the application. Then you decide on the release.
 
@@ -102,7 +102,7 @@ The run stops at these gates:
    git show fleet/my-app-run:docs/design/09-finish-gate.md
    ```
 
-   Look at "Not tested" too, for example a real payment. Your answer goes into `docs/design/10-release.md` word for word. The gate has no default answer.
+   Look at "Not tested" too, for example a real payment. With `paywall=yes`, `docs/design/07-ethical-prompts.md` lists what was wrong, and the report of phase 09 says if it is gone. Your answer goes into `docs/design/10-release.md` word for word. The gate has no default answer.
 3. **Before the demo**, only with `web_ui=yes`: "Create a demo video of the changes?" With no answer in 30 seconds, the answer is yes. A no cancels only the video.
 
 ## When it goes wrong
@@ -111,9 +111,9 @@ The run stops at these gates:
 - **You have no user evidence.** Keep the first gate closed and talk to 3 to 5 users first. When you say yes without evidence, the run works from assumptions and marks each one as assumed.
 - **The first worker says that an answer is wrong.** It compares `paywall` and `web_ui` with the code. Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans again into a new folder, and queues the new map.
 - **A worker asks if a claim is true.** Only you know, for example, if an offer ends on that date. When you cannot prove the claim, let the worker remove it.
-- **You disagree with a fault in the list.** Read `docs/DESIGN.md` when phase 04 is done. Tell the orchestrator which fault to leave and why, before phase 05 starts.
-- **An old test fails.** The worker changes an expected value only when a fault of the list makes it wrong, and lists the change. The code review and phase 09 look for a weaker test.
-- **The final review says `HOLD`.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?" together with the release question. Read the open lines `- [ ]` first. A yes accepts them and starts phase 10. It queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
+- **You disagree with a fault in the list.** When phase 04 is done, `docs/DESIGN.md` is on the run branch. Tell the orchestrator which fault to leave and why, before phase 05 is done. The worker of phase 05 writes your decision down, and the later phases and the final review obey it.
+- **An old test fails.** The worker changes an expected value only when a fault of the list makes it wrong, and lists the change. Phase 09 looks for a weaker test, also in the tests that the run added.
+- **The final review says `HOLD`.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?" together with the release question. Read the open lines `- [ ]` first. A yes starts phase 10 and queues no fix, and phase 10 then records "no release". To release with the open findings, say so in the answer, for example "yes, release with the open findings". For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **You do not want to release yet.** Do not say yes at the release gate. Phase 10, the docs and the pull request wait. Tell the orchestrator what must change.
 - **A change did not help after the release.** Compare the metric of its row in `docs/EXPERIMENTS.md` with the value before the release. Then undo that change or start this workflow again with the new evidence.
 
