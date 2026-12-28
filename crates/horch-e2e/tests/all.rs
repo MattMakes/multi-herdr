@@ -1,5 +1,7 @@
 #[path = "agy_model_check.rs"]
 mod agy_model_check;
+#[path = "base_hooks.rs"]
+mod base_hooks;
 #[path = "brief.rs"]
 mod brief;
 #[path = "broker_client.rs"]

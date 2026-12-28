@@ -14,16 +14,19 @@ AGY_TRUST_SCRATCH=1 scripts/live/harnesses.sh  # trust the scratch repo once, fo
 ```
 
 It needs `agy` signed in to the operator's Google account, `opencode` with
-network access to its free tier, `prime-agent` and `pi`. A missing tool is
-`SKIP`. The whole run takes about 3 minutes.
+network access to its free tier, `prime-agent` and `pi`. The `hooks` step also
+needs `claude`, `codex` and the debug binaries (`cargo build --workspace
+--bins`). A missing CLI is `SKIP`. The whole run takes about 6 minutes.
 
 Cost: 4 small `agy` turns on the operator's Google login (a 5th and a 6th
 are refused before they start) and 2 small `opencode` turns on the free model
 `opencode/nemotron-3.5-lightning-free`. Both train on input, so every prompt is dummy text ("Reply with the single
-word PONG.") in a scratch repo that holds 1 dummy file. The script starts no
-`claude` and no Codex session.
+word PONG.") in a scratch repo that holds 1 dummy file. The `hooks` step starts
+`claude`, `codex`, `agy` and `pi` against fake models on localhost, with no
+login and no paid call.
 
-The script writes only under `.worktrees/_scratch/live-harnesses/`: the
+The `hooks` step writes under `.worktrees/_scratch/live-hooks-<harness>/`. The
+other steps write only under `.worktrees/_scratch/live-harnesses/`: the
 scratch repos `agy/` and `opencode/` (re-created on each run) and
 `opencode-run.log`. It prints only key names, types and counts from
 `~/.gemini/antigravity-cli/settings.json`, never the values.
@@ -91,6 +94,12 @@ Steps:
   `stopped` with an empty `failed`. This is what `Daemon::finish` relies on.
   Runs before 2026-10-17 checked the TypeScript build's `cli/daemon-ps.js`.
 - `pi-version`: `pi --version` runs on the default `node`.
+- `hooks-claude`, `hooks-codex`, `hooks-agy`, `hooks-pi` (the `hooks` step):
+  `scripts/live/hooks-<harness>.sh --strict` passes. It starts the interactive
+  TUI in a pane of horch. [hooks-claude.md](hooks-claude.md),
+  [hooks-codex.md](hooks-codex.md), [hooks-agy.md](hooks-agy.md) and
+  [hooks-pi.md](hooks-pi.md) explain each line that it prints. OpenCode and
+  Prime are always `SKIP`: horch installs no native hook there.
 
 ## For the operator
 
@@ -366,3 +375,21 @@ the workspace:
   runs in a server outside the outer sandbox would not be contained. No server
   was tested, so a real launch needs `--no-server` or a test.
 - horch does not build this sandbox.
+
+## 2026-12-27: the `hooks` step, with the base hooks on
+
+Command: `scripts/live/harnesses.sh`. It exited 0 with no `FAIL`. macOS (Darwin
+25.5.0, aarch64). Load average: 60 to 78. The base `fleet-worker` had the 4
+built-in hooks. The checks start teammates of their own, so
+`crates/horch-e2e/tests/base_hooks.rs` is the proof that the hooks of the base
+reach each harness.
+
+| Step | Result | Evidence |
+|---|---|---|
+| hooks-claude | PASS | 42 of 42 steps, Claude Code 2.1.355, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-codex | PASS | 19 of 19 steps, codex-cli 0.177.3, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-agy | PASS | 22 of 22 steps, agy 1.6.4, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-pi | PASS | 12 of 12 steps, pi 1.10.0, interactive TUI: `live-hook:block`, then `turn-gate:block turn-gate:pass` |
+| opencode, prime | SKIP | not installed |
+| the 12 other `agy` steps that ran, and `pi-version` | PASS | agy 1.6.4, pi 1.10.0 on node v24.10.0 |
+| agy-resume-prompt, agy-cache-format, agy-fleet-spawn | SKIP | they need `AGY_TRUST_SCRATCH=1`, `AGY_READ_CACHE=1` and a fleet |

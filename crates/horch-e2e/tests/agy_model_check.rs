@@ -158,10 +158,15 @@ fn run_worker(h: &Harness, role: &str, spawned: &Output) -> Output {
     worker.output().unwrap()
 }
 
-fn added_hooks(h: &Harness) -> Value {
+fn added_project_hooks(h: &Harness) -> Value {
     let calls = h.calls_of("antigravity");
     let launch = calls.iter().find(|c| c["runs_model"].is_string());
-    launch.expect("1 agy launch")["added_hooks"].clone()
+    let mut added = launch.expect("1 agy launch")["added_hooks"].clone();
+    added
+        .as_object_mut()
+        .expect("the launch adds hooks")
+        .retain(|name, _| !name.starts_with("horch-"));
+    added
 }
 
 #[test]
@@ -170,7 +175,7 @@ fn project_hooks_that_agy_lists_are_switched_off_in_the_launch() {
     let ran = run_worker(&h, "spec-writer-1", &spawn(&h, "spec-writer"));
     assert!(ran.status.success(), "{}", text(&ran));
     assert_eq!(
-        added_hooks(&h),
+        added_project_hooks(&h),
         json!({"project-hook": {"enabled": false}, "plugin-hook": {"enabled": false}})
     );
     for name in ["project-hook", "plugin-hook"] {
@@ -278,7 +283,7 @@ fn project_hooks_that_appear_after_the_routing_do_not_run() {
     std::fs::write(&late, r#"{"late":{"Stop":[{"command":"true"}]}}"#).unwrap();
     let ran = run_worker(&h, "spec-writer-1", &out);
     assert!(ran.status.success(), "{}", text(&ran));
-    assert_eq!(added_hooks(&h), json!({"late": {"enabled": false}}));
+    assert_eq!(added_project_hooks(&h), json!({"late": {"enabled": false}}));
 
     let h = world("agyhooks-forced", "usage_ok", &[]);
     let out = spawn(&h, "spec-writer");

@@ -4,7 +4,10 @@ use horch_e2e::{say, scenario, scenario_has, write_skills_report, Call};
 use serde_json::json;
 
 fn main() {
-    let call = Call::start("pi");
+    let mut call = Call::start("pi");
+    if let Ok(commands) = std::env::var("HORCH_PI_HOOKS") {
+        call.extra.insert("hook_commands".into(), json!(commands));
+    }
     let code = if scenario() == "crash" {
         eprintln!("pi: Node.js 22.19 or newer is required");
         1

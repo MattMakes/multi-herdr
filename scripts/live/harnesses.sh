@@ -300,5 +300,24 @@ else
   fail pi-version "pi --version failed: $(head -1 <<<"$out"); add the HORCH_PI_BIN wrapper (U-30 Q1)"
 fi
 
+for h in claude codex agy pi; do
+  if ! command -v "$h" >/dev/null 2>&1; then
+    skip "$h" "not installed"
+  elif bash "$ROOT/scripts/live/hooks-$h.sh" --strict; then
+    pass "hooks-$h" "each step of scripts/live/hooks-$h.sh passed"
+  else
+    fail "hooks-$h" "a step of scripts/live/hooks-$h.sh failed; read its lines above"
+  fi
+done
+for h in opencode prime; do
+  bin="$h"
+  if [ "$h" = prime ]; then bin=prime-agent; fi
+  if command -v "$bin" >/dev/null 2>&1; then
+    skip "hooks-$h" "no native hooks; only the ledger events run there"
+  else
+    skip "$h" "not installed"
+  fi
+done
+
 rm -rf "$SCR/agyhome"
 exit $((FAILS > 0))

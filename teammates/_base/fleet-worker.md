@@ -6,6 +6,14 @@ description: >
   {task_briefing} is one of the three blocks below, chosen by whether the
   spawn carried a task and whether it is a resume. {project_facts} and
   {host} carry launch-time project knowledge and host capabilities.
+hooks:
+  turn_end:
+    - {use: turn-gate}
+  pre_finish:
+    - {use: keep-landed-work}
+    - {use: rust-format}
+  post_check:
+    - {use: check-ran-tests}
 skills_instruction: |-
   Available task skills: {skills}. Read only the matching SKILL.md when its
   description fits the current task; keep unrelated skill bodies out of context.
