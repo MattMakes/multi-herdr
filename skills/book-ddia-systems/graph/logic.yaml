@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-ddia-systems
-source_digest: "sha256:3957416dcfbae99e268936ad813c2b20180a54becc76dbdee448c9ac2cdf9c0d"
+source_digest: "sha256:a9b26d6cf1345a4bf5f3e5c8a0663b9c23d6edf17c434252d89750e2f6a6e10a"
 kind: reference
 category: backend
 intent: >-
