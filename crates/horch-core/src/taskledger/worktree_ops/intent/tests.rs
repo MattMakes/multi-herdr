@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 
@@ -301,6 +301,23 @@ fn a_command_that_waited_for_a_drop_of_its_worktree_fails() {
         &s.next(Op::First).unwrap(),
         &s.wt.with_file_name("T1-feat-2"),
     );
+}
+
+#[test]
+fn the_lock_of_a_command_that_lives_never_goes_stale() {
+    let s = scene(Op::Drop);
+    let id = s.row().worktree_id;
+    let _held = super::lock(s.store.conn(), &id, Duration::ZERO).unwrap();
+    let file = s.top.join(format!("evidence/locks/wt-{id}.lock"));
+    let yesterday = SystemTime::now() - Duration::from_secs(24 * 60 * 60);
+    std::fs::File::open(&file)
+        .unwrap()
+        .set_modified(yesterday)
+        .unwrap();
+
+    let second = super::lock(s.store.conn(), &id, Duration::ZERO);
+
+    assert!(second.is_err(), "2 commands hold the same worktree");
 }
 
 #[test]

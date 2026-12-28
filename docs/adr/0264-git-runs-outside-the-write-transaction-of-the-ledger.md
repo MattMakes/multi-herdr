@@ -56,6 +56,11 @@ and run again. An intent has no use there.
 
 - A repair never forces git. A repair that fails changes no row, prints why and
   runs again with the next command.
+- The age of a lock never frees it, because a command can live for longer than
+  any limit, for example when the machine sleeps. Only the death of its process
+  does. The process is looked up on the host that the lock names, so after a
+  change of the host name the lock of a dead command stays until somebody
+  removes the file.
 - `verified_head` runs again right before the removal, after the intent. The
   removal of the branch still names the commit that the checks proved.
 - The close of a run still removes its gate folder inside the transaction.

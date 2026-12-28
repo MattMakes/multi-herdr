@@ -13,3 +13,5 @@
   and names `horch ledger requeue`, which now releases a held fan-out task.
 - `horch ledger worktree new` fails when it waited for a drop of the same
   worktree. Before, it printed a folder that was gone.
+- A worktree command keeps its lock for as long as its process lives, also when
+  the Mac sleeps in between.

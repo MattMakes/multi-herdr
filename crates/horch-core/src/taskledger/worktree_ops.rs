@@ -24,7 +24,7 @@ use std::time::Duration;
 
 pub(crate) mod intent;
 
-const LOCK_STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+const LOCK_STALE_AFTER: Duration = Duration::MAX;
 
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
 
