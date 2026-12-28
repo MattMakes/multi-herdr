@@ -11,8 +11,14 @@ triggers:
 not_for:
   - { case: there is no site yet, use: wf-create-website }
   - { case: the product is an application behind a login, use: wf-improve-app }
-toolchain: []
-web: false
+  - { case: only the look must change and the words stay, use: wf-redesign }
+toolchain: [node, chrome]
+web: true
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
 
 questions:
   - id: page_and_action
@@ -24,7 +30,7 @@ questions:
     ask: Which analytics, conversion goals or funnel numbers exist for it?
     type: text
     required: true
-    informs: ["01", "06"]
+    informs: ["01", "06", "09"]
   - id: visitor_evidence
     ask: "Which visitor evidence exists: surveys, interviews, recordings, support mail or reviews?"
     type: text
@@ -34,25 +40,23 @@ questions:
     ask: About how many visits does the page get each week?
     type: text
     required: true
-    informs: ["01"]
+    informs: ["01", "09"]
   - id: documents
     ask: Do brand, positioning or style notes already exist under `docs/`?
     type: text
     required: true
-    informs: ["03", "04", "05"]
+    informs: ["01", "03", "04", "05", "07"]
   - id: source_and_check
     ask: Where is the source of the site, and what is the check command of the repository?
     type: text
     required: true
-    informs: ["03", "04", "06"]
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08"]
 
 checks:
   funnel_and_objections: |-
     grep -q '^## Funnel' docs/METRICS.md && grep -q '^## Objections and Counters' docs/WEBSITE.md && grep -q 'observed' docs/WEBSITE.md docs/METRICS.md
   audits_written: |-
     grep -q '^## Speed' docs/web/06-speed-a11y-seo.md && grep -q '^## Accessibility' docs/web/06-speed-a11y-seo.md && grep -q '^## Discoverability' docs/web/06-speed-a11y-seo.md
-  verdict_line: |-
-    grep -q '^Verdict: ' docs/WEBSITE.md
 
 phases:
   - id: "01"
@@ -63,11 +67,22 @@ phases:
     inputs: []
     artifact: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
     edits: artifact
-    checks: [funnel_and_objections]
+    checks: [artifacts, funnel_and_objections]
     gate: { ask: "Supply visitor evidence (analytics, surveys, recordings or interviews) and name its source?" }
     goal: Map the funnel from arrival to the target action, find the weak steps, and collect visitor objections with a counter for each.
-    rule: "Each finding is marked observed or assumed and names its source, and each idea in the backlog names its success metric before any test. A goal alone is not evidence: with no observed row the phase stays open and later phases stay locked."
-    done_when: "`docs/METRICS.md` holds the funnel with a stable id and a source on each row and the main metric, `docs/WEBSITE.md` holds the objections with their evidence, at least 1 row is observed, and `docs/EXPERIMENTS.md` holds the ranked idea backlog."
+    rule: >-
+      Change no code. Start docs/METRICS.md with the full hash of the present commit, because later phases compare with it.
+      Mark each finding observed or assumed, name its source, and give it a stable id, for example F1, because each later change cites that id.
+      A goal alone is not evidence. With no observed row, send a QUESTION and do not finish, so that the later phases stay locked.
+      Give each number with its count, for example 6 of 200, and split it by device and source when the data permits.
+      Visits show where people leave and not why. Mark a reason that nobody told you as assumed.
+      Each idea in the backlog names the finding and its success metric before any test. Say if weekly_visits can give a test a clear result, and which evidence replaces the test when it cannot.
+      List what must stay: each claim with its source, and each name, address, element id and analytics event that the request or the repository gives.
+      Read the documents that the answers name. An earlier plan can have moved them to docs/earlier-runs/.
+      Write no name and no contact data of a visitor, because horch can push these files.
+      Use tables, and never a line that starts with `- [ ]` in docs/WEBSITE.md, because phase 08 counts these lines there as open findings.
+      When the request does not name the page or its 1 action, send a QUESTION with your recommended answer.
+    done_when: "`docs/METRICS.md` holds the commit, `## Funnel` with a stable id and a source on each row, and the main metric. `docs/WEBSITE.md` holds `## Objections and Counters` with the evidence of each row, and the list of what must stay. At least 1 row is observed, and `docs/EXPERIMENTS.md` holds the ranked idea backlog."
   - id: "02"
     title: Usability heuristics audit
     category: design
@@ -79,8 +94,13 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Rate the in-scope pages against the 10 usability heuristics and rank the issues.
-    rule: Each issue has a severity from 0 to 4 and cites a phase 01 finding; rank by severity, not by ease of fix.
-    done_when: "`docs/web/02-heuristics.md` lists every issue with its heuristic, severity, fix and owner."
+    rule: >-
+      Change no code. Serve a clean clone of the commit in docs/METRICS.md from a temporary folder on a free port, because phase 03 can change the page before this audit. Stop it by its process id.
+      Look at each page in scope at 390, 768 and 1440 px, and use it with the keyboard only.
+      Give each issue an id, a severity from 0 to 4 and the phase 01 finding that it explains, or "no finding". Rank by severity, not by ease of fix.
+      Phase 06 closes the issues rated 3 or 4 that are still there after the layout and the copy. So name the page, the element, the width, the fault and what closes it.
+      Save the screenshots in the folder 02-heuristics/ beside the request file, and not in the repository.
+    done_when: "`docs/web/02-heuristics.md` lists every issue with its id, heuristic, severity, finding, place and fix, and says for each of the 10 heuristics if an issue exists."
   - id: "03"
     title: Visual hierarchy and layout polish
     category: design
@@ -90,106 +110,190 @@ phases:
     inputs: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
     artifact: docs/web/03-visual-polish.md
     edits: scope
-    review: none
+    review: light
     checks: [repo, artifacts]
-    goal: Make the target action the focal point of each page with size, weight, contrast and spacing.
-    rule: The layout works in grayscale before color returns; every change cites a phase 01 finding.
-    done_when: "`docs/web/03-visual-polish.md` records the spacing scale, the focal point of each page and the changes made."
+    goal: Make the target action the focal point of each page with size, weight, contrast and spacing. The code review must confirm that no text, link, element id or event changes.
+    rule: >-
+      The layout works in grayscale before color returns. Every change cites a phase 01 finding.
+      Keep the brand, and keep each item of the list of what must stay in docs/WEBSITE.md. Change no words, because phases 05 and 07 do that.
+      Read each style sheet that the page loads, because a later one can override the one that you change.
+      Text on the target action has a contrast of 4.5 to 1 or more. Measure it on the page and not in the source.
+      Leave room for a text that is 2 times as long, because the copy changes after this phase.
+      The page has no horizontal scroll from 320 to 1440 px.
+      Look at the page before and after at 390, 768 and 1440 px. With no browser tool, serve it on a free port and run
+      `horch browser run-exclusive -- "$(horch browser binary)" --screenshot=<file> --window-size=390,844 <address>`.
+      Save the screenshots in the folder 03-visual-polish/ beside the request file, and not in the repository.
+      Never make the check of the repository weaker.
+    done_when: "`docs/web/03-visual-polish.md` records the spacing scale, the focal point of each page, the contrast of the target action before and after, and each change with its finding. `{repo_check}` passes."
   - id: "04"
     title: Web typography pass
     category: design
     teammate: { primary: designer, fallback: sonnet }
     skills: [book-web-typography]
     after: ["03"]
-    inputs: [docs/web/03-visual-polish.md]
+    inputs: [docs/METRICS.md, docs/WEBSITE.md, docs/web/03-visual-polish.md]
     artifact: docs/web/04-typography.md
     edits: scope
-    review: none
+    review: light
     checks: [repo, artifacts]
-    goal: Make the body text easy to read and the fonts cheap to load.
-    rule: Sizes come from 1 modular scale, and the font weight budget is written down for phase 06 to check.
-    done_when: "`docs/web/04-typography.md` records the type scale, the line length and line height, and the font budget."
+    goal: Make the body text easy to read and the fonts cheap to load. The code review must confirm that no text changes and that no new font comes from another host.
+    rule: >-
+      Sizes come from 1 modular scale, and the font weight budget is written down for phase 06 to check.
+      Keep the focal point and the spacing scale of phase 03. Change no words.
+      Keep the fonts of the brand. Prefer a font that the page or the system already has, and send a QUESTION before you add a font file, because each one has a licence.
+      Look at the page at 390 and 1440 px as phase 03 did, and at 200 % text size.
+      When the text already meets a target, write its value and change nothing.
+    done_when: "`docs/web/04-typography.md` records the type scale, the line length and line height at 390 and 1440 px, and the font budget. `{repo_check}` passes."
   - id: "05"
     title: "5-second message clarity"
     category: web
     teammate: { primary: landing-page-builder, fallback: opus }
     skills: [book-brand-story-messaging, landing-page]
-    after: ["01"]
-    inputs: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
+    after: ["04"]
+    inputs: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md, docs/web/03-visual-polish.md, docs/web/04-typography.md]
     artifact: docs/POSITIONING.md
     edits: scope
-    review: none
+    review: light
     checks: [repo, artifacts]
-    goal: Rewrite the page so a visitor knows within 5 seconds what is offered, for whom, and what to do next.
-    rule: The customer is the hero and the brand is the guide; each page has 1 direct call to action.
-    done_when: "`docs/POSITIONING.md` holds the customer story and the chosen 1-sentence pitch."
-  - id: "06"
-    title: Page speed, accessibility, discoverability
-    category: web
-    teammate: { primary: frontend-developer, fallback: sonnet }
-    skills: [book-high-perf-browser, web-accessibility-audit, web-discoverability]
-    after: ["02", "04"]
-    inputs: [docs/web/02-heuristics.md, docs/web/04-typography.md]
-    artifact: docs/web/06-speed-a11y-seo.md
-    edits: scope
-    review: none
-    checks: [repo, audits_written]
-    goal: Measure and fix load speed, input delay, layout shift, accessibility faults and search visibility.
-    rule: Record a baseline before each fix and the result after it. Speed uses field data at the 75th percentile per device type, with inclusive limits. Each of the 3 audits carries its own evidence; a passing speed result does not stand in for the other 2.
-    done_when: "`docs/web/06-speed-a11y-seo.md` holds a `## Speed`, an `## Accessibility` and a `## Discoverability` section, each with its baselines, fixes and results, and `{repo_check}` passes."
+    goal: Rewrite the page so a visitor knows within 5 seconds what is offered, for whom, and what to do next. The code review must confirm that no claim is new and that each link, element id and event stays.
+    rule: >-
+      The customer is the hero and the brand is the guide. Each page has 1 direct call to action.
+      Each change of the text cites a phase 01 finding or an objection, and its counter is true.
+      Keep each claim, name, address and element id of the list of what must stay in docs/WEBSITE.md, and follow each limit that the request and the facts of the repository put on the words.
+      When an earlier positioning exists, start from it, also when it is in docs/earlier-runs/.
+      This is a page that exists. The skill landing-page can ask for a new structure or new art, and this rule wins: keep the layout of phase 03 and the type scale of phase 04, and add a section only for an objection that has no answer on the page.
+      No worker acts as a visitor. Your own look at the page is not evidence that a visitor understands it. Write a 5-second question that the operator can ask real people.
+    done_when: "`docs/POSITIONING.md` holds the customer story, the chosen 1-sentence pitch, each changed text with its old words and its finding, and the 5-second question. `{repo_check}` passes."
   - id: "07"
     title: Memorable copy and sourced claims
     category: web
     teammate: { primary: landing-page-builder, fallback: sonnet }
     skills: [book-made-to-stick, landing-page]
     after: ["05"]
-    inputs: [docs/POSITIONING.md]
+    inputs: [docs/WEBSITE.md, docs/web/03-visual-polish.md, docs/web/04-typography.md, docs/POSITIONING.md]
     artifact: docs/web/07-copy-claims.md
     edits: scope
-    review: none
+    review: light
     checks: [repo, artifacts]
-    goal: Make the core message concrete and easy to remember, and back each claim with a source.
-    rule: A claim without a source is cut or replaced; no invented proof, urgency or scarcity.
-    done_when: "`docs/web/07-copy-claims.md` lists each key message with its score and each claim with its source."
+    goal: Make the core message concrete and easy to remember, and back each claim with a source. The code review must compare each claim on the page with its source.
+    rule: >-
+      A claim without a source is cut or replaced. No invented proof, urgency or scarcity.
+      Keep word for word each claim that the request or the list of what must stay in docs/WEBSITE.md protects.
+      Send a QUESTION before you cut a claim that the operator supplied.
+      Keep the pitch and the 1 call to action of phase 05, and the layout and the type scale. Build no new section.
+      Look at the page at 390, 768 and 1440 px after the last change, because a new text can break a line or move the target action off the first screen.
+      This is the last phase that changes the visible words. Phase 06 writes the title and the description from them.
+    done_when: "`docs/web/07-copy-claims.md` lists each key message with its score and each claim on the page with its source. `{repo_check}` passes."
+  - id: "06"
+    title: Page speed, accessibility, discoverability
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-high-perf-browser, web-accessibility-audit, web-discoverability]
+    after: ["02", "07"]
+    inputs:
+      - docs/METRICS.md
+      - docs/WEBSITE.md
+      - docs/web/02-heuristics.md
+      - docs/web/03-visual-polish.md
+      - docs/web/04-typography.md
+      - docs/POSITIONING.md
+      - docs/web/07-copy-claims.md
+    artifact: docs/web/06-speed-a11y-seo.md
+    edits: scope
+    review: light
+    checks: [repo, audits_written]
+    goal: Measure and fix load speed, input delay, layout shift, accessibility faults and search visibility, and close the serious usability issues that are left.
+    rule: >-
+      This ticket permits you to correct the code and to use the browser. Each of the 3 audits carries its own evidence, and a passing speed result does not stand in for the other 2.
+      Record a baseline before each fix and the result after it.
+      For the speed, use field data at the 75th percentile per device type, with inclusive limits, when it exists. The new page has no field data yet.
+      So also serve the commit of docs/METRICS.md and the present commit on this computer, each on its own free port, load each page 5 times, and give the medians and the bytes of each file. Write that these are lab values.
+      Look at each file that the page loads: its size, its format, its real use on the page and its host. Check the font budget of phase 04 when 04-typography.md is in step 1 of this ticket.
+      Commit no test with a time limit, because a busy host makes it fail.
+      Test each page against WCAG 2.2 AA with the keyboard only, at 200 % zoom, at 320 px, with prefers-reduced-motion, and with the contrast measured on the page. A scan by a program is not enough.
+      For discoverability, give each page a title and a description from the words of the page, and compare the canonical address, the robots rules, the sitemap and llms.txt with the pages that exist.
+      Send a QUESTION before you change which crawlers can read the site.
+      Close each issue of 02-heuristics.md rated 3 or 4 that is still there, and write the state of each one.
+      Keep the visible words. When only new words close a fault, change the smallest text, list it, and add no claim.
+    done_when: "`docs/web/06-speed-a11y-seo.md` holds a `## Speed`, an `## Accessibility` and a `## Discoverability` section, each with its baselines, fixes, results and commands, and the state of each usability issue rated 3 or 4. `{repo_check}` passes."
   - id: "08"
     title: Affordance and friction sign-off
     category: design
     teammate: { primary: design-critic, fallback: opus }
     skills: [book-design-everyday-things]
     after: ["06", "07"]
-    inputs: [docs/web/06-speed-a11y-seo.md, docs/web/07-copy-claims.md]
+    inputs:
+      - docs/METRICS.md
+      - docs/WEBSITE.md
+      - docs/EXPERIMENTS.md
+      - docs/web/02-heuristics.md
+      - docs/web/03-visual-polish.md
+      - docs/web/04-typography.md
+      - docs/POSITIONING.md
+      - docs/web/06-speed-a11y-seo.md
+      - docs/web/07-copy-claims.md
     artifact: docs/WEBSITE.md
     edits: artifact
-    checks: [repo, verdict_line, verdict]
-    goal: Walk the sign-up or checkout flow as a first-time visitor and remove the causes of errors.
-    rule: Prefer a constraint to an error message and an undo to a confirmation dialog.
-    done_when: "`docs/WEBSITE.md` holds the flow findings, the blockers with their state (open or closed) and a line `Verdict: PASS` or `Verdict: HOLD`, and `{repo_check}` passes."
+    checks: [artifacts, verdict]
+    loop: { fix: ["05", "03", "04", "06", "07"], max_rounds: 3 }
+    goal: Walk the sign-up or checkout flow as a first-time visitor, find the causes of errors, and say if the page is ready for release.
+    rule: >-
+      Change no code. A report of a builder is a claim and not a proof, so look at the page for each one.
+      Serve a clean clone of 1 commit from a temporary folder on a free port, and stop it by its process id. Write the full hash of that commit in the report.
+      Walk the flow at 390, 768 and 1440 px, with a pointer and with the keyboard only. Try each error path: an empty field, a wrong value, the back button and a double click.
+      Stop before a payment, a real account or a form that sends to a live service. At a link to another host, compare its address with docs/WEBSITE.md and do not go on.
+      In a fix, prefer a constraint to an error message and an undo to a confirmation dialog.
+      Then run the check of the repository, and compare the page with the commit in docs/METRICS.md.
+      These are open findings: a step of the flow that a visitor cannot finish or can finish wrongly, a target action that is not the clear focal point, a second main action,
+      a claim with no source, a lost item of the list of what must stay, an issue of 02-heuristics.md rated 3 or 4 that is still there, a failure of WCAG 2.2 AA, horizontal scroll from 320 to 1440 px,
+      a page with no title or description, a page that is slower or heavier than before without a reason, a failed check, and a check that became weaker.
+      Another idea goes to the table "Ideas for later" with its metric, because only a test with visitors can decide it.
+      Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION before you write the verdict, because a fix round cannot decide that.
+      The fix task sees only the open lines. So each one names the page, the width, the element, the fault, its evidence and what closes it, and ends with "keep each protected claim, link and element id".
+      Keep the sections of phase 01 in docs/WEBSITE.md as they are. Write your report below them under "## Sign-off", and replace the report of an earlier round.
+      Give each command. In a later round, run each command again, also the contrast, the keyboard and the speed commands of 06-speed-a11y-seo.md, and do not copy an old result.
+      Save the screenshots in the folder 08-sign-off/ beside the request file, and not in the repository.
+    done_when: "`docs/WEBSITE.md` still holds `## Objections and Counters`, and `## Sign-off` holds the commit, the result of each step of the flow at each width, of each protected item, of each serious usability issue and of `{repo_check}`, and the blockers with their state (open or closed). Each open finding is 1 line that starts with `- [ ]`. The last line of the file is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
   - id: "09"
     title: Release decision
     category: product
     teammate: { primary: product-lead, fallback: opus }
     skills: [finish-gate-review]
     after: ["08"]
-    inputs: [docs/WEBSITE.md]
+    inputs: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
     artifact: docs/web/09-release.md
     edits: artifact
     checks: [artifacts]
     gate: { ask: "Release now? Phase 08 must show PASS with no open blocker." }
-    goal: Record the operator's release decision after the verdict exists.
-    rule: Release only on a PASS with every blocker closed; a HOLD or an open blocker means no release until the blocking phase is fixed and phase 08 runs again.
-    done_when: "`docs/web/09-release.md` holds the decision, the verdict it rests on and the blockers that were closed."
+    goal: Record the operator's release decision after the verdict exists, and say how to see if the change worked.
+    rule: >-
+      Release only on a PASS with every blocker closed. A HOLD or an open blocker means no release until the blocking phase is fixed and phase 08 runs again, also when the operator answered yes to a question about more rounds.
+      Change no code, deploy nothing and do no new review. Phase 08 gave the verdict.
+      Quote the answer of the operator word for word.
+      Name the main metric with its value before the change, the date or the number of visits after which it is read again, and the value that means "go back". Use the numbers of docs/METRICS.md.
+      When weekly_visits is too small for a clear number, say so and name the evidence that replaces it. Promise no increase.
+    done_when: "`docs/web/09-release.md` holds the decision, the answer of the operator, the verdict and the commit that it rests on, the blockers that were closed, and the plan to read the main metric after the release."
 
 final_review: "08"
-deliverables: [docs/web/09-release.md, docs/WEBSITE.md]
-final: []
+deliverables: [docs/web/09-release.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
+final:
+  - docs
+  - demo
+  - run-gate
+  - run-pr
 
 fire:
   fixture: made-website
-  request: The landing page of tiny-notes gets visits and few users. Find the faults and fix them. The 3 true claims stay.
+  request: >-
+    The landing page of tiny-notes is live. About 200 visits come each week, and few of them use the main action.
+    Find out what stops the visitors and correct the page. docs/visits.csv has the last 200 visits.
+    The 3 true claims of docs/facts.md stay, word for word, and the limits of that file for each other number stay too.
+    README.md has the names to keep and the check command.
   answers:
-    page_and_action: "The landing page. A visitor starts to use tiny-notes."
+    page_and_action: "The landing page. A visitor starts to use tiny-notes with the main action."
     numbers: "docs/visits.csv has 200 visits."
     visitor_evidence: "Only the table of visits."
     weekly_visits: "About 200."
-    documents: "Yes, the documents of the wf-create-website run under docs/."
-    source_and_check: "This repository. The check command is in README.md."
+    documents: "Yes, the documents of the wf-create-website run under docs/ or docs/earlier-runs/."
+    source_and_check: "This repository, in the folder site/. The check command is in README.md."
+  demo: none
