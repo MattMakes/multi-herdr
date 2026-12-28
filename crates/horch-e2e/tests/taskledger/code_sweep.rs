@@ -125,6 +125,12 @@ fn a_reviewer_that_may_not_write_files_delivers_with_the_command_of_its_ticket()
     let (_, r) = finish_json(&h, &author);
     let n = r["queued_reviews"].as_array().unwrap().len();
     let (reviewer, task) = claim_as(&h, "rust-reviewer");
+    let claim = ok_as(&h, &reviewer, &["ledger", "claim"]);
+    assert!(
+        claim.contains("Deliver your findings as the ticket says."),
+        "{claim}"
+    );
+    assert!(!claim.contains("Write your findings file"), "{claim}");
     let findings = PathBuf::from(task["spec_ref"].as_str().unwrap());
     let command = command_of_the_ticket(&task)
         .replace("<your findings in the form above>", SHELL_WORDS.trim_end());

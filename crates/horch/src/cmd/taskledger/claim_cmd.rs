@@ -541,7 +541,7 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
         out.push_str(&format!("Do not touch: {}\n", c.do_not_touch.join(", ")));
     }
     if t.is_review() {
-        out.push_str("This is a review task. Write your findings file as the ticket says, then run: horch ledger done \"<summary>\"\n");
+        out.push_str("This is a review task. Deliver your findings as the ticket says. If the ticket names no command for that, run: horch ledger done \"<summary>\"\n");
         return out;
     }
     render_workplace(c, &mut out);
