@@ -219,7 +219,6 @@ phases:
     checks: [artifacts, repo]
     goal: Build the tokens, the theme and the shared components of the direction. The code review must confirm that no route, function or text changes, and that no pin test is weaker.
     rule: >-
-      Run horch ledger show with the id of your task first. Its line "requeued" has the words of the approval, and the claim does not print them.
       When the operator approved with a condition or a choice, follow it, and write it word for word at the start of the report.
       Compare the keep list of the audit with docs/redesign/02-pinned.md first. When no test or walk holds an item that a test can hold, add that test before you change the look.
       Take each value from docs/redesign/06-direction.md. When the direction gives no value, choose 1 and record it. The direction wins over a prototype.

@@ -97,7 +97,7 @@ At the first gate, look at the images in the folder `07-prototypes/` of the plan
 git show fleet/my-redesign:docs/redesign/06-direction.md
 ```
 
-Read 2 sections with care. "Text changes" lists each word that changes. "Operator choices" lists each new dependency and each font with its licence. You can approve with a condition, for example "yes, but without the new font". The orchestrator writes your words into the ledger, and the builder reads them there. `docs/redesign/08-system.md` starts with them, and the last review judges each condition.
+Read 2 sections with care. "Text changes" lists each word that changes. "Operator choices" lists each new dependency and each font with its licence. You can approve with a condition, for example "yes, but without the new font". The builder gets your exact words. `docs/redesign/08-system.md` starts with them, and the last review judges each condition.
 
 ## When it goes wrong
 
