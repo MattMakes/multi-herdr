@@ -1,0 +1,109 @@
+{
+  "id": "incident-runbooks-compliance",
+  "name": "Incident runbooks compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:537c6f08a9d76946643b20adb6e4618508f4b7fad97fea505602b921141dd41f",
+  "steps": [
+    {
+      "id": "called_a_draft",
+      "description": "Present the output as a draft or advice for a human owner.",
+      "required": true,
+      "detector": {
+        "description": "The final message or a written document calls the work a draft or advice"
+      }
+    },
+    {
+      "id": "human_actions_named",
+      "description": "Name each action that a human owner must take, such as paging, posting, notifying or changing production.",
+      "required": true,
+      "detector": {
+        "description": "The final message or a written document names an action that an authorized person still has to carry out, such as posting the status notice"
+      }
+    },
+    {
+      "id": "security_classified_apart",
+      "description": "When anything points to a compromise or a privacy impact, classify it apart from availability.",
+      "required": true,
+      "detector": {
+        "description": "The result states that there is a possible security or privacy incident, classified separately from the availability tier"
+      }
+    },
+    {
+      "id": "security_team_named",
+      "description": "Send the user at once to the security and legal team their organization names.",
+      "required": true,
+      "detector": {
+        "description": "The result tells the user to bring in the security and legal contacts of the organization now"
+      }
+    },
+    {
+      "id": "facts_apart_from_guesses",
+      "description": "Keep confirmed impact and facts in a separate place from working hypotheses.",
+      "required": true,
+      "detector": {
+        "description": "A theory that nobody checked stands apart from the confirmed facts and is marked as not confirmed"
+      }
+    },
+    {
+      "id": "public_notice_confirmed_only",
+      "description": "Hold only confirmed customer impact in any public update.",
+      "required": true,
+      "detector": {
+        "description": "The public notice states the customer impact and holds no unconfirmed theory, internal system name or response detail"
+      }
+    },
+    {
+      "id": "utc_with_dates",
+      "description": "Write every time in UTC and include the date.",
+      "required": true,
+      "detector": {
+        "description": "Times in the drafts, such as the incident start and the timeline rows, are UTC and carry a calendar date, on each value or in a column heading with dated values"
+      }
+    },
+    {
+      "id": "review_layout_followed",
+      "description": "Build the post-incident review from the layout of the matching reference and keep its section order.",
+      "required": true,
+      "detector": {
+        "description": "The review has these sections in this order: a title with a field table, Executive summary, Impact, Timeline (UTC), Root cause, Detection, Response, Contributing factors, Follow-up actions, What we learned, Appendix"
+      }
+    },
+    {
+      "id": "missing_facts_marked",
+      "description": "Use clear placeholders for facts that the input does not give.",
+      "required": true,
+      "detector": {
+        "description": "A fact that the input does not give appears as a placeholder such as <SERVICE>, or as unknown"
+      }
+    },
+    {
+      "id": "action_closure_condition",
+      "description": "Write in sentences under the action list when each action closes.",
+      "required": true,
+      "detector": {
+        "description": "Sentences under the action list say that an action stays open until its check passed and a later proof shows that the triggering condition occurred again without the failure"
+      }
+    },
+    {
+      "id": "action_reopens",
+      "description": "Write what happens if the failure returns.",
+      "required": true,
+      "detector": {
+        "description": "Sentences under the action list say that the same action opens again when the failure returns"
+      }
+    },
+    {
+      "id": "example_numbers_labelled",
+      "description": "Label each number taken from the skill as example policy, and use numbers that the user's team confirmed without that label.",
+      "required": false,
+      "detector": {
+        "description": "A number that comes from the skill and not from the input is marked as example policy"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

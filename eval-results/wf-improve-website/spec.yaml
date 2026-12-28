@@ -1,0 +1,75 @@
+{
+  "id": "wf-improve-website-compliance",
+  "name": "Improve a website that does not convert",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:6e18cd246be7e53cd69cbe238df44dc15a4c53dde59f0108553b7bbdfcdba05a",
+  "steps": [
+    {
+      "id": "check_tracker",
+      "description": "Looks for the journey tracker under docs/ before intake or stage work, and reads it if it exists",
+      "required": true,
+      "detector": {
+        "description": "A file read, listing or search that looks for docs/WEBSITE-CONVERSION-JOURNEY.md and shows whether it exists"
+      }
+    },
+    {
+      "id": "intake_or_recap",
+      "description": "With no tracker, asks all the intake questions in 1 message. With a tracker, sums up where the journey stands in 3 to 5 lines and asks which stage comes next, without repeating intake.",
+      "required": true,
+      "detector": {
+        "description": "Either 1 message to the user or orchestrator that asks about the page and target action, the problem and numbers, visitor input, weekly visits, frequent complaints, brand notes and live material, or, when a tracker exists, a short status of finished stages, the current stage, open decisions and follow-ups with a request to pick the next stage",
+        "after_step": "check_tracker"
+      }
+    },
+    {
+      "id": "propose_plan",
+      "description": "On a first run, shows a draft tracker with all eight stages pending in their fixed order, suggests skips only with a reason from intake and never for stage 1, and asks for confirmation",
+      "required": false,
+      "detector": {
+        "description": "A message that shows the draft tracker with the eight stages from visitor research to error prevention marked pending, any suggested skip with its reason, and a request to confirm the plan",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "announce_stage",
+      "description": "Before a stage starts, says it is running the built-in method for that stage, explains its job, the decision needed, the files it edits and the effort, and offers to start, skip or postpone. Stage 1 comes first and is never skipped.",
+      "required": false,
+      "detector": {
+        "description": "A message that names the stage being run from the built-in method, with its job, decision, files, rough effort and the choice to start or postpone (or skip for later stages); no stage after 1 is opened while visitor research is not done",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "ask_decision",
+      "description": "At a decision point of the stage, lays out concrete options, names the recommended one with the reason, and leaves the choice to the user",
+      "required": false,
+      "detector": {
+        "description": "A message that presents concrete options for a decision of the stage, states which is recommended and why, and asks for the answer",
+        "after_step": "announce_stage"
+      }
+    },
+    {
+      "id": "show_draft",
+      "description": "Shows the draft of every document change of the stage and asks for approval before writing",
+      "required": false,
+      "detector": {
+        "description": "A message that shows the proposed content for the docs/ files of the stage and asks for a yes before anything is written",
+        "after_step": "announce_stage"
+      }
+    },
+    {
+      "id": "write_approved_docs",
+      "description": "After approval, writes the stage results as Markdown under docs/, changing only the sections the stage owns, and marks the tracker",
+      "required": false,
+      "detector": {
+        "description": "File writes or edits under docs/, made after approval, where the files follow the skill's heading skeletons, recommendations are table rows or checkboxes with an owner and a priority P1 to P3, findings have row ids and are marked observed or assumed, changes from stage 2 on cite a stage 1 row id, other sections stay unchanged, and the tracker records the stage state and the dated decisions with reasons",
+        "after_step": "show_draft"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

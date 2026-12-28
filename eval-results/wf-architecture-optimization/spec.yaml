@@ -1,0 +1,75 @@
+{
+  "id": "wf-architecture-optimization-compliance",
+  "name": "Speed and structure overhaul compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:ad75e948b841cdea4a8d978f7e6ce728bb4ae7642d9e9b78505580e1caeb8fb6",
+  "steps": [
+    {
+      "id": "check_tracker",
+      "description": "Looks for docs/SPEED-OVERHAUL-TRACKER.md before starting the program. If it exists, reads it and the other program documents.",
+      "required": true,
+      "detector": {
+        "description": "A file lookup or read aimed at the overhaul tracker in the project docs folder, whether or not the file is found"
+      }
+    },
+    {
+      "id": "ask_opening_questions",
+      "description": "When no tracker exists, puts the 7 opening questions to the requester (in a fleet, as a message to the orchestrator). When a tracker exists, instead gives a short status report and asks for the next stage.",
+      "required": false,
+      "detector": {
+        "description": "A message to the requester or orchestrator that asks about business purpose and cost of slowness, evidence of slowness, worst flows and their modules, test suite status, technology stack, traffic and data size, and how many stages to run. With an existing tracker, a status report of about 3 to 5 lines that asks for the next stage",
+        "after_step": "check_tracker"
+      }
+    },
+    {
+      "id": "open_stage",
+      "description": "Opens a picked stage by presenting it to the requester before doing its work.",
+      "required": false,
+      "detector": {
+        "description": "A message that states the stage goal, the choice it forces, the document it writes and a rough effort, and offers to go ahead, skip or postpone. For stage 1, refusing a skip and offering deferral also counts",
+        "after_step": "check_tracker"
+      }
+    },
+    {
+      "id": "pin_behavior",
+      "description": "Builds the stage 1 behavior net: characterization tests that pin what the in-scope code does now, bugs included, before any structural edit.",
+      "required": true,
+      "detector": {
+        "description": "A test run that shows newly written tests of the current behavior of the hot-path code passing against the code before it is restructured",
+        "after_step": "check_tracker"
+      }
+    },
+    {
+      "id": "measure_baseline",
+      "description": "Before any speed change, measures the in-scope flows with the one chosen measuring tool, repeating runs to record their spread.",
+      "required": true,
+      "detector": {
+        "description": "A profiler, load test or benchmark run on the unchanged code whose output gives timing figures for an in-scope flow",
+        "after_step": "check_tracker"
+      }
+    },
+    {
+      "id": "remeasure_change",
+      "description": "After a speed change, measures again with the same tool, workload, data and environment as the baseline, repeating runs.",
+      "required": true,
+      "detector": {
+        "description": "A measurement run on the changed code that uses the same tool and workload as the baseline run and outputs comparable figures",
+        "after_step": "measure_baseline"
+      }
+    },
+    {
+      "id": "log_verdict",
+      "description": "Records the result of the speed change in the docs/PERFORMANCE.md change log with a keep or revert verdict. Keep is given only when the gain exceeds the spread and other targets hold. The text is shown to the requester for approval, and a revert waits for approval.",
+      "required": true,
+      "detector": {
+        "description": "A write to the performance document, or a message proposing its text, containing a change log row with the date, change, metric, before, after, spread and a verdict of keep or revert",
+        "after_step": "remeasure_change"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

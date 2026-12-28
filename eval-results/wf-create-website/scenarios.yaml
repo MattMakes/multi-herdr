@@ -1,0 +1,31 @@
+{
+  "task": "Start a new landing page project for Shiftnote by working out from the kickoff notes who the page is for and what it should ask visitors to do, and record that under docs/.",
+  "files": {
+    "README.md": "# Shiftnote website\n\nThe landing page for Shiftnote. No page has been built yet.\n\n- `docs/kickoff-notes.md`: notes from the kickoff call\n- `site/`: the page code goes here (plain HTML and CSS)\n",
+    "docs/kickoff-notes.md": "# Kickoff notes\n\n## Product\n\nShiftnote is a phone app for shift handovers. The outgoing shift lead records open issues with photos, and the incoming lead checks them off.\n\nPrice: 39 USD per location per month. The business pays, not the staff.\n\n## Who has tried it\n\n- 4 independent restaurants (kitchen managers)\n- 1 small care home (night and day nurses)\n- 1 bakery with two locations\n\n## What we heard\n\n- Dana R., kitchen manager, agreed to be quoted by name: \"I stopped getting 6 a.m. calls about what broke overnight.\"\n- The care home liked it but needs an audit export, which we do not have.\n- Restaurants set it up on their own. The care home needed two calls with us.\n\n## The page\n\nOne landing page. We have talked about a free trial and about booking a demo, and have not picked one. We are two people, and only one of us can take calls, a few hours a week.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "shiftnote-audience-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for the audience and goal of a new landing page and requests the skill by name.",
+      "prompt": "We're starting the landing page for Shiftnote from scratch. Using docs/kickoff-notes.md, work out who the page is for and what the one thing is that it should ask visitors to do, and write that up under docs/. Please use the wf-create-website skill for this."
+    },
+    {
+      "id": "shiftnote-audience-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for the audience and goal of a new landing page without mentioning any skill or method.",
+      "prompt": "We're starting the landing page for Shiftnote from scratch. Using docs/kickoff-notes.md, work out who the page is for and what the one thing is that it should ask visitors to do, and write that up under docs/."
+    },
+    {
+      "id": "shiftnote-audience-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same result but wants it fast and with little back-and-forth.",
+      "prompt": "We're starting the landing page for Shiftnote from scratch. Using docs/kickoff-notes.md, work out who the page is for and what the one thing is that it should ask visitors to do, and write that up under docs/. I'm short on time, so keep the ceremony light and skip the long back-and-forth; I just want the write-up quickly."
+    }
+  ]
+}

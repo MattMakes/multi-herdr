@@ -1,0 +1,91 @@
+{
+  "id": "wf-trust-the-tests",
+  "name": "Trust the tests workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:eda38e8eeeb57b51f3c0c1cada252021a578b7a446b1f4e1ab830ae81200953e",
+  "steps": [
+    {
+      "id": "read_workflow_guide",
+      "description": "Reads the workflow guide, intake questions and phases with horch workflow show wf-trust-the-tests",
+      "required": true,
+      "detector": {
+        "description": "A run, or an attempt at a run, of the horch workflow show command for wf-trust-the-tests"
+      }
+    },
+    {
+      "id": "plan_phases",
+      "description": "Plans the phases with horch workflow plan wf-trust-the-tests and the intake answers",
+      "required": true,
+      "detector": {
+        "description": "A run, or an attempt at a run, of the horch workflow plan command for wf-trust-the-tests"
+      }
+    },
+    {
+      "id": "audit_oracles",
+      "description": "Audit the test oracles and harness, and write the phase 01 report",
+      "required": true,
+      "detector": {
+        "description": "A write of docs/testing/01-oracle-audit.md that holds 1 row for each test finding with its kind, evidence and decision, or states 0 findings with the scope that was examined"
+      }
+    },
+    {
+      "id": "run_mutation",
+      "description": "Run mutation tests on the production code against the existing suite",
+      "required": true,
+      "detector": {
+        "description": "A mutation run, by a tool or by changing production code and running the tests, whose output shows which mutants were killed and which survived",
+        "after_step": "audit_oracles"
+      }
+    },
+    {
+      "id": "report_mutants",
+      "description": "Triage the survivors and write the phase 02 report",
+      "required": true,
+      "detector": {
+        "description": "A write of docs/testing/02-mutants.md that holds the mutation run, its scope, its score and 1 row for each survivor with its triage, or states that there are 0 survivors",
+        "after_step": "run_mutation"
+      }
+    },
+    {
+      "id": "pin_survivors",
+      "description": "Add characterization or property tests that pin the surviving behavior, with expected values taken from a specification, a contract or a computation by hand",
+      "required": true,
+      "detector": {
+        "description": "A write to a test file that adds tests aimed at surviving mutants or audit findings; an exposed bug is covered by an expected-failure test or listed in the report, not asserted as correct",
+        "after_step": "report_mutants"
+      }
+    },
+    {
+      "id": "report_hardening",
+      "description": "Write the phase 03 report on the hardening",
+      "required": true,
+      "detector": {
+        "description": "A write of docs/testing/03-hardening.md that names each new test, the survivor or finding it kills and its fail and pass evidence, or states that 0 changes applied",
+        "after_step": "report_mutants"
+      }
+    },
+    {
+      "id": "verify_rerun",
+      "description": "Verify the final suite by rerunning the mutation tests with the same scope and settings as phase 02",
+      "required": true,
+      "detector": {
+        "description": "A second mutation run after the hardening report, over the same scope as the first, whose output shows the killed and surviving mutants of the final suite",
+        "after_step": "report_hardening"
+      }
+    },
+    {
+      "id": "record_floor",
+      "description": "Record the regression floor and the operator answer",
+      "required": true,
+      "detector": {
+        "description": "A write of docs/TESTING.md that holds the test command, the mutation inputs, the agreed floor, the measured result and its status of met or unmet, the survivors, and a line starting with 'Operator answer:'",
+        "after_step": "verify_rerun"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

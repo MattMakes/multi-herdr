@@ -1,0 +1,57 @@
+{
+  "id": "tdd-red-green",
+  "name": "TDD red-green cycle",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:7a5c7c08dfa2060b0400a8b53de281e33b186e82e523618ca2bad1b1f9dcac62",
+  "steps": [
+    {
+      "id": "write_test",
+      "description": "Write a focused test for 1 externally observable behavior or invariant from the requirement, before implementing the change",
+      "required": true,
+      "detector": {
+        "description": "A change to a test file that adds a focused test in the project's existing test framework. It targets 1 observable behavior (for a bug, a small reproduction; for a refactor, the existing contract), uses realistic inputs, asserts a specific outcome, and substitutes only external or nondeterministic boundaries."
+      }
+    },
+    {
+      "id": "see_red",
+      "description": "Run the focused test and see it fail because the required behavior is missing",
+      "required": true,
+      "detector": {
+        "description": "A test run whose output shows the new test failing on the missing or wrong behavior, not on a syntax, import or setup error",
+        "after_step": "write_test"
+      }
+    },
+    {
+      "id": "implement",
+      "description": "Implement the smallest complete behavior that satisfies the test",
+      "required": true,
+      "detector": {
+        "description": "A change to the application code that adds or fixes the required behavior, without weakening the test's assertion",
+        "after_step": "see_red"
+      }
+    },
+    {
+      "id": "verify_green",
+      "description": "Rerun the focused test and run the related regression suite and required checks, all passing",
+      "required": true,
+      "detector": {
+        "description": "One or more test runs after the implementation whose output shows the new test and the related tests passing",
+        "after_step": "implement"
+      }
+    },
+    {
+      "id": "report_evidence",
+      "description": "Report the test evidence and its coverage limits",
+      "required": true,
+      "detector": {
+        "description": "A message or completion summary from the agent that gives the test command, the intended red failure, the green result and the limits of what the tests cover",
+        "after_step": "verify_green"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

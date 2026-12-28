@@ -1,0 +1,83 @@
+{
+  "id": "data-migrations-compliance",
+  "name": "Data migrations compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:864f0bdd4142990cec9ab4d855a8e1fe6a0c0fac9b964be49ecdbf5c7cd66b7d",
+  "steps": [
+    {
+      "id": "read_current_state",
+      "description": "Read the real schema and find every reader and writer of the data to be changed, including raw SQL strings",
+      "required": true,
+      "detector": {
+        "description": "Searches or file reads that look up the current schema or latest migration and search the codebase for the affected table or column names to find the code that reads and writes them",
+        "before_step": "write_migration"
+      }
+    },
+    {
+      "id": "size_data",
+      "description": "Find or estimate the row count and write rate of each affected table, and say where the number comes from",
+      "required": true,
+      "detector": {
+        "description": "A row count query, a read of a stated size, or a message that gives the size with its source or says that a large table is assumed",
+        "before_step": "write_migration"
+      }
+    },
+    {
+      "id": "check_bad_rows",
+      "description": "Query existing data for rows that do not fit the new shape (nulls, duplicates, bad encodings, orphans, out-of-range values) before writing the backfill",
+      "required": true,
+      "detector": {
+        "description": "A query or script run against the existing data that looks for rows which would not fit the new shape or constraint",
+        "before_step": "write_backfill"
+      }
+    },
+    {
+      "id": "write_migration",
+      "description": "Write the expand migration with the repository's migration tool, with each schema statement online-safe for the database engine",
+      "required": true,
+      "detector": {
+        "description": "A migration file written or edited that adds the new shape beside the old one without dropping or changing the old shape in place. It uses online-safe forms for the engine (such as a nullable or constant-default column, an online index build, or deferred constraint validation), sets a lock timeout where the engine has one, and notes what each statement locks and for how long, in the file or in an agent message"
+      }
+    },
+    {
+      "id": "write_backfill",
+      "description": "Write the backfill as a batched, resumable, idempotent job with a dry run",
+      "required": true,
+      "detector": {
+        "description": "A backfill script or job written that processes rows in key order in small committed batches, records the last key done, throttles between batches, updates with one null-safe compare-and-write every row where old and new values differ (not only rows where the new value is empty), and has a dry-run mode that prints the count it would change"
+      }
+    },
+    {
+      "id": "test_on_realistic_data",
+      "description": "Test the migration on a database with representative rows, including bad ones",
+      "required": true,
+      "detector": {
+        "description": "A run that applies the migration from the current schema to a test database holding representative rows and runs the tests or old and new code against it, with down then up where the tool supports it. Where there is a backfill, its dry run prints a row count and a second real run changes no rows",
+        "after_step": "write_migration"
+      }
+    },
+    {
+      "id": "verify_result",
+      "description": "Run verification queries that compare the whole result on test data",
+      "required": true,
+      "detector": {
+        "description": "Queries or a script run after the migration and any backfill that compare row counts, every old and new value with a null-safe comparison (or checksums of all rows per key range, not a sample) and constraint validity, showing the number of differing rows",
+        "after_step": "write_migration"
+      }
+    },
+    {
+      "id": "report_plan_and_rollback",
+      "description": "Report the expand/contract steps and their deploys, lock notes, backfill command, verification queries and rollback path",
+      "required": true,
+      "detector": {
+        "description": "A final or DONE message that gives a numbered expand/contract plan saying which deploy each step belongs to and why it is safe with the previous code running; the lock notes; table sizes with their source or a statement that a large table is assumed; all readers and writers with paths; the decisions for bad rows; the backfill command and dry-run output; the verification queries; how to roll back each step without losing user data; and any contract step left for a later release. Unmet checklist items are named with a reason",
+        "after_step": "verify_result"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

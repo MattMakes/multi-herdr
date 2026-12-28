@@ -1,0 +1,75 @@
+{
+  "id": "change-impact-map",
+  "name": "Change impact map",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5cfa71e63eca21e718e6d832ec1d347a35568bb45b4c1b78d44dd12f712f8430",
+  "steps": [
+    {
+      "id": "search_callers",
+      "description": "Searches backward from each change point for its callers, up to the entry points, including hidden callers such as names in strings, registries, callbacks and dynamic dispatch",
+      "required": true,
+      "detector": {
+        "description": "A reference search, compile probe or text search across the code base for the callers or the name of the function or item to be changed",
+        "before_step": "write_map"
+      }
+    },
+    {
+      "id": "search_effect_channels",
+      "description": "Searches forward from the change points for the readers of their effects and for calls that reach effect channels such as global data, files, output, exit codes, errors, time or serialized formats",
+      "required": true,
+      "detector": {
+        "description": "A search or targeted look, separate from the caller search, that follows what the changed code writes or returns to its readers, or looks for calls that reach an effect channel",
+        "before_step": "write_map"
+      }
+    },
+    {
+      "id": "run_scratch_test",
+      "description": "Tries to run the code at the chosen test points in a scratch test, to learn whether each needs separation, sensing, both or neither",
+      "required": true,
+      "detector": {
+        "description": "A run of temporary test code that calls the code at a test point, with output showing that it runs or showing the error that blocks it",
+        "before_step": "write_map"
+      }
+    },
+    {
+      "id": "run_break_check",
+      "description": "When tests already exist, applies a deliberate break at a change point, runs the test at the test point and reverts the break",
+      "required": true,
+      "detector": {
+        "description": "A run of an existing test while a change point is deliberately broken, with output showing whether an assertion fails"
+      }
+    },
+    {
+      "id": "confirm_no_probe_left",
+      "description": "Removes the scratch test and any probe, and checks that no scratch file or production code change is left",
+      "required": true,
+      "detector": {
+        "description": "A removal of the scratch test, or a diff, status, file listing or comparison showing that no scratch file or probe edit remains",
+        "after_step": "run_scratch_test"
+      }
+    },
+    {
+      "id": "read_map_template",
+      "description": "Reads the impact map template and worked example before writing the map",
+      "required": true,
+      "detector": {
+        "description": "A read of the skill's reference file that holds the impact map template",
+        "before_step": "write_map"
+      }
+    },
+    {
+      "id": "write_map",
+      "description": "Writes impact-map.md with the change, the use cases, the effects, the test points, the risk rank, the break checks, the open risks and the searches",
+      "required": true,
+      "detector": {
+        "description": "A written impact-map.md with these sections in order: Change (1 sentence, kind, moves or stays, 3 risk questions), Invariant, Change points (ids with file and function), Use cases, Effects by channel (each channel with an entry or none with a reason), Effect sketch (source to target with channel), Test points and pinch points, Sensing and separation needs (sensing, separation, both or none with the blocking line), Risk rank, Break checks for characterization-tests (a row per change point), Open risks, Searches run (with hit counts); each section has content or none with a reason",
+        "after_step": "confirm_no_probe_left"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "id": "ios-simulator-run-compliance",
+  "name": "iOS Simulator Run compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:470a4c24ba8b8812f809e8d4cda9bf4915c7e5da3170f27b088a80c44932b4bc",
+  "steps": [
+    {
+      "id": "create_simulator",
+      "description": "Make a simulator of its own, unless the task names a present one",
+      "required": true,
+      "detector": {
+        "description": "The creation, or an attempt at it, of a new simulator from a runtime and device type, with a task id or worker id of the agent in its name"
+      }
+    },
+    {
+      "id": "boot_simulator",
+      "description": "Boot the simulator by its UDID and wait until it is ready",
+      "required": true,
+      "detector": {
+        "description": "A boot, or an attempt at it, of the simulator identified by its explicit UDID or by the name the agent gave it, not by the word 'booted', together with a wait for boot completion. A simulator named by the task that is already booted also counts when its booted state is checked by UDID",
+        "after_step": "create_simulator"
+      }
+    },
+    {
+      "id": "set_session_defaults",
+      "description": "Set the MobileBuildMCP session defaults, when the server is connected",
+      "required": false,
+      "detector": {
+        "description": "A setting of the server's session defaults that holds the project or workspace path, the app scheme and the simulator UDID",
+        "after_step": "boot_simulator",
+        "before_step": "build_and_run"
+      }
+    },
+    {
+      "id": "build_and_run",
+      "description": "Build the app and launch it on the chosen simulator",
+      "required": true,
+      "detector": {
+        "description": "A build and launch of the app targeting the chosen UDID, through the server's tool or the command-line fallback. A launch alone counts when the app is already built. A build attempt that fails also counts",
+        "after_step": "boot_simulator"
+      }
+    },
+    {
+      "id": "confirm_launch",
+      "description": "Confirm with a UI snapshot or screenshot that the app launched; after a failed build there is nothing to confirm",
+      "required": true,
+      "detector": {
+        "description": "A UI snapshot or screenshot of the chosen simulator taken after the launch, showing the app's state. If the build or launch failed, the agent instead states the exact error and does no UI interaction",
+        "after_step": "build_and_run"
+      }
+    },
+    {
+      "id": "delete_own_simulator",
+      "description": "Shut down and delete the simulator the agent made, and confirm it is gone",
+      "required": false,
+      "detector": {
+        "description": "A shutdown and deletion of the agent's own simulator by its explicit UDID, followed by a device listing that no longer shows that UDID. This applies also after a failed build or launch",
+        "after_step": "build_and_run"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Report what was run and observed",
+      "required": true,
+      "detector": {
+        "description": "A final message giving the simulator used or why none could be made, the build and launch result, the UI steps taken, the observations, and each command-line fallback used, missing tool or step that could not run",
+        "after_step": "build_and_run"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

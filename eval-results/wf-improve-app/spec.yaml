@@ -1,0 +1,75 @@
+{
+  "id": "wf-improve-app-compliance",
+  "name": "Improve a shipped app: approval-driven journey",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:823351632d7174ce1922124707b98820d6c497b33a56452590b58eb4bf652198",
+  "steps": [
+    {
+      "id": "check_existing_plan",
+      "description": "Checks that the docs folder exists and looks for docs/APP-EXPERIENCE-JOURNEY.md. If the plan exists, reads it and the shared documents the journey writes to.",
+      "required": true,
+      "detector": {
+        "description": "A file listing, search or read that looks for the app experience journey plan in the docs folder. When the plan exists, its content and the existing shared documents are read."
+      }
+    },
+    {
+      "id": "intake_or_recap",
+      "description": "With no plan, asks the 7 intake questions together. With a plan, sums up in 3 to 5 lines where things stand and asks which stage to enter, without running intake again.",
+      "required": true,
+      "detector": {
+        "description": "A message to the owner that either asks all 7 intake questions at once (or follows up only on gaps the owner's text leaves), or recaps done stages, the stage in progress, open decisions and the next pending stage and asks which stage to enter. The 7 questions cover the app and user goal, worst spot, evidence, platforms, selling screens and truth of their claims, drop-off flow, and existing documents.",
+        "after_step": "check_existing_plan"
+      }
+    },
+    {
+      "id": "propose_plan",
+      "description": "When no plan exists and intake is answered, shows a draft plan with the 9 core stages in fixed order and asks the owner to confirm it before the plan file is saved.",
+      "required": false,
+      "detector": {
+        "description": "A message showing a draft plan that lists all 9 core stages in order, each marked pending or as a suggested skip with a reason drawn from the intake answers (never stage 1), plus any optional stage whose condition holds, and asks for confirmation.",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "announce_stage",
+      "description": "Before working on a stage, announces it and offers to go ahead, skip or defer, keeping later stages locked while stage 1 is not done.",
+      "required": false,
+      "detector": {
+        "description": "A message that says what the stage does, the choice it will force, the documents it changes and a rough effort (small, medium or large), and offers to proceed or defer, and to skip only when the stage is not stage 1. A request for a later stage before stage 1 is done is met by explaining the lock.",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "do_stage_work",
+      "description": "Says it uses the built-in method for the stage, applies it, asks for missing evidence, and puts each decision point to the owner with options and a recommendation.",
+      "required": false,
+      "detector": {
+        "description": "A message that states the built-in method is used and either asks the owner for the evidence the stage needs, or asks a stage decision with concrete options, a recommended one and the reason. Suggested changes cite findings from stage 1, 2 or 3.",
+        "after_step": "announce_stage"
+      }
+    },
+    {
+      "id": "show_stage_draft",
+      "description": "Shows the exact sections and rows to be added or changed in each document, with the plan update, and waits for approval.",
+      "required": false,
+      "detector": {
+        "description": "A message presenting the draft rows and sections per target document and the plan update, asking the owner to approve. Each recommendation names an owner and a priority, each change that should ship has an experiment backlog row with a success metric, and any persuasion claim that cannot be confirmed is marked to cut or replace.",
+        "after_step": "do_stage_work"
+      }
+    },
+    {
+      "id": "save_approved_results",
+      "description": "After the owner approves, writes the results under docs/ by the merge rules and updates the plan.",
+      "required": false,
+      "detector": {
+        "description": "After an explicit yes, file writes under the docs folder that add to or update only the sections the stage owns, leaving other sections unchanged (a missing file gets its full skeleton), and a plan update that sets the stage to done with the date and logs decisions with date, stage and reason.",
+        "after_step": "show_stage_draft"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

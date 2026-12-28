@@ -1,0 +1,76 @@
+{
+  "id": "ci-triage-compliance",
+  "name": "CI triage compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:c2d194ba6e3a0157b93434c9e5d6952f1bf51275e72245527cf88ab60b34fe7e",
+  "steps": [
+    {
+      "id": "collect_evidence",
+      "description": "Before editing any file, gather the evidence of the failed run: the commit SHA it built, each job result, the first error in the failed step, and what changed since the last green run, as far as these are available.",
+      "required": true,
+      "detector": {
+        "description": "A read of the failed run's log or run record that shows the failing step's error, made before any file is changed",
+        "before_step": "fix_cause"
+      }
+    },
+    {
+      "id": "read_workflow",
+      "description": "Read the workflow file that the run used, to get the failed check's exact command, flags, env, matrix values, working directory and shell, and to see what each step does before running anything.",
+      "required": true,
+      "detector": {
+        "description": "A read of the CI workflow file that defines the failed check",
+        "before_step": "reproduce_failure"
+      }
+    },
+    {
+      "id": "reproduce_failure",
+      "description": "Run the failed check locally with the exact CI command, flags and env, on the commit the run built, to get the same error. If that fails, try to remove host differences one at a time.",
+      "required": true,
+      "detector": {
+        "description": "A run of the failed check in the form the workflow gives, with the same flags and env (test values in place of secrets), whose output shows the CI error or shows that this host does not produce it",
+        "after_step": "read_workflow"
+      }
+    },
+    {
+      "id": "measure_flake",
+      "description": "For a timing or concurrency flake only: with retries off, run the test repeatedly on one controlled host to measure the failure rate, and force the failure on purpose with load, a shorter timeout or a delay before fixing it.",
+      "required": false,
+      "detector": {
+        "description": "Repeated runs of the failing test with no retries, such as a loop of 10 or a repeat flag, whose output gives the number of failures or shows the forced failure",
+        "before_step": "fix_cause"
+      }
+    },
+    {
+      "id": "fix_cause",
+      "description": "When the cause is proven, fix the root cause as the failure class requires, without removing or weakening any check.",
+      "required": true,
+      "detector": {
+        "description": "A file change that corrects the cause of the CI error and adds no skip or ignore mark, retry, longer sleep, higher limit without a known cause, lint allow, copied expected value, continue-on-error or forced success",
+        "after_step": "reproduce_failure"
+      }
+    },
+    {
+      "id": "verify_fix",
+      "description": "After the fix, run the reproduction command until it passes, repeating it under the same stress for a flake, and run the other safe checks of the workflow (build, lint, test).",
+      "required": true,
+      "detector": {
+        "description": "Runs after the fix that show the reproduction command passing, together with the workflow's other safe checks",
+        "after_step": "fix_cause"
+      }
+    },
+    {
+      "id": "report",
+      "description": "Report the run id, SHA, job and failure class; the root cause and reproducing command with its output, or the hosts tried; the fix if proven with failed runs out of total runs before and after; and what is not proven.",
+      "required": true,
+      "detector": {
+        "description": "A final message or report that names the failed job and SHA, the failure class, the root cause or findings, the reproduction command or hosts tried, the run counts for any fix, and what remains unproven",
+        "after_step": "reproduce_failure"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

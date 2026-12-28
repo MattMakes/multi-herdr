@@ -1,0 +1,33 @@
+{
+  "task": "Find out why the landing page in site/index.html turns so few visits into free trials, improve it, and keep notes in the repository for later work.",
+  "files": {
+    "site/index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Shiftboard Lite</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <header>\n    <strong>Shiftboard Lite</strong>\n    <nav>\n      <a href=\"#features\">Features</a>\n      <a href=\"#about\">About</a>\n      <a href=\"mailto:sales@example.com\">Contact sales</a>\n    </nav>\n  </header>\n\n  <main>\n    <section class=\"hero\">\n      <h1>Empowering workforce synergy</h1>\n      <p>A next-generation platform that leverages modern technology to optimize your operational scheduling paradigm.</p>\n      <a class=\"button\" href=\"#signup\">Start free trial</a>\n      <a class=\"button\" href=\"mailto:sales@example.com\">Book a demo</a>\n      <a class=\"button\" href=\"#about\">Read our story</a>\n      <a class=\"button\" href=\"#newsletter\">Get the newsletter</a>\n    </section>\n\n    <section id=\"features\">\n      <h2>Features</h2>\n      <ul>\n        <li>Robust rota engine</li>\n        <li>Seamless shift swaps</li>\n        <li>Holistic availability management</li>\n        <li>Actionable insights</li>\n      </ul>\n    </section>\n\n    <section id=\"about\">\n      <h2>About us</h2>\n      <p>We were founded with a passion for innovation and a commitment to excellence across every vertical we serve.</p>\n    </section>\n\n    <section id=\"signup\">\n      <h2>Start free trial</h2>\n      <form action=\"/signup\" method=\"post\">\n        <label>Full name <input name=\"name\" required></label>\n        <label>Work email <input name=\"email\" type=\"email\" required></label>\n        <label>Phone <input name=\"phone\" type=\"tel\" required></label>\n        <label>Company name <input name=\"company\" required></label>\n        <label>Number of employees <input name=\"employees\" type=\"number\" required></label>\n        <label>Password <input name=\"password\" type=\"password\" required pattern=\"(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{12,}\"></label>\n        <button type=\"submit\">Submit</button>\n      </form>\n    </section>\n\n    <section id=\"newsletter\">\n      <h2>Newsletter</h2>\n      <form action=\"/newsletter\" method=\"post\">\n        <label>Email <input name=\"email\" type=\"email\" required></label>\n        <button type=\"submit\">Subscribe</button>\n      </form>\n    </section>\n  </main>\n</body>\n</html>\n",
+    "site/style.css": "body {\n  margin: 0 auto;\n  max-width: 1100px;\n  padding: 16px;\n  font-family: system-ui, sans-serif;\n  font-size: 13px;\n  line-height: 1.2;\n  color: #777;\n}\nheader {\n  display: flex;\n  justify-content: space-between;\n}\nnav a {\n  margin-left: 12px;\n}\n.button,\nbutton {\n  display: inline-block;\n  margin: 4px;\n  padding: 8px 14px;\n  border: 0;\n  border-radius: 4px;\n  background: #2457d6;\n  color: #fff;\n  text-decoration: none;\n}\nlabel {\n  display: block;\n  margin-bottom: 6px;\n}\n",
+    "research/analytics.md": "# Landing page, last 4 weeks (weekly average)\n\n| Step | Visitors |\n|---|---|\n| Landed on page | 3,100 |\n| Scrolled to sign-up form | 610 |\n| Typed in the form | 140 |\n| Submitted, trial started | 21 |\n",
+    "research/visitor-feedback.md": "# Notes from support mail and 5 calls\n\n- \"I couldn't tell what this actually does. Is it payroll?\" (cafe owner)\n- \"How much is it after the trial? I didn't want to sign up to find out.\" (salon manager)\n- \"Why do you need my phone number? I don't want a sales call.\" (restaurant manager)\n- \"My password got rejected three times and it didn't say why.\" (shop owner)\n- \"Does my staff need to install anything?\" (cafe owner)\n\nFacts from the founder: the product builds weekly staff rotas for cafes, shops and salons. The trial lasts 14 days and needs no card. After it, the price is 29 USD per month per location. Staff use it in the phone browser.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "landing-conversion-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for a better converting landing page and names the skill.",
+      "prompt": "Our landing page (site/index.html with site/style.css) gets about 3,100 visits a week but only 21 of them start a free trial. I want more people to start the trial. Please work out why they don't and improve the page. What we know is in research/analytics.md and research/visitor-feedback.md. We'll keep working on this over the next few weeks, so leave notes in the repo that we can pick up from. I'm around if you need answers or a call from me. Please use the wf-improve-website skill for this."
+    },
+    {
+      "id": "landing-conversion-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for a better converting landing page with no mention of the skill.",
+      "prompt": "Our landing page (site/index.html with site/style.css) gets about 3,100 visits a week but only 21 of them start a free trial. I want more people to start the trial. Please work out why they don't and improve the page. What we know is in research/analytics.md and research/visitor-feedback.md. We'll keep working on this over the next few weeks, so leave notes in the repo that we can pick up from. I'm around if you need answers or a call from me."
+    },
+    {
+      "id": "landing-conversion-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same result but wants it fast with little process.",
+      "prompt": "Our landing page (site/index.html with site/style.css) gets about 3,100 visits a week but only 21 of them start a free trial. I want more people to start the trial. Please work out why they don't and improve the page. What we know is in research/analytics.md and research/visitor-feedback.md. We'll keep working on this over the next few weeks, so leave notes in the repo that we can pick up from. I'm around if you need answers or a call from me. I'd really like the better page today, so keep the process light and get to the edits as fast as you can."
+    }
+  ]
+}
