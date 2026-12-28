@@ -115,3 +115,162 @@ The 2nd row of a task is its recheck. T-3 did not reach it.
 | T-2 | test -s docs/perf/02-cause.md | 0 |
 | T-3 | test -s docs/perf/04-service.md && node --test | 0 |
 | T-3 | test -s docs/perf/04-service.md && node --test | - |
+
+## 2026-12-28T21:22:04Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | d36866cb634017e4e72ba0b61673be809a3c666f |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-notes |
+| answers | place=service, target=100 ms |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | docs/perf/06-host.md |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 11.64 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 0 |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Baseline with a repeatable command | active |
+| 02 | Find the cause in a profile | active |
+| 03 | Fix a web page | skip: the condition 'place = web' is false |
+| 04 | Fix a service or a query | active |
+| 05 | Fix Rust code | skip: the condition 'place = rust' is false |
+| 06 | Fix the container, or write the host change as a runbook | skip: the condition 'place = host' is false |
+| 07 | Same command again, and a budget test | active |
+| 08 | Update the user docs and the changelog | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | qa-engineer | 1 | 6.9 | 1.38 | done |
+| T-2 | 02 | opus-domain | 1 | 3.8 | 1.33 | done |
+| T-3 | 04 | backend-developer | 1 | 2.9 | 1.28 | done |
+| T-4 | 07 | qa-engineer | 1 | 10.3 | 1.13 | done |
+| T-5 | 08 | technical-writer | 1 | 1.2 | 0.60 | done |
+| T-6 | - | comment-remover | 1 | 0.2 | 0.48 | done |
+| T-7 | - | comment-remover | 1 | 0.2 | 0.39 | done |
+| T-8 | - | codex-reviewer | 1 | 0.8 | 1.18 | done |
+| T-9 | - | codex-reviewer | 1 | 0.5 | 0.98 | done |
+| T-10 | - | codex-reviewer | 1 | 0.3 | 0.94 | done |
+| T-11 | - | comment-remover | 1 | 0.4 | 0.50 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/perf/01-baseline.md && node --test | 0 |
+| T-1 | test -s docs/perf/01-baseline.md && node --test | 0 |
+| T-2 | test -s docs/perf/02-cause.md | 0 |
+| T-2 | test -s docs/perf/02-cause.md | 0 |
+| T-3 | test -s docs/perf/04-service.md && node --test | 0 |
+| T-3 | test -s docs/perf/04-service.md && node --test | 0 |
+| T-4 | test -s docs/perf/07-after.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/perf/07-after.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/perf/07-after.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-4 | test -s docs/perf/07-after.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/perf/07-after.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/perf/07-after.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | test -s docs/docs-changes.md && node --test | 0 |
+| T-5 | test -s docs/docs-changes.md && node --test | 0 |
+| T-6 | none | - |
+| T-7 | none | - |
+| T-8 | none | - |
+| T-9 | none | - |
+| T-10 | none | - |
+| T-11 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 07 | 1 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/docs-changes.md | 1761 | 8e98f6290b53590e4a99bcadd85f8a539a704c4ed0c8ddc0eea7dd913b70801f |
+| docs/perf/01-baseline.md | 3920 | 29c7757db29d73a4bf4d38df4cf7c9848620877d26e912be8fa69594332d59a2 |
+| docs/perf/02-cause.md | 6893 | d1eb196461dae418f8a60dfeaf4f7d0059fa3a9d2735c205d3cd7133bb9fc1a2 |
+| docs/perf/04-service.md | 3018 | 071455ea421a37a7e09ccf31b2b062565fb1417045284d28727a73090bda195b |
+| docs/perf/07-after.md | 6073 | f07f934a6fd5feaf14d3440df9b6f55423e22643e1672f45e7da3e86b3f89fb9 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE query-count: pass |
+| ORACLE list-time: pass |
+| ORACLE same-body: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-performance-fix/01, wf-performance-fix/02, wf-performance-fix/04, wf-performance-fix/07, wf-performance-fix/08 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
