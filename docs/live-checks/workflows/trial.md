@@ -3,6 +3,8 @@
 The text above the first dated section is written by hand. `--verify` reads only
 the last section.
 
+**No fire has passed yet.** The first passing fire is the work of T-888.
+
 ### Trials 1 to 4
 
 Trials 1 to 3 wrote no section. I stopped each of them by the process id of the
