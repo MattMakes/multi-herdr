@@ -937,6 +937,109 @@ fn stop_fails_and_keeps_the_files_of_a_chrome_it_cannot_end() {
     w.assert_kept();
 }
 
+fn damage_state(w: &World) {
+    std::fs::write(w.paths.state_file(), "{\"pid\": 7").unwrap();
+}
+
+#[cfg(unix)]
+fn forbid_state(w: &World) {
+    use std::os::unix::fs::PermissionsExt;
+    let closed = std::fs::Permissions::from_mode(0o000);
+    std::fs::set_permissions(w.paths.state_file(), closed).unwrap();
+}
+
+#[cfg(not(unix))]
+fn forbid_state(w: &World) {
+    damage_state(w);
+}
+
+const UNREADABLE: [fn(&World); 2] = [damage_state, forbid_state];
+
+fn assert_names_the_way_out(w: &World, error: &anyhow::Error) {
+    let said = format!("{error:#}");
+    for path in [w.paths.profile(), w.paths.state_file()] {
+        assert!(said.contains(&path.display().to_string()), "{said}");
+    }
+}
+
+#[test]
+fn a_supervisor_that_cannot_read_the_state_of_a_silent_chrome_keeps_its_files() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated);
+
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn a_supervisor_leaves_when_the_operator_removes_the_damaged_state() {
+    let w = World::with_chrome();
+    w.fake.die(CHROME.pid);
+    damage_state(&w);
+    w.fake.at(IDLE, |fake| {
+        std::fs::remove_file(fake.paths.state_file()).unwrap();
+    });
+
+    assert_eq!(w.supervise_until(HOUR), Outcome::ChromeGone);
+    w.assert_cleared();
+}
+
+#[test]
+fn stop_refuses_when_it_cannot_read_the_state_of_a_silent_chrome() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.supervised_by(OLD_SUPERVISOR);
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        let error = w.stop(true).unwrap_err();
+
+        assert_names_the_way_out(&w, &error);
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn stop_closes_a_chrome_that_answers_when_its_state_is_damaged() {
+    let w = World::with_chrome();
+    damage_state(&w);
+    assert_eq!(w.stop(false).unwrap(), Stopped::Stopped);
+    assert_eq!(w.fake.sent(), ["Browser.close"]);
+    w.assert_cleared();
+}
+
+#[test]
+fn endpoint_starts_no_second_chrome_over_a_state_it_cannot_read() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        let error = ensure(&w.ctx, &w.fake, &EndpointOptions::default()).unwrap_err();
+
+        assert_names_the_way_out(&w, &error);
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn endpoint_attaches_to_a_live_chrome_and_keeps_a_damaged_state() {
+    let w = World::with_chrome();
+    damage_state(&w);
+    let before = std::fs::read(w.paths.state_file()).unwrap();
+
+    assert_eq!(w.endpoint(), ws_url());
+
+    assert_eq!(std::fs::read(w.paths.state_file()).unwrap(), before);
+    assert_eq!(w.fake.spawned(), 0);
+}
+
 #[test]
 fn status_shows_the_supervisor_the_contexts_and_the_idle_time() {
     let w = World::with_chrome();

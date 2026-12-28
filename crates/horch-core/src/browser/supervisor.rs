@@ -81,6 +81,9 @@ pub fn stop(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime, force: bool) -> 
         return Ok(Stopped::WasStopped);
     }
     let _lock = browser.wait_for_start_lock()?;
+    if browser.live().is_none() {
+        browser.recorded_state()?;
+    }
     let supervisors = browser.supervisors();
     for supervisor in &supervisors {
         runtime.signal(*supervisor, Stop::Term);
@@ -105,11 +108,16 @@ struct Supervisor<'a> {
 
 impl Supervisor<'_> {
     fn run(mut self) -> Outcome {
+        let mut last_problem = None;
         while !(self.stop)() {
-            match self.poll() {
+            let problem = match self.poll() {
                 Ok(Some(outcome)) => return outcome,
-                Ok(None) => {}
-                Err(e) => eprintln!("horch browser supervise: {e:#}"),
+                Ok(None) => None,
+                Err(e) => Some(format!("horch browser supervise: {e:#}")),
+            };
+            if problem != last_problem {
+                problem.iter().for_each(|text| eprintln!("{text}"));
+                last_problem = problem;
             }
             self.rest();
         }
@@ -157,7 +165,8 @@ impl Supervisor<'_> {
 
     fn is_over(&mut self, live: Option<&DevTools>) -> Result<bool> {
         let Some(live) = live else {
-            let recorded = self.browser.state().and_then(|s| s.chrome.process());
+            let recorded = self.browser.recorded_state()?;
+            let recorded = recorded.and_then(|s| s.chrome.process());
             return Ok(!recorded.is_some_and(|p| self.browser.is_running(p)));
         };
         if self.browser.is_active(live) {
@@ -220,6 +229,11 @@ impl Browser<'_> {
 
     pub(super) fn ensure_supervisor(&self, live: &DevTools) {
         if self.supervised() {
+            return;
+        }
+        if let Err(e) = self.recorded_state() {
+            let warning = format!("horch: warning: the shared Chrome has no supervisor: {e:#}");
+            fsx::warn_once_per_file(&self.paths.state_file(), &warning);
             return;
         }
         if let Err(e) = self.start_supervisor(live) {
@@ -331,7 +345,7 @@ impl Browser<'_> {
         let live = self.live();
         let state = match &live {
             Some(live) => self.state_of(live),
-            None => self.state(),
+            None => self.recorded_state()?,
         };
         let recorded = state.and_then(|s| s.chrome.process());
         let process = recorded.filter(|p| self.is_the_chrome(*p));

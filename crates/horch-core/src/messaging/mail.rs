@@ -240,14 +240,14 @@ impl Mail {
         private::ensure_dir(&dir)?;
         let name = key_file(key);
         let path = dir.join(&name);
-        if let Some(named) = if_exists(std::fs::read_to_string(&path))
-            .with_context(|| format!("reading {}", path.display()))?
-        {
-            let id = Id(named.trim().to_string());
-            if id.0.is_empty() || !valid_id(&id.0) {
-                bail!("invalid mail id in {}", path.display());
-            }
-            if self.published(&id) {
+        let named = read_key(&path).with_context(|| {
+            format!(
+                "horch cannot tell if it sent this message before. To send it again, remove the file {}",
+                path.display()
+            )
+        })?;
+        if let Some(id) = named {
+            if self.kept(&id)?.is_some() {
                 return Ok(Claim::Published(id));
             }
             let pending = self.dir.join("pending").join(format!(".{}.json.tmp", id.0));
@@ -272,25 +272,28 @@ impl Mail {
         let path = self.dir.join("keys").join(key_file(key));
         let named = if_exists(std::fs::read_to_string(&path))
             .with_context(|| format!("reading {}", path.display()))?;
-        let id = named.map(|n| Id(n.trim().to_string()));
-        Ok(id
-            .filter(|id| !id.0.is_empty() && valid_id(&id.0) && self.published(id))
-            .map(|id| match self.is_unread(&id) {
-                true => Kept::Unread(id),
-                false => Kept::Read(id),
-            }))
+        match named.as_deref().and_then(id_in_key) {
+            Some(id) => self.kept(&id),
+            None => Ok(None),
+        }
     }
 
     pub fn is_unread(&self, id: &Id) -> bool {
-        self.holds("pending", id)
+        self.holds("pending", id).unwrap_or(false)
     }
 
-    fn holds(&self, dir: &str, id: &Id) -> bool {
-        self.dir.join(dir).join(format!("{}.json", id.0)).exists()
+    fn holds(&self, dir: &str, id: &Id) -> Result<bool> {
+        let path = self.dir.join(dir).join(format!("{}.json", id.0));
+        path.try_exists()
+            .with_context(|| format!("looking for {}", path.display()))
     }
 
-    fn published(&self, id: &Id) -> bool {
-        self.is_unread(id) || self.holds("acked", id)
+    fn kept(&self, id: &Id) -> Result<Option<Kept>> {
+        if self.holds("pending", id)? {
+            return Ok(Some(Kept::Unread(id.clone())));
+        }
+        let is_read = self.holds("acked", id)?;
+        Ok(is_read.then(|| Kept::Read(id.clone())))
     }
 
     pub fn put_question(&self, key: &str, text: &str, created_at: SystemTime) -> Result<bool> {
@@ -528,14 +531,36 @@ impl Mail {
         let Some(entries) = read_dir_if_exists(&self.dir.join("keys"))? else {
             return Ok(());
         };
-        let pending = self.dir.join("pending");
-        let paths = entries.filter(|entry| {
-            let Ok(entry) = entry else { return true };
-            let named = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            let id = named.trim();
-            !(!id.is_empty() && valid_id(id) && pending.join(format!("{id}.json")).exists())
+        let paths = entries.map(|entry| entry.map(|entry| entry.path()));
+        self.prune_paths(paths.filter(|path| match path {
+            Ok(path) => self.is_spent_key(path),
+            Err(_) => true,
+        }))
+    }
+
+    fn is_spent_key(&self, path: &Path) -> bool {
+        let is_unfinished = path
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."));
+        if is_unfinished {
+            return true;
+        }
+        let is_pending = read_key(path).and_then(|id| match id {
+            Some(id) => self.holds("pending", &id),
+            None => Ok(false),
         });
-        self.prune_paths(paths.map(|entry| entry.map(|entry| entry.path())))
+        match is_pending {
+            Ok(is_pending) => !is_pending,
+            Err(e) => {
+                let warning = format!(
+                    "horch: kept the mail key {}: {e:#}. It stops a second copy of 1 message. \
+                     If you do not expect that message again, remove the file",
+                    path.display()
+                );
+                crate::fsx::warn_once_per_file(path, &warning);
+                false
+            }
+        }
     }
 
     fn prune_paths(&self, paths: impl IntoIterator<Item = std::io::Result<PathBuf>>) -> Result<()> {
@@ -601,6 +626,19 @@ fn key_file(key: &str) -> String {
         .take(16)
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+fn read_key(path: &Path) -> Result<Option<Id>> {
+    let named = if_exists(std::fs::read_to_string(path))
+        .with_context(|| format!("reading {}", path.display()))?;
+    named
+        .map(|text| id_in_key(&text).with_context(|| format!("no mail id in {}", path.display())))
+        .transpose()
+}
+
+fn id_in_key(text: &str) -> Option<Id> {
+    let id = text.trim();
+    (!id.is_empty() && valid_id(id)).then(|| Id(id.to_string()))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -1715,6 +1753,112 @@ mod tests {
         mail.drop_question("row-2").unwrap();
         mail.drop_question("row-1").unwrap();
         assert!(mail.open_questions().unwrap().is_empty());
+    }
+
+    fn plant_old_key(mail: &Mail, name: &str, bytes: &[u8]) -> PathBuf {
+        let keys = mail.dir.join("keys");
+        std::fs::create_dir_all(&keys).unwrap();
+        let path = keys.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        make_old(&path);
+        path
+    }
+
+    fn make_old(path: &Path) {
+        let old = SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_modified(old).unwrap();
+    }
+
+    #[test]
+    fn an_old_key_goes_only_when_its_mail_is_known_to_be_no_longer_pending() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let sent = mail
+            .enqueue_with_key("row-1", "horch", "[horch] NOTE: x", "NOTE: x")
+            .unwrap();
+        let waiting = mail.dir.join("keys").join(key_file("row-1"));
+        make_old(&waiting);
+        let spent = plant_old_key(&mail, "spent", b"20260101-1");
+        let unfinished = plant_old_key(&mail, ".spent.tmp", b"");
+        let damaged = [
+            plant_old_key(&mail, "empty", b""),
+            plant_old_key(&mail, "path", b"../../x"),
+            plant_old_key(&mail, "binary", &[0xff, 0xfe]),
+        ];
+
+        mail.enqueue("worker", "message").unwrap();
+
+        assert!(waiting.exists(), "{} is pending", sent.id.0);
+        assert!(!spent.exists());
+        assert!(!unfinished.exists());
+        for path in damaged {
+            assert!(path.exists(), "{}", path.display());
+        }
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_that_cannot_be_read_stays_and_stops_the_second_mail() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let text = "[horch] NOTE: x";
+        let first = mail
+            .enqueue_with_key("row-1", "horch", text, text)
+            .unwrap()
+            .id;
+        let key = mail.dir.join("keys").join(key_file("row-1"));
+        make_old(&key);
+        set_mode(&key, 0o000);
+
+        mail.enqueue("worker", "message").unwrap();
+
+        set_mode(&key, 0o600);
+        let again = mail.enqueue_with_key("row-1", "horch", text, text).unwrap();
+        assert_eq!((again.id, again.already_published), (first, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_keyed_enqueue_that_cannot_look_for_its_first_mail_sends_no_second() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let text = "[horch] NOTE: x";
+        let first = mail
+            .enqueue_with_key("row-1", "horch", text, text)
+            .unwrap()
+            .id;
+        mail.ack(&first).unwrap();
+        let acked = mail.dir.join("acked");
+        set_mode(&acked, 0o000);
+
+        let refused = mail.enqueue_with_key("row-1", "horch", text, text);
+        let looked_up = mail.of_key("row-1");
+
+        set_mode(&acked, 0o700);
+        assert!(refused.is_err());
+        assert!(looked_up.is_err());
+        assert_eq!(pending_files(&mail), 0);
+        assert_eq!(mail.of_key("row-1").unwrap(), Some(Kept::Read(first)));
+    }
+
+    #[test]
+    fn a_damaged_key_names_its_file_and_the_way_out() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let key = plant_old_key(&mail, &key_file("row-1"), b"../../x");
+        let error = mail
+            .enqueue_with_key("row-1", "horch", "NOTE: x", "NOTE: x")
+            .unwrap_err();
+        let said = format!("{error:#}");
+        assert!(said.contains(&key.display().to_string()), "{said}");
+        assert!(said.contains("remove the file"), "{said}");
     }
 
     #[test]

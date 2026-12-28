@@ -302,8 +302,19 @@ impl<'a> Browser<'a> {
     }
 
     pub(super) fn state(&self) -> Option<StateFile> {
-        let raw = fsx::read_regular_bounded(&self.paths.state_file()).ok()??;
-        serde_json::from_str(&raw).ok()
+        self.recorded_state().ok().flatten()
+    }
+
+    pub(super) fn recorded_state(&self) -> Result<Option<StateFile>> {
+        let path = self.paths.state_file();
+        read_state(&path).with_context(|| {
+            format!(
+                "horch cannot read its record of the shared Chrome and keeps it. \
+                 End each Chrome that uses the profile {}, then remove {}",
+                self.paths.profile().display(),
+                path.display()
+            )
+        })
     }
 
     pub(super) fn state_of(&self, live: &DevTools) -> Option<StateFile> {
@@ -384,7 +395,7 @@ impl<'a> Browser<'a> {
     }
 
     fn await_recorded(&self) -> Result<Option<DevTools>> {
-        let recorded = self.state().and_then(|s| s.chrome.process());
+        let recorded = self.recorded_state()?.and_then(|s| s.chrome.process());
         let deadline = self.runtime.now() + START_TIMEOUT;
         loop {
             if let Some(live) = self.live() {
@@ -497,6 +508,13 @@ impl<'a> Browser<'a> {
         fsx::write_atomic(&self.paths.state_file(), &json, PRIVATE_FILE)
             .context("recording the shared Chrome")
     }
+}
+
+fn read_state(path: &Path) -> Result<Option<StateFile>> {
+    let Some(raw) = fsx::read_text_if_present(path)? else {
+        return Ok(None);
+    };
+    Ok(Some(serde_json::from_str(&raw)?))
 }
 
 fn remove_file(path: &Path) -> Result<()> {

@@ -35,6 +35,7 @@ Decisions that hold across modules:
 
 - Read the time only through `clock` ([ADR 0073](../../docs/adr/0073-horch-reads-the-time-from-one-pinnable-clock.md)). `HORCH_NOW` pins it
 - Do durable and bounded file I/O through `fsx` ([ADR 0072](../../docs/adr/0072-durable-and-bounded-file-io-goes-through-fsx.md)). A cross-process lock is a directory ([ADR 0070](../../docs/adr/0070-cross-process-locks-are-directories-published-with-their-owner.md))
+- Before a write, a stop or a removal, only a missing file counts as absent. `fsx::read_text_if_present` returns each other read error. Keep the old state, or move a damaged file aside, and name the file 1 time with `fsx::warn_once_per_file` and what the operator can do
 - Name a process by its pid and start time, and stop a worker only by that recorded identity ([ADR 0050](../../docs/adr/0050-a-process-is-named-by-its-pid-and-start-time.md), [ADR 0002](../../docs/adr/0002-stop-workers-only-by-recorded-pid.md))
 - Every child process gets a scrubbed environment, and none receives `ANTHROPIC_API_KEY` ([ADR 0064](../../docs/adr/0064-child-processes-get-a-scrubbed-environment.md), [ADR 0008](../../docs/adr/0008-no-child-process-receives-anthropic-api-key.md))
 - Start a child that no caller waits for with `runtime::process::spawn_unattended`. A dropped `Child` stays defunct until its parent ends ([ADR 0251](../../docs/adr/0251-a-child-that-no-caller-waits-for-is-reaped-by-a-thread.md))

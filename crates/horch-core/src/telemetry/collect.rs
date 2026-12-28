@@ -854,10 +854,13 @@ impl Collector {
         probing: Probing,
     ) -> Result<QuotaFile> {
         let path = quota::quota_path(&self.state_root);
-        let on_disk = path
-            .is_file()
-            .then(|| QuotaFile::load(&self.state_root, None).ok())
-            .flatten();
+        let on_disk = match QuotaFile::stored_or_set_aside(&self.state_root) {
+            Ok(stored) => stored,
+            Err(e) => {
+                snapshot::warn_unread_quota(&self.state_root, &e);
+                return Ok(QuotaFile::default());
+            }
+        };
         let mut file = on_disk.clone().unwrap_or_default();
         file.apply_signals(signals, &self.policy);
         let requests = match self.probing {
