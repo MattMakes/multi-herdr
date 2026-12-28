@@ -14,7 +14,7 @@ use super::codex_hooks::{
     BYPASS_HOOK_TRUST,
 };
 use super::launch::model_for;
-use super::pane_sandbox::{Access, PaneSandbox};
+use super::pane_sandbox::{Access, CheckRules, PaneSandbox};
 use super::{
     generic_validate, CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared,
     Session, WindowInputs, Workdir,
@@ -1205,15 +1205,13 @@ const SYSTEM_READS: [&str; 8] = [
     "/usr",
 ];
 
-pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<String> {
-    let mut rules = pane.rules();
+pub fn pane_check_args(pane: &PaneSandbox, check: &CheckRules, tmpdir: &Path) -> Vec<String> {
+    let mut rules = check.paths.clone();
     for path in SYSTEM_READS.iter().map(PathBuf::from) {
         if path.is_dir() {
             rules.entry(path).or_insert(Access::Read);
         }
     }
-    rules.insert(dir.to_path_buf(), Access::Write);
-    rules.insert(dir.join(".git"), Access::Read);
     rules.insert(tmpdir.to_path_buf(), Access::Write);
     let folders: String = rules
         .iter()
@@ -1226,6 +1224,11 @@ pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<Str
             format!(",{}=\"{access}\"", toml_string(&path.to_string_lossy()))
         })
         .collect();
+    let patterns: String = check
+        .closed_patterns
+        .iter()
+        .map(|pattern| format!(",{}=\"none\"", toml_string(pattern)))
+        .collect();
     let domains: Vec<String> = pane
         .domains
         .iter()
@@ -1236,7 +1239,7 @@ pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<Str
     let pairs = [
         format!(
             "permissions.{p}.filesystem={{\":minimal\"=\"read\",\":slash_tmp\"=\"none\",\
-             \":tmpdir\"=\"none\"{folders}}}"
+             \":tmpdir\"=\"none\"{folders}{patterns}}}"
         ),
         CHECK_VARIABLES.to_string(),
         "features.network_proxy.enabled=true".to_string(),
@@ -1250,7 +1253,7 @@ pub fn pane_check_args(pane: &PaneSandbox, dir: &Path, tmpdir: &Path) -> Vec<Str
     let mut args = vec!["sandbox".to_string()];
     args.extend(config_args(pairs));
     args.extend(["-P".into(), p.into(), "-C".into()]);
-    args.extend([dir.to_string_lossy().into_owned(), "--".into()]);
+    args.extend([check.dir.to_string_lossy().into_owned(), "--".into()]);
     args
 }
 

@@ -66,6 +66,11 @@ fn settings_of(cmd: &Command) -> Value {
 }
 
 impl Pane {
+    fn check_in(&self, dir: &Path, tmpdir: &Path) -> BTreeMap<PathBuf, Access> {
+        let check = self.sandbox.check_rules(dir).unwrap();
+        check_rules(&pane_check_args(&self.sandbox, &check, tmpdir))
+    }
+
     fn listed(&self, pointer: &str) -> Vec<PathBuf> {
         let list = self.settings.pointer(pointer).and_then(Value::as_array);
         let home = self.home.to_string_lossy();
@@ -136,24 +141,19 @@ fn check_rules(args: &[String]) -> BTreeMap<PathBuf, Access> {
         .collect()
 }
 
-fn is_added_for_the_check(path: &Path, dir: &Path, tmpdir: &Path) -> bool {
-    path.starts_with(dir) || path.starts_with(tmpdir)
-}
-
 #[test]
 fn the_check_of_each_sandboxed_teammate_opens_no_folder_that_its_pane_closes() {
     for name in PANES {
         let pane = launched(name);
         let (dir, tmpdir) = (pane.home.join("proj"), pane.home.join("check-tmp"));
-        let rules = check_rules(&pane_check_args(&pane.sandbox, &dir, &tmpdir));
+        let rules = pane.check_in(&dir, &tmpdir);
 
         let mut paths = pane.named_paths();
         paths.extend(rules.keys().filter(|path| path.is_absolute()).cloned());
         for path in &paths {
             let (check, open) = (access_of(&rules, path), pane.access(path));
-            let is_added = is_added_for_the_check(path, &dir, &tmpdir);
             assert!(
-                check <= open || is_added,
+                check <= open || path.starts_with(&tmpdir),
                 "{name}: {} is {check:?} in the check and {open:?} in the pane",
                 path.display()
             );
@@ -164,12 +164,90 @@ fn the_check_of_each_sandboxed_teammate_opens_no_folder_that_its_pane_closes() {
 }
 
 #[test]
+fn a_check_in_a_worktree_only_reads_the_project() {
+    let pane = launched("skill-importer");
+    let own = pane.sandbox.writes.iter().find(|dir| {
+        let top = dir.parent().and_then(Path::file_name);
+        top.is_some_and(|top| top == "horch-worktrees")
+    });
+    let worktree = own.unwrap().join("T1");
+
+    let rules = pane.check_in(&worktree, &pane.home.join("check-tmp"));
+
+    assert_eq!(access_of(&rules, &worktree.join("src")), Access::Write);
+    let project = pane.home.join("proj");
+    assert_eq!(access_of(&rules, &project.join("src")), Access::Read);
+    assert!(!rules.keys().any(|path| path.starts_with(&worktree)));
+}
+
+#[test]
+fn a_check_in_the_project_keeps_the_names_that_its_pane_cannot_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().canonicalize().unwrap();
+    std::fs::write(project.join(".mcp.json"), "{}").unwrap();
+    std::os::unix::fs::symlink("/elsewhere", project.join(".vscode")).unwrap();
+    let sandbox = PaneSandbox::of(&json!({ "sandbox": {} }), &project, None).unwrap();
+
+    let check = sandbox.check_rules(&project).unwrap();
+
+    for (name, expected) in [
+        (".mcp.json", Access::Read),
+        (".claude/settings.json", Access::Read),
+        (".git/config", Access::Read),
+        (".vscode", Access::Closed),
+        ("src/main.rs", Access::Write),
+    ] {
+        assert_eq!(
+            access_of(&check.paths, &project.join(name)),
+            expected,
+            "{name}"
+        );
+    }
+    for name in [".mcp.json", ".vscode", ".vscode/**"] {
+        let nested = format!("{}/*/**/{name}", project.display());
+        assert!(check.closed_patterns.contains(&nested), "{name}");
+    }
+}
+
+#[test]
+fn a_read_grant_in_a_folder_that_the_pane_writes_makes_no_rule_of_its_own() {
+    let sandbox = made(json!({"filesystem": {
+        "allowWrite": ["/a"], "allowRead": ["/a/in", "/b"],
+    }}))
+    .unwrap();
+
+    let rules = sandbox.rules();
+
+    assert!(!rules.contains_key(Path::new("/a/in")));
+    assert_eq!(rules[Path::new("/b")], Access::Read);
+}
+
+#[test]
+fn a_folder_that_horch_made_is_open_to_its_check_and_no_other_folder_is() {
+    let sandbox = made(json!({"filesystem": {
+        "allowRead": ["/ledger"], "denyWrite": ["/ledger", "/work/kept"],
+    }}))
+    .unwrap();
+    let copy = Path::new("/ledger/evidence/t/w/copy");
+
+    let check = sandbox.check_rules(copy).unwrap();
+    assert_eq!(access_of(&check.paths, &copy.join("src")), Access::Write);
+    assert_eq!(access_of(&check.paths, &copy.join(".git")), Access::Read);
+    assert_eq!(access_of(&check.paths, Path::new("/work")), Access::Read);
+
+    for closed in ["/ledger", "/work/kept", "/", "/work/../x"] {
+        assert!(sandbox.check_rules(Path::new(closed)).is_err(), "{closed}");
+    }
+}
+
+#[test]
 fn the_check_of_each_sandboxed_teammate_reaches_no_host_that_its_pane_closes() {
     for name in PANES {
         let pane = launched(name);
         let network = &pane.settings["sandbox"]["network"];
         let allowed = network["allowedDomains"].as_array().unwrap();
-        let args = pane_check_args(&pane.sandbox, Path::new("/work"), Path::new("/tmp/t"));
+        let check = pane.sandbox.check_rules(Path::new("/work")).unwrap();
+        let args = pane_check_args(&pane.sandbox, &check, Path::new("/tmp/t"));
 
         let domains: Vec<String> = allowed
             .iter()

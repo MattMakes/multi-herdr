@@ -94,6 +94,79 @@ fn the_check_runs_in_codex_with_its_own_empty_folders() {
     assert!(!own.exists());
 }
 
+const MOVES_THE_WORKTREE: &str = "#!/bin/sh
+top=${0%/*}
+[ \"$1\" = --version ] || exit 0
+mv \"$top/own/T1\" \"$top/own/moved\"
+ln -s \"$top/work\" \"$top/own/T1\"
+";
+
+fn write_rules(command: &Command) -> Vec<String> {
+    let args = command.get_args().map(|arg| arg.to_string_lossy());
+    let table = args
+        .filter_map(|arg| {
+            let table = arg.strip_prefix("permissions.pane-check.filesystem=")?;
+            Some(table.trim_matches(['{', '}']).to_string())
+        })
+        .next()
+        .unwrap();
+    let writes = table
+        .split(',')
+        .filter_map(|rule| rule.strip_suffix("=\"write\""));
+    writes
+        .map(|path| path.trim_matches('"').to_string())
+        .collect()
+}
+
+fn pane_with_a_worktree(codex: &str) -> (Pane, PathBuf) {
+    let pane = pane();
+    let worktree = pane.top.join("own/T1");
+    std::fs::create_dir_all(&worktree).unwrap();
+    std::fs::write(&pane.codex, codex).unwrap();
+    pane.records(json!({"filesystem": {"allowWrite": [pane.top.join("own")]}}));
+    (pane, worktree)
+}
+
+#[test]
+fn a_check_folder_that_is_no_longer_the_recorded_worktree_is_refused() {
+    let (pane, worktree) = pane_with_a_worktree(MOVES_THE_WORKTREE);
+    let check = PaneCheck::of(&pane.codex, &pane.socket);
+
+    let why = check.sandboxed(&worktree, &Command::new("true"));
+
+    let why = format!("{:#}", why.unwrap_err());
+    assert!(why.contains("own/T1 is a link"), "{why}");
+}
+
+#[test]
+fn no_write_rule_names_a_folder_that_the_pane_can_replace() {
+    let (pane, worktree) = pane_with_a_worktree(CODEX);
+    let check = PaneCheck::of(&pane.codex, &pane.socket);
+
+    let command = check.sandboxed(&worktree, &Command::new("true")).unwrap();
+
+    let scratch = format!("horch-broker/r1.check-{}/tmp", std::process::id());
+    let expected = [scratch.as_str(), "own"].map(|path| pane.top.join(path));
+    assert_eq!(
+        write_rules(&command),
+        expected.map(|p| p.display().to_string())
+    );
+}
+
+#[test]
+fn a_check_folder_that_the_pane_closes_is_refused() {
+    let pane = pane();
+    let closed = pane.top.join("work/kept");
+    std::fs::create_dir(&closed).unwrap();
+    pane.records(json!({"filesystem": {"denyWrite": [closed]}}));
+    let check = PaneCheck::of(&pane.codex, &pane.socket);
+
+    let why = check.sandboxed(&closed, &Command::new("true"));
+
+    let why = format!("{:#}", why.unwrap_err());
+    assert!(why.contains("work/kept is closed to the pane"), "{why}");
+}
+
 #[test]
 fn a_check_without_codex_does_not_run_and_names_the_program() {
     let pane = pane();

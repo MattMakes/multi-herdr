@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 
 use super::codex::{pane_check_args, sandbox_args};
-use super::pane_sandbox::{self, PaneSandbox};
+use super::pane_sandbox::{self, CheckRules, PaneSandbox};
 use crate::fsx;
 use crate::messaging::broker;
 use crate::runtime::process::scrub_child_env;
@@ -92,7 +92,13 @@ impl Scratch {
     fn folder(&self, name: &str) -> Result<PathBuf> {
         let folder = self.0.join(name);
         fsx::ensure_private_dir(&folder)?;
-        Ok(folder.canonicalize()?)
+        let real = folder.canonicalize()?;
+        ensure!(
+            real == self.0.canonicalize()?.join(name),
+            "{} is a link",
+            folder.display()
+        );
+        Ok(real)
     }
 }
 
@@ -123,17 +129,20 @@ impl PaneCheck {
         let sandbox = pane_sandbox::recorded(&self.socket)
             .context("the check has no sandbox like the one of its pane, so it does not run")?;
         self.require_codex()?;
-        let dir = dir
-            .canonicalize()
-            .with_context(|| format!("resolving {}", dir.display()))?;
-        self.wrapped(&sandbox, &dir, inner)
+        ensure!(dir.is_dir(), "{} is not a folder", dir.display());
+        self.wrapped(&sandbox, &sandbox.check_rules(dir)?, inner)
     }
 
-    fn wrapped(&self, sandbox: &PaneSandbox, dir: &Path, inner: &Command) -> Result<Command> {
+    fn wrapped(
+        &self,
+        sandbox: &PaneSandbox,
+        rules: &CheckRules,
+        inner: &Command,
+    ) -> Result<Command> {
         let tmpdir = self.scratch.folder("tmp")?;
         let mut cmd = Command::new(&self.codex);
-        cmd.args(pane_check_args(sandbox, dir, &tmpdir))
-            .current_dir(dir)
+        cmd.args(pane_check_args(sandbox, rules, &tmpdir))
+            .current_dir(&rules.dir)
             .env("CODEX_HOME", self.scratch.folder("codex")?);
         scrub_child_env(&mut cmd);
         let removed = sandbox.removed_env.iter().map(String::as_str);

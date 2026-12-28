@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,47 @@ use crate::fsx;
 use crate::roster::expand_home;
 
 const FILE_TOOLS: [&str; 3] = ["Read", "Edit", "Write"];
+
+const KEPT_IN_THE_PROJECT: [&str; 13] = [
+    ".bash_profile",
+    ".bashrc",
+    ".claude",
+    ".git",
+    ".gitconfig",
+    ".gitmodules",
+    ".idea",
+    ".mcp.json",
+    ".profile",
+    ".ripgreprc",
+    ".vscode",
+    ".zprofile",
+    ".zshrc",
+];
+
+const CLOSED_IN_EACH_SUBFOLDER: [&str; 22] = [
+    ".bash_profile",
+    ".bashrc",
+    ".claude/agents",
+    ".claude/agents/**",
+    ".claude/commands",
+    ".claude/commands/**",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".git/config",
+    ".git/hooks",
+    ".git/hooks/**",
+    ".gitconfig",
+    ".gitmodules",
+    ".idea",
+    ".idea/**",
+    ".mcp.json",
+    ".profile",
+    ".ripgreprc",
+    ".vscode",
+    ".vscode/**",
+    ".zprofile",
+    ".zshrc",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
@@ -21,6 +62,7 @@ pub enum Access {
 #[serde(deny_unknown_fields)]
 pub struct PaneSandbox {
     pub home: Option<PathBuf>,
+    pub project: PathBuf,
     pub reads: Vec<PathBuf>,
     pub writes: Vec<PathBuf>,
     pub closed: Vec<PathBuf>,
@@ -28,6 +70,13 @@ pub struct PaneSandbox {
     pub domains: Vec<String>,
     pub loopback: bool,
     pub removed_env: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct CheckRules {
+    pub dir: PathBuf,
+    pub paths: BTreeMap<PathBuf, Access>,
+    pub closed_patterns: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -67,6 +116,7 @@ impl PaneSandbox {
         let expand = &|path: &str| expand_home(path, home);
         let mut made = PaneSandbox {
             home: home.map(|home| real(home.to_path_buf())),
+            project: real(workdir.to_path_buf()),
             ..PaneSandbox::default()
         };
         for (key, value) in object(sandbox, "sandbox")? {
@@ -80,7 +130,7 @@ impl PaneSandbox {
                 _ => return unknown(&name),
             }
         }
-        made.writes.push(real(workdir.to_path_buf()));
+        made.writes.push(made.project.clone());
         made.require_a_form()?;
         Ok(made)
     }
@@ -194,6 +244,11 @@ impl PaneSandbox {
         if let Some(home) = &self.home {
             rules.entry(home.clone()).or_insert(Access::Closed);
         }
+        for path in &self.reads {
+            if rules[path] == Access::Read && may_replace(&rules, path) {
+                rules.remove(path);
+            }
+        }
         for path in &self.read_only {
             if access_of(&rules, path) == Access::Write {
                 rules.insert(path.clone(), Access::Read);
@@ -201,6 +256,99 @@ impl PaneSandbox {
         }
         rules
     }
+
+    pub fn check_rules(&self, dir: &Path) -> Result<CheckRules> {
+        let mut paths = self.rules();
+        let dir = without_a_link_of_the_pane(&paths, dir)?;
+        let is_open_to_the_pane = access_of(&paths, &dir) == Access::Write;
+        let mut closed_patterns = Vec::new();
+        if is_open_to_the_pane && dir.starts_with(&self.project) {
+            self.keep_what_the_pane_cannot_write(&mut paths);
+            closed_patterns = self.closed_patterns()?;
+        } else {
+            paths.insert(self.project.clone(), Access::Read);
+        }
+        if !is_open_to_the_pane {
+            self.require_a_folder_of_horch(&paths, &dir)?;
+            paths.insert(dir.join(".git"), Access::Read);
+            paths.insert(dir.clone(), Access::Write);
+        }
+        Ok(CheckRules {
+            dir,
+            paths,
+            closed_patterns,
+        })
+    }
+
+    fn keep_what_the_pane_cannot_write(&self, rules: &mut BTreeMap<PathBuf, Access>) {
+        for path in KEPT_IN_THE_PROJECT.map(|name| self.project.join(name)) {
+            if access_of(rules, &path) == Access::Write {
+                let access = match path.is_symlink() {
+                    true => Access::Closed,
+                    false => Access::Read,
+                };
+                rules.insert(path, access);
+            }
+        }
+    }
+
+    fn closed_patterns(&self) -> Result<Vec<String>> {
+        let project = self
+            .project
+            .to_str()
+            .filter(|project| !project.contains(['*', '?', '[', '{']))
+            .with_context(|| {
+                format!(
+                    "the check has no form for the folder {}",
+                    self.project.display()
+                )
+            })?;
+        let below = |name| format!("{project}/*/**/{name}");
+        Ok(CLOSED_IN_EACH_SUBFOLDER.map(below).to_vec())
+    }
+
+    fn require_a_folder_of_horch(
+        &self,
+        rules: &BTreeMap<PathBuf, Access>,
+        dir: &Path,
+    ) -> Result<()> {
+        let mut closed = self.closed.iter().chain(&self.read_only);
+        if may_replace(rules, dir) || closed.any(|path| path.starts_with(dir)) {
+            bail!(
+                "{} is closed to the pane, so its check does not open it",
+                dir.display()
+            );
+        }
+        Ok(())
+    }
+}
+
+fn may_replace(rules: &BTreeMap<PathBuf, Access>, path: &Path) -> bool {
+    let parent = path.parent();
+    parent.is_some_and(|parent| access_of(rules, parent) == Access::Write)
+}
+
+fn without_a_link_of_the_pane(rules: &BTreeMap<PathBuf, Access>, dir: &Path) -> Result<PathBuf> {
+    let mut real = PathBuf::new();
+    for part in dir.components() {
+        if part == Component::ParentDir {
+            return unknown(&format!("path {dir:?}"));
+        }
+        real.push(part);
+        if !real.is_symlink() {
+            continue;
+        }
+        if access_of(rules, &real) == Access::Write {
+            bail!(
+                "{} is a link, and the pane can change it, so the check does not run there",
+                real.display()
+            );
+        }
+        real = real
+            .canonicalize()
+            .with_context(|| format!("resolving {}", real.display()))?;
+    }
+    Ok(real)
 }
 
 pub fn access_of(rules: &BTreeMap<PathBuf, Access>, path: &Path) -> Access {
