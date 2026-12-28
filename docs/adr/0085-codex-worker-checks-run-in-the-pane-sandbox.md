@@ -2,12 +2,13 @@
 
 `horch ledger finish` runs outside a Codex worker's sandbox, and the check
 runs code the worker wrote. So for a Codex worker, `finish::CodexSandbox`
-and `check::check_process` run the check `command` in a shell inside the
-`codex sandbox` of its pane, writable only in the worktree and the state
-dir, not with the operator's full rights (#181). A check that writes
-outside fails, and the file is never made. The same check of a Claude
-worker runs unsandboxed and writes the file, because its host already
-allows it.
+runs the check `command` in a shell inside the `codex sandbox` of its pane,
+writable only in the worktree and the state dir, not with the operator's
+full rights (#181). A check that writes outside fails, and the file is never
+made. The complexity sweep reads and builds the same code, so
+`complexity::Place` starts each of its tools through the same sandbox. The
+same check of a Claude worker runs unsandboxed and writes the file, because
+its host already allows it.
 
 ## Consequences
 
@@ -19,6 +20,15 @@ allows it.
   `TMPDIR` for the profile's `":tmpdir"="read"` entry, so a pane TMPDIR on
   `codex` makes that dir read-only for the check. A `finish` run from a
   Codex pane inherits the pane TMPDIR, so `codex` runs without one.
+- The Codex config of the operator can drop inherited variables, and `-C`
+  sets the current folder. So `CodexSandbox::command` gives the inner program
+  its `TMPDIR`, a `uv` cache in it, `CARGO_HOME` when the state dir has the
+  `cargo` folder of the Codex panes, and its own current folder. Without that
+  folder, cargo reads the crates that `~/.cargo` already has.
+- A sweep tool that the sandbox stops fails the step. The note names the
+  sandbox and gives the error of the tool.
+- `horch ledger complexity` adds no sandbox: it runs inside the one of the
+  pane.
 - Reviewers write into `codesweep::review_root`, `<project>/.horch/reviews`,
   which ignores itself in git. A Codex sandbox may write its working tree,
   not the ledger's evidence folder.

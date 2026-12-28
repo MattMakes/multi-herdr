@@ -188,7 +188,7 @@ The panes that get it:
 | Pane | Command | Built in |
 |---|---|---|
 | orchestrator | `horch pane-launch` | `crates/horch/src/cmd/recipes.rs` |
-| worker | `horch worker <role>` | `crates/horch-core/src/execution/service.rs` |
+| worker | `horch worker <role> --brief sha256:<hex>` | `crates/horch-core/src/execution/service.rs` |
 | telemetry collector | `horch telemetry` | `crates/horch/src/cmd/telemetry/mod.rs` `collector_command` |
 | smoke checks | `horch register <role>` | `crates/horch/src/cmd/smoke.rs` |
 

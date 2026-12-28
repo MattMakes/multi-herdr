@@ -42,8 +42,9 @@ missing tool fails the step.
   entry after a function's last line so a change below the function is not
   counted in it.
 - horch embeds `gdcomplexity.py` with `include_str!`. `finish::Tools`
-  takes it from `HORCH_GDCOMPLEXITY_CLI`, else from the embedded copy that
-  horch writes to `<evidence_root>/bin/gdcomplexity.py`. The installed horch
+  takes it from `HORCH_GDCOMPLEXITY_CLI`, else horch gives the embedded copy
+  to python with `-c`, so no file on disk holds it. Python then loads only
+  installed modules, never one from the analysed project. The installed horch
   never reads `scripts/godot/` of a checkout.
 - The step runs `gdcomplexity.py` through `uv run --no-project --with
   gdtoolkit==4.5.0 python3 -I` when `uv` runs, else through `python3` when it
