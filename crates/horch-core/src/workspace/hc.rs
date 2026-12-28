@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::runtime::{Backend, RuntimeContext};
+use crate::taskledger::store::assert_no_open_write;
 use crate::workspace::exec::output_within;
 use crate::workspace::host::Unsupported;
 use crate::workspace::model::{
@@ -362,6 +363,7 @@ impl HcApp {
     }
 
     fn run(&self, mut command: Command) -> std::io::Result<Output> {
+        assert_no_open_write("Herdr");
         match (self.timeout, self.deadline) {
             (None, None) => command.output(),
             (Some(timeout), deadline) => output_within(command, timeout, deadline),
@@ -412,6 +414,7 @@ impl HcApp {
     }
 
     pub fn server_reachable(&self) -> bool {
+        assert_no_open_write("Herdr");
         if !self.core_socket.exists() {
             return false;
         }
@@ -461,6 +464,7 @@ impl HcApp {
     }
 
     pub fn wait_output(&self, address: &str, needle: &str, timeout_ms: u64) -> Result<bool> {
+        assert_no_open_write("Herdr");
         let secs = timeout_ms.div_ceil(1000).to_string();
         let args = [
             "wait",
@@ -814,6 +818,7 @@ impl HcApp {
 
     #[cfg(unix)]
     fn call_core(&self, method: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
+        assert_no_open_write("Herdr");
         let request = json!({
             "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
         });

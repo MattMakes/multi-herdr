@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{ensure, Context, Result};
-use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, Transaction};
 
 use super::evidence;
 use super::finish::detach::{self, Detached};
@@ -11,7 +11,7 @@ use super::model::RunStatus;
 use super::runs;
 use super::schema;
 use super::sql_words::{self, word};
-use super::store::{optional, ALLOW_MIGRATE_ENV, BUSY_TIMEOUT};
+use super::store::{begin_write, optional, ALLOW_MIGRATE_ENV, BUSY_TIMEOUT};
 use super::tasks::{self, Task};
 use crate::exeid::ExeIdentity;
 use crate::procid::{self, Identity};
@@ -78,9 +78,7 @@ impl StepBack {
         state_root: &Path,
         installed: Option<&ExeIdentity>,
     ) -> Result<Vec<LiveProcess>> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = begin_write(&self.conn)?;
         require_current_version(&tx)?;
         let mut live = started_after_the_upgrade(&tx)?;
         live.extend(collector_of_another_horch(state_root, installed));

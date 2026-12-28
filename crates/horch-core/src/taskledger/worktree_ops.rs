@@ -955,20 +955,13 @@ mod tests {
 
         let mut store = Store::open(&root.with_file_name("ledger.sqlite3")).unwrap();
         let added = add_recorded(&mut store, &git, made, None, insert_row, |_| {
-            git.run(
-                &path,
-                &[
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@example.com",
-                    "commit",
-                    "-q",
-                    "--allow-empty",
-                    "-m",
-                    "work",
-                ],
-            )?;
+            let made = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&path)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(["commit", "-q", "--allow-empty", "-m", "work"])
+                .status()?;
+            assert!(made.success());
             bail!("no row today")
         });
 

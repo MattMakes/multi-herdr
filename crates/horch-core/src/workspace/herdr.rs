@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 
+use crate::taskledger::store::assert_no_open_write;
 use crate::workspace::exec::{is_timeout, output_within};
 use crate::workspace::model::*;
 
@@ -124,6 +125,7 @@ impl Herdr {
     }
 
     fn run<S: AsRef<OsStr>>(&self, args: &[S]) -> std::io::Result<Output> {
+        assert_no_open_write("Herdr");
         let mut command = Command::new(&self.bin);
         command.args(args);
         match (self.timeout, self.deadline) {
@@ -168,6 +170,7 @@ impl Herdr {
     }
 
     pub fn server_reachable(&self) -> bool {
+        assert_no_open_write("Herdr");
         Command::new(&self.bin)
             .args(["workspace", "list"])
             .output()
@@ -398,6 +401,7 @@ impl Herdr {
     }
 
     pub fn wait_output(&self, pane: &str, needle: &str, timeout_ms: u64) -> Result<bool> {
+        assert_no_open_write("Herdr");
         let timeout = timeout_ms.to_string();
         let args = [
             "pane",
@@ -419,6 +423,7 @@ impl Herdr {
     }
 
     pub fn integration_status(&self) -> Option<String> {
+        assert_no_open_write("Herdr");
         Command::new(&self.bin)
             .args(["integration", "status"])
             .output()

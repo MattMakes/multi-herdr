@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use horch_marketplace::git::{GitOutput, GitRunner};
 
+use super::store::assert_no_open_write;
 use crate::digest::sha256_bytes;
 use crate::fsx::{DirLock, DirLockGuard};
 use crate::messaging::file_safe;
@@ -251,6 +252,7 @@ fn terminate_group(child: &Child) {
 fn terminate_group(_child: &Child) {}
 
 fn bounded(mut cmd: Command, args: &[&str], stop: &AtomicBool) -> Result<Out> {
+    assert_no_open_write("git");
     let limit = limit_of(args);
     let name = || format!("git {}", args.join(" "));
     if stop.load(Ordering::SeqCst) {
@@ -875,6 +877,7 @@ impl Git {
     }
 
     pub fn try_run(&self, dir: &Path, args: &[&str]) -> Result<Out> {
+        assert_no_open_write("git");
         debug_assert!(
             !args
                 .iter()
@@ -895,6 +898,7 @@ impl Git {
     }
 
     pub fn try_network(&self, dir: &Path, args: &[&str]) -> Result<Out> {
+        assert_no_open_write("git over the network");
         if self.hardened.is_some() {
             return Ok(Out::refused(
                 "the hardened runner runs no network git command".into(),
@@ -1193,6 +1197,7 @@ pub fn dir_bytes(path: &Path) -> u64 {
             meta.len()
         }
     }
+    assert_no_open_write("the walk of a folder");
     walk(path)
 }
 

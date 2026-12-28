@@ -7,6 +7,7 @@ use anyhow::Context;
 use serde::Deserialize;
 
 use super::git::Git;
+use super::store::assert_no_open_write;
 use crate::runtime::process::scrub_child_env;
 use crate::vcs::network::{self, Timeout};
 
@@ -53,6 +54,7 @@ fn open_pr(
 }
 
 pub fn run(git: &Git, bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
+    assert_no_open_write("gh");
     let mut cmd = Command::new(bin);
     cmd.current_dir(dir);
     scrub_child_env(&mut cmd);

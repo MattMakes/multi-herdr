@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 use super::step_back;
+use super::store::begin_write;
 use crate::workspace::paneshell::PaneShell;
 
 pub const VERSION: i64 = 16;
@@ -1041,7 +1042,7 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
 
 fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
     let file = file_of(conn);
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let tx = begin_write(conn)?;
     let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current > VERSION {
         drop(tx);

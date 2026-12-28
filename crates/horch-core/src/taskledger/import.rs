@@ -14,7 +14,7 @@ use super::model::{
 };
 use super::runs;
 use super::sql_words::{self, word};
-use super::store::{optional, Store};
+use super::store::{begin_write, optional, Store};
 use super::util;
 use crate::vcs::outside_root;
 
@@ -884,16 +884,14 @@ fn import_with(
         dry_run,
         ..Default::default()
     };
-    let tx = conn
-        .unchecked_transaction()
-        .context("starting the import")?;
+    let tx = begin_write(conn).context("starting the import")?;
     stage1_all(&tx, state_root, &mut report)?;
     for kind in [SourceKind::SessionLedger, SourceKind::WorktreeClaims] {
         map_staged(&tx, disk, kind, &mut report)?;
     }
     orphans(&tx, disk, &mut report)?;
     if dry_run || disk.has_unanswered() {
-        tx.rollback()?;
+        drop(tx);
     } else {
         tx.commit()?;
     }

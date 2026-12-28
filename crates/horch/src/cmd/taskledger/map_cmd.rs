@@ -19,10 +19,11 @@ use horch_core::taskledger::map::report::{self, ParallelismReport};
 use horch_core::taskledger::model::{Actor, EventKind, RunFileKind, WorktreeMode};
 use horch_core::taskledger::runs::Run;
 use horch_core::taskledger::searches::NewHit;
+use horch_core::taskledger::store::begin_write;
 use horch_core::taskledger::tasks::{self, NewTask, Task};
 use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::{self, Store};
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::Connection;
 use serde::Serialize;
 use tempfile::TempDir;
 
@@ -154,8 +155,7 @@ fn expansion_problems(
 ) -> Result<Vec<map::Problem>> {
     isolate_review_loops(&mut map.items);
     let plan = plan_files(source, map.spec_ref.as_deref(), run);
-    let never_committed = Transaction::new_unchecked(store.conn(), TransactionBehavior::Immediate)
-        .context("taking the task ledger's write lock")?;
+    let never_committed = begin_write(store.conn())?;
     let queued = plan.and_then(|_| queue_items(&never_committed, run, args, new_tasks(map)));
     let Err(refusal) = queued else {
         return Ok(Vec::new());

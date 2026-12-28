@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -258,14 +260,68 @@ impl Store {
     }
 
     pub fn immediate<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .context("taking the task ledger's write lock")?;
-        let out = f(&tx)?;
-        tx.commit().context("committing to the task ledger")?;
+        let write = begin_write(&self.conn)?;
+        let out = f(&write)?;
+        write.commit()?;
         Ok(out)
     }
+}
+
+pub fn begin_write(conn: &Connection) -> Result<Write<'_>> {
+    let transaction = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .context("taking the task ledger's write lock")?;
+    Ok(Write {
+        transaction,
+        _counted: CountedWrite::new(),
+    })
+}
+
+pub struct Write<'c> {
+    transaction: Transaction<'c>,
+    _counted: CountedWrite,
+}
+
+impl Write<'_> {
+    pub fn commit(self) -> Result<()> {
+        self.transaction
+            .commit()
+            .context("committing to the task ledger")
+    }
+}
+
+impl<'c> Deref for Write<'c> {
+    type Target = Transaction<'c>;
+
+    fn deref(&self) -> &Transaction<'c> {
+        &self.transaction
+    }
+}
+
+thread_local! {
+    static OPEN_WRITES: Cell<usize> = const { Cell::new(0) };
+}
+
+struct CountedWrite;
+
+impl CountedWrite {
+    fn new() -> CountedWrite {
+        OPEN_WRITES.set(OPEN_WRITES.get() + 1);
+        CountedWrite
+    }
+}
+
+impl Drop for CountedWrite {
+    fn drop(&mut self) {
+        OPEN_WRITES.set(OPEN_WRITES.get() - 1);
+    }
+}
+
+pub(crate) fn assert_no_open_write(slow_work: &str) {
+    debug_assert!(
+        OPEN_WRITES.get() == 0,
+        "{slow_work} runs inside a write transaction of the task ledger, and every other horch \
+         process waits for it: read the ledger, do the slow work with no transaction, then write"
+    );
 }
 
 fn write_log_of(ledger: &Path) -> PathBuf {
@@ -329,6 +385,131 @@ mod tests {
 
     fn temp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    fn panics(work: impl FnOnce()) -> bool {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err()
+    }
+
+    #[test]
+    fn slow_work_panics_only_while_a_write_transaction_is_open() {
+        let dir = temp();
+        let store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let slow_work = || assert_no_open_write("git");
+        assert!(!panics(slow_work));
+        let write = begin_write(store.conn()).unwrap();
+        assert!(panics(slow_work));
+        write.commit().unwrap();
+        assert!(!panics(slow_work));
+        drop(begin_write(store.conn()).unwrap());
+        assert!(!panics(slow_work), "a rollback ends the write too");
+    }
+
+    #[test]
+    fn git_gh_herdr_and_a_folder_walk_refuse_to_start_inside_a_write_transaction() {
+        use crate::runtime::{MapEnv, RuntimeContext};
+        use crate::taskledger::{gh, git};
+        use crate::workspace::PaneHost;
+        let dir = temp();
+        let missing = dir.path().join("no-such-program");
+        let bin = missing.to_string_lossy();
+        let git = git::Git::new(&missing);
+        let host = |backend: &str| {
+            let env = MapEnv::new("/")
+                .with("HORCH_BACKEND", backend)
+                .with("HORCH_HERDR_BIN", &bin)
+                .with("HORCH_HC_BIN", &bin);
+            PaneHost::of(&RuntimeContext::from_env(&env).unwrap())
+        };
+        let (herdr, hc) = (host("herdr"), host("hc"));
+        let slow_work: [(&str, &dyn Fn()); 8] = [
+            ("git", &|| drop(git.try_run(dir.path(), &["status"]))),
+            ("git push", &|| {
+                drop(git.push_branch(dir.path(), "origin", "main"))
+            }),
+            ("gh", &|| {
+                drop(gh::run(&git, &missing, dir.path(), &["pr", "list"]))
+            }),
+            ("a folder walk", &|| {
+                git::dir_bytes(dir.path());
+            }),
+            ("herdr", &|| drop(herdr.workspace_list())),
+            ("herdr server", &|| {
+                herdr.server_reachable();
+            }),
+            ("hc", &|| drop(hc.pane_get("p1"))),
+            ("hc server", &|| {
+                hc.server_reachable();
+            }),
+        ];
+        let store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let quiet: Vec<&str> = {
+            let _write = begin_write(store.conn()).unwrap();
+            let starts = slow_work.iter().filter(|(_, work)| !panics(work));
+            starts.map(|(name, _)| *name).collect()
+        };
+        assert_eq!(quiet, Vec::<&str>::new());
+        for (name, work) in slow_work {
+            assert!(!panics(work), "{name} runs with no open write");
+        }
+    }
+
+    const OPENS_A_TRANSACTION: &[&str] = &[
+        "Transaction::new",
+        "transaction_with_behavior",
+        "unchecked_transaction",
+        ".transaction()",
+        "BEGIN IMMEDIATE",
+        "BEGIN EXCLUSIVE",
+    ];
+
+    const READS_IN_A_TRANSACTION: &[&str] = &["horch-core/src/execution/store.rs"];
+
+    fn rust_files(folder: &Path) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(folder).unwrap();
+        let paths = entries.map(|entry| entry.unwrap().path());
+        paths
+            .flat_map(|path| match path.is_dir() {
+                true => rust_files(&path),
+                false => vec![path],
+            })
+            .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+            .collect()
+    }
+
+    fn opened_transactions(file: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(file).unwrap();
+        let code = text.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+        code.lines()
+            .filter(|line| OPENS_A_TRANSACTION.iter().any(|word| line.contains(word)))
+            .map(|line| line.trim().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn only_begin_write_opens_a_write_transaction() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let files = ["horch-core/src", "horch/src"].map(|src| rust_files(&crates.join(src)));
+        let mut found = Vec::new();
+        for file in files.iter().flatten() {
+            let name = file.strip_prefix(crates).unwrap();
+            let name = name.to_string_lossy().replace('\\', "/");
+            let lines = opened_transactions(file);
+            if !lines.is_empty() && !name.ends_with("/tests.rs") {
+                found.push((name, lines));
+            }
+        }
+        let own = found
+            .iter()
+            .position(|(name, _)| name.ends_with("taskledger/store.rs"));
+        let (_, own) = found.remove(own.expect("the scan reads this file"));
+        assert_eq!(own.len(), 1, "{own:?}");
+        found.retain(|(name, _)| !READS_IN_A_TRANSACTION.contains(&name.as_str()));
+        assert!(
+            found.is_empty(),
+            "open a write transaction with store::begin_write or Store::immediate, so that slow \
+             work inside it fails a test: {found:#?}"
+        );
     }
 
     #[test]

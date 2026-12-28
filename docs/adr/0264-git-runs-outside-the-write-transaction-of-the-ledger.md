@@ -57,6 +57,12 @@ but the ledger decides what they must read. They run the transaction with the fa
 roll back or change nothing when a fact is missing, read it with no transaction
 and run again. An intent has no use there.
 
+A guard keeps this rule. 1 function opens each write transaction and counts it
+for its thread, and the functions that start git, `gh`, Herdr or a walk of a
+folder panic in a debug build when that count is not 0. A test scans the source
+for another way to open a write transaction. A release build does not check,
+because a late answer is better than a command that stops halfway.
+
 ## Consequences
 
 - A repair never forces git. A repair that fails changes no row, prints why and
@@ -68,6 +74,8 @@ and run again. An intent has no use there.
   removes the file.
 - `verified_head` runs again right before the removal, after the intent. The
   removal of the branch still names the commit that the checks proved.
+- The guard sees only a path that a test runs, and only slow work on the thread
+  that holds the transaction.
 - For the time of the git command, a reader sees an open row whose folder is
   not there yet, or is at its old path.
 - When `horch` dies and its git child lives on, the child can finish a folder

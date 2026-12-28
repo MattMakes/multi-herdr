@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::auto_spawn::{DecisionNeeded, TaskRefusal};
@@ -15,7 +15,7 @@ use super::outbox::Wake;
 use super::run_state::{self, Observed};
 use super::runs::Run;
 use super::sql_words::{self, word};
-use super::store::{optional, Store};
+use super::store::{begin_write, optional, Store};
 use super::tasks;
 use super::timer;
 use super::util;
@@ -1099,7 +1099,7 @@ pub fn reconcile_spans(
     refusals: &[TaskRefusal],
     observed: &Observed<'_>,
 ) -> Result<()> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let tx = begin_write(conn)?;
     let now = util::now();
     let mut waits = wait_reason::load(&tx, run_id, refusals_by_task(refusals), &now)?;
     if super::runs::get(&tx, run_id)?.status != RunStatus::Active.as_str() {

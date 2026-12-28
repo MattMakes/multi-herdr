@@ -1,13 +1,13 @@
 use anyhow::{bail, Context, Result};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
-use rusqlite::{params, Connection, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, Row};
 
 use super::map;
 use super::model::{Actor, EventKind, FileMode, RunStatus, TaskStatus};
 use super::outbox;
 use super::runs::{self, Run};
 use super::sql_words::word;
-use super::store::{optional, Store};
+use super::store::{begin_write, optional, Store};
 use super::tasks::{self, GateAnswer, Task};
 use super::util::{self, About};
 use super::wakes;
@@ -78,7 +78,7 @@ pub fn open_ready(store: &Store, run: &Run, now: &str) -> Result<Vec<Gate>> {
     {
         return Ok(Vec::new());
     }
-    let tx = write_transaction(store)?;
+    let tx = begin_write(store.conn())?;
     let mut opened = Vec::new();
     for gate in held(&tx, run)?.into_iter().filter(|g| !g.is_open()) {
         close(&tx, &gate)?;
@@ -95,7 +95,7 @@ pub fn settle_due(store: &Store, run: &Run, now: &str) -> Result<Vec<Gate>> {
     if next_deadline(store.conn(), run)?.is_none_or(|deadline| deadline.as_str() > now) {
         return Ok(Vec::new());
     }
-    let tx = write_transaction(store)?;
+    let tx = begin_write(store.conn())?;
     let mut settled = Vec::new();
     for gate in held(&tx, run)?.into_iter().filter(Gate::is_open) {
         if !record_default(&tx, &gate, now)? {
@@ -125,7 +125,7 @@ pub fn pending(conn: &Connection, run: &Run) -> Result<Vec<Gate>> {
 }
 
 pub fn ask(store: &Store, run: &Run, task_id: &str, now: &str) -> Result<(Gate, Asked)> {
-    let tx = write_transaction(store)?;
+    let tx = begin_write(store.conn())?;
     let mut gate = with_default(&tx, task_id)?;
     let t = gate.task.short();
     if !gate.task.is_gate_hold() || !is_active(&tx, run)? {
@@ -163,7 +163,7 @@ pub fn answer(
     answer: GateAnswer,
     now: &str,
 ) -> Result<Answered> {
-    let tx = write_transaction(store)?;
+    let tx = begin_write(store.conn())?;
     let gate = with_default(&tx, task_id)?;
     let outcome = match answer {
         GateAnswer::Yes => answer_yes(&tx, run, &gate, now)?,
@@ -253,11 +253,6 @@ impl Gate {
                 .to_string()
         })
     }
-}
-
-fn write_transaction(store: &Store) -> Result<Transaction<'_>> {
-    Transaction::new_unchecked(store.conn(), TransactionBehavior::Immediate)
-        .context("taking the task ledger's write lock")
 }
 
 fn is_active(conn: &Connection, run: &Run) -> Result<bool> {
