@@ -22,7 +22,7 @@ use horch_core::messaging::mail::horch_line;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::prompts;
-use horch_core::runtime::process::spawn_detached;
+use horch_core::runtime::process::{spawn_detached, spawn_unattended};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::compactions::{self, Finished};
@@ -541,15 +541,15 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
         )
         .map_err(why)?;
     if read_only(env, t) {
-        mode::switch_record(
-            env.src.ledger,
-            env.ws,
-            record,
-            &t.pane,
-            PaneMode::Write,
-            &env.mode_timing,
-        )
-        .map_err(|e| format!("switching {role} to write: {e}"))?;
+        switch_mode(env, t, PaneMode::Write).map_err(|e| {
+            let typed = matches!(e, mode::SwitchError::Failed(_));
+            let reason = format!("switching {role} to write: {e}");
+            if typed {
+                back_in_plan_mode(env, t, reason)
+            } else {
+                reason
+            }
+        })?;
     }
     delivery::send_line_when_ready(
         env.ws,
@@ -559,7 +559,7 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
         &Readiness::DEFAULT,
         &Timing::DEFAULT,
     )
-    .map_err(why)?;
+    .map_err(|e| back_in_plan_mode(env, t, why(e)))?;
     env.src
         .ledger
         .append(
@@ -572,6 +572,68 @@ fn send_request(env: &Env, t: &Target, role: &str) -> Result<String, String> {
         compactions::requested(tx, worker, t.row.tokens(), t.row.threshold)
     }));
     Ok(format!("asked {role} to write {handoff}"))
+}
+
+fn switch_mode(env: &Env, t: &Target, mode: PaneMode) -> Result<(), mode::SwitchError> {
+    mode::switch_record(
+        env.src.ledger,
+        env.ws,
+        &t.row.record,
+        &t.pane,
+        mode,
+        &env.mode_timing,
+    )
+}
+
+fn back_in_plan_mode(env: &Env, t: &Target, reason: String) -> String {
+    let record = &t.row.record;
+    if !mode::is_plan_pane(env.src.roster, record) {
+        return reason;
+    }
+    match switch_mode(env, t, PaneMode::Plan) {
+        Ok(()) => reason,
+        Err(e) => format!(
+            "{reason}; switching back to plan: {e}; {}",
+            plan_mode_by_hand(&record.role)
+        ),
+    }
+}
+
+fn plan_mode_by_hand(role: &str) -> String {
+    format!("run horch mode {role} plan")
+}
+
+fn plan_pane_in_write_mode(src: &Sources, record: &Record) -> Option<Record> {
+    let now = src
+        .ledger
+        .get(&record.record_id)
+        .unwrap_or_else(|_| record.clone());
+    let writes =
+        mode::is_plan_pane(src.roster, &now) && mode::current_mode(&now.history) == PaneMode::Write;
+    writes.then_some(now)
+}
+
+pub(crate) fn plan_mode_at_the_next_stop(
+    src: &Sources,
+    exe: &Path,
+    record: &Record,
+    workspace: &str,
+    log_dir: &Path,
+) -> Option<String> {
+    let role = plan_pane_in_write_mode(src, record)?.role;
+    let by_hand = plan_mode_by_hand(&role);
+    let switching = horch_child(src.ctx, exe, workspace, log_dir).and_then(|mut cmd| {
+        cmd.args(["mode", &role, "plan", "--timeout"])
+            .arg(IDLE_TIMEOUT_S.to_string());
+        spawn_unattended(&mut cmd).with_context(|| format!("starting {}", exe.display()))
+    });
+    Some(match switching {
+        Ok(_) => format!(
+            "horch puts the pane back in plan mode at its next stop. If the pane has no stop in {} min, {by_hand}",
+            IDLE_TIMEOUT_S / 60
+        ),
+        Err(e) => format!("the pane is still in write mode ({e:#}): {by_hand}"),
+    })
 }
 
 fn schedule(env: &Env, args: &CompactArgs) -> Outcome {
@@ -691,6 +753,7 @@ fn start_failed(
     reason: &str,
 ) -> Outcome {
     jobfile::clear_on_exit(dir);
+    let reason = &failed_start_reason(env, record, dir, reason);
     let text = format!("step {}: {reason}", Step::Start);
     let _ = env
         .src
@@ -713,10 +776,15 @@ fn start_failed(
     }
 }
 
+fn failed_start_reason(env: &Env, record: &Record, dir: &Path, reason: &str) -> String {
+    match plan_mode_at_the_next_stop(&env.src, &env.exe, record, env.workspace(), dir) {
+        Some(follow_up) => format!("{reason}; {follow_up}"),
+        None => reason.to_string(),
+    }
+}
+
 fn spawn_child(env: &Env, args: &CompactArgs, dir: &Path) -> Result<Child> {
-    let log = open_log(&dir.join(LOG_FILE))?;
-    let ctx = env.src.ctx;
-    let mut cmd = Command::new(&env.exe);
+    let mut cmd = horch_child(env.src.ctx, &env.exe, env.workspace(), dir)?;
     cmd.args(["compact", &args.role, "--foreground"]);
     if args.force {
         cmd.arg("--force");
@@ -724,16 +792,27 @@ fn spawn_child(env: &Env, args: &CompactArgs, dir: &Path) -> Result<Child> {
     if let Some(n) = args.timeout {
         cmd.args(["--timeout", &n.to_string()]);
     }
+    spawn_detached(&mut cmd).with_context(|| format!("starting {}", env.exe.display()))
+}
+
+fn horch_child(
+    ctx: &RuntimeContext,
+    exe: &Path,
+    workspace: &str,
+    log_dir: &Path,
+) -> Result<Command> {
+    let log = open_log(&log_dir.join(LOG_FILE))?;
+    let mut cmd = Command::new(exe);
     cmd.current_dir(ctx.paths.project().unwrap_or_else(|_| PathBuf::from(".")))
         .stdin(Stdio::null())
         .stdout(log.try_clone().context("duplicating the job log")?)
         .stderr(log)
         .env("HORCH_STATE_DIR", &ctx.paths.state_root)
-        .env("HORCH_WORKSPACE_ID", env.workspace());
+        .env("HORCH_WORKSPACE_ID", workspace);
     if let Ok(project) = ctx.paths.project() {
         cmd.env("HORCH_PROJECT_DIR", project);
     }
-    spawn_detached(&mut cmd).with_context(|| format!("starting {}", env.exe.display()))
+    Ok(cmd)
 }
 
 fn open_log(path: &Path) -> Result<std::fs::File> {
@@ -930,6 +1009,13 @@ fn run_job(
         begin: Instant::now(),
     };
     let result = job::run(&ports, plan);
+    if result.is_err() && !ports.pane_ended() {
+        let follow_up =
+            plan_mode_at_the_next_stop(&env.src, &env.exe, ports.record, env.workspace(), dir);
+        if let Some(text) = follow_up {
+            append_log(ports.log, Step::RestoreMode, &text);
+        }
+    }
     beat.stop();
     jobfile::clear_on_exit(dir);
     match result {
@@ -945,6 +1031,10 @@ fn refuse_child(
     log: &Path,
     reason: &str,
 ) -> Outcome {
+    let reason = &record.map_or_else(
+        || reason.to_string(),
+        |r| failed_start_reason(env, r, &env.job_dir(role), reason),
+    );
     if let Some(r) = record {
         let _ = env.src.ledger.append(
             &r.record_id,
@@ -1164,12 +1254,7 @@ impl JobPorts for Ports<'_> {
     }
 
     fn restore_mode(&self) -> Option<Result<()>> {
-        let record = self.env.src.ledger.get(&self.record.record_id).ok()?;
-        if !mode::is_plan_pane(self.env.src.roster, &record)
-            || mode::current_mode(&record.history) != PaneMode::Write
-        {
-            return None;
-        }
+        let record = plan_pane_in_write_mode(&self.env.src, self.record)?;
         Some(
             mode::switch_record(
                 self.env.src.ledger,
@@ -1179,7 +1264,13 @@ impl JobPorts for Ports<'_> {
                 PaneMode::Plan,
                 &self.env.mode_timing,
             )
-            .map_err(|e| anyhow::anyhow!("switching back to plan: {e}")),
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "switching back to plan: {e}. horch tries again at its next stop. \
+                     If it stays in write mode, {}",
+                    plan_mode_by_hand(&record.role)
+                )
+            }),
         )
     }
 
@@ -1403,8 +1494,12 @@ mod tests {
         let o = f.request_on(&sim);
         assert_eq!(o.code, 1, "{o:?}");
         assert!(o.err[0].contains("/status shows Permissions"), "{o:?}");
-        assert_eq!(sim.typed().len(), 4, "the switch keys only");
-        assert_eq!(f.mode_events("r-1"), ["mode-failed"]);
+        assert!(sim
+            .typed()
+            .iter()
+            .all(|t| t.starts_with("key ") || t.starts_with("prompt /")));
+        assert_eq!(sim.state.borrow().mode, PaneMode::Plan);
+        assert_eq!(f.mode_events("r-1"), ["mode-failed", "mode-changed"]);
     }
 
     #[test]
@@ -1481,22 +1576,180 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_native_compaction_since_the_job_start_answers_a_job_with_no_open_ask() {
-        let f = Fleet::new();
-        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
-        let env = f.env();
-        let record = f.w.ledger.get("r-1").unwrap();
-        let answered = |started_at: &str, forced: bool| {
-            let mut ports = ports_on(&env, &record, f.w.tmp.path());
-            ports.forced = forced;
-            ports.job.borrow_mut().started_at = started_at.into();
-            ports.native_compaction().is_some()
-        };
-        for forced in [false, true] {
-            assert!(answered("2026-09-20T10:04:00Z", forced), "{forced}");
-            assert!(!answered("2026-09-20T10:05:01Z", forced), "{forced}");
+    struct RefusesText<'a>(&'a SimCodex);
+
+    impl WorkspaceClient for RefusesText<'_> {
+        fn pane_get(&self, pane: &str) -> Result<horch_core::workspace::model::Pane> {
+            self.0.pane_get(pane)
         }
+        fn pane_list(&self, workspace: &str) -> Result<Vec<horch_core::workspace::model::Pane>> {
+            self.0.pane_list(workspace)
+        }
+        fn pane_split(
+            &self,
+            from: &str,
+            direction: horch_core::workspace::model::Direction,
+        ) -> Result<String> {
+            self.0.pane_split(from, direction)
+        }
+        fn pane_run(&self, pane: &str, command: &str) -> Result<()> {
+            self.0.pane_run(pane, command)
+        }
+        fn pane_close(&self, pane: &str) -> Result<()> {
+            self.0.pane_close(pane)
+        }
+        fn agent_prompt(&self, pane: &str, text: &str) -> Result<()> {
+            anyhow::ensure!(text.starts_with('/'), "the server is busy");
+            self.0.agent_prompt(pane, text)
+        }
+        fn pane_send_text(&self, pane: &str, text: &str) -> Result<()> {
+            self.0.pane_send_text(pane, text)
+        }
+        fn pane_send_keys(&self, pane: &str, keys: &str) -> Result<()> {
+            self.0.pane_send_keys(pane, keys)
+        }
+        fn pane_read(&self, pane: &str, source: &str) -> Result<String> {
+            self.0.pane_read(pane, source)
+        }
+        fn workspace_create(
+            &self,
+            label: &str,
+            cwd: Option<&str>,
+            focus: bool,
+        ) -> Result<horch_core::workspace::model::NewWorkspace> {
+            self.0.workspace_create(label, cwd, focus)
+        }
+        fn workspace_close(&self, workspace: &str) -> Result<()> {
+            self.0.workspace_close(workspace)
+        }
+        fn server_reachable(&self) -> bool {
+            self.0.server_reachable()
+        }
+    }
+
+    #[test]
+    fn a_request_that_is_not_typed_leaves_the_plan_pane_in_plan_mode() {
+        let mut f = Fleet::new();
+        f.plan_pane();
+        let sim = SimCodex::new(PaneMode::Plan);
+        let o = f.request_on(&RefusesText(&sim));
+        assert_eq!(o.code, 1, "{o:?}");
+        assert_eq!(sim.state.borrow().mode, PaneMode::Plan);
+        assert_eq!(f.mode_events("r-1"), ["mode-changed", "mode-changed"]);
+    }
+
+    #[cfg(unix)]
+    fn a_plan_pane_in_write_mode() -> (Fleet, SimCodex) {
+        let mut f = Fleet::new();
+        f.plan_pane();
+        f.start_herdr();
+        let exe = f.w.tmp.path().join("child");
+        let script =
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"$*\" >> \"$0.calls\"\nexit 7\n";
+        let warm = crate::test_support::write_warmed(&exe, script, &["warm"]);
+        assert!(warm.status.success());
+        f.w.ctx.bins.current_exe = Some(exe.clone());
+        f.exe = exe;
+        f.w.ledger
+            .append("r-1", mode::EVENT_MODE_CHANGED, "write")
+            .unwrap();
+        f.handoff("codex-plan-1");
+        (f, SimCodex::new(PaneMode::Write))
+    }
+
+    #[cfg(unix)]
+    fn compact_the_plan_pane(f: &Fleet, sim: &SimCodex, foreground: bool) -> Outcome {
+        let args = CompactArgs {
+            role: "codex-plan-1".into(),
+            request: false,
+            force: false,
+            foreground,
+            timeout: None,
+        };
+        run(&f.env_on(sim), &args)
+    }
+
+    #[cfg(unix)]
+    fn assert_a_child_switches_the_pane_to_plan(f: &Fleet) {
+        let calls = f.exe.with_extension("calls");
+        let until = Instant::now() + Duration::from_secs(20);
+        let called = || std::fs::read_to_string(&calls).unwrap_or_default();
+        while !called().contains("mode codex-plan-1 plan --timeout 1800\n") {
+            assert!(Instant::now() < until, "calls: {:?}", called());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_that_does_not_start_switches_the_plan_pane_back() {
+        let (f, sim) = a_plan_pane_in_write_mode();
+        let o = compact_the_plan_pane(&f, &sim, false);
+        assert_eq!(o.code, 1, "{o:?}");
+        assert_a_child_switches_the_pane_to_plan(&f);
+        assert!(
+            o.out[0].contains("run horch mode codex-plan-1 plan"),
+            "{o:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_that_refuses_to_start_switches_the_plan_pane_back() {
+        let (f, sim) = a_plan_pane_in_write_mode();
+        set_mtime(
+            &f.env().handoff("codex-plan-1"),
+            Duration::from_secs(90 * 60),
+        );
+        let o = compact_the_plan_pane(&f, &sim, true);
+        assert_eq!(o.code, EXIT_REPORTED, "{o:?}");
+        assert_a_child_switches_the_pane_to_plan(&f);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_that_fails_switches_an_idle_plan_pane_back_itself() {
+        let (f, sim) = a_plan_pane_in_write_mode();
+        let o = compact_the_plan_pane(&f, &sim, true);
+        assert_eq!(o.code, EXIT_REPORTED, "{o:?}");
+        assert_eq!(sim.state.borrow().mode, PaneMode::Plan);
+        let calls = std::fs::read_to_string(f.exe.with_extension("calls")).unwrap_or_default();
+        assert!(!calls.contains("mode "), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_that_fails_on_a_busy_plan_pane_leaves_the_switch_to_a_child() {
+        let (f, sim) = a_plan_pane_in_write_mode();
+        sim.state.borrow_mut().status = vec!["working"; 50];
+        let o = compact_the_plan_pane(&f, &sim, true);
+        assert_eq!(o.code, EXIT_REPORTED, "{o:?}");
+        assert_a_child_switches_the_pane_to_plan(&f);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lost_job_switches_the_plan_pane_back() {
+        let (f, _) = a_plan_pane_in_write_mode();
+        f.w.lost_job("r-1", "codex-plan-1", "wait-idle");
+        let shown = context::context_text(&f.w.sources(), true).unwrap();
+        assert!(shown.contains("compact-lost"), "{shown}");
+        assert_a_child_switches_the_pane_to_plan(&f);
+    }
+
+    #[test]
+    fn a_ledger_that_does_not_answer_does_not_stop_the_switch_back_to_plan() {
+        let mut f = Fleet::new();
+        f.plan_pane();
+        let sim = SimCodex::new(PaneMode::Plan);
+        assert_eq!(f.request_on(&sim).code, 0);
+        let env = f.env_on(&sim);
+        let mut record = f.w.ledger.get("r-1").unwrap();
+        record.record_id = "not-in-the-ledger".into();
+        assert!(ports_on(&env, &record, f.w.tmp.path())
+            .restore_mode()
+            .is_some());
+        assert_eq!(sim.state.borrow().mode, PaneMode::Plan);
     }
 
     #[test]
@@ -1516,6 +1769,24 @@ mod tests {
         assert_eq!(o.code, 0, "{o:?}");
         assert!(o.out[0].contains("already continued"), "{o:?}");
         assert!(f.w.events("r-1", EVENT_FAILED).is_empty());
+    }
+
+    #[test]
+    fn a_native_compaction_since_the_job_start_answers_a_job_with_no_open_ask() {
+        let f = Fleet::new();
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
+        let env = f.env();
+        let record = f.w.ledger.get("r-1").unwrap();
+        let answered = |started_at: &str, forced: bool| {
+            let mut ports = ports_on(&env, &record, f.w.tmp.path());
+            ports.forced = forced;
+            ports.job.borrow_mut().started_at = started_at.into();
+            ports.native_compaction().is_some()
+        };
+        for forced in [false, true] {
+            assert!(answered("2026-09-20T10:04:00Z", forced), "{forced}");
+            assert!(!answered("2026-09-20T10:05:01Z", forced), "{forced}");
+        }
     }
 
     fn herdr_fails_with(bin: &Path, stderr: &str) {

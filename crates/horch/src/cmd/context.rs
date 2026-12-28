@@ -212,11 +212,7 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
     let job = jobfile::liveness(&job_dir, &record.record_id, Utc::now());
     if let JobLiveness::Lost { step } = &job {
         if let Ok(Some(_)) = jobfile::claim_lost(&job_dir) {
-            let text = format!(
-                "step {step}: the job process is lost; log {}",
-                job_dir.join(LOG_FILE).display()
-            );
-            warn_unrecorded(src, &record.record_id, EVENT_FAILED, &text);
+            record_lost_job(src, &record, workspace, &job_dir, step);
         }
     }
 
@@ -240,6 +236,34 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
     };
     row.state = policy::classify(&row.inputs());
     row
+}
+
+fn record_lost_job(
+    src: &Sources,
+    record: &Record,
+    workspace: Option<&str>,
+    job_dir: &Path,
+    step: &str,
+) {
+    let log = job_dir.join(LOG_FILE);
+    let mut text = format!(
+        "step {step}: the job process is lost; log {}",
+        log.display()
+    );
+    let workspace = record.workspace_id.as_deref().or(workspace);
+    let follow_up = src
+        .ctx
+        .bins
+        .exe()
+        .ok()
+        .zip(workspace)
+        .and_then(|(exe, ws)| {
+            super::compact::plan_mode_at_the_next_stop(src, &exe, record, ws, job_dir)
+        });
+    if let Some(follow_up) = follow_up {
+        text.push_str(&format!("; {follow_up}"));
+    }
+    warn_unrecorded(src, &record.record_id, EVENT_FAILED, &text);
 }
 
 pub(crate) fn warn_unrecorded(src: &Sources, record_id: &str, event: &str, text: &str) {
@@ -1346,6 +1370,18 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_job_of_an_older_session_says_nothing_about_the_new_session_of_the_role() {
+        let w = World::new();
+        w.worker("r-2", "sonnet-1", "claude", "sonnet", Some(OVER));
+        w.lost_job("r-1", "sonnet-1", "wait-idle");
+        let shown = text(&w, false);
+        assert!(shown.lines().nth(1).unwrap().ends_with("over"), "{shown}");
+        assert!(w.events("r-2", EVENT_FAILED).is_empty());
+        let warned = crate::cmd::messaging::note_check(&w.sources(), "r-2").unwrap();
+        assert!(warned.is_some(), "the new session gets its context warning");
+    }
+
+    #[test]
     fn ctx_15_first_reader_of_a_lost_job_records_one_event() {
         let w = World::new();
         w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
@@ -1367,18 +1403,6 @@ mod tests {
                 "{out}"
             );
         }
-    }
-
-    #[test]
-    fn a_lost_job_of_an_older_session_says_nothing_about_the_new_session_of_the_role() {
-        let w = World::new();
-        w.worker("r-2", "sonnet-1", "claude", "sonnet", Some(OVER));
-        w.lost_job("r-1", "sonnet-1", "wait-idle");
-        let shown = text(&w, false);
-        assert!(shown.lines().nth(1).unwrap().ends_with("over"), "{shown}");
-        assert!(w.events("r-2", EVENT_FAILED).is_empty());
-        let warned = crate::cmd::messaging::note_check(&w.sources(), "r-2").unwrap();
-        assert!(warned.is_some(), "the new session gets its context warning");
     }
 
     #[test]

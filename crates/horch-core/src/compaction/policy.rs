@@ -592,6 +592,26 @@ mod tests {
     }
 
     #[test]
+    fn an_answered_ask_does_not_make_its_handoff_look_new() {
+        let time = |raw| SystemTime::from(at(raw));
+        let written = Some(time("2026-09-20T10:04:00Z"));
+        for answer in [EVENT_COMPACTED, EVENT_RESUMED] {
+            let mut history = vec![
+                ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, ""),
+                ev("2026-09-20T10:06:00Z", answer, ""),
+            ];
+            assert_eq!(
+                handoff_fresh(written, asked_at(&history), time("2026-09-20T13:04:00Z")),
+                Err(HandoffProblem::Stale { minutes: 180 }),
+                "{answer}"
+            );
+            assert!(resumed_with_handoff(&history, written), "{answer}");
+            history.push(ev("2026-09-20T13:00:00Z", EVENT_WARNED, ""));
+            assert_eq!(asked_at(&history), Some(time("2026-09-20T13:00:00Z")));
+        }
+    }
+
+    #[test]
     fn compactions_that_nobody_can_measure_end_in_the_handoff_route() {
         let unmeasured = |at| ev(at, EVENT_COMPACTED, &compacted_text(None, None, "h.md"));
         let mut history = vec![unmeasured("2026-09-20T10:05:00Z")];
@@ -631,26 +651,6 @@ mod tests {
             state(&history, "2026-09-20T10:21:00Z"),
             RowState::RequestStale
         );
-    }
-
-    #[test]
-    fn an_answered_ask_does_not_make_its_handoff_look_new() {
-        let time = |raw| SystemTime::from(at(raw));
-        let written = Some(time("2026-09-20T10:04:00Z"));
-        for answer in [EVENT_COMPACTED, EVENT_RESUMED] {
-            let mut history = vec![
-                ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, ""),
-                ev("2026-09-20T10:06:00Z", answer, ""),
-            ];
-            assert_eq!(
-                handoff_fresh(written, asked_at(&history), time("2026-09-20T13:04:00Z")),
-                Err(HandoffProblem::Stale { minutes: 180 }),
-                "{answer}"
-            );
-            assert!(resumed_with_handoff(&history, written), "{answer}");
-            history.push(ev("2026-09-20T13:00:00Z", EVENT_WARNED, ""));
-            assert_eq!(asked_at(&history), Some(time("2026-09-20T13:00:00Z")));
-        }
     }
 
     #[test]
