@@ -16,6 +16,11 @@ variables, because a `GIT_DIR` set by a git hook wins over `-C`.
   that exact tip is elsewhere: `cleanup` that the run branch holds it,
   `drop_worktree` that another ref holds it. Git refuses when the branch moved
   after the proof. A branch that a worktree has checked out stays.
+- `land::put_back` undoes the rebase of a red land with no `reset`.
+  `git update-ref HEAD <tip> <rebased head>` refuses when a commit came in
+  between. `git read-tree -m -u <rebased head> <tip>` then changes the files,
+  and refuses when that would overwrite an edit. HEAD goes back to the rebased
+  head then.
 - `git branch -d` is not used here. It needs an upstream in `.git/config` to
   compare with the run branch, and parallel cleanups fail to write that file
   while 1 of them holds its lock.

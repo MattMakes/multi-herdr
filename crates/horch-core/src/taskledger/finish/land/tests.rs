@@ -788,3 +788,124 @@ fn a_cleaned_worktree_never_passes_land_when_the_run_branch_lost_its_commit() {
         assert_land_refuses(&mut w, &branch, &landed);
     }
 }
+
+const FEATURE: &str = "feature.txt";
+
+fn read(dir: &Path, file: &str) -> String {
+    std::fs::read_to_string(dir.join(file)).unwrap()
+}
+
+fn run_tip(w: &World) -> String {
+    git(&w.root, &["rev-parse", RUN_BRANCH])
+}
+
+fn assert_not_landed(w: &World, r: &FinishReport, run_tip_before: &str) -> String {
+    let (verdict, note) = land_note(r);
+    assert_eq!(verdict, "not landed", "{note}");
+    assert_eq!(run_tip(w), run_tip_before);
+    assert_eq!(w.row().status, "open");
+    note
+}
+
+fn git_that_first(w: &World, word: &str, script: &str) -> Git {
+    let bin = w._tmp.path().join("racing-git");
+    let once = w._tmp.path().join("raced");
+    let text = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" {word} \"*) if [ ! -e '{once}' ]; then \
+         touch '{once}'; (cd '{wt}' && {script}) >/dev/null 2>&1; fi ;; esac\nexec git \"$@\"\n",
+        once = once.display(),
+        wt = w.wt.display(),
+    );
+    crate::test_support::write_warmed(&bin, &text, &["--version"]);
+    Git::new(bin)
+}
+
+const COMMIT_LATE: &str = "echo late > late.txt && git add late.txt && git commit --quiet -m late";
+
+#[test]
+fn an_edit_made_during_a_red_land_check_stays_in_the_worktree() {
+    let mut w = World::new("echo 'open work' > feature.txt; false");
+    let moved = w.move_run_branch();
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &moved);
+    assert_eq!(read(&w.wt, FEATURE), "open work\n");
+    assert!(note.contains("stays on its rebase"), "{note}");
+    assert!(note.contains(FEATURE), "{note}");
+}
+
+#[test]
+fn a_commit_made_during_a_red_land_check_stays_on_the_branch() {
+    let mut w = World::new(&format!("{COMMIT_LATE}; false"));
+    let moved = w.move_run_branch();
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &moved);
+    assert_eq!(git(&w.wt, &["log", "-1", "--format=%s"]), "late");
+    assert!(note.contains("stays on its rebase"), "{note}");
+}
+
+#[test]
+fn a_new_file_made_during_a_red_land_check_stays_and_the_rebase_is_undone() {
+    let mut w = World::new("echo new > new.txt; false");
+    let tip = w.head();
+    let moved = w.move_run_branch();
+
+    let r = w.finish();
+
+    assert_not_landed(&w, &r, &moved);
+    assert_eq!(w.head(), tip);
+    assert_eq!(git(&w.wt, &["status", "--porcelain"]), "?? new.txt");
+}
+
+fn conflicting_free_change_on_the_run_branch(w: &World, file: &str) -> String {
+    git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
+    std::fs::write(w.root.join(file), "from the run branch\n").unwrap();
+    git(&w.root, &["add", file]);
+    git(&w.root, &["commit", "--quiet", "-m", "another task"]);
+    let tip = git(&w.root, &["rev-parse", "HEAD"]);
+    git(&w.root, &["switch", "--quiet", "main"]);
+    tip
+}
+
+#[test]
+fn a_commit_made_while_the_land_undoes_its_rebase_stays_on_the_branch() {
+    let mut w = World::new("false");
+    let moved = w.move_run_branch();
+    w.tools.git = git_that_first(&w, "update-ref", COMMIT_LATE);
+
+    let r = w.finish();
+
+    assert_not_landed(&w, &r, &moved);
+    assert_eq!(git(&w.wt, &["log", "-1", "--format=%s"]), "late");
+}
+
+#[test]
+fn an_edit_made_while_the_land_undoes_its_rebase_stays_in_the_worktree() {
+    let mut w = World::new("false");
+    let moved = conflicting_free_change_on_the_run_branch(&w, "README.md");
+    w.tools.git = git_that_first(&w, "read-tree", "echo 'open work' > README.md");
+
+    let r = w.finish();
+
+    assert_not_landed(&w, &r, &moved);
+    assert_eq!(read(&w.wt, "README.md"), "open work\n");
+    assert_eq!(git(&w.wt, &["status", "--porcelain"]), "M README.md");
+    assert_eq!(git(&w.wt, &["rev-parse", "HEAD~1"]), moved);
+}
+
+#[test]
+fn an_undone_rebase_leaves_the_files_of_the_tip() {
+    let mut w = World::new("false");
+    let tip = w.head();
+    let moved = conflicting_free_change_on_the_run_branch(&w, "README.md");
+
+    let r = w.finish();
+
+    assert_not_landed(&w, &r, &moved);
+    assert_eq!(w.head(), tip);
+    assert_eq!(read(&w.wt, "README.md"), "README.md\n");
+    assert_eq!(git(&w.wt, &["status", "--porcelain"]), "");
+}

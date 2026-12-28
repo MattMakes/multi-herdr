@@ -30,6 +30,10 @@ of the repository comes between the fast-forward and the push.
   judged stays, so the next finish starts no new review round. A task that is
   no longer this worker's keeps its branch as it is: another worker can use
   the worktree now.
+- A finish can run detached, so the worker can edit or commit during the land.
+  `land::put_back` undoes the rebase only while HEAD is the rebased head and no
+  tracked file has an uncommitted edit. Else the branch stays on its rebase, and
+  the step note says so. An untracked file stays and does not stop the undo.
 - The check runs in its own process group, so a terminal's signal does not
   reach it. `check::signals` makes SIGINT, SIGTERM and SIGHUP to horch kill
   the check's group too. Without this the check ran on with no deadline.

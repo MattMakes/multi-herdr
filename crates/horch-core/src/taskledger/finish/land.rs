@@ -313,8 +313,9 @@ fn land_stages(
     set_worktree(store.conn(), &wt.worktree_id, WorktreeStatus::Landing, None)?;
     land_started(store, cx, wt, run_branch)?;
     let tip = cx.tools.git.rev(dir, "HEAD")?;
+    let mut head = tip.clone();
     std::fs::write(log, "").map_err(anyhow::Error::from)?;
-    let landed = rebase_and_check(store, cx, dir, run_branch, log).and_then(
+    let landed = rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(
         |(lock, target_before, commit)| {
             let git = &cx.tools.git;
             let files = git.changed_files_range(&cx.root, &target_before, &commit)?;
@@ -323,7 +324,7 @@ fn land_stages(
             Ok((lock, LandedWork { commit, files }))
         },
     );
-    landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, stop))
+    landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, &head, stop))
 }
 
 fn land_by_broker(
@@ -456,37 +457,64 @@ fn land_started(store: &Store, cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str)
     )
 }
 
-fn undo_rebase(git: &Git, dir: &Path, tip: &str, stop: Stop) -> Stop {
-    if matches!(stop, Stop::NotMine(_)) {
+fn undo_rebase(git: &Git, dir: &Path, tip: &str, rebased: &str, stop: Stop) -> Stop {
+    if matches!(stop, Stop::NotMine(_)) || rebased == tip {
         return stop;
     }
-    let Err(e) = reset_to(git, dir, tip) else {
+    let Err(e) = put_back(git, dir, tip, rebased) else {
         return stop;
     };
-    let failed = format!(
-        "resetting the branch to its tip before the land, {}, failed: {e:#}",
-        &tip[..tip.len().min(12)]
-    );
+    let kept = format!("the branch stays on its rebase, {}: {e:#}", short(rebased));
     match stop {
-        Stop::Red(why) => Stop::Red(format!("{why}; {failed}")),
+        Stop::Red(why) => Stop::Red(format!("{why}; {kept}")),
         Stop::Conflict { why, files } => Stop::Conflict {
-            why: format!("{why}; {failed}"),
+            why: format!("{why}; {kept}"),
             files,
         },
-        Stop::Error(err) => Stop::Error(err.context(failed)),
+        Stop::Error(err) => Stop::Error(err.context(kept)),
         other => other,
     }
 }
 
-fn reset_to(git: &Git, dir: &Path, tip: &str) -> Result<()> {
-    if git.rev(dir, "HEAD")? == tip {
-        return Ok(());
+fn put_back(git: &Git, dir: &Path, tip: &str, rebased: &str) -> Result<()> {
+    if let Some(change) = change_since(git, dir, rebased, &git.dirty_tracked(dir)?)? {
+        bail!("{} changed during the land: {change}", dir.display());
     }
-    let out = git.try_run(dir, &["reset", "--hard", "--quiet", tip])?;
-    if !out.ok {
-        bail!("git reset --hard: {}", out.stderr.trim());
+    move_head(git, dir, rebased, tip)?;
+    let files = git.try_run(dir, &["read-tree", "-m", "-u", rebased, tip])?;
+    if !files.ok {
+        move_head(git, dir, tip, rebased)?;
+        bail!("git read-tree: {}", files.stderr);
     }
     Ok(())
+}
+
+fn change_since(
+    git: &Git,
+    dir: &Path,
+    head: &str,
+    uncommitted: &[String],
+) -> Result<Option<String>> {
+    let now = git.rev(dir, "HEAD")?;
+    if now != head {
+        let (now, head) = (short(&now), short(head));
+        return Ok(Some(format!("its head is {now} and not {head}")));
+    }
+    let first = uncommitted.first();
+    Ok(first.map(|f| format!("{} uncommitted files, e.g. {}", uncommitted.len(), f.trim())))
+}
+
+fn move_head(git: &Git, dir: &Path, from: &str, to: &str) -> Result<()> {
+    let why = "horch: undo the rebase of the land";
+    let moved = git.try_run(dir, &["update-ref", "-m", why, "HEAD", to, from])?;
+    if !moved.ok {
+        bail!("git update-ref: {}", moved.stderr);
+    }
+    Ok(())
+}
+
+fn short(commit: &str) -> &str {
+    &commit[..commit.len().min(12)]
 }
 
 fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
@@ -514,13 +542,14 @@ fn rebase_and_check(
     dir: &Path,
     run_branch: &str,
     log: &Path,
+    head: &mut String,
 ) -> Result<(crate::fsx::DirLockGuard, String, String), Stop> {
     let mut held: Option<crate::fsx::DirLockGuard> = None;
     for _ in 0..MAX_LAND_TRIES {
         if let Some(lock) = &held {
             lock.refresh().map_err(anyhow::Error::from)?;
         }
-        let (target_before, new) = rebased_and_checked(store, cx, dir, run_branch, log)?;
+        let (target_before, new) = rebased_and_checked(store, cx, dir, run_branch, log, head)?;
         let lock = match held.take() {
             Some(lock) => lock,
             None => land_lock_noted(store, cx, log).map_err(lock_wait_stop)?,
@@ -549,10 +578,12 @@ fn rebased_and_checked(
     dir: &Path,
     run_branch: &str,
     log: &Path,
+    head: &mut String,
 ) -> Result<(String, String), Stop> {
     let git = &cx.tools.git;
     let target_before = git.rev(&cx.root, run_branch)?;
     rebase(store, cx, dir, run_branch, &target_before, log)?;
+    *head = git.rev(dir, "HEAD")?;
     if let Some((_, why)) = check_in(cx, dir, log)? {
         return Err(Stop::Red(format!("after the rebase: {why}")));
     }
