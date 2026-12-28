@@ -136,7 +136,7 @@ mod tests {
     use serde_json::Value;
 
     use super::super::writes::kit::{kit, Kit, Stream};
-    use super::super::ServerInfo;
+    use super::super::{PageLock, ServerInfo};
     use super::*;
     use crate::cmd::telemetry::collector::{Live, SUBSCRIBERS};
 
@@ -200,7 +200,6 @@ mod tests {
             port: 4600,
             pid: 1,
             pid_start: None,
-            token: String::new(),
             started_at: "2026-12-01T00:00:00Z".into(),
         };
         Ctx {
@@ -209,6 +208,7 @@ mod tests {
                 wake: Arc::default(),
             },
             info,
+            lock: PageLock::new(),
             state_root: dir.to_owned(),
             started: Instant::now(),
             runtime,

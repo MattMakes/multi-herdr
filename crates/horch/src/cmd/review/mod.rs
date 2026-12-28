@@ -47,7 +47,7 @@ pub struct ReviewArgs {
     /// The review target. Default: from the path of FILE.
     #[arg(long, value_name = "spec|map", value_parser = parse_target)]
     target: Option<ReviewTarget>,
-    /// Print the page address and do not open a browser.
+    /// Print the link that opens the page for writing 1 time, and do not open a browser.
     #[arg(long)]
     no_open: bool,
     /// The local port of the page. Default: a free port.
@@ -160,12 +160,13 @@ fn serve(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     };
     let outlets = outlets(ctx, &doc);
     let running = server::start(doc, &ctx.paths.state_root, args.port.unwrap_or(0), outlets)?;
-    let url = running.url();
-    println!("{url}");
+    let link = running.write_link();
+    let shown = if args.no_open { link } else { &running.url() };
+    println!("{shown}");
     std::io::Write::flush(&mut std::io::stdout())?;
     if !args.no_open {
-        if let Err(error) = super::telemetry::open_in_browser(ctx, &url) {
-            eprintln!("horch review: the browser did not open ({error:#}); open {url}");
+        if let Err(error) = super::telemetry::open_in_browser(ctx, link) {
+            eprintln!("horch review: the browser did not open ({error:#}); open {link}");
         }
     }
     running.wait();

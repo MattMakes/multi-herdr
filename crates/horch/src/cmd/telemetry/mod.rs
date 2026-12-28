@@ -544,6 +544,9 @@ fn print_url(root: &Path) -> ExitCode {
     }
 }
 
+const NO_KEY: &str = "horch: this page only reads, because horch has no key for it. \
+                      Restart the telemetry collector, then run 'horch telemetry open' again";
+
 fn open(ctx: &RuntimeContext, screen: Option<&RunScreen>) -> Result<ExitCode> {
     let address = match served_url(&ctx.paths.state_root) {
         Some(url) => Address::Served(url),
@@ -555,10 +558,14 @@ fn open(ctx: &RuntimeContext, screen: Option<&RunScreen>) -> Result<ExitCode> {
     };
     let url = match screen {
         Some(screen) => run_screen_url(&base, screen),
-        None => base,
+        None => base.clone(),
     };
     output::println(&url);
-    open_in_browser(ctx, &url)?;
+    let link = server::write_link(&ctx.paths.state_root, &base, &url);
+    if link.is_none() {
+        eprintln!("{NO_KEY}");
+    }
+    open_in_browser(ctx, link.as_deref().unwrap_or(&url))?;
     Ok(ExitCode::SUCCESS)
 }
 

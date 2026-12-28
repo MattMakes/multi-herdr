@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
@@ -166,6 +166,17 @@ fn read_info(h: &Harness) -> Value {
     })
 }
 
+fn key_file(state: &Path) -> PathBuf {
+    let dir = horch_core::harness::codex::page_key_dir(state).unwrap();
+    dir.join("telemetry.json")
+}
+
+fn write_token(state: &Path) -> String {
+    let text = std::fs::read_to_string(key_file(state)).unwrap();
+    let access: Value = serde_json::from_str(&text).unwrap();
+    access["token"].as_str().unwrap().to_string()
+}
+
 fn serve(h: &Harness) -> Served {
     let collector = Collector::start(h);
     let info = read_info(h);
@@ -174,7 +185,7 @@ fn serve(h: &Harness) -> Served {
         collector,
         state: h.state.clone(),
         port,
-        token: info["token"].as_str().unwrap().to_string(),
+        token: write_token(&h.state),
     };
     harness::wait_for("a snapshot after 1 tick", || {
         let got = get(&served, "/api/snapshot");
@@ -252,6 +263,81 @@ fn a_post_without_the_right_credentials_gets_403_and_changes_nothing() {
         .as_array()
         .unwrap()
         .is_empty());
+}
+
+fn quoted_values(text: &str) -> Vec<String> {
+    text.split('"').skip(1).step_by(2).map(Into::into).collect()
+}
+
+#[test]
+fn nothing_in_the_page_or_in_server_json_can_write() {
+    let h = world("tsec-open");
+    let s = serve(&h);
+    let page = get(&s, "/").body;
+    let info = std::fs::read_to_string(h.state.join("telemetry/server.json")).unwrap();
+    for value in [quoted_values(&page), quoted_values(&info)].concat() {
+        let headers = amend(&credentials(&s), "X-Horch-Token", Some(&value));
+        let got = send(s.port, "POST", "/api/quota/override", &headers, SET_80);
+        assert_forbidden(&got, &value);
+    }
+    assert!(!overrides_file(&s).exists());
+}
+
+fn with_a_browser(name: &str) -> Harness {
+    let mut h = world(name);
+    let browser = h.root.join("browser");
+    let opened = h.root.join("opened");
+    let script = format!("#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n", opened.display());
+    std::fs::write(&browser, script).unwrap();
+    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
+    h.set("HORCH_BROWSER_BIN", browser.to_string_lossy());
+    h
+}
+
+fn open_page(h: &Harness) -> (std::process::Output, String) {
+    let out = h.run(&["telemetry", "open"]);
+    assert!(out.status.success(), "{out:?}");
+    let opened = std::fs::read_to_string(h.root.join("opened")).unwrap();
+    (out, opened)
+}
+
+fn unlock(s: &Served, key: &str) -> Resp {
+    let headers = amend(&credentials(s), "X-Horch-Token", None);
+    let body = serde_json::json!({ "key": key }).to_string();
+    send(s.port, "POST", "/api/unlock", &headers, &body)
+}
+
+#[test]
+fn telemetry_open_gives_the_browser_a_key_that_works_1_time() {
+    let h = with_a_browser("tsec-key");
+    let s = serve(&h);
+    let (out, link) = open_page(&h);
+    let address = format!("http://127.0.0.1:{}/", s.port);
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), address);
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let key = link.strip_prefix(&format!("{address}#key=")).unwrap();
+
+    let got = unlock(&s, key);
+    assert_eq!(got.status, 200, "{}", got.body);
+    let token = got.json()["token"].as_str().unwrap().to_string();
+    let headers = amend(&credentials(&s), "X-Horch-Token", Some(&token));
+    let written = send(s.port, "POST", "/api/quota/override", &headers, SET_80);
+    assert_eq!(written.status, 200, "{}", written.body);
+    assert_forbidden(&unlock(&s, key), "a used key");
+}
+
+#[test]
+fn telemetry_open_gives_no_key_to_a_changed_address() {
+    let h = with_a_browser("tsec-moved");
+    let _s = serve(&h);
+    let file = h.state.join("telemetry/server.json");
+    let mut info = read_info(&h);
+    info["url"] = "http://127.0.0.1:1/".into();
+    std::fs::write(&file, info.to_string()).unwrap();
+    let (out, link) = open_page(&h);
+    assert_eq!(link, "http://127.0.0.1:1/");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("this page only reads"), "{said}");
 }
 
 #[test]
@@ -432,8 +518,8 @@ fn the_page_has_a_strict_csp_and_the_stream_has_no_cors_header() {
     }
     assert!(csp.contains("default-src 'none'"), "{csp}");
     assert!(csp.contains("script-src 'self'"), "{csp}");
-    let meta = format!("<meta name=\"horch-token\" content=\"{}\">", s.token);
-    assert!(page.body.contains(&meta));
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(!page.body.contains(&s.token));
     assert!(get(&s, "/api/snapshot")
         .header("content-security-policy")
         .is_none());
@@ -480,18 +566,26 @@ fn listening(pid: u32) -> Vec<String> {
 }
 
 #[test]
-fn server_json_is_private_and_the_listener_is_on_loopback_only() {
+fn the_server_files_are_private_and_the_listener_is_on_loopback_only() {
     let h = world("tsec-private");
     let s = serve(&h);
     let file = h.state.join("telemetry/server.json");
-    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "server.json is mode {mode:o}");
-    let info = read_info(&h);
-    let token = info["token"].as_str().unwrap();
+    let key = key_file(&h.state);
+    for (path, want) in [
+        (file.as_path(), 0o600),
+        (&key, 0o600),
+        (key.parent().unwrap(), 0o700),
+    ] {
+        let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, want, "{} is mode {mode:o}", path.display());
+    }
+    let token = &s.token;
     assert!(
         token.len() == 32 && token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
         "{token}"
     );
+    let info = read_info(&h);
+    assert_eq!(info["token"], Value::Null, "server.json holds a token");
     assert_eq!(info["host"], "127.0.0.1");
     assert_eq!(info["url"], format!("http://127.0.0.1:{}/", s.port));
     assert_eq!(info["pid"], s.collector.child.id());
@@ -509,11 +603,14 @@ fn a_new_collector_takes_a_new_token_and_skips_a_port_that_is_held() {
     let old_token = "0".repeat(32);
     let recorded = serde_json::json!({
         "schema": 1, "url": format!("http://127.0.0.1:{taken}/"), "host": "127.0.0.1",
-        "port": taken, "pid": 1, "pid_start": null, "token": old_token,
+        "port": taken, "pid": 1, "pid_start": null,
         "started_at": "2026-12-01T00:00:00Z",
     });
     std::fs::create_dir_all(h.state.join("telemetry")).unwrap();
     std::fs::write(h.state.join("telemetry/server.json"), recorded.to_string()).unwrap();
+    let old = serde_json::json!({ "url": recorded["url"], "token": old_token });
+    std::fs::create_dir_all(key_file(&h.state).parent().unwrap()).unwrap();
+    std::fs::write(key_file(&h.state), old.to_string()).unwrap();
     let c = Collector::start(&h);
     let file = h.state.join("telemetry/server.json");
     let info: Value = harness::wait_for("a new server.json", || {
@@ -521,7 +618,7 @@ fn a_new_collector_takes_a_new_token_and_skips_a_port_that_is_held() {
         (info["port"] != taken).then_some(info)
     });
     let port = u16::try_from(info["port"].as_u64().unwrap()).unwrap();
-    assert_ne!(info["token"], old_token.as_str(), "the token was reused");
+    assert_ne!(write_token(&h.state), old_token, "the token was reused");
     let page = send(
         port,
         "GET",

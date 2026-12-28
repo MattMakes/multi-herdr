@@ -7,12 +7,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
+use horch_core::harness::codex::page_key_dir;
 use horch_core::runtime::RuntimeContext;
 use horch_core::telemetry::lock;
 use horch_core::{clock, fsx};
 use serde::{Deserialize, Serialize};
 
 use self::http::{Conn, Method, Next, Request};
+use self::security::PageLock;
 use super::collector::Live;
 
 mod agents;
@@ -27,6 +29,7 @@ mod sse;
 mod writes;
 
 const SERVER_FILE: &str = "server.json";
+const KEY_FILE: &str = "telemetry.json";
 const FIRST_PORT: u16 = 4690;
 const LAST_PORT: u16 = 4699;
 pub(crate) const CONNECTIONS: usize = 64;
@@ -41,13 +44,19 @@ pub struct ServerInfo {
     pub port: u16,
     pub pid: u32,
     pub pid_start: Option<u64>,
-    pub token: String,
     pub started_at: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WriteAccess {
+    url: String,
+    token: String,
 }
 
 pub struct Ctx {
     pub live: Live,
     pub info: ServerInfo,
+    pub lock: PageLock,
     pub state_root: PathBuf,
     pub started: Instant,
     pub runtime: RuntimeContext,
@@ -87,7 +96,7 @@ pub fn respond(request: Request<'_>, reply: Reply) {
 pub struct Server {
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
-    file: PathBuf,
+    files: [PathBuf; 2],
     url: String,
 }
 
@@ -103,7 +112,13 @@ impl Drop for Server {
         if let Some(accept) = self.accept.take() {
             let _ = accept.join();
         }
-        let _ = std::fs::remove_file(&self.file);
+        remove(&self.files);
+    }
+}
+
+fn remove(files: &[PathBuf]) {
+    for file in files {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -111,24 +126,49 @@ pub fn server_file(state_root: &Path) -> PathBuf {
     horch_core::telemetry::dir(state_root).join(SERVER_FILE)
 }
 
+fn key_file(state_root: &Path) -> Result<PathBuf> {
+    let dir = page_key_dir(state_root)
+        .with_context(|| format!("{} has no name", state_root.display()))?;
+    Ok(dir.join(KEY_FILE))
+}
+
+pub fn write_link(state_root: &Path, served: &str, page: &str) -> Option<String> {
+    let text = std::fs::read_to_string(key_file(state_root).ok()?).ok()?;
+    let access: WriteAccess = serde_json::from_str(&text).ok()?;
+    (access.url == served).then(|| security::link(page, &access.token))
+}
+
 pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
     start_with(ctx, live, IDLE)
 }
 
 fn start_with(ctx: &RuntimeContext, live: Live, idle: Duration) -> Option<Server> {
-    let file = server_file(&ctx.paths.state_root);
-    match try_start(ctx, live, &file, idle) {
+    match try_start(ctx, live, idle) {
         Ok(server) => Some(server),
         Err(e) => {
             eprintln!("horch: warning: telemetry HTTP server did not start: {e:#}");
-            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(server_file(&ctx.paths.state_root));
             None
         }
     }
 }
 
-fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> Result<Server> {
-    let ports = candidates(ctx.settings.telemetry_port, previous_port(file));
+fn write_private(file: &Path, value: &impl Serialize) -> Result<()> {
+    let text = serde_json::to_string_pretty(value)?;
+    fsx::write_atomic(file, text.as_bytes(), 0o600)
+        .with_context(|| format!("writing {}", file.display()))
+}
+
+fn save_write_access(file: &Path, url: &str, token: &str) -> Result<()> {
+    file.parent().map_or(Ok(()), fsx::ensure_private_dir)?;
+    let (url, token) = (url.to_string(), token.to_string());
+    write_private(file, &WriteAccess { url, token })
+}
+
+fn try_start(ctx: &RuntimeContext, live: Live, idle: Duration) -> Result<Server> {
+    let file = server_file(&ctx.paths.state_root);
+    let key_file = key_file(&ctx.paths.state_root)?;
+    let ports = candidates(ctx.settings.telemetry_port, previous_port(&file));
     let (listener, port) = bind(&ports)?;
     let me = lock::this_process(&clock::now_stamp(), ctx);
     let info = ServerInfo {
@@ -138,15 +178,15 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> R
         port,
         pid: me.pid,
         pid_start: me.pid_start,
-        token: horch_core::mint_uuid().replace('-', ""),
         started_at: me.started_at,
     };
-    let text = serde_json::to_string_pretty(&info)?;
-    fsx::write_atomic(file, text.as_bytes(), 0o600)
-        .with_context(|| format!("writing {}", file.display()))?;
+    let lock = PageLock::new();
+    save_write_access(&key_file, &info.url, lock.token())?;
+    write_private(&file, &info)?;
     let ctx = Arc::new(Ctx {
         live,
         info,
+        lock,
         state_root: ctx.paths.state_root.clone(),
         started: Instant::now(),
         runtime: ctx.clone(),
@@ -163,7 +203,7 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> R
     Ok(Server {
         accept: Some(accept),
         stop,
-        file: file.to_path_buf(),
+        files: [file, key_file],
         url,
     })
 }
@@ -312,11 +352,12 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
     if runs::is_runs_path(path) {
         return respond(request, runs::refuse_write());
     }
-    let body = match security::read_post(&mut request, &ctx.info) {
+    let body = match security::read_post(&mut request, path, ctx.info.port, &ctx.lock) {
         Ok(body) => body,
         Err(reply) => return respond(request, reply),
     };
     let reply = match path {
+        security::UNLOCK_PATH => ctx.lock.unlock(&body),
         "/api/quota/override" => writes::quota_override(ctx, &body),
         "/api/refresh" => writes::refresh(ctx, &body),
         "/api/focus" => agents::focus(ctx, &body),

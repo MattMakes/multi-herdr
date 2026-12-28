@@ -203,6 +203,7 @@ pub(super) mod kit {
     use horch_core::usage::Locations;
     use serde_json::Value;
 
+    use super::super::tests::write_token;
     use super::super::{server_file, start, Server, ServerInfo};
     use crate::cmd::telemetry::collector::{Live, Running};
 
@@ -210,6 +211,7 @@ pub(super) mod kit {
         _tmp: tempfile::TempDir,
         pub state: PathBuf,
         pub info: ServerInfo,
+        token: String,
         pub live: Live,
         server: Option<Server>,
         running: Option<Running>,
@@ -261,6 +263,7 @@ pub(super) mod kit {
         let text = std::fs::read_to_string(server_file(&state)).unwrap();
         Kit {
             info: serde_json::from_str(&text).unwrap(),
+            token: write_token(&state),
             _tmp: tmp,
             state,
             live,
@@ -321,7 +324,7 @@ pub(super) mod kit {
                 "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
                  Origin: http://127.0.0.1:{port}\r\nX-Horch-Token: {}\r\n\
                  Content-Length: {}\r\n\r\n{body}",
-                self.info.token,
+                self.token,
                 body.len()
             );
             let mut stream = self.connect();

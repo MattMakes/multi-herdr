@@ -43,11 +43,10 @@ fn reader_waits_on(fifo: &Path) -> Option<File> {
         .ok()
 }
 
-fn served_port(h: &Harness) -> Option<(u16, String)> {
+fn served_port(h: &Harness) -> Option<u16> {
     let text = std::fs::read_to_string(h.state.join("telemetry/server.json")).ok()?;
     let info: Value = serde_json::from_str(&text).ok()?;
-    let port = u16::try_from(info["port"].as_u64()?).ok()?;
-    Some((port, info["token"].as_str()?.to_string()))
+    u16::try_from(info["port"].as_u64()?).ok()
 }
 
 fn open_get(port: u16, path: &str) -> TcpStream {
@@ -82,7 +81,7 @@ fn sigterm_ends_the_collector_while_its_skill_graph_loads_and_clients_stay_conne
         .spawn()
         .unwrap();
     let _writer = within("skill graph load", STOP_LIMIT, || reader_waits_on(&fifo));
-    let (port, _) = within("telemetry/server.json", STOP_LIMIT, || served_port(&h));
+    let port = within("telemetry/server.json", STOP_LIMIT, || served_port(&h));
     let _idle = open_get(port, "/api/snapshot");
     let _events = open_get(port, "/api/stream");
     terminate(&child);

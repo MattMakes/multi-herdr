@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +29,6 @@ pub fn info(port: u16) -> ServerInfo {
         port,
         pid: 1,
         pid_start: None,
-        token: "0123456789abcdef0123456789abcdef".into(),
         started_at: "2026-12-01T18:00:00Z".into(),
     }
 }
@@ -39,6 +38,7 @@ struct Fixture {
     state: PathBuf,
     server: Option<Server>,
     info: ServerInfo,
+    token: String,
     live: Live,
 }
 
@@ -51,6 +51,12 @@ fn locations(home: PathBuf) -> Locations {
         sqlite3: PathBuf::from("sqlite3"),
         home,
     }
+}
+
+pub fn write_token(state: &Path) -> String {
+    let text = std::fs::read_to_string(key_file(state).unwrap()).unwrap();
+    let access: WriteAccess = serde_json::from_str(&text).unwrap();
+    access.token
 }
 
 fn serve() -> Fixture {
@@ -79,6 +85,7 @@ fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let text = std::fs::read_to_string(server_file(&state)).unwrap();
     Fixture {
         info: serde_json::from_str(&text).unwrap(),
+        token: write_token(&state),
         _tmp: tmp,
         state,
         server: Some(server),
@@ -177,7 +184,7 @@ fn post(f: &Fixture, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
 fn good_post(f: &Fixture) -> Vec<(&'static str, String)> {
     vec![
         ("Origin", format!("http://127.0.0.1:{}", f.info.port)),
-        ("X-Horch-Token", f.info.token.clone()),
+        ("X-Horch-Token", f.token.clone()),
     ]
 }
 
@@ -211,29 +218,92 @@ fn bind_falls_through_a_held_port() {
 }
 
 #[test]
-fn the_server_file_is_private_and_names_the_bound_port() {
+fn the_server_files_are_private_and_only_1_holds_the_token() {
     let f = serve();
     assert_ne!(f.info.port, 0);
     assert_eq!(f.info.url, format!("http://127.0.0.1:{}/", f.info.port));
-    assert_eq!(f.info.token.len(), 32);
-    assert!(f.info.token.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(f.token.len(), 32);
+    assert!(f.token.chars().all(|c| c.is_ascii_hexdigit()));
+    let served = std::fs::read_to_string(server_file(&f.state)).unwrap();
+    assert!(!served.contains(&f.token), "{served}");
+    let key = key_file(&f.state).unwrap();
+    assert!(!key.starts_with(&f.state), "{}", key.display());
     #[cfg(unix)]
-    {
+    for (path, want) in [
+        (server_file(&f.state).as_path(), 0o600),
+        (&key, 0o600),
+        (key.parent().unwrap(), 0o700),
+    ] {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(server_file(&f.state))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, want, "{}", path.display());
     }
 }
 
 #[test]
-fn a_stopped_server_removes_its_file() {
+fn a_stopped_server_removes_its_files() {
     let mut f = serve();
-    assert!(server_file(&f.state).exists());
+    let files = [server_file(&f.state), key_file(&f.state).unwrap()];
+    assert!(files.iter().all(|file| file.exists()), "{files:?}");
     drop(f.server.take());
-    assert!(!server_file(&f.state).exists());
+    assert!(!files.iter().any(|file| file.exists()), "{files:?}");
+}
+
+fn unlock(f: &Fixture, origin: &str, body: &str) -> Got {
+    post(f, security::UNLOCK_PATH, &[("Origin", origin)], body)
+}
+
+fn key_in(link: &str) -> String {
+    let (_, key) = link.split_once("#key=").unwrap();
+    serde_json::json!({ "key": key }).to_string()
+}
+
+#[test]
+fn a_key_opens_the_page_for_writing_1_time() {
+    let f = serve();
+    let page = format!("{}?view=runs", f.info.url);
+    let link = write_link(&f.state, &f.info.url, &page).unwrap();
+    assert!(link.starts_with(&format!("{page}#key=")), "{link}");
+    assert!(!link.contains(&f.token), "{link}");
+    let body = key_in(&link);
+    let own = format!("http://127.0.0.1:{}", f.info.port);
+    for origin in ["http://evil.example", "http://127.0.0.1:1", "null"] {
+        assert_eq!(unlock(&f, origin, &body).status, 403, "{origin}");
+    }
+    assert_eq!(post(&f, security::UNLOCK_PATH, &[], &body).status, 403);
+    let got = unlock(&f, &own, &body);
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert_eq!(got.json()["token"], f.token.as_str());
+    assert_eq!(unlock(&f, &own, &body).status, 403, "a used key");
+}
+
+#[test]
+fn a_wrong_key_gets_no_token() {
+    let f = serve();
+    let own = format!("http://127.0.0.1:{}", f.info.port);
+    let old_server = key_in(&security::link(&f.info.url, PageLock::new().token()));
+    let token = serde_json::json!({ "key": f.token }).to_string();
+    for body in [
+        old_server.as_str(),
+        &token,
+        r#"{"key":""}"#,
+        r#"{"key":"é"}"#,
+    ] {
+        assert_eq!(unlock(&f, &own, body).status, 403, "{body}");
+    }
+    for body in ["", "{}", r#"{"key":1}"#] {
+        assert_eq!(unlock(&f, &own, body).status, 400, "{body}");
+    }
+}
+
+#[test]
+fn a_changed_address_gets_no_key() {
+    let f = serve();
+    let other = "http://127.0.0.1:1/";
+    assert_eq!(write_link(&f.state, other, other), None);
+    let mut f = f;
+    drop(f.server.take());
+    assert_eq!(write_link(&f.state, &f.info.url, &f.info.url), None);
 }
 
 #[test]
@@ -248,7 +318,7 @@ fn the_accept_thread_ends_within_a_second_of_stop_without_a_connection() {
 }
 
 #[test]
-fn the_page_carries_the_token_and_a_strict_policy() {
+fn the_page_carries_no_token_and_a_strict_policy() {
     let f = serve();
     let got = get(&f, "/");
     assert_eq!(got.status, 200);
@@ -256,7 +326,8 @@ fn the_page_carries_the_token_and_a_strict_policy() {
     let csp = got.header("Content-Security-Policy").unwrap();
     assert!(csp.contains("script-src 'self'"), "{csp}");
     assert!(!csp.contains("unsafe-inline"), "{csp}");
-    assert!(got.body.contains(&format!("content=\"{}\"", f.info.token)));
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(!got.body.contains(&f.token));
 }
 
 #[test]
@@ -403,7 +474,7 @@ fn a_post_needs_the_origin_and_the_token() {
     let f = serve();
     let foreign = vec![
         ("Origin", "http://evil.example".to_string()),
-        ("X-Horch-Token", f.info.token.clone()),
+        ("X-Horch-Token", f.token.clone()),
     ];
     let wrong = vec![
         ("Origin", format!("http://127.0.0.1:{}", f.info.port)),

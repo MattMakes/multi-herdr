@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { createApi,postHeaders, readToken } from '../review-ui/api.js';
+import { createApi, postHeaders } from '../review-ui/api.js';
 import { blocks, resolveRef, sectionOf, splitLines } from '../review-ui/doc.js';
 import { esc, inline, prose } from '../review-ui/escape.js';
 import { barHtml, documentHtml, fullHtml, mainHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
@@ -520,34 +520,28 @@ test('a fresh answer on the thread poll names its step', () => {
   assert.equal(pollUpdate(model, { thread: model.thread, blob: 'b1' }, 100, false).changed, false);
 });
 
-const metaTag = content => ({ getAttribute: name => (name === 'content' ? content : null) });
-
-const pageWithToken = content => ({ querySelector: selector => (selector === 'meta[name="horch-token"]' ? metaTag(content) : null) });
-
-const pageWithoutToken = () => ({ querySelector: () => null });
-
-test('the token comes from the horch-token meta tag', () => {
-  assert.equal(readToken(pageWithToken('abc')), 'abc');
-});
-
-test('a page without the token meta tag gives an empty token', () => {
-  assert.equal(readToken(pageWithoutToken()), '');
-});
-
 const jsonResponse = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
 const recordingFetcher = (calls, reply) => async (path, init) => calls.push({ path, init }) && jsonResponse(reply);
 
-const refusingFetcher = async () => jsonResponse({}, 403);
+const refusingFetcher = status => async path => (path === '/api/unlock' ? jsonResponse({ token: 'tok' }) : jsonResponse({}, status));
 
-function recorder(reply = { ok: true }) {
+async function openedApi(fetcher) {
+  const api = createApi(fetcher);
+  await api.unlock('k1');
+  return api;
+}
+
+function recorder(reply = { ok: true, token: 'tok' }) {
   const calls = [];
   return { calls, fetcher: recordingFetcher(calls, reply) };
 }
 
 test('every POST sends the review header and the token', async () => {
   const { calls, fetcher } = recorder();
-  const api = createApi(fetcher, 'tok');
+  const api = await openedApi(fetcher);
+  const [unlocked] = calls.splice(0);
+  assert.deepEqual([unlocked.path, unlocked.init.body, unlocked.init.headers['X-Horch-Review']], ['/api/unlock', '{"key":"k1"}', '1']);
   await api.draft({ at: 1 });
   await api.ask('park', 'Why?');
   await api.submit({ verdict: 'stop' });
@@ -561,15 +555,27 @@ test('every POST sends the review header and the token', async () => {
 
 test('GET requests carry no token', async () => {
   const { calls, fetcher } = recorder();
-  const api = createApi(fetcher, 'tok');
+  const api = await openedApi(fetcher);
+  calls.splice(0);
   await api.state();
   await api.thread();
   assert.deepEqual(calls.map(c => [c.path, c.init.method, c.init.headers['X-Horch-Token']]), [['/api/state', undefined, undefined], ['/api/thread', undefined, undefined]]);
 });
 
 test('a refused request rejects with its status', async () => {
-  const api = createApi(refusingFetcher, 'tok');
-  await assert.rejects(api.submit({}), /HTTP 403/);
+  const api = await openedApi(refusingFetcher(409));
+  await assert.rejects(api.submit({}), /HTTP 409/);
+});
+
+test('a POST that the server forbids says that the page only reads', async () => {
+  const api = await openedApi(refusingFetcher(403));
+  await assert.rejects(api.submit({}), { readOnly: true });
+});
+
+test('a page with no token sends no POST', async () => {
+  const { calls, fetcher } = recorder();
+  await assert.rejects(createApi(fetcher).draft({}), { readOnly: true });
+  assert.deepEqual(calls, []);
 });
 
 test('post headers name the review header and the token', () => {
@@ -758,12 +764,18 @@ class PageNode {
   className = '';
   innerHTML = '';
   dataset = {};
+  buttons = [];
   setAttribute = nothing;
   getAttribute = nothing;
   focus = nothing;
   scrollIntoView = nothing;
   replaceChildren(child) {
     this.textContent = child?.textContent ?? '';
+    this.child = child;
+    this.buttons = [];
+  }
+  append(...children) {
+    this.buttons = children.filter(child => child.dataset.again !== undefined);
   }
 }
 
@@ -853,7 +865,7 @@ class PageDocument {
 }
 
 const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
-const READS = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
+const READS = { '/api/unlock': { token: 'tok' }, '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
 
 const isDraftPost = ([path]) => path === '/api/draft';
 const isSubmitPost = ([path]) => path === '/api/submit';
@@ -927,6 +939,12 @@ class PageDriver {
   toast() {
     return this.document.querySelector('#live').textContent;
   }
+  toastButtons() {
+    return (this.document.querySelector('#live').child?.buttons ?? []).map(textOf);
+  }
+  callsTo(path) {
+    return this.server.calls.filter(([called]) => called === path).length;
+  }
   async reply(path, body) {
     this.server.answer(path, body);
     await nextTick();
@@ -947,17 +965,23 @@ function installGlobals(t, globals) {
 
 const memoryStorage = stored => ({ getItem: key => stored.get(key) ?? null, setItem: stored.set.bind(stored) });
 
-const browserGlobals = ({ seen, handlers, server, document }) => ({
-  document, fetch: server.fetch.bind(server), scrollY: 0, scrollTo: nothing, setInterval: nothing, CSS: { escape: String },
+function clearHash(location, data, title, url) {
+  Object.assign(location, { hash: '', shown: url });
+}
+
+const pageHistory = location => ({ replaceState: clearHash.bind(undefined, location) });
+
+const browserGlobals = ({ seen, handlers, server, document, location }) => ({
+  document, location, history: pageHistory(location), fetch: server.fetch.bind(server), scrollY: 0, scrollTo: nothing, setInterval: nothing, CSS: { escape: String },
   localStorage: memoryStorage(seen.stored), addEventListener: handlers.set.bind(handlers)
 });
 
 let pageCount = 0;
 
-async function openPage(t) {
+async function openPage(t, hash = '#key=k1') {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const seen = { moves: 0, focused: '', stored: new Map() };
-  const page = { seen, handlers: new Map(), server: new PageServer(), document: new PageDocument(seen) };
+  const page = { seen, handlers: new Map(), server: new PageServer(), document: new PageDocument(seen), location: { hash, pathname: '/', search: '' } };
   installGlobals(t, browserGlobals(page));
   pageCount += 1;
   await import(`../review-ui/app.js?page=${pageCount}`);
@@ -1074,6 +1098,60 @@ test('a Send review that fails after the person left the send screen still says 
   page.goStep(0);
   await page.refuse('/api/submit', 500);
   assert.match(page.toast(), /^Could not send\./);
+});
+
+test('the page takes the key out of the address and opens for writing', async t => {
+  const page = await openPage(t);
+  assert.deepEqual(page.server.calls.slice(0, 2).map(([path]) => path), ['/api/unlock', '/api/state']);
+  assert.deepEqual([globalThis.location.hash, globalThis.location.shown], ['', '/']);
+  assert.equal(page.toast(), '');
+});
+
+test('a page with no key shows the document, says that it only reads and sends nothing', async t => {
+  const page = await openPage(t, '');
+  assert.match(page.main.innerHTML, /<h2>One<\/h2>/);
+  assert.match(page.toast(), /only reads now.*same horch review command again/);
+  page.typeComment('s1', 'late');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(page.drafts, []);
+});
+
+test('a link that is opened in the same tab opens the page for writing', async t => {
+  const page = await openPage(t, '');
+  globalThis.location.hash = '#key=k2';
+  page.handlers.get('hashchange')({});
+  await nextTick();
+  page.typeComment('s1', 'in time');
+  t.mock.timers.tick(1000);
+  assert.equal(page.drafts.length, 1);
+});
+
+test('a conflict offers to load the review again in place', async t => {
+  const page = await sendReview(t);
+  await page.refuse('/api/submit', 409);
+  assert.match(page.toast(), /^Not sent\./);
+  assert.deepEqual(page.toastButtons(), ['Load again']);
+  page.click({ again: '' });
+  await nextTick();
+  assert.equal(page.callsTo('/api/state'), 2);
+  assert.equal(page.callsTo('/api/unlock'), 1);
+});
+
+test('a conflict after the person left the send screen keeps its button until it is used', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  await page.refuse('/api/submit', 409);
+  t.mock.timers.tick(60000);
+  assert.match(page.toast(), /^Not sent\./);
+  assert.deepEqual(page.toastButtons(), ['Load again']);
+  page.click({ again: '' });
+  assert.equal(page.toast(), '');
+});
+
+test('a failure that is no conflict offers no second load', async t => {
+  const page = await sendReview(t);
+  await page.refuse('/api/submit', 500);
+  assert.deepEqual(page.toastButtons(), []);
 });
 
 async function editFromSendScreen(t, line) {

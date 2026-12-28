@@ -23,6 +23,7 @@ use super::{
 use crate::compaction::window::OperatorWindow;
 use crate::execution::store::STATE_DB;
 use crate::fsx;
+use crate::messaging::broker;
 use crate::prompts;
 use crate::roster::{ExecDecision, ExecRule, HarnessDefault, PermissionMode, Teammate};
 use crate::runtime::{process, Paths, RuntimeContext};
@@ -562,6 +563,7 @@ fn profile_form_args(
     let tmpdir = pane_tmpdir(&ctx.paths.state_root, role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", tmpdir.display()))?;
     make_read_only_state_dirs(&ctx.paths.state_root)?;
+    make_page_key_dir(&ctx.paths.state_root)?;
     prepared.extra_args = fleet_write_profile_args(
         &ctx.paths.state_root,
         workdir,
@@ -1115,6 +1117,17 @@ pub(super) fn make_read_only_state_dirs(state_root: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn page_key_dir(state_root: &Path) -> Option<PathBuf> {
+    Some(broker::closed_folder(state_root)?.join("page-key"))
+}
+
+pub(super) fn make_page_key_dir(state_root: &Path) -> Result<()> {
+    if let Some(dir) = page_key_dir(state_root) {
+        fsx::ensure_private_dir(&dir)?;
+    }
+    Ok(())
+}
+
 fn read_only_git_config(checkout: &Path) -> Vec<PathBuf> {
     let Some(common) = common_git_folder(checkout).filter(|folder| is_git_folder(folder)) else {
         return Vec::new();
@@ -1208,6 +1221,9 @@ fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf
         .chain(records)
         .map(|path| format!(",{}=\"read\"", toml_string(&path.to_string_lossy())))
         .collect::<String>();
+    let page_key = page_key_dir(state_root)
+        .map(|dir| format!(",{}=\"none\"", toml_string(&dir.to_string_lossy())))
+        .unwrap_or_default();
     let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
     let roots = [&state_root.to_string_lossy(), tmp_root.as_str()]
         .map(|root| format!("{}=true", toml_string(root)))
@@ -1218,7 +1234,7 @@ fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf
         format!(
             "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"{git}\",\
              \".agents\"=\"write\",\".aws\"=\"write\"}},\
-             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
+             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}{page_key}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
         format!("{network}.enabled=true"),
@@ -3047,6 +3063,36 @@ cat"#
         .join(",")
     }
 
+    fn page_key_entry(state: &str) -> String {
+        format!("\"{state}-broker/page-key\"=\"none\"")
+    }
+
+    #[test]
+    fn a_write_pane_and_its_check_do_not_read_the_page_key() {
+        let filesystem = filesystem_for(Path::new("/w"));
+        let entry = page_key_entry("/s/horch");
+        assert!(filesystem.contains(&entry), "{filesystem}");
+        assert_eq!(
+            page_key_dir(Path::new("/s/horch")).unwrap(),
+            Path::new("/s/horch-broker/page-key")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_launch_makes_a_private_page_key_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let teammate = Teammate {
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Default::default()
+        };
+        let (ctx, _prepared) = prepare_in(tmp.path(), &teammate);
+        let dir = page_key_dir(&ctx.paths.state_root).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{}", dir.display());
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_write_launch_makes_the_read_only_state_folders() {
@@ -3096,9 +3142,10 @@ cat"#
                     format!(
                         "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
                          \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
-                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{}}}",
+                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{},{}}}",
                         read_only_entries(&state),
-                        closed.join(",")
+                        closed.join(","),
+                        page_key_entry(&state)
                     ),
                     format!(
                         "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{state}/tmp\"=true}}"

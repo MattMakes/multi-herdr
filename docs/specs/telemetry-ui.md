@@ -32,7 +32,7 @@ All architectural and product decisions below are final:
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
 - **Quota history**: Append-only `<state_root>/telemetry/quota-history-YYYY-MM.jsonl`. Retention: 400 days.
 - **Manual overrides**: Stored in `<state_root>/telemetry/quota-overrides.json` and merged by a single pure function in `horch-core::routing::quota` so `horch quota`, `horch route`, the spawn gate, `snapshot.json`, and the web UI all see the exact same effective pool state. Hold modes: `until_probe` (default) and `pinned`. Forced pool state (`ok`, `tight`, `exhausted`, including the UI "Mark exhausted" button) uses the same file and merge path. CLI: `horch quota set`, `horch quota clear`.
-- **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. Address and token live in `telemetry/server.json` (mode `0600`). Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
+- **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. The address lives in `telemetry/server.json`, and the write token in a private file outside the state root (section 3.4). No page and no `GET` route sends the token. Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
 - **Discovery & CLI**: `horch fleet` prints `telemetry: http://127.0.0.1:<port>/`. New subcommands: `horch telemetry url`, `horch telemetry open`. Existing commands `horch usage`, `horch quota`, `horch cost`, and `horch route` remain supported.
 - **TUI removal**: `ratatui`, `crossterm`, `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs`, and `horch telemetry render` are removed in the final implementation ticket, after the web UI passes end-to-end tests and covers every field in Section 8.
 - **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added or removed (`ratatui`, `crossterm`).
@@ -65,7 +65,7 @@ All architectural and product decisions below are final:
   │   ├─ Record TickSample into ring buffer (last 180 ticks)
   │   └─ Swap/update Arc<RwLock<SharedState>> & notify SSE broadcast hub
   └─ HTTP server (`server/http.rs` on 127.0.0.1:<port>, writes telemetry/server.json)
-      ├─ GET  /                      index.html (injects CSRF token meta + server URL)
+      ├─ GET  /                      index.html (injects the server URL)
       ├─ GET  /assets/*              embedded ES modules & CSS (include_bytes!)
       ├─ GET  /api/snapshot          snapshot + overrides + server/system metadata
       ├─ GET  /api/stream            SSE stream (snapshot events + 15s keepalive)
@@ -381,12 +381,12 @@ horch quota clear <pool> [--window <name>] [--scope <model>] [--state]
   "port": 4690,
   "pid": 46901,
   "pid_start": 1733076000,
-  "token": "0123456789abcdef0123456789abcdef",
   "started_at": "2026-12-01T18:00:00Z"
 }
 ```
 
-- `token`: 128-bit cryptographically random value encoded as 32 lowercase hex characters (generated from OS entropy via `uuid::Uuid::new_v4().simple().to_string()`, which is already in `horch-core`).
+- **Write token**: a random UUID as 32 lowercase hex characters, new at each collector start. It is not in `server.json`. `<state root>-broker/page-key/telemetry.json` (mode `0600`, folder mode `0700`) holds `{"url", "token"}`, is written before `server.json` and is removed on clean collector exit. The sandbox of a Codex write pane and of each sandboxed Claude pane closes the folder `page-key` to reading.
+- **Link key**: a new 32 hex character nonce, then the SHA-256 hex digest of `horch page key:<nonce>:<token>`. `horch telemetry open` makes it from the private file, and only when the `url` in that file is the `url` in `server.json`. The server accepts each key 1 time (`POST /api/unlock`, section 6.3).
 - **Port selection**:
   1. If `HORCH_TELEMETRY_PORT` env var is set (test seam): bind `127.0.0.1:<val>` only (supports `0` for OS-assigned ephemeral port).
   2. Otherwise, if an existing `server.json` parses a valid `port` in `1024..=65535`: try `127.0.0.1:<port>` first.
@@ -445,8 +445,8 @@ Preserves `SPC-03` (`docs/specs/telemetry.md` §12.1.1) while guaranteeing the s
 | `horch telemetry` | Before TUI removal: acquires lock -> runs collector + HTTP server + TUI (if TTY) or headless status loop (if non-TTY); if locked -> TUI viewer. **After TUI removal**: acquires lock -> runs collector + HTTP server + compact live status display in the pane (`url`, `pid`, `ticks`, `last_tick_ms`, `last_error`, `Ctrl-C to stop`); if locked -> prints `telemetry collector is live (pid <n>): http://127.0.0.1:<port>/` and exits `0`. |
 | `horch telemetry ensure` | Ensures a live collector on the current binary and prints `telemetry: http://127.0.0.1:<port>/` (or starting notice). |
 | `horch telemetry url` | Reads `telemetry/server.json`, verifies the collector `pid` is live, prints `http://127.0.0.1:<port>/` on stdout, exits `0`. If no live collector or no `server.json`, prints an error to stderr (`no live telemetry server; run 'horch telemetry ensure'`) and exits `1`. |
-| `horch telemetry open` | Calls `ensure` if no live collector is running (waiting up to 2 s for `server.json`), then opens the URL in the default browser via `HORCH_BROWSER_BIN` (if set, test seam), else `open` (macOS), `xdg-open` (Linux), or `cmd /C start "" <url>` (Windows). Prints the URL to stdout. |
-| `horch telemetry open --run <slug> [--mode checkin\|triage\|plan] [--board verdict\|map]` | Same, but opens `<url>?view=runs&run=<slug>` plus `&mode=` and `&board=` for each flag given. The slug is percent-encoded. `--mode` and `--board` need `--run`. |
+| `horch telemetry open` | Calls `ensure` if no live collector is running (waiting up to 2 s for `server.json`), then opens the URL in the default browser via `HORCH_BROWSER_BIN` (if set, test seam), else `open` (macOS), `xdg-open` (Linux), or `cmd /C start "" <url>` (Windows). The browser gets `<url>#key=<key>`, which opens the page for writing 1 time. Prints the URL without the key to stdout. With no key for the live server it opens the plain URL, and a line on stderr says that the page only reads. |
+| `horch telemetry open --run <slug> [--mode checkin\|triage\|plan] [--board verdict\|map]` | Same, but opens `<url>?view=runs&run=<slug>` plus `&mode=` and `&board=` for each flag given, then `#key=<key>`. The slug is percent-encoded. `--mode` and `--board` need `--run`. |
 | `horch ledger facts [--run <slug\|id>] [--scope run\|project] [--as-of <rfc3339>] [--task T-<n>] [--json\|--work\|--records [--json]]` | Read-only. Prints the Run Board of a run as text, headline line first. `--json` prints the same bytes as `GET /api/runs/<slug>/board`; with `--task`, the same bytes as `GET /api/runs/<slug>/tasks/T-<n>` ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)). `--work` prints `elapsed_ms`, `rows_read` and `sweep_steps` of 1 board query as JSON, not the board. `--records` prints the recorded run facts of the task ledger instead of the board, as text or with `--json` as JSON. |
 | `horch telemetry collect --once` | Unchanged (`SPC-01`, exits `2` if locked; does not start the HTTP server). |
 | `horch quota [--json] [--refresh]` | Unchanged flags; now reflects active manual overrides with `(manual)` marker in text output and override metadata fields in `--json`. |
@@ -567,7 +567,7 @@ The Run Board shows 1 task-ledger run. Its queries read the task ledger, not the
 **Write protection (every POST request)**:
 1. `Host` check passes.
 2. `Origin` header MUST be present and equal `http://127.0.0.1:<port>` or `http://localhost:<port>`.
-3. `X-Horch-Token` header MUST be present and match `server.token` via constant-time byte comparison.
+3. `X-Horch-Token` header MUST be present and match the write token via constant-time byte comparison. `POST /api/unlock` is the only route that does not need it.
 4. Any failure returns `403 Forbidden` with `{"error":"forbidden"}`.
 5. Request body size capped at `64 KiB` (`413 Payload Too Large` if exceeded).
 
@@ -576,7 +576,7 @@ A `POST` to `/api/runs` or any path under it answers `405` with `{"error":"the r
 **Security headers**:
 - All responses include `X-Content-Type-Options: nosniff` and `Cache-Control: no-store` (except `/api/stream` which sets `Cache-Control: no-cache`).
 - `GET /` includes:
-  `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:`
+  `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'`
 - No CORS (`Access-Control-Allow-Origin`) header is ever sent.
 - Error responses for `/api/*` always return JSON: `{"error": "<human-readable message>"}`.
 
@@ -585,8 +585,12 @@ A `POST` to `/api/runs` or any path under it answers `405` with `{"error":"the r
 #### `GET /`
 - Returns `200 OK`, `Content-Type: text/html; charset=utf-8`.
 - Serves embedded `crates/horch/ui/index.html` with:
-  - `<meta name="horch-token" content="<token>">`
   - `<meta name="horch-url" content="http://127.0.0.1:<port>">`
+- The page takes `#key=` out of the address before it does anything else, sends the key to `POST /api/unlock` and keeps the token in memory only. A page with no token only reads: a write fails with a message that names `horch telemetry open`. So does a page after a reload, and a page of an older collector.
+
+#### `POST /api/unlock`
+- Body `{"key": "<key>"}`. Protected by `Host` and `Origin`.
+- `200` with `{"token": "<token>"}` for a key that was not used before, `403` for a wrong or used key, `400` for a body with no key.
 
 #### `GET /assets/<path>`
 - Serves embedded static files via a compile-time match table (`include_bytes!`):
@@ -1246,12 +1250,13 @@ Every layer is verified hermetically with no network access and no real harness 
    - Port fallback: when candidate port is already bound by a test `TcpListener`, server falls through to the next port and records the bound port in `server.json` (mode `0600`).
    - `GET` with wrong `Host` (e.g. `evil.example:4690`) -> `403`.
    - `POST /api/quota/override` and `POST /api/refresh`: missing `X-Horch-Token` -> `403`; wrong token -> `403`; missing or foreign `Origin` -> `403`; valid `Host` + `Origin` + `X-Horch-Token` -> `200`.
-   - `GET /` returns `200`, injects `<meta name="horch-token">`, sets `Content-Security-Policy` with no `'unsafe-inline'`.
+   - `POST /api/unlock`: the key of `horch telemetry open` -> `200` 1 time, then `403`; missing or foreign `Origin` -> `403`; no value in the page or in `server.json` can write.
+   - `GET /` returns `200`, holds no token, sets `Content-Security-Policy` with `frame-ancestors 'none'` and no `'unsafe-inline'`.
    - `GET /api/stream` delivers initial `event: snapshot` and a second `event: snapshot` after `POST /api/quota/override`.
    - Every `/api/*` route tested end-to-end against fixture transcripts and ledgers; state dir + API responses scanned for `TEL-11` sentinels (`SENTINEL-CONTENT`, fixture emails, `acct_`) -> 0 hits.
 5. **Start wiring (`horch-e2e`)**:
    - `horch fleet` output contains `telemetry: http://127.0.0.1:<port>/`.
-   - `horch telemetry url` prints the URL; `horch telemetry open` invokes `HORCH_BROWSER_BIN` with the exact URL.
+   - `horch telemetry url` prints the URL; `horch telemetry open` invokes `HORCH_BROWSER_BIN` with the URL and a key, and with the plain URL when `server.json` names another address.
 6. **UI & visual verification**:
    - ES module syntax check (`node --check` on every `crates/horch/ui/**/*.js` file).
    - Browser pass over all 6 views, both fly-out drawers, Set usage modal, filter bar, brush, and theme toggle against a live local collector with fixture data.

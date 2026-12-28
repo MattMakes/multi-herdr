@@ -124,12 +124,12 @@ fn ticked_snapshot(port: u16) -> Value {
     })
 }
 
-fn assert_page(port: u16, token: &str) {
+fn assert_page(port: u16) {
     let page = local(port, "/");
     assert_eq!(page.status, 200, "{}", page.head);
-    assert!(page
-        .body
-        .contains(&format!("<meta name=\"horch-token\" content=\"{token}\">")));
+    assert!(page.body.contains(&format!(
+        "<meta name=\"horch-url\" content=\"http://127.0.0.1:{port}"
+    )));
     let csp = page
         .head
         .lines()
@@ -158,7 +158,7 @@ fn the_collector_serves_the_page_the_assets_and_the_snapshot() {
     let mut c = Collector::start(&h);
     let info = served(&c);
     let port = port_of(&info);
-    assert_page(port, info["token"].as_str().unwrap());
+    assert_page(port);
     let asset = local(port, "/assets/app.js");
     assert_eq!(asset.status, 200);
     assert!(

@@ -73,8 +73,8 @@ pub fn reply(path: &str) -> Reply {
 
 pub fn page_html(info: &ServerInfo) -> String {
     let meta = format!(
-        "<meta name=\"horch-token\" content=\"{}\">\n<meta name=\"horch-url\" content=\"http://127.0.0.1:{}\">\n",
-        info.token, info.port
+        "<meta name=\"horch-url\" content=\"http://127.0.0.1:{}\">\n",
+        info.port
     );
     match INDEX.find("<head>") {
         Some(at) => {
@@ -151,15 +151,10 @@ mod tests {
     }
 
     #[test]
-    fn ui_assets_page_carries_the_token_and_the_url() {
+    fn ui_assets_page_carries_the_url_in_the_head() {
         let info = super::super::tests::info(4691);
         let html = page_html(&info);
-        assert!(html.contains(&format!(
-            "<meta name=\"horch-token\" content=\"{}\">",
-            info.token
-        )));
-        assert!(html.contains("<meta name=\"horch-url\" content=\"http://127.0.0.1:4691\">"));
-        let head = html.find("<head>").unwrap();
-        assert!(html.find("horch-token").unwrap() > head);
+        let url = "<meta name=\"horch-url\" content=\"http://127.0.0.1:4691\">";
+        assert!(html.find(url).unwrap() > html.find("<head>").unwrap());
     }
 }

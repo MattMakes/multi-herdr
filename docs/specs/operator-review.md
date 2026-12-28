@@ -40,8 +40,8 @@ The operator's flow:
 18. As an operator, I want 3 verdicts, "Approve and start", "Change it and show me again" and "Stop here", so that the orchestrator gets 1 unambiguous next action.
 19. As an orchestrator, I want notes numbered `N1`, `N2`, ... by start line, then end line, then insertion order, so that the notes file reads from the top of the document down.
 20. As an operator, I want the page to refuse a send when the document changed on disk since the page loaded, so that my notes never point at lines that moved.
-21. As an operator, I want the server to accept only requests with the right Host, the right Origin, the page token and the review header, with a body of at most 64 KiB, so that another page or process cannot write my review.
-22. As an operator, I want `--no-open` to print the address without a browser and `--port <PORT>` to pick the port, so that I can open the page myself.
+21. As an operator, I want the server to accept only requests with the right Host, the right Origin, the page token and the review header, with a body of at most 64 KiB, so that another page or process cannot write my review. The token comes only from a link that works 1 time.
+22. As an operator, I want `--no-open` to print the link without a browser and `--port <PORT>` to pick the port, so that I can open the page myself.
 23. As an orchestrator, I want `horch review answer <id> "<text>"` to find the only active review of the repository, and to need `--slug` and `--target` when 2 or more are active, so that an answer reaches the right page.
 24. As an orchestrator, I want an unknown question id to fail with the list of known ids, and a sent review to accept no more answers, so that an answer never goes to a closed review.
 25. As an orchestrator, I want each page question to reach me as 1 mail line that names the id, the slug, the target, the step and the exact `horch review answer` command, so that I can answer without a lookup.
@@ -67,7 +67,7 @@ horch review check <FILE>
 horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]
 ```
 
-- `horch review <FILE>` binds `127.0.0.1` on `--port` or a free port, prints `http://127.0.0.1:<port>/`, opens the browser unless `--no-open` is given, and serves until the process ends.
+- `horch review <FILE>` binds `127.0.0.1` on `--port` or a free port, opens the browser at `http://127.0.0.1:<port>/#key=<key>`, and serves until the process ends. The key opens the page for writing 1 time. The command prints the address without the key. With `--no-open`, or when the browser does not start, it prints the link with the key.
 - Slug inference: `docs/specs/<slug>.md`, `docs/tickets/<slug>/...` and `ai_docs/plans/<slug>/...`. A slug matches `[A-Za-z0-9._-]+`.
 - Target inference: a path under `docs/specs/` or a file name ending in `spec.md` gives `spec`. A path under `docs/tickets/` or the file name `MAP.md` gives `map`.
 - `horch review check <FILE>` validates the sidecar of FILE and prints `<sidecar>: valid, <n> step(s)`. It exits 1 on a missing sidecar, naming both paths, and on any problem, listing every problem.
@@ -86,17 +86,19 @@ horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]
 
 | method and path | does |
 |---|---|
-| `GET /` | the page, with the token and the address in `<meta>` tags |
+| `GET /` | the page, with the address in a `<meta>` tag and no token |
 | `GET /assets/<file>` | an embedded asset; a path with `..` is not found |
 | `GET /api/state` | the document, its blob, target, slug, round, walkthrough, draft, thread and sent state |
 | `GET /api/thread` | the question thread and the current blob; the page polls it |
+| `POST /api/unlock` | take the key of the link 1 time and answer the page token |
 | `POST /api/draft` | save the draft JSON object |
 | `POST /api/ask` | add a question to the thread and mail the orchestrator |
 | `POST /api/submit` | write the notes file, record the send and mail the orchestrator |
 
 - Every request needs a `Host` of `127.0.0.1` or `localhost` with the server port, or gets 403.
-- Every POST also needs `X-Horch-Review: 1`, the page `Origin` and the page token in `X-Horch-Token`, or gets 403. A body over 64 KiB gets 413.
-- The page response carries the telemetry Content-Security-Policy. Every response carries `X-Content-Type-Options: nosniff`.
+- Every POST also needs `X-Horch-Review: 1`, the page `Origin` and the page token in `X-Horch-Token`, or gets 403. `POST /api/unlock` needs no token: a wrong or used key gets 403, and a body with no key gets 400. A body over 64 KiB gets 413.
+- The page keeps the token in memory only. With no token, for example after a reload, it only reads, and it names the way back: run the same `horch review` command again. When the document changed or the review was sent elsewhere, the button `Load again` loads the state in place and keeps the token.
+- The page response carries the telemetry Content-Security-Policy, which also refuses a frame. Every response carries `X-Content-Type-Options: nosniff`.
 - A submit whose `blob` differs from the file on disk gets 409 `the document changed on disk; reload the page`.
 - A note outside the document, a kind other than `change`, `question` or `delete`, and a verdict other than `approve`, `revise` or `stop` get 400.
 - When every connection slot is taken, a new connection gets 503.
@@ -116,7 +118,7 @@ horch review answer <ID> <TEXT> [--slug <SLUG>] [--target <spec|map>]
 
 - `horch-core` unit tests cover the notes format against the example of task-ledger section 5.5b, the quote rules, note ordering, the `Next:` lines, the step tags, `## Directions` and `## Steps marked as read`, the resolver, the round choice and the blob hash against `git hash-object`.
 - `horch-core` tests cover the walkthrough schema, every problem kind of the checks, the heading fallback, and the store's ask, answer, draft and sent states.
-- `crates/horch/src/cmd/review/server.rs` tests start the server on a free port and send raw HTTP requests: the Host, Origin, token and header checks, the body limit, the 409 on a changed document, the written notes file and the mail lines.
+- `crates/horch/src/cmd/review/server.rs` tests start the server on a free port and send raw HTTP requests: the Host, Origin, key, token and header checks, the body limit, the 409 on a changed document, the written notes file and the mail lines.
 - `check.rs` and `answer.rs` tests cover the verdict lines, the missing sidecar, the only-active-review inference and its errors.
 - `crates/horch/ui-tests/` holds the browser tests of the page: escaping, the Content-Security-Policy, and the draft, ask and send states.
 - Code carries no comments (ADR 0004).

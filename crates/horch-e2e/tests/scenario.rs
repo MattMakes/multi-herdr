@@ -130,7 +130,7 @@ fn serve_and_check(h: &Harness) {
     let port = served_port(h);
     let (status, head, body) = http_get(port, "/");
     assert_eq!(status, 200, "{head}");
-    assert!(body.contains("<meta name=\"horch-token\""), "{body}");
+    assert!(body.contains("<meta name=\"horch-url\""), "{body}");
     let served = ticked_snapshot(port);
     stop(&mut child);
     assert!(

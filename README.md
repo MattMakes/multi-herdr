@@ -589,7 +589,8 @@ saves beside the file (`<slug>.walk.yaml`; `horch review check <file>`
 validates it), or through each `## ` section when there is none. Your notes
 go to `ai_docs/plans/<slug>/review-<spec|map>-<n>.md`, and their `Result:`
 line (approved, annotated or dismissed) tells the orchestrator what to do
-next. The page listens on `127.0.0.1` only.
+next. The page listens on `127.0.0.1` only. Its link opens it for writing
+1 time. A page that you reload only reads: run the same command again.
 
 Both writers report only file paths, and only once the file is complete. They
 run on the `google` pool, which horch reads with `agy -p /usage` (no model
@@ -1021,7 +1022,7 @@ horch telemetry                 # the collector, its web server and a 7-line sta
                                 # while a collector is live: prints "telemetry collector is live (pid <n>): <url>" and exits 0
 horch telemetry ensure          # start it in its own herdr workspace, never focused, and print the URL (horch fleet does this)
 horch telemetry url             # print the URL of the live page; exit 1 when no collector serves it
-horch telemetry open            # open the page in the browser; start the collector first when none is live
+horch telemetry open            # open the page in the browser for writing; start the collector first when none is live
 horch usage --by plan --window 7d   # where the tokens went, every project
 horch agent-list                # every harness: binary, version, efforts, models, pool state
 horch quota --refresh           # the pools: claude, codex, opencode-zen, google, local
@@ -1068,19 +1069,24 @@ overridden value `(manual)`. Workers never run `horch quota set` or
 
 **Local only.** The server listens on `127.0.0.1` only, with no TLS and no
 sign-in. It answers only a request whose `Host` is `127.0.0.1:<port>` or
-`localhost:<port>`. A `POST` also needs a matching `Origin` and the token
-from `server.json` in `X-Horch-Token`; the page sends both. It sends no
-CORS header.
+`localhost:<port>`. A `POST` also needs a matching `Origin` and a write
+token. The page gets the token only from the link that `horch telemetry
+open` opens, and that link works 1 time. A page that you open in another
+way, or reload, only reads. No other site can show the page in a frame, and
+the server sends no CORS header.
 
 **Files** under `<state root>/telemetry/`, each mode `0600`:
 
 | file | holds | kept |
 |---|---|---|
-| `server.json` | the URL, port, pid and write token of the live server | removed when the collector exits |
+| `server.json` | the URL, port and pid of the live server | removed when the collector exits |
 | `invocations-YYYY-MM.jsonl` | 1 line per launch attempt of `horch spawn` and `horch fleet`: spawned, substituted, refused or launch failed | 400 days |
 | `invocations-backfill.json` | the one-time backfill from ledger records, and the date since which refusals and launch failures are complete | |
 | `quota-history-YYYY-MM.jsonl` | 1 line per change of a pool window or state, and per manual action | 400 days |
 | `quota-overrides.json` | the active manual overrides | until cleared or expired |
+
+The write token is in `<state root>-broker/page-key/telemetry.json`, mode
+`0600`. Sandboxed Claude and Codex workers cannot read that folder.
 
 The collector deletes a month file at start when the whole month is older
 than 400 days.
@@ -1091,8 +1097,8 @@ than 400 days.
   at its next tick, not at once.
 - At most 16 pages can stream live updates at once. The server answers a
   17th with 503.
-- A restarted collector has a new write token. Reload an open page before
-  you set or clear an override from it.
+- A page only reads after a reload or a restart of the collector. Run
+  `horch telemetry open` before you set or clear an override from it.
 - The session records table scrolls sideways at a width of 1280 px.
 
 To retune the roster from these numbers, use the `tune-fleet` skill

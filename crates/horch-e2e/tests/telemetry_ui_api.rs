@@ -165,6 +165,13 @@ fn run_ok(h: &Harness, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+fn write_token(h: &Harness) -> String {
+    let dir = horch_core::harness::codex::page_key_dir(&h.state).unwrap();
+    let text = std::fs::read_to_string(dir.join("telemetry.json")).unwrap();
+    let access: Value = serde_json::from_str(&text).unwrap();
+    access["token"].as_str().unwrap().to_string()
+}
+
 fn serve(h: &Harness) -> Served {
     let collector = Collector::start(h);
     let file = h.state.join("telemetry/server.json");
@@ -172,7 +179,7 @@ fn serve(h: &Harness) -> Served {
         serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()
     });
     let port = u16::try_from(info["port"].as_u64().unwrap()).unwrap();
-    let token = info["token"].as_str().unwrap().to_string();
+    let token = write_token(h);
     let served = Served {
         collector,
         port,

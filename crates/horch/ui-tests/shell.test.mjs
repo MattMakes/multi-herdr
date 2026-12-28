@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
-import { SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
+import { Dialogs, SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
 import { seed } from './seed.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,13 +32,13 @@ const SHELL_SNAPSHOT = {
     live: [{ kind: 'orchestrator', project: 'a' }, { kind: 'orchestrator', project: 'a' }, { kind: 'worker', project: 'a' }]
   }
 };
-const shellFetch = async path => path === '/api/snapshot'
-  ? new Response(JSON.stringify(SHELL_SNAPSHOT))
-  : new Response('', { status: 503 });
+const SHELL_REPLIES = { '/api/snapshot': () => new Response(JSON.stringify(SHELL_SNAPSHOT)) };
+const noService = () => new Response('', { status: 503 });
+const shellFetch = async path => (SHELL_REPLIES[path] ?? noService)();
 
 function shellWindow(timers, onConnect) {
   return {
-    location: { search: '', origin: 'http://localhost' },
+    location: { search: '', hash: '', origin: 'http://localhost' },
     localStorage: { getItem: ignore },
     fetch: shellFetch,
     addEventListener: ignore,
@@ -96,24 +96,25 @@ function goBack({ handlers, location, entries }) {
 }
 
 const shellPage = search =>
-  ({ handlers: new Map(), entries: [search], location: { pathname: '/', search, origin: 'http://localhost' } });
+  ({ handlers: new Map(), entries: [search], location: { pathname: '/', search, hash: '', origin: 'http://localhost' } });
 
-function installShell(t, page, onConnect) {
+function installShell(t, page, onConnect, fetch = shellFetch) {
   const addEventListener = page.handlers.set.bind(page.handlers);
   const doc = Object.assign(shellDocument(), { addEventListener });
   Object.assign(doc.getElementById('drawer'), DIALOG);
   globalThis.document = doc;
-  globalThis.window = { ...shellWindow(new FakeTimers(), onConnect), location: page.location, history: shellHistory(page), addEventListener };
+  globalThis.window = { ...shellWindow(new FakeTimers(), onConnect), fetch, location: page.location, history: shellHistory(page), addEventListener };
   t.after(restoreShellGlobals);
   return doc;
 }
 
 let shellCount = 0;
 
-async function startShellAt(t, search) {
+async function startShellAt(t, search, { hash = '', fetch } = {}) {
   const page = shellPage(search);
+  page.location.hash = hash;
   const { promise, resolve } = Promise.withResolvers();
-  const doc = installShell(t, page, resolve);
+  const doc = installShell(t, page, resolve, fetch);
   shellCount += 1;
   await import(`../ui/app.js?shell=${shellCount}`);
   await promise;
@@ -143,6 +144,42 @@ test('a filter set on the Overview replaces its history entry and adds none', as
   const { entries, click } = await startShellAt(t, '');
   click({ filter: 'teammate', value: 'opus' });
   assert.deepEqual(entries, ['?filter=teammate%3Aopus']);
+});
+
+function keyFetch(calls, status) {
+  return async (path, init) => {
+    calls.push([path, init.body]);
+    return path === '/api/unlock' ? new Response('{"token":"t1"}', { status }) : shellFetch(path);
+  };
+}
+
+async function startWithKey(t, status) {
+  const calls = [];
+  const toasts = t.mock.method(Dialogs.prototype, 'toast', ignore);
+  const shell = await startShellAt(t, RUNS_DIVE, { hash: '#key=k1', fetch: keyFetch(calls, status) });
+  return { ...shell, calls, toasts: () => toasts.mock.calls.map(call => call.arguments[0]) };
+}
+
+test('the page takes the key out of the address and trades it for the token before it loads', async t => {
+  const { calls, entries, toasts } = await startWithKey(t, 200);
+  assert.deepEqual(calls[0], ['/api/unlock', '{"key":"k1"}']);
+  assert.equal(calls[1][0], '/api/snapshot');
+  assert.deepEqual(entries, [RUNS_DIVE]);
+  assert.deepEqual(toasts(), []);
+});
+
+test('a refused key still shows the page and says how to open it for writing', async t => {
+  const { doc, toasts } = await startWithKey(t, 403);
+  assert.match(doc.getElementById('summary').textContent, /2 fleets/);
+  assert.equal(toasts().length, 1);
+  assert.match(toasts()[0], /only reads now.*horch telemetry open/);
+});
+
+test('a new link that is opened in the same tab gives its key too', async t => {
+  const { calls, handlers, location } = await startWithKey(t, 200);
+  location.hash = '#key=k2';
+  await handlers.get('hashchange')({});
+  assert.deepEqual(calls.at(-1), ['/api/unlock', '{"key":"k2"}']);
 });
 
 const roundTrip = value => state.decode(state.encode(value));
@@ -810,35 +847,38 @@ test('the seed refuses a directory that is not empty', () => {
   rmSync(dir, { recursive: true });
 });
 
-const RESTARTED_PAGE = '<html><head><meta name="horch-token" content="fresh">\n<meta name="horch-url" content="http://127.0.0.1:4691"></head></html>';
 const tokenOf = call => call.init.headers?.['X-Horch-Token'];
+const ONLY_READS = { message: "this page only reads now. Run 'horch telemetry open' to open it for writing", status: 403 };
+const unlockReply = url => url === '/api/unlock' ? response(200, '{"token":"fresh"}') : response(200, '{"ok":true}');
 
-const pageOr = (url, page, other) => url === '/' ? response(200, page) : other;
-const restartedCollector = url => pageOr(url, RESTARTED_PAGE, response(200, '{"ok":true}'));
-const sameTokenReply = url => pageOr(url, RESTARTED_PAGE.replace('fresh', 'old'), response(403, '{"error":"forbidden"}'));
-
-const restartReply = (url, init) => init.headers?.['X-Horch-Token'] === 'old' ? response(403, '{"error":"forbidden"}') : restartedCollector(url);
-
-test('a POST that gets 403 reads the new token from the page and retries once', async () => {
-  const fake = fakeFetch(restartReply);
-  const api = createApi({ fetch: fake.fetch, token: 'old' });
+test('a key gives the token that the next POST sends', async () => {
+  const fake = fakeFetch(unlockReply);
+  const api = createApi({ fetch: fake.fetch });
+  await api.unlock('k1');
   assert.deepEqual(await api.refresh(), { ok: true });
-  assert.deepEqual(fake.calls.map(call => call.url), ['/api/refresh', '/', '/api/refresh']);
-  assert.equal(tokenOf(fake.calls[2]), 'fresh');
+  assert.deepEqual(fake.calls.map(call => call.url), ['/api/unlock', '/api/refresh']);
+  assert.equal(fake.calls[0].init.body, '{"key":"k1"}');
+  assert.equal(tokenOf(fake.calls[1]), 'fresh');
 });
 
-test('the next POST after a token reload sends the new token at once', async () => {
-  const fake = fakeFetch(restartReply);
-  const api = createApi({ fetch: fake.fetch, token: 'old' });
-  await api.refresh();
-  await api.override({});
-  assert.equal(tokenOf(fake.calls[3]), 'fresh');
-  assert.equal(fake.calls.length, 4);
+test('a POST from a page with no token sends nothing and names the command', async () => {
+  const fake = okFetch();
+  await assert.rejects(createApi({ fetch: fake.fetch }).override({}), ONLY_READS);
+  assert.deepEqual(fake.calls, []);
 });
 
-test('a 403 with the same token after the reload is reported', async () => {
-  const fake = fakeFetch(sameTokenReply);
-  await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), { message: 'forbidden', status: 403 });
+test('a POST with the token of an old collector names the command', async () => {
+  const fake = fakeFetch(() => response(403, '{"error":"forbidden"}'));
+  await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), ONLY_READS);
+  assert.equal(fake.calls.length, 1);
+});
+
+test('a refused key leaves the page with no token', async () => {
+  const fake = fakeFetch(() => response(403, '{"error":"the key is wrong or was used before"}'));
+  const api = createApi({ fetch: fake.fetch });
+  await assert.rejects(api.unlock('k1'), { status: 403 });
+  await assert.rejects(api.refresh(), ONLY_READS);
+  assert.equal(fake.calls.length, 1);
 });
 
 const HEADLINE = { text: '62 % done by work time (11/18 tasks) · 7 tasks left, about 9 worker-hours', done: 11, total: 18 };

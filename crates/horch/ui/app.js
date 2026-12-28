@@ -26,6 +26,8 @@ const OPTION_LISTS = { project: 'projects', pool: 'pools', teammate: 'teammates'
 const TYPING = 'input,select,textarea,[contenteditable="true"]';
 const NATIVE = 'button,a,input,select,textarea,summary';
 const WAITING = 'Waiting for the collector';
+const KEY_HASH = '#key=';
+const LINK_REFUSED = "This page only reads now, because its link was used before or is too old. Run 'horch telemetry open' to open it for writing.";
 
 const $ = (doc, selector) => doc.querySelector(selector);
 const metaContent = (doc, name) => doc.querySelector(`meta[name="${name}"]`)?.content ?? '';
@@ -573,6 +575,17 @@ const focusTip = (app, element) => placeTip(app, element, focusPoint(element), e
 const focusTipOf = (app, element) => element && focusTip(app, element);
 const onFocusTip = (app, event) => focusTipOf(app, event.target.closest?.('[data-tip]'));
 
+function takeKey(win) {
+  const { hash, pathname, search } = win.location;
+  const key = hash.startsWith(KEY_HASH) ? hash.slice(KEY_HASH.length) : '';
+  if (key) win.history.replaceState(null, '', `${pathname}${search}`);
+  return key;
+}
+
+const linkRefused = app => () => app.dialogs.toast(LINK_REFUSED);
+const unlockWith = (app, key) => key && app.api.unlock(key).catch(linkRefused(app));
+const unlockPage = app => unlockWith(app, takeKey(app.win));
+
 function onPopState(app) {
   const next = model.decode(app.win.location.search);
   const viewChanged = next.view !== app.state.view;
@@ -583,7 +596,7 @@ function onPopState(app) {
 
 const EVENT_BINDINGS = [
   [app => app.doc, { click: onClick, change: onChange, input: onInput, submit: onSubmit, keydown: onKey, pointermove: onPointer, focusin: onFocusTip, focusout: hideTip }],
-  [app => app.win, { popstate: onPopState }],
+  [app => app.win, { popstate: onPopState, hashchange: unlockPage }],
   [app => $(app.doc, '#brush'), { pointerdown: beginBrush, pointermove: moveBrush, pointerup: finishBrush, pointercancel: finishBrush, keydown: shiftBrush }]
 ];
 const bindEvent = (target, app) => ([type, handle]) => target.addEventListener(type, event => handle(app, event));
@@ -600,7 +613,7 @@ function startLiveUpdates(app) {
   connectStream(streamOptions(app));
 }
 
-const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
+const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win) }), dialogs: new Dialogs(doc) });
 const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '', focusHeading: false });
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
@@ -676,11 +689,13 @@ function showServer(node, url) {
 }
 
 async function start(doc, win) {
+  const key = takeKey(win);
   const app = createApp(doc, win);
   applyTheme(doc, readTheme(win));
   showServer($(doc, '#server-url'), metaContent(doc, 'horch-url') || win.location.origin);
   listen(app);
   watchCharts(app);
+  await unlockWith(app, key);
   app.snapshot = await app.api.snapshot().catch(orElse(null));
   renderChrome(app);
   loadView(app, true);

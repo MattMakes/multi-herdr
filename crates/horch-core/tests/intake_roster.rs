@@ -704,6 +704,19 @@ fn launched_settings(env: &LaunchEnv, t: &Teammate) -> Value {
     serde_json::from_str(&args[i + 1]).unwrap()
 }
 
+fn assert_names_the_broker_folder_only_in_the_key_deny(name: &str, sandbox: &Value, state: &Path) {
+    let key = horch_core::harness::codex::page_key_dir(state).unwrap();
+    let mut rest = sandbox.clone();
+    let denied = rest["filesystem"]["denyRead"].as_array_mut().unwrap();
+    let before = denied.len();
+    denied.retain(|path| *path != json!(key.to_string_lossy()));
+    assert_eq!(before - denied.len(), 1, "{name}: {sandbox}");
+    let text = rest.to_string();
+    for path in ["herdr.sock", "horch-broker"] {
+        assert!(!text.contains(path), "{name}: {path} {text}");
+    }
+}
+
 #[test]
 fn t20_the_roles_launch_with_only_the_report_socket() {
     let home = tempfile::tempdir().unwrap();
@@ -731,10 +744,7 @@ fn t20_the_roles_launch_with_only_the_report_socket() {
                 assert!(!launched.contains(&path), "{name}: {key} {path}");
             }
         }
-        let text = s.to_string();
-        for path in ["herdr.sock", "horch-broker"] {
-            assert!(!text.contains(path), "{name}: {path} {text}");
-        }
+        assert_names_the_broker_folder_only_in_the_key_deny(name, s, &state_root);
     }
     for (name, _) in CONTROLLERS {
         let controller = r.require(name).unwrap();
