@@ -104,6 +104,9 @@ gdUnit4 and `addons/`: `references/commands.md`, "Land check".
    Check: exit 0, `.godot/imported/` exists, and `git status` shows the new
    `.uid` files. Commit them with their scripts. In a git-ignored scratch
    project, there is nothing to commit: say so in the report.
+   After `--import`, run `git status --short`. When `default_bus_layout.tres`
+   changed and your task does not change the audio buses, run
+   `git checkout -- default_bus_layout.tres` with the path that git shows.
 
 5. **Run the parse check.** `--check-only --script` prints `Parse Error` and
    exits 0, so never gate on it. Write the checker from
@@ -173,12 +176,9 @@ gdUnit4 and `addons/`: `references/commands.md`, "Land check".
   `_initialize()` can name autoloads.
 - One Godot import at a time per working copy. Parse checks, tests and smoke
   runs may run after the import finishes.
-- The operator's editor has the project open: `BLOCKED:`. Do not close it.
 - Never edit `.godot/` contents (except `.godot/horch-home/`), `.import` files,
   or binary `.res` and `.scn` files. Never delete `.godot/` unless the
   orchestrator agrees: the next import rebuilds every asset.
-- Commit the `.uid` sidecars that the import writes, with their scripts. A
-  git-ignored scratch project has nothing to commit.
 - A `DONE:` names the Godot version, the parse check result, the C# build
   result (C# projects), the test framework with counts, the smoke run, and the
   grep result. Example:
