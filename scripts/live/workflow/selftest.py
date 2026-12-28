@@ -682,8 +682,9 @@ def named_row(table: str, row) -> dict:
 
 
 def insert_rows(ledger: sqlite3.Connection, table: str, rows: list) -> None:
-    for row in rows:
-        insert_row(ledger, table, named_row(table, row))
+    named = [named_row(table, row) for row in rows]
+    for row in named:
+        insert_row(ledger, table, row)
 
 
 def insert_row(ledger: sqlite3.Connection, table: str, row: dict) -> None:
@@ -802,7 +803,10 @@ def meets(found: tuple, expected: str, listed: str) -> bool:
 
 
 def check_rule_workflow(folder: Path, case: str, expected: str, tasks: tuple, events: tuple, listed: str) -> None:
-    found = judged_workflow(folder, tasks, events)
+    check_judged(case, judged_workflow(folder, tasks, events), expected, listed)
+
+
+def check_judged(case: str, found: tuple, expected: str, listed: str) -> None:
     check(case, meets(found, expected, listed), repr(found))
 
 
@@ -865,22 +869,19 @@ def check_claude_hold(folder: Path, case: str, persona: str, quota: dict, said: 
     check(case, ok, repr(found))
 
 
-def check_quota_rules(base: Path) -> None:
-    for number, case in enumerate(QUOTA_CASES):
-        check_claude_hold(base / f"quota-{number}", *case)
-
-
-def check_workflow_rules(base: Path) -> None:
-    for number, case in enumerate(WORKFLOW_CASES):
-        check_rule_workflow(base / f"workflow-{number}", *case)
-    check_extra_task_is_no_phase(base / "no-phase")
+def check_numbered(base: Path, name: str, cases: tuple, check_one) -> None:
+    folders = [base / f"{name}-{number}" for number in range(len(cases))]
+    pairs = zip(folders, cases)
+    for folder, case in pairs:
+        check_one(folder, *case)
 
 
 def check_rules(base: Path) -> None:
     check_written_named()
     check_intake_names()
-    check_quota_rules(base)
-    check_workflow_rules(base)
+    check_numbered(base, "quota", QUOTA_CASES, check_claude_hold)
+    check_numbered(base, "workflow", WORKFLOW_CASES, check_rule_workflow)
+    check_extra_task_is_no_phase(base / "no-phase")
     check_rule_outputs(base / "outputs")
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)
