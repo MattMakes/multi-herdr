@@ -99,8 +99,8 @@ The first worker compares these 2 with your other answers, and asks you about a 
 
 The run stops at these gates:
 
-- **Before the message (02)**, horch asks "Confirm the target audience, positioning and true factual claims in docs/MARKETING.md?". Read each line under "Claims". A claim that you let through here can be on the site.
-- **Before the last changes (12)**, horch asks "Approve the cuts and blocking fixes of the phase 11 review for release?". You can approve a part, for example "yes, but keep C2". Name the ids. The site is then changed as you say, and phase 13 judges it against your answer.
+- **Before the message (02)**, horch asks "Confirm the target audience, positioning and true factual claims in docs/MARKETING.md?". Read each line under "Claims". A claim that you let through here can be on the site. When 1 line is wrong, say so in your answer, for example "yes, but remove the claim about speed". Phase 02 then corrects the file. When the customer or the main action is wrong, do not say yes: give the orchestrator the right one, as for "An answer was wrong" below.
+- **Before the last changes (12)**, horch asks "Approve the cuts and blocking fixes of the phase 11 review for release?". Read `docs/site/11-finish-gate.md`. You can approve a part, for example "yes, but keep C2". Name the ids. The site is then changed as you say, and phase 13 judges it against your answer. A blocking fix that you refuse stays in `docs/release-check.md` as an open risk.
 - **Before the demo**, horch asks "Create a demo video of the changes?". With no answer in 30 seconds, the answer is yes.
 
 The first 2 gates have no time limit and no default answer. The files are on the run branch, and not in your project folder. `horch ledger status` prints the name of the branch, for example `fleet/my-site`. This command prints 1 file:
@@ -116,9 +116,10 @@ You can leave out phase 01 with `--skip 01` only when `docs/CUSTOMER.md` and `do
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
 - **An answer was wrong.** Tell the orchestrator the right one. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder, and queues the new map.
 - **A claim has no source.** Cut it, or give the source. No phase puts a claim on the site that is not in `docs/MARKETING.md`.
-- **A claim is wrong after the build.** Tell the orchestrator to correct `docs/MARKETING.md` and `docs/site/03-copy.md` first, and then the page. The check compares the site with that list.
+- **A claim is wrong after the build.** Tell the orchestrator to correct `docs/MARKETING.md` and `docs/site/03-copy.md` first, and then the page and the check. The check looks for each claim of the copy on the site.
 - **You do not like the look.** There is no gate after phase 04. Read `docs/DESIGN.md` when it lands, and stop the run before phase 06 when it is wrong. A change costs 1 file there, and each page later.
 - **Phase 10 asks for the public address.** The sitemap needs it. Give the address that the site will have, also when it is not live yet.
+- **The published quiz shows an error.** It has no address or key of your email service. `docs/site/09-lead-quiz.md` names each setting. Set them on your host, and never in git.
 - **Phase 11 says HOLD.** That is normal, and it starts no fix loop. Phase 12 applies the fixes that you approve.
 - **Phase 12 cannot close an item.** It asks you. Drop the item, or accept another fix.
 - **Phase 13 says HOLD.** horch queues a fix and a new review. It stops after 2 reviews and asks "Continue?". Read the open lines `- [ ]` in `docs/site/13-confirm.md` first. A yes accepts them: the run goes on, and horch queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.

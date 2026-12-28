@@ -65,7 +65,7 @@ questions:
     ask: Is the conversion goal a quiz lead, or do you want a lead quiz?
     type: yes_no
     default: no
-    informs: ["01", "03", "08", "11"]
+    informs: ["01", "03", "06", "08", "11"]
   - id: must_be_found
     ask: Must search engines or AI crawlers find the site?
     type: yes_no
@@ -76,7 +76,7 @@ checks:
   marketing_written: |-
     test -s docs/MARKETING.md
   review_verdict: |-
-    grep -q -e '^Verdict: PASS$' -e '^Verdict: HOLD$' docs/site/11-finish-gate.md
+    if grep -q '^- \[ \]' docs/site/11-finish-gate.md; then tail -n 1 docs/site/11-finish-gate.md | grep -qx 'Verdict: HOLD'; else tail -n 1 docs/site/11-finish-gate.md | grep -qx 'Verdict: PASS'; fi
   release_verdict: |-
     grep -q '^Verdict: PASS$' docs/site/12-release.md && ! grep -q '^- \[ \]' docs/site/12-release.md
 
@@ -116,6 +116,7 @@ phases:
     rule: >-
       No section opens with the brand talking about itself.
       When the operator approved with a condition, follow it, and write it word for word at the start of the file, because the later phases do not see the reply.
+      When the condition changes a claim, a customer, a name or the main action, correct docs/MARKETING.md too. This ticket permits that, because each later phase compares the site with that file.
       Use only the facts under "Claims" of docs/MARKETING.md. Write no code and build no page.
     done_when: "`docs/POSITIONING.md` holds the narrative, the chosen pitch and the messages per surface."
   - id: "03"
@@ -192,8 +193,9 @@ phases:
       Use the stack and the folder that the answers and "Names" of docs/MARKETING.md give. When they give no folder, put the site into its own folder and not into docs/, because the records in docs/ must not be published with it.
       Keep the text of 03-copy.md word for word. Take each value from docs/DESIGN.md and 05-typography.md. When they give no value, choose 1 and record it.
       When the repository has no check, write the file that the check of this ticket runs. When it has one, keep it and add to it.
-      The check needs no browser, no network and no fixed port. It fails when a page or a file that a page names is absent, when a claim of docs/MARKETING.md is not on the site word for word, and when a page does not have its main action.
-      It tests only what exists now, so that it passes, and a later phase adds its own files to it.
+      The check needs no browser, no network and no fixed port. It fails when a page or a file that a page names is absent, when a claim that 03-copy.md uses is not on the site word for word, and when a page does not have its main action.
+      It tests only what exists now, so that it passes, and a later phase adds its own files to it. Write these rules of the check into 06-ui-system.md, because the later phases read that file and not this ticket.
+      When lead_quiz is yes and the main action opens the quiz, give the link its final address now. The check accepts this 1 absent page, and 06-ui-system.md names the exception. Phase 09 builds the page and removes the exception.
       Load nothing from another host. Add packages, build output and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
       Give each component its default, hover, focus and active state. Build no component that no page needs.
       Look at each page in a browser at 390, 768 and 1440 px, with a local server on a free port that you stop by its process id. Save the screenshots in the folder 06-ui-system/ beside the request file, and not in the repository.
@@ -255,7 +257,10 @@ phases:
     rule: >-
       The email field has a consent notice and a privacy policy link beside it. The entry page promises only what the quiz gives.
       Ask with a QUESTION which service keeps the addresses and sends the emails, when no source names it, and which privacy policy the link opens. Do not write a legal text of your own, and do not choose a paid service.
+      This ticket permits the pages and the server part that the quiz needs. Build the quiz at the address that 06-ui-system.md gives, and remove its exception from the check.
       Use a test address and a local stand-in for the service. Send no email, and make no account.
+      The site reads the address and the key of the real service from a setting outside git. Without that setting the quiz shows an error and does not say that it kept the address. Name each setting in the report.
+      Put the tests of the quiz into the check, by the rules of the check in 06-ui-system.md.
       Then do a security review of the quiz with the skill security-review. Cover the check of each input on the server or in the service, script in a typed value, an address in a URL, a log or an event, a request from another site, many requests in a short time, and a key in the page or in git.
       Fix each confirmed finding. This ticket permits that. Send a QUESTION for a finding that you cannot close.
       Give each attack with its exact input and its result, so that another session can run it again. Never write the value of a secret, because horch can push this file.
@@ -299,7 +304,7 @@ phases:
       - docs/site/10-discoverability.md
     artifact: docs/site/11-finish-gate.md
     edits: artifact
-    checks: [review_verdict, verdict]
+    checks: [review_verdict]
     goal: Review the site as a first-time visitor and give a PASS or HOLD verdict.
     rule: >-
       The verdict is 1 line, `Verdict: PASS` or `Verdict: HOLD`. List the cuts before the fixes, and mark each fix that blocks publishing.
@@ -308,7 +313,7 @@ phases:
       Judge the site against docs/MARKETING.md and docs/DESIGN.md, and not against your own taste. The product behind the main action, the payment and the emails after a purchase are out of scope.
       Compare each claim, number and name on the site with "Claims". One that is not there blocks publishing.
       Give each cut and each fix an id, C1 or B1, that stays the same in the later phases, with its page, its width, its element and what closes it.
-      A cut is a normal list line, because the operator decides on it. Only a fix that blocks publishing is an open line.
+      A cut is a normal list line, because the operator decides on it. Only a fix that blocks publishing is an open line. The open lines decide the verdict, and not the score of the skill.
       When no change of the site can close a blocker, send a QUESTION before you write the verdict.
       Give each command, and save the screenshots in the folder 11-finish-gate/ beside the request file, and not in the repository.
     done_when: "`docs/site/11-finish-gate.md` holds the score, the ranked cuts and the blocking fixes. Each blocking fix is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
@@ -337,10 +342,11 @@ phases:
     rule: >-
       List each cut and blocking fix as a checkbox and check it only when it is applied. Write `Verdict: PASS` only when every box is checked and the second review finds no blocker.
       Write the answer of the operator word for word at the start of the file, because phase 13 judges the site against it.
-      Keep the ids of phase 11. Put a cut that the operator refused under "Not approved", with no checkbox.
+      Keep the ids of phase 11. Put a cut or a fix that the operator refused under "Not approved", with no checkbox.
       Give each box the changed file and the command or the screenshot that proves it.
       Change nothing that no approved item needs. Keep the claims, the main action, the events and the results of 07-a11y.md, and check them again on each page that you change.
-      When a cut removes a text, remove it from 03-copy.md too. When it removes a page, remove it from the sitemap too. Never weaken a test of the check to make it pass.
+      When a cut removes a text, remove it from 03-copy.md too. When it removes a page, remove it from the sitemap too.
+      When the check still asks for the text or the page of an approved cut, remove only that text or page from the check, and list it. Weaken no other test of the check.
       When you cannot close an item, send a QUESTION and do not finish before the reply.
       Publish nothing.
     done_when: "`docs/site/12-release.md` has the answer of the operator, every box checked with its proof and `Verdict: PASS`, and `{repo_check}` passes."
@@ -371,9 +377,11 @@ phases:
       Take the list of items from 11-finish-gate.md and the answer of the operator at the start of 12-release.md. An item that is in the first file and not in the second is a finding.
       Then run the check of the repository, and test the whole site again: each claim, number and name against docs/MARKETING.md, the main action, each link, each event of docs/WEBSITE.md, the keyboard, and horizontal scroll at 320, 390, 768 and 1440 px.
       When 09-lead-quiz.md is in step 1 of this ticket, repeat its attacks and look at the consent text and the privacy policy link. When 10-discoverability.md is there, compare its files with the pages that exist.
-      Read the diff since the commit of 11-finish-gate.md. A test of the check that became weaker is a finding.
+      Read the diff since the commit of 11-finish-gate.md. A test of the check that became weaker is a finding, unless an approved cut removed the text or the page that it tested.
+      An item that the operator refused is not a finding, also when it blocks publishing. Put it under "Refused by the operator" with its risk and no checkbox, because the release check reads this report.
       These are open findings: an approved item that is not done, a claim or a number that has no source, a failed check, a failure of WCAG 2.2 AA, horizontal scroll, an attack that works, and a new fault that stops a visitor.
       Another idea is a note under "Ideas for later", because the operator approved the list of phase 11 and not a new one.
+      The open lines decide the verdict, and not the score of the skill.
       Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION before you write the verdict.
       The fix task sees only the open lines. So each one names the id, the page, the width, the element, the fault, its evidence and what closes it.
       Give each command, because a new session does round 2. In round 2, run each command again and do not copy an old result.
