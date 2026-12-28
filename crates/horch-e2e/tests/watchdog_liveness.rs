@@ -265,6 +265,12 @@ struct Watchdog {
     ended: std::sync::mpsc::Receiver<std::process::ExitStatus>,
 }
 
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        horch_core::procid::signal_same(self.pid, self.started, SIGKILL);
+    }
+}
+
 fn start_watchdog(h: &Harness, run_id: &str) -> Watchdog {
     start_watchdog_of(h, run_id, &Harness::horch_bin())
 }

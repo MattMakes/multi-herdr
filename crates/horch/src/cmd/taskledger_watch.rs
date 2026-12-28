@@ -712,6 +712,10 @@ pub fn watch(
     force: bool,
     as_json: bool,
 ) -> Result<ExitCode> {
+    let path = store.path().to_path_buf();
+    let opened = std::fs::metadata(&path)
+        .with_context(|| format!("reading the task ledger {}", path.display()))?;
+    let ledger = FileAtPath::new(path, &opened);
     let _guard = take_lock(ctx, run)?;
     if once {
         let checked = pass(
@@ -725,7 +729,7 @@ pub fn watch(
         print_checked(&checked, as_json)?;
         return Ok(ExitCode::SUCCESS);
     }
-    watch_loop(ctx, &mut store, run)
+    watch_loop(ctx, &mut store, run, &ledger)
 }
 
 fn take_lock(ctx: &RuntimeContext, run: &Run) -> Result<horch_core::fsx::DirLockGuard> {
@@ -773,14 +777,15 @@ fn print_checked(checked: &[watchdog::Checked], as_json: bool) -> Result<()> {
     Ok(())
 }
 
-fn watch_loop(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<ExitCode> {
+fn watch_loop(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    run: &Run,
+    ledger: &FileAtPath,
+) -> Result<ExitCode> {
     exit_between_passes();
     let mut seen = None;
     let mut guard = Guard::default();
-    let path = store.path().to_path_buf();
-    let opened = std::fs::metadata(&path)
-        .with_context(|| format!("reading the task ledger {}", path.display()))?;
-    let ledger = FileAtPath::new(path, &opened);
     loop {
         if ledger.is_deleted_or_replaced() {
             return Ok(ExitCode::SUCCESS);
