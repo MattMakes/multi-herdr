@@ -20,6 +20,13 @@ builds.
   `--no-recurse-submodules`.
 - `status`, `diff`, `add` and `commit` make git run in each submodule. The same
   rule then holds for the configuration of each submodule.
+- A filter changes what a commit stores, so horch never leaves one out without a
+  message. When files use a filter that only the repository sets, the call
+  stops and names the filter. Before a command that writes files, horch looks
+  for such files first. For each other command, `filter.<name>.required=true`
+  makes git stop where it needs the filter.
+- A program that starts git itself (`gh`) gets the same options in its
+  environment, through `vcs::network::bounded`.
 
 The broker keeps its own runner (`Hardened` in
 `crates/horch-core/src/taskledger/git.rs`). It trusts the configuration of the
@@ -39,13 +46,13 @@ and not with git means a second parser that can disagree with git.
 - Git LFS works after `git lfs install`. The exact lines that
   `git lfs install --local` writes are also accepted (`GIT_LFS_LINES`), because
   they name only `git-lfs` on the `PATH` of the operator.
-- Another filter that only the repository configures does not run. When it is
-  marked `required`, git stops with `clean filter '<name>' failed`, so no raw
-  file is committed. Move the filter to the user configuration.
+- A project with another filter in its `.git/config` (git-crypt, nbstripout)
+  needs the same `filter.<name>` settings in the user configuration. horch then
+  uses them. A filter that no file uses stops nothing.
 - A merge driver of the repository becomes the normal text merge of git.
-- horch does not push to a remote with a local path that has hooks. It says so,
-  and the operator pushes by hand. `git push` starts such hooks on this
-  computer.
+- horch does not push to a remote with a local path that has hooks or sets a
+  filter. The message names the remote and the hook or the filter, and the
+  operator pushes by hand. `git push` starts such programs on this computer.
 - A setting name that is not UTF-8 stops the call, because horch cannot put a
   value over it.
 - Each call starts 1 more git, and `status`, `diff`, `add` and `commit` start 2

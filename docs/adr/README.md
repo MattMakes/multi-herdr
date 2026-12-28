@@ -221,6 +221,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0232](0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md) The run board is read-only and serves only files that the run names
 - [0233](0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md) A missing run-board signal passes through 1 fact function that the CLI and HTTP share
 - [0253](0253-a-git-command-of-horch-starts-no-automatic-maintenance.md) A git command of horch starts no automatic maintenance
+- [0271](0271-each-git-call-uses-the-strict-options.md) Each git call uses the strict options
 
 ## Workspace and pane layout
 
