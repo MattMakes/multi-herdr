@@ -3,7 +3,8 @@
     tui.py <seconds> <done file> <screen file> <command> [argument ...]
 
 The turn has ended when a transcript in config/projects beside the done file
-gets 1 more turn_duration entry. Claude writes it after the Stop hooks.
+has a turn_duration entry. Claude writes it after the Stop hooks. A second run
+of 1 case needs a config folder with no transcript.
 
 Exits 0 when the done file appeared in time, and 1 when it did not.
 """
@@ -47,20 +48,24 @@ def read_chunk(fd):
     return chunk
 
 
-def ended_turns(case_dir):
+def turn_ended(case_dir):
     transcripts = case_dir.glob("config/projects/*/*.jsonl")
-    return sum(transcript.read_bytes().count(TURN_END) for transcript in transcripts)
+    return any(TURN_END in transcript.read_bytes() for transcript in transcripts)
 
 
-def read_screen(fd, case_dir, turns_before, deadline):
+def end_time(case_dir, end, deadline):
+    first_sight = end == deadline and turn_ended(case_dir)
+    return min(deadline, time.time() + AFTER_TURN_SECS) if first_sight else end
+
+
+def read_screen(fd, case_dir, deadline):
     screen = b""
     chunk = b""
     end = deadline
     while chunk is not None and time.time() < end:
         screen += chunk
         chunk = read_chunk(fd)
-        if end == deadline and ended_turns(case_dir) > turns_before:
-            end = min(deadline, time.time() + AFTER_TURN_SECS)
+        end = end_time(case_dir, end, deadline)
     screen += chunk or b""
     return screen
 
@@ -92,10 +97,8 @@ def start(command):
 
 def main():
     seconds, done_file, screen_file, *command = sys.argv[1:]
-    case_dir = pathlib.Path(done_file).parent
-    turns_before = ended_turns(case_dir)
     pid, fd = start(command)
-    screen = read_screen(fd, case_dir, turns_before, time.time() + float(seconds))
+    screen = read_screen(fd, pathlib.Path(done_file).parent, time.time() + float(seconds))
     stop(pid, fd)
     with open(screen_file, "w") as out:
         out.write(plain(screen))

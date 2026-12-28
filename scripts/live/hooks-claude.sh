@@ -196,7 +196,7 @@ run_late_pane() {
   run_claude_pane "$1"
   mv "$dir/screen" "$dir/first-screen"
   mv "$dir/project/ran.txt" "$dir/first-ran.txt"
-  rm -f "$dir/done" "$dir/marks/"*
+  rm -rf "$dir/done" "$dir/marks/"* "$dir/config/projects"
   cp "$dir/late.json" "$dir/project/.claude/settings.json"
   run_claude_pane "$1"
 }
