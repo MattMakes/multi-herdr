@@ -17,7 +17,7 @@ from pathlib import Path
 
 import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
-from host import environments, signal_process, wait_until
+from host import environments, wait_until
 from ledger import Ledger, jsonl
 from quota import claude_hold
 from rules import names_input
@@ -581,8 +581,10 @@ def hung_fire(folder: Path, herdr: str, horch: str) -> host.Host:
 
 
 def stop_into(fire: host.Host, returned: list) -> None:
-    with contextlib.suppress(sqlite3.DatabaseError):
-        returned.append(fire.stop(Ledger(fire.run.ledger)))
+    unreadable = contextlib.suppress(sqlite3.DatabaseError)
+    ledger = Ledger(fire.run.ledger)
+    with unreadable:
+        returned.append(fire.stop(ledger))
 
 
 def stop_within_limits(fire: host.Host) -> bool:
@@ -604,8 +606,7 @@ def check_stop_of(case: str, fire: host.Host, returns: bool = True) -> None:
     wait_until(lambda: not fire.marked_pids(), 5)
     left = fire.marked_pids()
     check(case, returned == returns and not left, f"stop returned: {returned}, processes left: {left}")
-    for pid in left:
-        signal_process(pid, signal.SIGKILL)
+    fire.signal_marked(signal.SIGKILL)
     agent.wait()
 
 

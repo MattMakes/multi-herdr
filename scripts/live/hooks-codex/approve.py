@@ -36,25 +36,29 @@ def start_server(folder):
 
 
 def leads_a_group_of_its_own(pid):
-    try:
-        return os.getpgid(pid) == pid
-    except ProcessLookupError:
-        return True
+    group = pid
+    with contextlib.suppress(ProcessLookupError):
+        group = os.getpgid(pid)
+    return group == pid
 
 
 def signal_server(server, sent):
     leads = leads_a_group_of_its_own(server.pid)
+    send = functools.partial(os.killpg, server.pid) if leads else server.send_signal
     with contextlib.suppress(OSError):
-        os.killpg(server.pid, sent) if leads else server.send_signal(sent)
+        send(sent)
+
+
+def takes_a_signal(send, pid):
+    answers = []
+    with contextlib.suppress(OSError):
+        answers.append(send(pid, 0))
+    return bool(answers)
 
 
 def still_runs(server):
     ended = server.poll() is not None
-    try:
-        os.killpg(server.pid, 0)
-    except OSError:
-        return not ended
-    return True
+    return takes_a_signal(os.killpg, server.pid) or not ended
 
 
 def stop_server(server):
@@ -67,28 +71,34 @@ def stop_server(server):
     server.wait()
 
 
-def listed_hooks(folder):
-    server = start_server(folder)
+def started_limit(server):
     limit = threading.Timer(LIMIT_SECS, stop_server, [server])
     limit.daemon = True
     limit.start()
-    try:
+    return limit
+
+
+def listed_hooks(folder):
+    server = start_server(folder)
+    cleanup = contextlib.ExitStack()
+    cleanup.callback(stop_server, server)
+    cleanup.callback(started_limit(server).cancel)
+    with cleanup:
         listed = ask(server, folder)
-    finally:
-        limit.cancel()
-        stop_server(server)
     if listed is None:
         sys.exit(f"approve.py: codex app-server gives no hook list in {LIMIT_SECS} s")
     return listed
 
 
+def trust_of(hook):
+    return f"[hooks.state.{json.dumps(hook['key'])}]\ntrusted_hash = {json.dumps(hook['currentHash'])}\n"
+
+
 def trust_user_hooks(folder, home):
-    listed = listed_hooks(folder)
+    hooks = [hook for entry in listed_hooks(folder) for hook in entry["hooks"]]
+    trusted = "".join(trust_of(hook) for hook in hooks if hook["source"] == "user")
     with open(f"{home}/config.toml", "a") as config:
-        for hook in (hook for entry in listed for hook in entry["hooks"]):
-            if hook["source"] == "user":
-                config.write(f"[hooks.state.{json.dumps(hook['key'])}]\n")
-                config.write(f"trusted_hash = {json.dumps(hook['currentHash'])}\n")
+        config.write(trusted)
 
 
 STAND_IN = """#!{python}
@@ -125,19 +135,11 @@ def stand_in(folder, body):
     subprocess.run([str(codex)], check=True)
 
 
-def is_alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def left_of(folder):
     notes = [folder / name for name in ("server", "child")]
     pids = [int(note.read_text()) for note in notes if note.exists()]
     time.sleep(0.5)
-    return [pid for pid in pids if is_alive(pid)]
+    return [pid for pid in pids if takes_a_signal(os.kill, pid)]
 
 
 def run_stand_in(folder, body):
@@ -194,18 +196,29 @@ CASES = {
 }
 
 
+def passed(name, case, folder):
+    ok, detail = case(folder)
+    print(f"PASS {name}" if ok else f"FAIL {name}: {detail}", flush=True)
+    return ok
+
+
+def run_cases(scratch):
+    numbered = enumerate(CASES.items())
+    return [passed(name, case, scratch / str(number)) for number, (name, case) in numbered]
+
+
+def scratch_of_the_family():
+    family = Path(__file__).resolve().parents[3] / ".worktrees/_scratch/live-hooks-codex"
+    family.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=family)
+
+
 def self_test():
     global TERM_WAIT_SECS
     TERM_WAIT_SECS = 2
-    failed = 0
-    family = Path(__file__).resolve().parents[3] / ".worktrees/_scratch/live-hooks-codex"
-    family.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=family) as scratch:
-        for number, (name, case) in enumerate(CASES.items()):
-            ok, detail = case(Path(scratch, str(number)))
-            failed += not ok
-            print(f"PASS {name}" if ok else f"FAIL {name}: {detail}", flush=True)
-    return 1 if failed else 0
+    with scratch_of_the_family() as scratch:
+        results = run_cases(Path(scratch))
+    return 0 if all(results) else 1
 
 
 def main(arguments):

@@ -39,23 +39,24 @@ def wait_until(done, seconds: float, pause: float = 0.5) -> bool:
 
 
 def exit_within(command: list, seconds: float, out, err, **options) -> int:
-    try:
+    with contextlib.suppress(subprocess.TimeoutExpired):
         return subprocess.run(command, stdout=out, stderr=err, timeout=seconds, **options).returncode
-    except subprocess.TimeoutExpired:
-        err.write(f"no answer in {seconds} s\n")
-        return EXIT_NO_ANSWER
+    err.write(f"no answer in {seconds} s\n")
+    return EXIT_NO_ANSWER
 
 
 def written_in(file) -> str:
     file.seek(0)
-    return file.read()
+    text = file.read()
+    file.close()
+    return text
 
 
 def bounded_run(command: list, seconds: float, **options) -> subprocess.CompletedProcess:
     scratch = functools.partial(tempfile.TemporaryFile, "w+", errors="replace")
-    with scratch() as out, scratch() as err:
-        code = exit_within(command, seconds, out, err, **options)
-        return subprocess.CompletedProcess(command, code, written_in(out), written_in(err))
+    out, err = scratch(), scratch()
+    code = exit_within(command, seconds, out, err, **options)
+    return subprocess.CompletedProcess(command, code, written_in(out), written_in(err))
 
 
 def listed_processes(*flags: str) -> dict:
@@ -254,15 +255,15 @@ class Host:
         return found
 
     def stop(self, ledger: Ledger) -> list:
-        try:
+        stopped = []
+        cleanup = contextlib.ExitStack()
+        cleanup.callback(self.end_marked, stopped)
+        with cleanup:
             self.stop_workers(ledger)
             self.stop_server()
-        finally:
-            stopped = self.end_marked()
         return stopped
 
-    def end_marked(self) -> list:
-        stopped = self.signal_marked(signal.SIGTERM)
+    def end_marked(self, stopped: list) -> None:
+        stopped.extend(self.signal_marked(signal.SIGTERM))
         if not wait_until(lambda: not self.marked_pids(), STOP_WAIT_SECS):
             self.signal_marked(signal.SIGKILL)
-        return stopped
