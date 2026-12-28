@@ -16,7 +16,7 @@ Each case has its own project, `HOME`, `CODEX_HOME`, state root and ledger in a 
 What differs from a real pane:
 
 - The pane host is the fake herdr of `horch-e2e`, and the model is a fake one.
-- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end: it stops each `codex` process that names the run folder, until none appears for 3 s, because an updater can start late. horch does not stop them.
+- The TUI starts a daemon and an updater process for each `CODEX_HOME`. The check stops both at the end. Codex writes the PID and the start time of each in `app-server-daemon/*.pid` of the `CODEX_HOME`. After `codex app-server daemon stop`, the check stops each recorded PID whose start time still matches, until it finds none for 3 s, because an updater can start late. A process of the run folder that no file records is not stopped: `no-process-left` fails and names it. `pane.py` and `approve.py` stop the `codex` that each starts. horch does not stop the daemon and the updater.
 - horch prints the skip lines in the pane before the TUI opens its alternate screen, so the TUI covers them until it exits. The step `skip-line` reads the output of the pty from its start. It does not prove that the lines stay in view.
 
 ## 2026-12-27
@@ -58,3 +58,11 @@ Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 with 19 of 19 
 | failed-listing-record | a failed listing leaves 1 record | PASS | telemetry has `vet:error` |
 
 Codex gives the hook a shell call as the tool `Bash`, also when the model calls `exec_command`. It gives `apply_patch` the whole patch in `tool_input.command`, with paths relative to `cwd`. The recorded input is in `crates/horch-core/tests/oracles/hooks/codex/`.
+
+## 2026-12-27, stop by the recorded PID
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 with 19 of 19 steps. macOS (Darwin 25.5.0, aarch64). codex-cli 0.177.3. Load average: about 100. After the run, no process named a run folder.
+
+A second probe ran the stop functions of the script alone, with a real daemon and updater and with a `sleep` process as a decoy. 1 pass stopped the recorded daemon and updater. A record with a wrong start time stopped nothing, and `no-process-left` failed and named the decoy. A record with the right start time stopped it.
+
+Not run again: the check on Linux, and a run that is interrupted before `no-process-left`.

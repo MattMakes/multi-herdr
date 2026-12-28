@@ -300,19 +300,32 @@ names_each_skipped_file() {
 codex_processes() { ps -axo pid=,command= | grep -F "$SCR/" | grep -F bin/codex | grep -vF grep || true; }
 
 stop_daemons() {
-  local daemon tries=0 quiet=0 left
+  local daemon tries=0 quiet=0
   find "$SCR" -type d -name app-server-daemon -not -path '*/packages/*' | while read -r daemon; do
     CODEX_HOME="$(dirname "$daemon")" codex app-server daemon stop >/dev/null 2>&1 </dev/null || true
   done
   while [ "$quiet" -lt 3 ] && [ "$tries" -lt 20 ]; do
     tries=$((tries + 1))
-    left="$(codex_processes | awk '{print $1}')"
-    if [ -z "$left" ]; then quiet=$((quiet + 1)); else
-      quiet=0
-      xargs kill <<<"$left" 2>/dev/null || true
-    fi
+    if stop_recorded_processes; then quiet=0; else quiet=$((quiet + 1)); fi
     sleep 1
   done
+}
+
+stop_recorded_processes() {
+  local record stopped=1
+  for record in "$SCR"/*/home/.codex/app-server-daemon/*.pid; do
+    if stop_recorded_process "$record"; then stopped=0; fi
+  done
+  return "$stopped"
+}
+
+stop_recorded_process() {
+  local pid started now
+  read -r pid started < <(python3 -I -c 'import json, sys
+record = json.load(open(sys.argv[1]))
+print(record["pid"], record["processStartTime"])' "$1" 2>/dev/null) || return 1
+  read -r now < <(env -u TZ LC_ALL=C ps -o lstart= -p "$pid") || return 1
+  [ "$now" = "$started" ] && kill "$pid" 2>/dev/null
 }
 
 check_no_process_left() {
