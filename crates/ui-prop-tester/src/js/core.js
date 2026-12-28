@@ -13,6 +13,7 @@ const registry = {
   extracting: false,
   activity: null,
   reads: null,
+  walkEnded: false,
   stateIndex: -1,
   properties: [],
   categories: [],
@@ -344,6 +345,33 @@ function combineFailures(failures, trail, ctx) {
   };
 }
 
+const isOpen = (obligation, ctx) => obligation.deadline === null || ctx.timestamp <= obligation.deadline;
+
+const deadlineIsOpen = (obligation, ctx) => obligation.deadline !== null && isOpen(obligation, ctx);
+
+const isPending = (outcome) => outcome.verdict === null;
+
+const residualsOf = (outcomes) => outcomes.filter(isPending).map((outcome) => outcome.residual);
+
+function stepUntil(decisive, obligations, ctx) {
+  const outcomes = [];
+  for (let cursor = 0; cursor < obligations.length && outcomes.at(-1)?.verdict !== decisive; cursor += 1) {
+    outcomes.push(obligations[cursor].step(ctx));
+  }
+  return outcomes;
+}
+
+function keepNewInstance(obligation, outcome, ctx) {
+  const canStillWait = !ctx.walkEnded || obligation.deadline !== null;
+  if (isPending(outcome) && canStillWait) {
+    obligation.instances.push(outcome.residual);
+  }
+}
+
+const anyAwaitsDeadline = (obligations, ctx) => obligations.some((obligation) => obligation.awaitsDeadline(ctx));
+
+const underNegation = (ctx) => ({ ...ctx, negated: !ctx.negated });
+
 class NextObligation {
   constructor(formula, trail) {
     this.formula = formula;
@@ -351,7 +379,11 @@ class NextObligation {
   }
 
   step(ctx) {
-    return evaluate(this.formula, ctx, this.trail);
+    return ctx.walkEnded ? this.end(ctx) : evaluate(this.formula, ctx, this.trail);
+  }
+
+  awaitsDeadline() {
+    return false;
   }
 
   end(ctx) {
@@ -369,29 +401,23 @@ class AlwaysObligation {
   }
 
   step(ctx) {
-    const kept = [];
-    for (let cursor = 0, entries = this.instances; cursor < entries.length; cursor += 1) {
-      const instance = entries[cursor];
-      const outcome = instance.step(ctx);
-      if (outcome.verdict === false) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      }
+    const outcomes = stepUntil(false, this.instances, ctx);
+    if (outcomes.at(-1)?.verdict === false) {
+      return outcomes.at(-1);
     }
-    if (this.deadline === null || ctx.timestamp <= this.deadline) {
-      const outcome = evaluate(this.formula, ctx, this.trail);
-      if (outcome.verdict === false) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      }
-    } else if (kept.length === 0) {
-      return holds(this.trail);
+    this.instances = residualsOf(outcomes);
+    if (isOpen(this, ctx)) {
+      return this.checkState(ctx);
     }
-    this.instances = kept;
+    return this.instances.length === 0 ? holds(this.trail) : pending(this);
+  }
+
+  checkState(ctx) {
+    const outcome = evaluate(this.formula, ctx, this.trail);
+    if (outcome.verdict === false) {
+      return outcome;
+    }
+    keepNewInstance(this, outcome, ctx);
     return pending(this);
   }
 
@@ -404,6 +430,10 @@ class AlwaysObligation {
       }
     }
     return holds(this.trail);
+  }
+
+  awaitsDeadline(ctx) {
+    return (ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
   }
 }
 
@@ -418,34 +448,34 @@ class EventuallyObligation {
   }
 
   step(ctx) {
-    const kept = [];
-    for (let cursor = 0, entries = this.instances; cursor < entries.length; cursor += 1) {
-      const instance = entries[cursor];
-      const outcome = instance.step(ctx);
-      if (outcome.verdict === true) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      } else {
-        this.lastReads = outcome.failure.reads;
-      }
+    const outcomes = stepUntil(true, this.instances, ctx);
+    if (outcomes.at(-1)?.verdict === true) {
+      return outcomes.at(-1);
     }
-    if (this.deadline === null || ctx.timestamp <= this.deadline) {
-      const outcome = evaluate(this.formula, ctx, this.trail);
-      if (outcome.verdict === true) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      } else {
-        this.lastReads = outcome.failure.reads;
-      }
-    } else if (kept.length === 0) {
-      return fails(this.trail, ctx, `did not hold within ${this.bound.amount} ${this.bound.unit}`, this.lastReads);
+    this.instances = residualsOf(outcomes);
+    outcomes.forEach(this.rememberFailure, this);
+    if (isOpen(this, ctx)) {
+      return this.checkState(ctx);
     }
-    this.instances = kept;
+    return this.instances.length === 0 ? this.missedDeadline(ctx) : pending(this);
+  }
+
+  checkState(ctx) {
+    const outcome = evaluate(this.formula, ctx, this.trail);
+    if (outcome.verdict === true) {
+      return outcome;
+    }
+    this.rememberFailure(outcome);
+    keepNewInstance(this, outcome, ctx);
     return pending(this);
+  }
+
+  rememberFailure(outcome) {
+    this.lastReads = outcome.verdict === false ? outcome.failure.reads : this.lastReads;
+  }
+
+  missedDeadline(ctx) {
+    return fails(this.trail, ctx, `did not hold within ${this.bound.amount} ${this.bound.unit}`, this.lastReads);
   }
 
   end(ctx) {
@@ -460,6 +490,10 @@ class EventuallyObligation {
       }
     }
     return fails(this.trail, ctx, "still pending when the trace ended", this.lastReads);
+  }
+
+  awaitsDeadline(ctx) {
+    return (!ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
   }
 }
 
@@ -494,6 +528,10 @@ class AndObligation {
       }
     }
     return holds(this.trail);
+  }
+
+  awaitsDeadline(ctx) {
+    return anyAwaitsDeadline(this.residuals, ctx);
   }
 }
 
@@ -549,6 +587,10 @@ class OrObligation {
     }
     return this.settle(outcomes, ctx);
   }
+
+  awaitsDeadline(ctx) {
+    return anyAwaitsDeadline(this.residuals, ctx);
+  }
 }
 
 class NotObligation {
@@ -558,11 +600,15 @@ class NotObligation {
   }
 
   step(ctx) {
-    return negate(this.residual.step(ctx), this.trail, ctx);
+    return negate(this.residual.step(underNegation(ctx)), this.trail, ctx);
   }
 
   end(ctx) {
-    return negate(this.residual.end({ ...ctx, negated: !ctx.negated }), this.trail, ctx);
+    return negate(this.residual.end(underNegation(ctx)), this.trail, ctx);
+  }
+
+  awaitsDeadline(ctx) {
+    return this.residual.awaitsDeadline(underNegation(ctx));
   }
 }
 
@@ -1148,18 +1194,20 @@ const engine = {
     return JSON.stringify(cellsFor(registry.exportedCells));
   },
 
+  endWalk() {
+    registry.walkEnded = true;
+  },
+
+  awaitsDeadline(timestamp) {
+    return anyAwaitsDeadline(openResiduals(registry.properties), { timestamp, negated: false });
+  },
+
   step(index, timestamp) {
-    const ctx = { index, timestamp };
+    const ctx = { index, timestamp, negated: false, walkEnded: registry.walkEnded };
     const violations = [];
-    for (let cursor = 0, entries = registry.properties; cursor < entries.length; cursor += 1) {
-      const property = entries[cursor];
-      if (property.done) {
-        continue;
-      }
-      registry.activity = `the property ${property.name}`;
-      const outcome = property.started ? property.residual.step(ctx) : evaluate(property.formula, ctx, ROOT);
-      property.started = true;
-      settle(property, outcome, violations);
+    const open = registry.properties.filter(isUnsettled);
+    for (let cursor = 0; cursor < open.length; cursor += 1) {
+      stepProperty(open[cursor], ctx, violations);
     }
     registry.activity = null;
     return JSON.stringify(violations);
@@ -1216,6 +1264,17 @@ const engine = {
     return JSON.stringify(out);
   },
 };
+
+const isUnsettled = (property) => !property.done;
+
+const openResiduals = (properties) => properties.filter(isUnsettled).map((property) => property.residual);
+
+function stepProperty(property, ctx, violations) {
+  registry.activity = `the property ${property.name}`;
+  const outcome = property.started ? property.residual.step(ctx) : evaluate(property.formula, ctx, ROOT);
+  property.started = true;
+  settle(property, outcome, violations);
+}
 
 function settle(property, outcome, violations) {
   if (outcome.verdict === null) {

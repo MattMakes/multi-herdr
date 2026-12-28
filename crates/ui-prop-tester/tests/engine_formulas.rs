@@ -1,7 +1,8 @@
 mod engine_harness;
 
-use engine_harness::{fake, plain, Workspace, MACHINE};
+use engine_harness::{fake, plain, Outcome, Workspace, MACHINE};
 use serde_json::json;
+use ui_prop_tester::trace::Trace;
 
 fn verdict(body: &str, actions: &str) -> (i32, Vec<ui_prop_tester::trace::Violation>, String) {
     let workspace = Workspace::new();
@@ -61,6 +62,131 @@ fn eventually_passes_once_reached_and_fails_when_still_pending_at_the_end() {
         Some("still pending when the trace ended")
     );
     assert_eq!(violations[0].cells, json!({"count": 5}));
+}
+
+const LOADING_PAGE: &str = r#"{
+  "transitions": [
+    {"from": "start", "action": "open", "to": "loading"},
+    {"from": "loading", "action": "pause", "to": "half"},
+    {"from": "half", "action": "pause", "to": "ready"}
+  ]
+}"#;
+
+const STUCK_PAGE: &str =
+    r#"{"transitions": [{"from": "start", "action": "open", "to": "loading"}]}"#;
+
+const BLINKING_PAGE: &str = r#"{
+  "transitions": [
+    {"from": "start", "action": "open", "to": "on"},
+    {"from": "on", "action": "pause", "to": "off"},
+    {"from": "off", "action": "pause", "to": "on"}
+  ]
+}"#;
+
+const READY_WITHIN_1_SECOND: &str = "export const loads = always(implies(() => screen.current === \"loading\", eventually(() => screen.current === \"ready\").within(1, \"seconds\")));";
+
+fn open_as_last_action(page: &str, properties: &str) -> (Outcome, Trace) {
+    let workspace = Workspace::new();
+    let spec = workspace.spec(&format!("export const go = step(\"open\");\n{properties}"));
+    workspace.test(&fake(page), &spec, &["--actions-max", "1"])
+}
+
+#[test]
+fn a_state_that_the_last_action_starts_can_settle_inside_its_time_limit() {
+    let (outcome, trace) = open_as_last_action(LOADING_PAGE, READY_WITHIN_1_SECOND);
+    assert_eq!(outcome.code, 0, "{}", outcome.all());
+    assert!(
+        outcome
+            .out
+            .contains("4 states, 1 actions; the action limit was reached"),
+        "{}",
+        outcome.out
+    );
+    assert_eq!(trace.states[3].cells["screen"], json!("ready"));
+    assert_eq!(trace.states[3].action, None);
+}
+
+#[test]
+fn a_time_limit_that_passes_after_the_last_action_is_a_violation() {
+    let (outcome, trace) = open_as_last_action(STUCK_PAGE, READY_WITHIN_1_SECOND);
+    assert_eq!(outcome.code, 2, "{}", outcome.all());
+    let violations = trace.summary.unwrap().violations;
+    assert_eq!(violations.len(), 1);
+    assert_eq!(
+        violations[0].message.as_deref(),
+        Some("did not hold within 1 seconds")
+    );
+    let failed = &trace.states[violations[0].state_index as usize];
+    assert_eq!(failed.timestamp_ms, 1200);
+}
+
+#[test]
+fn a_pending_property_with_no_time_limit_fails_at_the_last_action() {
+    let (outcome, trace) = open_as_last_action(
+        LOADING_PAGE,
+        "export const loads = eventually(() => screen.current === \"ready\");",
+    );
+    assert_eq!(outcome.code, 2, "{}", outcome.all());
+    assert_eq!(trace.states.len(), 2);
+    assert_eq!(
+        trace.summary.unwrap().violations[0].message.as_deref(),
+        Some("still pending when the trace ended")
+    );
+}
+
+#[test]
+fn a_negated_always_with_a_time_limit_gets_its_time_after_the_last_action() {
+    let (outcome, _) = open_as_last_action(
+        LOADING_PAGE,
+        "export const leaves = not(always(() => screen.current !== \"ready\").within(1, \"seconds\"));",
+    );
+    assert_eq!(outcome.code, 0, "{}", outcome.all());
+}
+
+#[test]
+fn states_after_the_last_action_start_no_new_wait() {
+    let (outcome, trace) = open_as_last_action(
+        BLINKING_PAGE,
+        "export const turnsOff = always(implies(() => screen.current === \"on\", eventually(() => screen.current === \"off\").within(1, \"seconds\")));\nexport const turnsOn = always(implies(() => screen.current === \"off\", eventually(() => screen.current === \"on\").within(1, \"seconds\")));",
+    );
+    assert_eq!(outcome.code, 0, "{}", outcome.all());
+    assert_eq!(trace.states.len(), 3);
+}
+
+#[test]
+fn next_does_not_read_a_state_that_no_action_led_to() {
+    let (outcome, _) = open_as_last_action(
+        LOADING_PAGE,
+        &format!("{READY_WITHIN_1_SECOND}\nexport const stepsByOne = always(() => {{ const before = count.current; return next(() => count.current === before + 1); }});\nexport const neverJumps = always(() => {{ const before = count.current; return not(next(() => count.current === before)); }});"),
+    );
+    assert_eq!(outcome.code, 0, "{}", outcome.all());
+}
+
+#[test]
+fn a_state_after_the_last_action_can_break_an_invariant() {
+    let (outcome, trace) = open_as_last_action(
+        LOADING_PAGE,
+        &format!("{READY_WITHIN_1_SECOND}\nexport const neverHalf = always(() => screen.current !== \"half\");"),
+    );
+    assert_eq!(outcome.code, 2, "{}", outcome.all());
+    let violations = trace.summary.unwrap().violations;
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].property, "neverHalf");
+    assert_eq!(violations[0].state_index, 2);
+}
+
+#[test]
+fn a_replay_waits_after_its_last_action_as_the_recorded_run_did() {
+    let workspace = Workspace::new();
+    let spec = workspace.spec(&format!(
+        "export const go = step(\"open\");\n{READY_WITHIN_1_SECOND}"
+    ));
+    workspace.test(&fake(LOADING_PAGE), &spec, &["--actions-max", "1"]);
+    let recorded = workspace.path("recorded.trace");
+    std::fs::rename(workspace.path("run.trace"), &recorded).unwrap();
+    let recorded = recorded.to_string_lossy().into_owned();
+    let (outcome, _) = workspace.test(&fake(LOADING_PAGE), &spec, &["--reproduce", &recorded]);
+    assert_eq!(outcome.code, 0, "{}", outcome.all());
 }
 
 #[test]

@@ -1,0 +1,26 @@
+{
+  "task_id": "20261228-044636-a6a872",
+  "fetched_at": "2026-12-28T04:46:36+00:00",
+  "source": {
+    "kind": "local",
+    "name": "2X-evals",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "e8218ec66099f0e7615b5404add9644d63ac6b4f3536b1233d703eb4d866f40d",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "research-quality-evals",
+      "renamed_from": null,
+      "sha256": "051e6b5976281ff497c3bbc1ee906500f50650b61da68301f9be08a36f676c66"
+    }
+  ],
+  "gate2": "pass"
+}

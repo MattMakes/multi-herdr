@@ -13,7 +13,7 @@ same `Host`, `Origin` and token checks as every other `POST`
 [ADR 0111](0111-herdr-focus-moves-only-by-neighbour-steps.md) holds for a pane
 that hosts no agent: `herdr pane focus` still moves only by direction.
 `herdr agent focus` takes the id of a pane that hosts a detected agent
-(`herdr-docs/cli-reference.md`), and every pane the Agents view lists hosts
+(`herdr-docs/tui/cli-reference.md`), and every pane the Agents view lists hosts
 one.
 
 ## Consequences

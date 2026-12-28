@@ -112,7 +112,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   error to a debugger and continue its own task. Before, a worker left its task
   to fix the error or waited for an answer. The Codex rules get 1 allow rule
   for `horch ledger debug`, which takes no check command
-  ([ADR 0255](0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
+  ([ADR 0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
     app-recreator spawns them for app recreation tasks

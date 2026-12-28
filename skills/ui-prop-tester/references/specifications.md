@@ -55,6 +55,10 @@ expected is `now(fn)`.
 A state is captured after each action, so "time" passes only when actions happen. To give a slow UI time to
 settle, include a wait action (browser `waiting` default, or `wait(ms)`).
 
+After the last action (`--actions-max`, or the end of a replay) the run takes more states with no action, until
+each pending `.within` deadline is met or passes. A passed deadline is a violation. An `eventually(f)` with no
+`.within` gets no such wait. A run that ends at its time limit does not wait: a pending `.within` then fails.
+
 ### Patterns
 
 Safety (never):

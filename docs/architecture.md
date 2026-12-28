@@ -24,7 +24,7 @@ The workspace has 7 crates:
 | `crates/horch-marketplace` | Skill sources, installs and the lockfile |
 | `crates/horch-e2e` | Fake harness binaries and the hermetic end-to-end tests |
 | `crates/herdr-install` | The Herdr CLI installer |
-| `crates/herdr-docs-sync` | The mirror of the herdr docs into `herdr-docs/` |
+| `crates/herdr-docs-sync` | The mirror of the herdr, herdr-core and herdr-app docs into `herdr-docs/` |
 | `crates/ui-prop-tester` | A second tool binary: property testing for web and terminal UIs |
 
 ## The rules the tests enforce

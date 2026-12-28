@@ -1,0 +1,132 @@
+schema_version: 1
+skill: research-critique
+source_digest: "sha256:b86283d6bd43da243803b12e726407d1cf2d7031d418003284146a67c4446eca"
+kind: procedure
+category: general
+intent: >-
+  Critique 1 research paper, preprint or draft and deliver 1 graded review with
+  exact quotes, questions for the authors and an ordered repair list. A plan and
+  a neutral evidence file come before any verdict. It covers a focused critique,
+  an evidence check of claims and citations, the peer review phase of
+  wf-research, downloads that need a yes, and a
+  work that can be read in part or not at all.
+triggers:
+  - phrase: "peer review of a research paper"
+    when: "a paper, preprint or manuscript needs a referee report"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "find weak points in my manuscript before submission"
+    when: "an author wants the faults of a draft"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check a paper's claims against its results"
+    when: "someone doubts that the results or citations support the claims"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "novelty, baselines, metrics and replication"
+    when: "the areas of the assessment are worked through"
+    depth: 1
+    source: {file: references/criteria.md, section: Assessment areas}
+  - phrase: "the paper is behind a login wall or partly readable"
+    when: "the target cannot be read in full"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Collect evidence}
+  - phrase: "layout of a critique with findings and annotations"
+    when: "the review file is about to be written"
+    depth: 1
+    source: {file: references/templates.md, section: Review}
+skill_links:
+  - type: composes_with
+    target: wf-research
+    class: informational
+    reason: "wf-research runs this skill as its peer review phase."
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the severity levels, the permitted services and the folder of the 3 files."
+  - type: similar_to
+    target: code-review
+    reason: "code-review judges a code change; research-critique judges a research text and never reviews code."
+  - type: composes_with
+    target: claim-source-check
+    reason: "claim-source-check edits a draft so that each claim has a source; research-critique judges the work and leaves it untouched."
+  - type: composes_with
+    target: paper-code-check
+    reason: "paper-code-check compares the paper with its released code, which a critique reads as text."
+  - type: composes_with
+    target: research-manuscript
+    reason: "research-manuscript revises the draft that the repair list is about."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Identify the work and plan the checks."
+    entry_conditions: ["1 research work is named"]
+    exit_conditions: ["the plan is saved"]
+    steps:
+      - id: identify-work
+        when: "the task arrives"
+        do: "Settle on 1 target, skim it for title, claims and links, and choose a free slug for the 3 files. Ask when no target or more than 1 fits."
+        check: "no file exists before the target is known"
+        source: {file: SKILL.md, section: 1. Identify the work}
+      - id: save-plan
+        when: "the target is known"
+        do: "Save the plan with the checks that fit this work and the focus of the requester, and go on without an approval."
+        check: "the plan names each check, and the focus is recorded"
+        needs: [identify-work]
+        source: {file: SKILL.md, section: 2. Plan}
+      - id: request-downloads
+        when: "the plan needs items that are not cited sources and not permitted services"
+        do: "Send 1 message that lists every item with its purpose, and do the other checks meanwhile."
+        check: "nothing on the list is fetched before a yes; a no marks the checks BLOCKED"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Plan}
+  - id: evidence
+    type: ACQUIRE
+    goal: "Read the work and record what it says."
+    entry_conditions: ["the plan is saved"]
+    exit_conditions: ["the evidence file is saved without opinions"]
+    steps:
+      - id: save-evidence
+        when: "the plan is saved"
+        do: "Read all of the work and save claims, methods, numbers, baselines and replication details with their locations. Record each access failure."
+        check: "the evidence file exists before any verdict and holds no opinion"
+        needs: [save-plan]
+        source: {file: SKILL.md, section: 3. Collect evidence}
+  - id: assess
+    type: REASON
+    goal: "Judge the work area by area."
+    entry_conditions: ["the evidence file is saved"]
+    exit_conditions: ["every area has findings or none"]
+    steps:
+      - id: assess-areas
+        when: "the evidence file is saved"
+        do: "Work through the 9 areas to the end of the paper, grade each finding as Critical, Important or Minor, and turn a finding with thin evidence into a question."
+        check: "each finding has a location and a level, and a blocked check is not a finding"
+        needs: [save-evidence]
+        source: {file: SKILL.md, section: 4. Assess}
+  - id: review
+    type: ACT
+    goal: "Write 1 review."
+    entry_conditions: ["the assessment is complete"]
+    exit_conditions: ["the review passes the 5 confirmations"]
+    steps:
+      - id: write-review
+        when: "the assessment is complete"
+        do: "Write the review in the layout, then search each quote in the work and match annotations, repairs and sources to the findings."
+        check: "each quote is exact, and the repair list answers every finding"
+        needs: [assess-areas]
+        source: {file: SKILL.md, section: 5. Write the review}
+  - id: close
+    type: FINALIZE
+    goal: "Confirm the file and reply."
+    entry_conditions: ["the review is written"]
+    exit_conditions: ["the reply names the path and the blocked checks"]
+    steps:
+      - id: close-review
+        when: "the review is written"
+        do: "Check that the review file exists, then send its path, the most serious findings, the blocked checks and any passage aimed at automated readers."
+        check: "the review file is on disk before the reply"
+        needs: [write-review]
+        source: {file: SKILL.md, section: 6. Close}
+findings: []

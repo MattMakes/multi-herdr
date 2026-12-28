@@ -27,7 +27,7 @@ from unittest import mock
 from base import HANG_LIMIT, INTAKE, REPO, IntakeTestCase
 
 import fixtures
-from intakelib import acquire, sandbox
+from intakelib import acquire, sandbox, task as tasklib
 from intakelib.task import read_json, write_json
 
 ALLOWED = {"git", "nm", "otool", "objdump", "sandbox-exec", "bwrap"}
@@ -60,6 +60,9 @@ def inner_program(argv: list[str]) -> str | None:
 class ArgvTest(IntakeTestCase):
     def setUp(self):
         super().setUp()
+        no_limit = mock.patch.object(tasklib, "VERSION_TIMEOUT", None)
+        no_limit.start()
+        self.addCleanup(no_limit.stop)
         self.cli = load_cli()
         self.calls: list[list[str]] = []
         self.ran: set[str] = set()

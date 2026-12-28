@@ -2,7 +2,7 @@
 
 ## Workflows
 
-1. Run `horch workflow list` for a multi-phase engineering, design, testing or release journey. It lists the workflows that are built into horch.
+1. Run `horch workflow list` for a multi-phase engineering, research, design, testing or release journey. It lists the workflows that are built into horch.
 2. Run `horch workflow show <id>` to print the guide, the questions, the phases and the gates. Answer the questions with the operator.
 3. Save the request of the operator, word for word, in a file. Then write the map: `horch workflow plan <id> --answer '<question>=<text>'... [--scope <path>]... --request @<file> --out ai_docs/plans/<slug>/`. It needs an answer to each question without a default. It writes `MAP.md`, `request.md` and 1 ticket per phase. `--dry-run` prints the plan and writes nothing. `--check`, `--include` and `--skip` change the check and the phases. `--next` shows the phases of the active run.
 4. Queue the map with `horch ledger add-map --dry-run`, then `horch ledger add-map`.

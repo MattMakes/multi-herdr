@@ -311,6 +311,19 @@ impl Session {
         &self.state
     }
 
+    pub fn wait_for_title(&mut self, title: &str) -> &Value {
+        let deadline = Instant::now() + READY_DEADLINE;
+        while self.title() != title {
+            assert!(Instant::now() < deadline, "the title never was {title:?}");
+            let observation = self
+                .driver
+                .observe_after(Duration::from_millis(50))
+                .unwrap_or_else(|error| panic!("observing the page: {error}"));
+            self.record(observation);
+        }
+        &self.state
+    }
+
     pub fn try_apply(&mut self, action: Action) -> Result<&Value, ui_prop_tester::DriverError> {
         let observation = self.driver.apply(&action)?;
         self.record(observation);

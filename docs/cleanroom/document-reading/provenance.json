@@ -1,0 +1,46 @@
+{
+  "task_id": "20261227-163439-87a2bb",
+  "fetched_at": "2026-12-27T16:34:39+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1F-sources",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "aa33a80b023cef2d3d21011698e5172a0fb91a0f2cbd041861b00c381c3479a5",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "document-reading",
+      "renamed_from": null,
+      "sha256": "436bfc6a7b02568f7748cba1e368c15bbffa249d8f59c0977a01a82129b9ac80"
+    },
+    {
+      "name": "model-hub-lookup",
+      "renamed_from": null,
+      "sha256": "00380fd9cca75a1d63fc42e2b227a6c1cc67d7bb95d3d6539327fe58770c8aa4"
+    },
+    {
+      "name": "paper-reading",
+      "renamed_from": null,
+      "sha256": "cb916f9f27e57222caa6c1b16a77eb684f00f83a691b5bca6ad668b9b803db6e"
+    },
+    {
+      "name": "scholarly-search",
+      "renamed_from": null,
+      "sha256": "717c7590fd2369bb4eb8e362ef45a0604c2a7e69cf22a269579557c3236b3125"
+    },
+    {
+      "name": "web-evidence-search",
+      "renamed_from": null,
+      "sha256": "aaaf24ed30e0918b2f34f630c7c9604f7c551682fa41003f76ed1d4ac735a3a4"
+    }
+  ],
+  "gate2": "pass"
+}

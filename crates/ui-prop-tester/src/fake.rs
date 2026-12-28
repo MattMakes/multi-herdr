@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -164,6 +165,17 @@ impl FakeDriver {
             })
     }
 
+    fn advance(&mut self, label: &str) {
+        let mut elapsed = self.script.step_ms;
+        if let Some(transition) = self.transition(label).cloned() {
+            self.screen = transition.to;
+            if let Some(ms) = transition.ms {
+                elapsed = ms;
+            }
+        }
+        self.clock_ms += elapsed;
+    }
+
     fn evaluate_remote(&mut self, source: &str, state: &Value) -> ExtractOutcome {
         use boa_engine::{Context, Source};
         let context = self.evaluator.get_or_insert_with(Context::default);
@@ -243,14 +255,7 @@ impl Driver for FakeDriver {
             Some(kind) => kind.to_string(),
             None => String::new(),
         };
-        let mut elapsed = self.script.step_ms;
-        if let Some(transition) = self.transition(&label).cloned() {
-            self.screen = transition.to;
-            if let Some(ms) = transition.ms {
-                elapsed = ms;
-            }
-        }
-        self.clock_ms += elapsed;
+        self.advance(&label);
         self.history.push(label);
         self.last_action = action.clone();
         if self
@@ -260,6 +265,12 @@ impl Driver for FakeDriver {
         {
             crate::engine::raise_interrupt();
         }
+        Ok(self.observe())
+    }
+
+    fn observe_after(&mut self, _pause: Duration) -> Result<Observation, DriverError> {
+        self.advance("pause");
+        self.last_action = Value::Null;
         Ok(self.observe())
     }
 

@@ -158,8 +158,9 @@ def _retry_section(t: Task, draft: Path | None) -> list[str]:
     if not draft:
         return []
     return ["", "## Retry", "", f"- Rejected draft: {draft}", f"- Leaks file: {leaks_path(t, draft)}", "",
-            "The leakage scan rejected the draft. Read the leaks file first.",
-            "Each line names a field and a run of tokens or an identifier that it shares with the source.",
+            "cr scan rejected the draft. Read the leaks file first.",
+            "Each line names a field and a run of tokens or an identifier that it shares with the source,",
+            "or a fault in the form of the draft.",
             "Follow the Retry section of your role prompt."]
 
 

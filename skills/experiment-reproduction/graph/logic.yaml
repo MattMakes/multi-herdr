@@ -1,0 +1,133 @@
+schema_version: 1
+skill: experiment-reproduction
+source_digest: "sha256:3efdb7e246874a1e84b76b81987ec68956b3ab063b8cb32afffeea0d37fd3c19"
+kind: procedure
+category: general
+intent: >-
+  Plan the reproduction of a published result with sourced facts and pass
+  criteria that are fixed in advance, settle the place, then run it and give
+  1 verdict per claim. A request can end at the plan. It covers 6 places from
+  the host to a paid GPU service, review of third-party code, data that cannot
+  be confirmed, failed runs and work that is resumed from its log.
+triggers:
+  - phrase: "reproduce the results table of a paper"
+    when: "a published number must be tested by experiment"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check a benchmark score independently"
+    when: "someone doubts a reported score and wants it measured"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "package a study so that others can repeat it"
+    when: "plan, scripts and results must be handed over together"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "host, virtual environment, Docker, Modal or RunPod"
+    when: "the place of the run is settled"
+    depth: 1
+    source: {file: references/places.md}
+  - phrase: "install packages from a lock with checksums in a virtual environment"
+    when: "a script of the reproduction needs packages"
+    depth: 1
+    source: {file: references/places.md, section: Install packages from a lock}
+  - phrase: "expected cost, limits and stop command of a paid run"
+    when: "the place is billed"
+    depth: 1
+    source: {file: references/paid-runs.md}
+  - phrase: "tolerance and verdict for each claim"
+    when: "pass criteria are written or a result is judged"
+    depth: 1
+    source: {file: references/script-verdict.md}
+skill_links:
+  - type: composes_with
+    target: paper-code-check
+    reason: "paper-code-check finds mismatches between paper and code by reading, before a run costs time."
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the shared rules on evidence and labels."
+  - type: composes_with
+    target: model-hub-lookup
+    reason: "model-hub-lookup reports the access state, the declared columns and splits, and the files of a hub dataset or model."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Fix the claims, the evidence, the data and the criteria."
+    entry_conditions: ["a paper, a claim or a benchmark is named"]
+    exit_conditions: ["the plan and the criteria are saved"]
+    steps:
+      - id: fix-target
+        when: "the task arrives"
+        do: "Read the log of a matching folder first, and propose its next action. For new work, list the claims with their numbers and locations. Ask 1 question when the target is unclear."
+        check: "each claim is measurable and has an id"
+        source: {file: SKILL.md, section: 1. Fix the target}
+      - id: gather-evidence
+        when: "the target is fixed"
+        do: "Read the paper with its appendices and the linked code as text, and fill in the recipe table for trained models and benchmarks."
+        check: "each fact has a source and a location, or is listed as missing"
+        needs: [fix-target]
+        source: {file: SKILL.md, section: 2. Gather evidence}
+      - id: check-data
+        when: "the plan uses a dataset"
+        do: "Confirm access, splits and columns on the public page, or with model-hub-lookup for the hub, mark the rest unverified, and offer a labelled substitute."
+        check: "no dataset is called ready without both confirmations"
+        needs: [fix-target]
+        source: {file: SKILL.md, section: 3. Check the data}
+      - id: write-plan
+        when: "evidence and data are checked"
+        do: "Write the plan with Confirmed, Inferred and Missing facts, and the criteria file with a tolerance for each check. Log the fingerprint of the criteria."
+        check: "each claim has a check with an expected value and a tolerance before any run"
+        needs: [gather-evidence, check-data]
+        source: {file: references/documents.md, section: [PLAN.md, criteria.json]}
+  - id: place
+    type: REASON
+    goal: "Settle an approved place."
+    entry_conditions: ["the plan is saved"]
+    exit_conditions: ["1 of the 6 choices is recorded"]
+    steps:
+      - id: settle-place
+        when: "the plan is saved"
+        do: "Use the place that the approved plan or the task names. Otherwise run the probes, ask with all 6 choices, recommend a local container, and go on with work that runs nothing."
+        check: "no experiment code runs in a place without a yes"
+        needs: [write-plan]
+        source: {file: SKILL.md, section: 5. Settle the place}
+      - id: act-on-place
+        when: "the place is approved, or no yes arrived"
+        do: "Finish at once for plan only. Review third-party code before a host run and get a yes that names it. Pass the paid gate before a billable resource exists."
+        check: "a yes names the code and the place for third-party code on the host, and a yes covers expected cost and caps for a paid place"
+        needs: [settle-place]
+        source: {file: SKILL.md, section: 6. Act on the place}
+  - id: run
+    type: ACT
+    goal: "Run in the approved place and keep the raw output."
+    entry_conditions: ["a place other than plan only is approved"]
+    exit_conditions: ["each run has a record and its raw output"]
+    steps:
+      - id: run-experiment
+        when: "a place other than plan only is approved"
+        do: "Start with the smallest complete run, then the real one. Record command, versions, seeds and hardware, and extract the values with the raw file of each."
+        check: "raw output is unedited, and a changed script has a new run id"
+        needs: [act-on-place]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 7. Run}
+      - id: stop-paid-resource
+        when: "a billable resource was created"
+        do: "Stop it and confirm the stop with the service."
+        check: "the service shows the resource as stopped or gone"
+        needs: [act-on-place]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/paid-runs.md, section: Shutdown}
+  - id: judge
+    type: FINALIZE
+    goal: "Give each claim a verdict and report."
+    entry_conditions: ["the runs ended, or the choice was plan only"]
+    exit_conditions: ["the report or the plan states a verdict for every claim"]
+    steps:
+      - id: judge-and-report
+        when: "the runs ended or the choice was plan only"
+        do: "Run the verdict script on the unchanged criteria and write the report with expected and measured values, deviations and sources. For plan only, mark every claim not tested."
+        check: "no verdict was raised and no tolerance was changed after a result"
+        needs: [act-on-place]
+        source: {file: SKILL.md, section: 8. Judge and report}
+findings: []

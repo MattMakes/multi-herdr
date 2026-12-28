@@ -57,7 +57,7 @@ fn fu_c02_book_and_workflow_skills_carry_their_prefix() {
         .copied()
         .filter(|id| id.starts_with("wf-"))
         .collect();
-    assert_eq!(guided.len(), 10, "{guided:?}");
+    assert_eq!(guided.len(), 11, "{guided:?}");
     assert_eq!(guided, prefixed);
 }
 

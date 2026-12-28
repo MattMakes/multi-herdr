@@ -416,3 +416,44 @@ Each skill has a logic graph in `skills/<skill-name>/graph/logic.yaml`: its trig
 - It is outside `content_digest`, so editing it never makes the graph stale. It is inside `digest`, and the build still compiles it into the binary and every materialized bundle.
 - `horch teammates --check` fails on a bundled skill that no built-in teammate links.
 
+## Clean-room intake: evidence-investigation
+
+`evidence-investigation`, `literature-survey`, `long-text-digest`, `plain-explanation`, `research-ground-rules` and `source-matrix` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/evidence-investigation/](../docs/cleanroom/evidence-investigation/).
+
+## Clean-room intake: claim-source-check
+
+`claim-source-check` and `paper-code-check` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/claim-source-check/](../docs/cleanroom/claim-source-check/).
+
+## Clean-room intake: document-preview
+
+`document-preview`, `research-manuscript`, `research-records` and `session-lookup` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-preview/](../docs/cleanroom/document-preview/).
+
+## Clean-room intake: research-critique
+
+`research-critique` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-critique/](../docs/cleanroom/research-critique/).
+
+## Clean-room intake: experiment-reproduction
+
+`experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/).
+
+## Clean-room intake: document-reading
+
+`document-reading`, `model-hub-lookup`, `paper-reading`, `scholarly-search` and `web-evidence-search` belong to no phase. They are own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/document-reading/](../docs/cleanroom/document-reading/).
+
+## Clean-room intake: research-quality-evals
+
+`research-quality-evals` belongs to no phase. It is own text, written clean-room with `skill-intake`.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/research-quality-evals/](../docs/cleanroom/research-quality-evals/).

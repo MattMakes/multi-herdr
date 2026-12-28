@@ -1260,7 +1260,7 @@ removes a zero-commit worktree, horch copies the ignored files under
 `horch ledger debug "<title>" --evidence <file> [--own <path>]...
 [--blocks-me]` queues 1 task for the persona `debugger` in the run of the
 worker, prints its id and returns
-([ADR 0255](../adr/0255-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
+([ADR 0279](../adr/0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
 Automatic spawning (5.8) starts the debugger. The rules are in
 `taskledger::debug`.
 

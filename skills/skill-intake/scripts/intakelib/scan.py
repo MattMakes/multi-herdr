@@ -210,8 +210,8 @@ def locate(path: Path, task: Task) -> list[str]:
     return shared_runs(pairs, source_runs(task)) + shared_identifiers(pairs, task, public_names(data))
 
 
-def write_leaks(path: Path, task: Task) -> tuple[Path, int]:
-    lines = locate(path, task)
+def write_leaks(path: Path, task: Task, faults: list[str]) -> tuple[Path, int]:
+    lines = faults + locate(path, task)
     out = task.c / "leaks" / f"{path.stem}.txt"
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     out.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")

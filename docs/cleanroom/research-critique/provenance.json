@@ -1,0 +1,26 @@
+{
+  "task_id": "20261227-163543-95f0ab",
+  "fetched_at": "2026-12-27T16:35:43+00:00",
+  "source": {
+    "kind": "local",
+    "name": "1D-review-2",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "30580618b344ca3831ea60edf455a65e28932305b40ce9b1573373da37915361",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "research-critique",
+      "renamed_from": null,
+      "sha256": "359f914fa1f743cf3e631da95eb999df1bd7722d671285c1d0a8971f03de7514"
+    }
+  ],
+  "gate2": "pass"
+}

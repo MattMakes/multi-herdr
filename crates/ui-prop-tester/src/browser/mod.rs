@@ -998,6 +998,13 @@ impl Driver for BrowserDriver {
         self.capture()
     }
 
+    fn observe_after(&mut self, pause: Duration) -> Result<Observation, DriverError> {
+        self.last_action = Value::Null;
+        self.idle(pause);
+        self.settle()?;
+        self.capture()
+    }
+
     fn extracts_remotely(&self) -> bool {
         true
     }

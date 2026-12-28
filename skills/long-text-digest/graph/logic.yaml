@@ -1,0 +1,118 @@
+schema_version: 1
+skill: long-text-digest
+source_digest: "sha256:3aad55c78d5017630415c3510be8070428f1521ab5de113e57112520635fccd2"
+kind: procedure
+category: general
+intent: >-
+  Turn 1 document of any length, from a path or a web address, into 1 structured
+  Markdown digest. A bundled Python program fetches, checks and divides the text;
+  the worker reads it whole, in parts with notes, or through approved helpers for
+  a very long text. It covers PDF text extraction, a repository readme, a digest
+  that exists already, an interrupted run and parts that were not read.
+triggers:
+  - phrase: "summarize this long PDF into a digest"
+    when: "1 named document must become a structured summary"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "main points of a text that does not fit in a single read"
+    when: "the document is longer than the context can hold at once"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what does this link or file contain"
+    when: "the request names 1 address or path and wants its content"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "read a document part by part with notes"
+    when: "the program reports mode 2 or mode 3"
+    depth: 1
+    source: {file: references/reading-in-parts.md, section: One part at a time}
+  - phrase: "a digest or an unfinished run has the same label"
+    when: "the program exits with code 3"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Obtain the text}
+  - phrase: "sections of the digest and parts not read"
+    when: "the digest file is about to be written"
+    depth: 1
+    source: {file: references/digest-format.md}
+skill_links:
+  - type: composes_with
+    target: research-ground-rules
+    reason: "research-ground-rules holds the research folder that contains digests/ and digest-notes/."
+  - type: composes_with
+    target: evidence-investigation
+    reason: "an investigation can need the digest of 1 long source."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Unpack the program and write the request file."
+    entry_conditions: ["1 document is named by path or address"]
+    exit_conditions: ["the program and the request file are in digest-notes/"]
+    steps:
+      - id: unpack-program
+        when: "the run starts"
+        do: "In the research folder, create digest-notes/ and copy the first Python block of the script reference to digest_tool.py with the given command."
+        check: "digest-notes/digest_tool.py exists"
+        source: {file: SKILL.md, section: 1. Prepare the program}
+      - id: write-request
+        when: "the program is unpacked"
+        do: "Write the source and each changed setting to the request file with the file tool, 1 argument on each line."
+        check: "no user value is typed into a shell command"
+        needs: [unpack-program]
+        source: {file: SKILL.md, section: 2. Write the request}
+  - id: obtain
+    type: ACQUIRE
+    goal: "Get the text, its length and the reading mode."
+    entry_conditions: ["the request file exists"]
+    exit_conditions: ["the program printed the count, the mode and the parts"]
+    steps:
+      - id: obtain-text
+        when: "the request file exists"
+        do: "Run obtain and tell the requester the count and the mode. On an error, follow the error table and do not fetch the document another way."
+        check: "the program exits 0, or the requester has the reason"
+        needs: [write-request]
+        source: {file: SKILL.md, section: 3. Obtain the text}
+  - id: read
+    type: REASON
+    goal: "Read every part and keep notes."
+    entry_conditions: ["the text is saved"]
+    exit_conditions: ["the text was read whole, or each part has notes or is listed as missing"]
+    steps:
+      - id: ask-for-helpers
+        when: "the mode is 3 and 40 parts or fewer exist"
+        do: "Send the count, the parts and the number of helpers to the orchestrator, and read alone until a yes. The helpers work in groups of at most 4."
+        check: "no helper reads before a yes, and at most 4 work at a time"
+        needs: [obtain-text]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/reading-in-parts.md, section: Mode 3 with helpers}
+      - id: read-text
+        when: "the mode is known"
+        do: "Read the whole text in mode 1. In modes 2 and 3, read 1 part at a time and save its notes before the next part."
+        check: "the check command lists no part without notes, or the missing parts are written down"
+        needs: [obtain-text]
+        source: {file: SKILL.md, section: 4. Read}
+  - id: write
+    type: ACT
+    goal: "Write the digest."
+    entry_conditions: ["the text or the notes are read"]
+    exit_conditions: ["the digest file is written"]
+    steps:
+      - id: write-digest
+        when: "at least 1 part has notes, or the whole text was read"
+        do: "Combine the notes and write the digest with the opening, the 8 sections and the list of parts not read."
+        check: "the digest uses statements of the document and names each missing part"
+        needs: [read-text]
+        source: {file: references/digest-format.md, section: [Opening, Body, Parts not read]}
+  - id: confirm
+    type: FINALIZE
+    goal: "Confirm the result and report it."
+    entry_conditions: ["the digest file is written"]
+    exit_conditions: ["the finish command passed or the failure is reported"]
+    steps:
+      - id: confirm-digest
+        when: "the digest is written"
+        do: "Run finish, then send the path, the reading mode and each missing part."
+        check: "finish exits 0; any other result is reported as a failure"
+        needs: [write-digest]
+        source: {file: SKILL.md, section: 6. Confirm and report}
+findings: []

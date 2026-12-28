@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-intake
-source_digest: "sha256:5e656d3208ce1e248326c9d390f2d540669eb21f17afe899ac6f0d98e029547d"
+source_digest: "sha256:ded8c79c1f83cdbd16f1f609bdc4d5d0d852e68e46cd6b072b9a64a2de2e2293"
 kind: workflow
 category: fleet
 intent: >-
@@ -156,7 +156,7 @@ scenes:
         source: {file: references/process.md, section: Roles}
       - id: scan-and-sanitize
         when: "drafts exist"
-        do: "Run intake cr scan on each draft, then start a fresh sanitizer per pass, at most 2 passes per draft. On a leak, run cr scan --locate on the draft, then a new analyst with --retry <draft>, at most 3 analyst rounds per spec."
+        do: "Run intake cr scan on each draft, then start a fresh sanitizer per pass, at most 2 passes per draft. On a leak or a fault, run cr scan --locate on the draft, then a new analyst with --retry <draft>, at most 3 analyst rounds per spec."
         check: "each draft scans clean or goes to D/quarantine-cr"
         needs: [run-analysts]
         source: {file: SKILL.md, section: Pipeline}
