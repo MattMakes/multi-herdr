@@ -406,6 +406,39 @@ mod tests {
         assert_eq!(sh(&w.root, &["rev-parse", BRANCH]), old);
     }
 
+    fn spawn_whose_git_fails_after_it_made_the_folder(w: &mut World, id: &str) {
+        let git = std::mem::replace(
+            &mut w.git,
+            git_wrapper(w.dir.path(), ADDITION, "git \"$@\"; exit 1"),
+        );
+        assert!(stage(w, id).is_err());
+        w.git = git;
+        assert!(!w.root.join(".worktrees/T1-import-it").exists());
+    }
+
+    #[test]
+    fn a_spawn_whose_git_fails_leaves_no_worktree_and_the_next_one_works() {
+        let mut w = world();
+        let id = worker(&mut w);
+
+        spawn_whose_git_fails_after_it_made_the_folder(&mut w, &id);
+
+        assert!(!w.git.branch_exists(&w.root, BRANCH));
+        assert!(stage(&mut w, &id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_spawn_whose_git_fails_restores_the_leftover_branch() {
+        let mut w = world();
+        let old = leftover_branch_behind_the_run(&w.root);
+        let id = worker(&mut w);
+
+        spawn_whose_git_fails_after_it_made_the_folder(&mut w, &id);
+
+        assert_eq!(sh(&w.root, &["rev-parse", BRANCH]), old);
+        assert!(stage(&mut w, &id).unwrap().is_some());
+    }
+
     #[test]
     fn a_leftover_branch_with_its_own_commits_is_refused() {
         let mut w = world();

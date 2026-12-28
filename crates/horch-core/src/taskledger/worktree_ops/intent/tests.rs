@@ -20,10 +20,13 @@ const WORKER: &str = "HORCH_TEST_WORKTREE_WORKER";
 const DIES_BEFORE_GIT: &str = "horch_dies";
 const DIES_AFTER_GIT: &str = "git \"$@\"; horch_dies";
 
+const FAILS_AFTER_GIT: &str = "git \"$@\"; echo 'no git today' >&2; exit 1";
+
 const HALF_ADDED: &str = "git \"$@\"; a=\"$(git rev-parse --absolute-git-dir)/worktrees/spike\"; \
     echo initializing > \"$a/locked\"; rm \"$a/index\"; horch_dies";
 
 const TREE_COMMANDS: &str = "*' worktree add '*|*' worktree remove '*|*' worktree move '*";
+const TREE_ADDITION: &str = "*' worktree add '*";
 const BRANCH_DELETION: &str = "*' update-ref -d '*";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -474,6 +477,36 @@ fn a_git_command_that_fails_leaves_the_row_as_it_was() {
         assert_eq!(s.rows(&s.wt), before, "{op:?}");
         s.assert_done(op, &s.next(op).unwrap());
     });
+}
+
+#[test]
+fn a_worktree_add_that_fails_after_it_made_the_folder_leaves_nothing() {
+    for_each([Op::First, Op::Group, Op::Scratch, Op::From], |op| {
+        let s = scene(op);
+        let folder = s.folder(op);
+        let branches = git(&s.root, &["branch", "--list"]);
+        let fails = s.git_that(TREE_ADDITION, FAILS_AFTER_GIT);
+
+        let failed = perform(&s.top, &fails, &s.worker, op).unwrap_err();
+
+        assert!(format!("{failed:#}").contains("no git today"), "{op:?}");
+        assert!(!folder.exists(), "{op:?}");
+        assert_eq!(s.rows(&folder), [], "{op:?}");
+        assert_eq!(git(&s.root, &["branch", "--list"]), branches, "{op:?}");
+        s.assert_done(op, &s.next(op).unwrap());
+    });
+}
+
+#[test]
+fn a_worktree_add_that_fails_halfway_does_not_block_the_next_one() {
+    let s = scene(Op::Scratch);
+    let half = HALF_ADDED.replace("horch_dies", "echo 'no git today' >&2; exit 1");
+    let fails = s.git_that(TREE_ADDITION, &half);
+
+    perform(&s.top, &fails, &s.worker, Op::Scratch).unwrap_err();
+
+    let row = s.next(Op::Scratch).unwrap();
+    s.assert_whole(&row, &s.folder(Op::Scratch).with_file_name("spike-2"));
 }
 
 #[test]

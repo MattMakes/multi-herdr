@@ -171,7 +171,7 @@ pub(super) fn record_drop(conn: &Connection, id: &str, why: &str) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn delete_row(store: &mut Store, id: &str) -> Result<()> {
+fn delete_row(store: &mut Store, id: &str) -> Result<()> {
     store.immediate(|tx| {
         tx.execute("DELETE FROM worktree_modes WHERE worktree_id = ?1", [id])?;
         tx.execute("DELETE FROM worktrees WHERE worktree_id = ?1", [id])?;
@@ -274,13 +274,7 @@ fn remove_unused(git: &Git, row: &WorktreeRow, leftover_branch_at: Option<&str>)
     }
 }
 
-pub(super) fn restore_branch(
-    git: &Git,
-    root: &Path,
-    branch: &str,
-    start: &str,
-    tip: &str,
-) -> Result<()> {
+fn restore_branch(git: &Git, root: &Path, branch: &str, start: &str, tip: &str) -> Result<()> {
     if branch_tip(git, root, branch)?.is_none_or(|now| now.commit == tip) {
         return Ok(());
     }

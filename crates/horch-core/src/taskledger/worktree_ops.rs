@@ -41,17 +41,8 @@ pub(crate) fn valid_name(name: &str) -> Result<()> {
 }
 
 fn add_worktree(git: &Git, root: &Path, branch: &str, path: &str, commit: &str) -> Result<()> {
-    let existed = git.branch_exists(root, branch);
-    let Err(failed) = git.run(root, &["worktree", "add", "-b", branch, path, commit]) else {
-        return Ok(());
-    };
-    if existed {
-        return Err(failed);
-    }
-    Err(with_undo_errors(
-        failed,
-        [delete_branch(git, root, branch, commit).err()],
-    ))
+    git.run(root, &["worktree", "add", "-b", branch, path, commit])
+        .map(drop)
 }
 
 fn with_undo_errors(
@@ -384,15 +375,16 @@ pub(crate) fn add_recorded(
         reason: Some(intent.text()?),
         ..made
     };
+    if leftover_branch_at.is_none() && git.branch_exists(Path::new(&row.repo_root), &row.branch) {
+        bail!("a branch named {} already exists; it stays", row.branch);
+    }
     let _lock = intent::lock(store.conn(), &row.worktree_id, LOCK_WAIT)?;
     store.immediate(|tx| insert(tx, &row))?;
-    if let Err(failed) = add_to_git(git, &row, leftover_branch_at) {
-        let deleted = intent::delete_row(store, &row.worktree_id);
-        return Err(with_undo_errors(failed, [deleted.err()]));
-    }
-    let recorded = store.immediate(|tx| {
-        intent::forget(tx, &row.worktree_id, None)?;
-        finish(tx)
+    let recorded = add_to_git(git, &row, leftover_branch_at).and_then(|()| {
+        store.immediate(|tx| {
+            intent::forget(tx, &row.worktree_id, None)?;
+            finish(tx)
+        })
     });
     if let Err(failed) = recorded {
         let undone = intent::undo_create(store, git, &row, leftover_branch_at);
@@ -409,11 +401,8 @@ fn add_to_git(git: &Git, row: &WorktreeRow, leftover_branch_at: Option<&str>) ->
     };
     let reference = format!("refs/heads/{}", row.branch);
     git.run(root, &["update-ref", &reference, start, tip])?;
-    let added = git.run(root, &["worktree", "add", &row.path, &row.branch]);
-    added.map(drop).map_err(|failed| {
-        let restored = intent::restore_branch(git, root, &row.branch, start, tip);
-        with_undo_errors(failed, [restored.err()])
-    })
+    git.run(root, &["worktree", "add", &row.path, &row.branch])
+        .map(drop)
 }
 
 pub(crate) fn leftover_branch(
@@ -876,6 +865,16 @@ mod tests {
         (tmp, root, git, commit)
     }
 
+    fn add_recorded_at(git: &Git, root: &Path, path: &Path, commit: String) -> Result<WorktreeRow> {
+        let made = WorktreeRow {
+            branch: "fleet-T1-x".into(),
+            base_commit: Some(commit),
+            ..row(root, path)
+        };
+        let mut store = Store::open(&root.with_file_name("ledger.sqlite3")).unwrap();
+        add_recorded(&mut store, git, made, None, insert_row, |_| Ok(()))
+    }
+
     #[test]
     fn a_failed_worktree_add_removes_the_branch_it_made() {
         let (_tmp, root, git, commit) = repo();
@@ -887,7 +886,7 @@ mod tests {
         }
         let path = root.join(".worktrees").join("T1-x");
 
-        let added = add_worktree(&git, &root, "fleet-T1-x", &path.to_string_lossy(), &commit);
+        let added = add_recorded_at(&git, &root, &path, commit);
         std::fs::set_permissions(&admin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         assert!(added.is_err());
@@ -936,7 +935,7 @@ mod tests {
         git.run(&root, &["branch", "fleet-T1-x", &commit]).unwrap();
         let path = root.join(".worktrees").join("T1-x");
 
-        let added = add_worktree(&git, &root, "fleet-T1-x", &path.to_string_lossy(), &commit);
+        let added = add_recorded_at(&git, &root, &path, commit);
 
         assert!(added.is_err());
         assert!(git.branch_exists(&root, "fleet-T1-x"));

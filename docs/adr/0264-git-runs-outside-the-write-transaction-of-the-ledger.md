@@ -26,6 +26,10 @@ The next `worktree new`, `scratch` or `drop` in the run repairs a dead intent:
   drop does not continue by itself, because its checks are old: a commit can be
   new since then.
 
+A command that sees its own `git worktree add` fail does the repair of `create`
+at once. Git can fail or hit its time limit after it made the folder, and the
+next command would then find a folder without a row.
+
 A claim needs no intent, because its git commands change nothing: it reads the
 checked-out branch before the transaction and compares it inside. After the
 commit it writes the start commit of a shared task to a file. A claim that
