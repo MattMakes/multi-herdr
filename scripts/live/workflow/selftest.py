@@ -682,9 +682,10 @@ def named_row(table: str, row) -> dict:
 
 
 def insert_rows(ledger: sqlite3.Connection, table: str, rows: list) -> None:
+    insert = functools.partial(insert_row, ledger, table)
     named = [named_row(table, row) for row in rows]
     for row in named:
-        insert_row(ledger, table, row)
+        insert(row)
 
 
 def insert_row(ledger: sqlite3.Connection, table: str, row: dict) -> None:
