@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-capture
-source_digest: "sha256:f60321b2b19425a03030b39ecfbad3e6122a796f17d3691d080cf69aab7342d4"
+source_digest: "sha256:a672975a86229eb885bfedf65c80035b4f2d5cc2ca31d34e47b4ec532d7ce4ed"
 kind: procedure
 category: video
 intent: >-
@@ -105,6 +105,13 @@ scenes:
         do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; list the actions of each scene with a time budget."
         check: "each capture scene has a list of actions with a time budget"
         source: {file: SKILL.md, section: Workflow}
+      - id: budget-captions
+        when: "a scene has a caption, a label or a title"
+        do: "Give each caption at least 1 s plus 0.4 s for each word and at least 56 px at 1920x1080 (36 px at a frame width of 1080); when the time is too short, write fewer words or ask the director for a longer scene, and never cut the old state, the new state, the slow replay or the marks."
+        check: "the action list has the seconds of each caption, and they fit in duration_sec"
+        needs: [read-capture-scenes]
+        optional: true
+        source: {file: SKILL.md, section: "Rule 6: a caption stays until it is read"}
       - id: capture-materials
         when: "the brief names a product site"
         do: "Run materials.mjs for the page before writing a take; pass --allow-network only when the operator allows that site in the task."
@@ -133,7 +140,7 @@ scenes:
     steps:
       - id: write-take
         when: "the scene is a web or terminal scene"
-        do: "Write captures/src/<scene-id>.mjs with a config object and 1 async function that calls the h helpers, starting from example-take.mjs; record fixtures for every API call."
+        do: "Write captures/src/<scene-id>.mjs with a config object and 1 async function that calls the h helpers, starting from example-take.mjs; draw each caption with h.caption and zoom only after its time is over; record fixtures for every API call."
         check: "captures/src/<scene-id>.mjs exports config and a default async function"
         needs: [read-capture-scenes]
         source: {file: SKILL.md, section: Workflow}

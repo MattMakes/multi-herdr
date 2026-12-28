@@ -23,15 +23,15 @@ in about 25 s.
 
 ## Self-tests
 
-- `node "<skill-dir>/scripts/capture.mjs" --self-test` builds a web scene
-  and a terminal scene in a temp folder. Each must pass `check_plate.py`. A
+- `node "<skill-dir>/scripts/capture.mjs" --self-test` builds a web scene,
+  a terminal scene and a scene with 2 captions in a temp folder. Each must pass `check_plate.py`. A
   page with `console.error` and a live request must make the capture exit
   1. 3 runs of the web scene must give identical decoded frames. A missing
   Chrome binary (`CHROME_PATH` set to a missing file) must exit 2. It runs in
   about 10 s. `--timings` prints the real time of each phase.
-- `python3 "<skill-dir>/scripts/check_plate.py" --self-test` gates 6
-  synthetic plates (pass at 1x and 2x, blank, short, wrong rate, wrong size)
-  in under 2 s.
+- `python3 "<skill-dir>/scripts/check_plate.py" --self-test` gates 17
+  synthetic plates: size, rate, length, blank and frozen pictures, sidecars,
+  zoom plans and captions.
 
 ## Browser lock
 
@@ -73,6 +73,7 @@ runs without the lock; `materials.mjs` stops.
 | `zoom(scale, cx?, cy?, ms?, ease?)` | Records a camera move. Default 500 ms `cubic-bezier(0.22, 1, 0.36, 1)`. The plate does not zoom. | `zoom_keyframes[]` |
 | `zoomTo(selector, scale?)` | `zoom` centred on an element. Default 1.6x. | `zoom_keyframes[]` |
 | `wait(ms \| jsExpression, timeoutMs?)` | Dead time with no input. 500 ms or longer is speed-ramped. | `speed_ramps[]` |
+| `caption(text, at?)` | Show a caption at the `'bottom'` (default) or the `'top'`, over each page, in the least size of Rule 6. The next call first holds until the time of the shown caption is over. `caption('')` removes it. | `captions[]` |
 | `termUrl` | `file:` URL of `term.html`. | - |
 | `term(data)` | Terminal page: print output now. | - |
 | `termType(text)` | Terminal page: echo a typed command at 35-55 ms per character. | `keys[]` |
@@ -94,6 +95,30 @@ Speed ramp table (dead span `D` is virtual time):
 
 The speed rises from 1x to the factor over the pad in, holds, and falls back
 to 1x over the pad out (smoothstep).
+
+## Example telemetry
+
+```json
+{
+  "scene_id": "s02-demo",
+  "fps": 60,
+  "width": 3840,
+  "height": 2160,
+  "duration_sec": 9.0,
+  "cursor": [{ "t_sec": 0.4167, "x": 1840, "y": 990 }],
+  "clicks": [{ "t_sec": 0.7167, "x": 1920, "y": 996, "button": "left" }],
+  "keys": [{ "t_sec": 3.45, "key": "f" }],
+  "zoom_keyframes": [
+    { "t_sec": 0.0, "scale": 1.0, "cx": 0.5, "cy": 0.5, "ease": "linear" },
+    { "t_sec": 3.0, "scale": 1.0, "cx": 0.5, "cy": 0.5, "ease": "linear" },
+    { "t_sec": 3.5, "scale": 1.6, "cx": 0.5, "cy": 0.4611, "ease": "cubic-bezier(0.22, 1, 0.36, 1)" }
+  ],
+  "speed_ramps": [
+    { "in_sec": 4.1167, "out_sec": 4.6667, "factor": 3, "pad_in_sec": 0.2, "pad_out_sec": 0.2 }
+  ],
+  "captions": [{ "text": "Before: the search is empty", "t_sec": 0.0, "end_sec": 3.0 }]
+}
+```
 
 ## Terminal scenes
 
