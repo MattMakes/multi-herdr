@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -851,6 +852,45 @@ class PrivateDataTest(ComplyCase):
         with mock.patch.object(text, "own_names", return_value=text.Names(("zoe-the-operator",))):
             self.assertEqual(self.run_comply(), 1)
         self.assertNotIn("operator", next((self.tmp / "state/skill-comply").iterdir()).joinpath("incomplete.md").read_text(encoding="utf-8"))
+
+
+class SettingsLossTest(ComplyCase):
+    def copies(self):
+        return list((self.tmp / "state").rglob("claude-settings.copy.json"))
+
+    def test_a_subject_that_empties_the_settings_stops_all_runs_and_the_copy_stays(self):
+        before = self.settings.read_bytes()
+        self.plan_run(supportive=[{"stream": obeying_stream(), "settings": ""}])
+        self.assertEqual(self.run_comply("--jobs", "1"), 1)
+        self.assertEqual(len(self.subject_calls()), 1)
+        self.assertEqual([copy.read_bytes() for copy in self.copies()], [before])
+        self.assertEqual(self.settings.read_text(), "")
+        self.assertRegex(self.stderr, r"All runs stop\. Keys lost: oauthAccount, projects\..*claude-settings\.copy\.json")
+        self.assertEqual(list(self.out.glob("ER-*")), [])
+
+    def test_a_loss_stops_a_subject_that_still_runs(self):
+        self.plan_run(supportive=[{"stream": obeying_stream(), "sleep": 60}], neutral=[{"stream": obeying_stream(), "settings": "{}"}])
+        began = time.monotonic()
+        self.assertEqual(self.run_comply("--jobs", "2"), 1)
+        self.assertLess(time.monotonic() - began, 40)
+        self.assertEqual(len(self.subject_calls()), 2)
+
+    def test_a_loss_that_a_grader_makes_writes_no_record(self):
+        self.plan_run()
+        plan = json.loads((self.bin / "plan.json").read_text())
+        plan[2]["replies"] = [{"text": GOOD_LABELS}, {"text": GOOD_LABELS}, {"text": GOOD_LABELS, "settings": "{}"}]
+        (self.bin / "plan.json").write_text(json.dumps(plan))
+        self.assertEqual(self.run_comply("--jobs", "1"), 1)
+        self.assertIn("All runs stop", self.stderr)
+        self.assertEqual(list(self.out.glob("ER-*")), [])
+
+    def test_a_good_run_and_a_run_that_fails_leave_no_copy_and_no_content(self):
+        self.plan_run(neutral=[{"stream": [], "exit": 3}, {"stream": obeying_stream()}])
+        self.assertEqual((self.run_comply(), self.copies()), (1, []))
+        folder = next((self.tmp / "state/skill-comply").iterdir())
+        self.assertEqual((self.run_comply("--resume", str(folder)), self.copies()), (0, []))
+        written = "".join(path.read_text(encoding="utf-8") for path in [*self.out.iterdir(), *folder.rglob("*")] if path.is_file())
+        self.assertNotIn("SECRET-ID", written + self.stdout + self.stderr)
 
 
 class ContainedRunTest(ComplyCase):

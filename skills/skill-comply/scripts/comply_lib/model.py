@@ -120,6 +120,7 @@ class Claude:
             return self.start(command, prompt, folder, env, timeout)
 
     def start(self, command, prompt, folder, env, timeout):
+        require(not self.is_stopped, "all model runs were stopped", ModelError)
         content = prompt.encode("utf-8", "backslashreplace")
         agent = Agent(command, folder, env, content)
         self.keep(agent)

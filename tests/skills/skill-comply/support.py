@@ -65,6 +65,7 @@ class FakeClaudeCase(TempCase):
 
     def use_own_folders(self, temp):
         temp.mkdir()
+        self.settings = self.write("claude/.claude.json", json.dumps({"oauthAccount": {"id": "SECRET-ID"}, "projects": {}}))
         state = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(temp), "HORCH_STATE_DIR": str(self.tmp / "state"), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude")}
         change = mock.patch.dict(os.environ, state)
         change.start()

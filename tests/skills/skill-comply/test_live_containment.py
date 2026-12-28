@@ -16,6 +16,7 @@ from support import TempCase
 from comply_lib.containment import check_protection
 from comply_lib.model import Claude, Usage
 from comply_lib.sandbox import build_sandbox
+from comply_lib.settings_guard import SettingsGuard
 from comply_lib.target import resolve_target
 
 ASKED_FOR = "SKILL_COMPLY_LIVE"
@@ -112,9 +113,18 @@ class LiveContainmentTest(TempCase):
         start = SimpleNamespace(files=files, setup_commands=())
         box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, domains)
         self.addCleanup(box.remove)
-        run = Claude(program).run_subject(TWO_CALLS if first else PROMPT, box, OPTIONS, Usage())
+        run = self.guarded_run(Claude(program), TWO_CALLS if first else PROMPT, box)
         self.assertEqual(run.state, "completed", run.reason)
         return (box.work / "probe.txt").read_text(encoding="utf-8")
+
+    def guarded_run(self, claude, prompt, box):
+        folder = Path(tempfile.mkdtemp(prefix="skill-comply-settings-"))
+        guard = SettingsGuard(folder)
+        guard.start()
+        run = claude.run_subject(prompt, box, OPTIONS, Usage())
+        guard.finish()
+        folder.rmdir()
+        return run
 
     def refuse_each_way(self, listener, said):
         self.assertEqual(listener.reached, [], said)

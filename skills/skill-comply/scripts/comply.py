@@ -25,6 +25,7 @@ from comply_lib.model import TOKEN_KEYS, Claude, Usage
 from comply_lib.options import BASE_TOOLS, parse_options
 from comply_lib.sandbox import STUBS, WAIT_SECONDS, build_sandbox, fixture_entries
 from comply_lib.scenarios import LEVELS, load_scenarios, save_scenarios, scenarios_digest, start_files
+from comply_lib.settings_guard import SettingsGuard
 from comply_lib.spec import Spec, Step, load_spec, save_spec, spec_digest
 from comply_lib.stand_in import unknown_calls
 from comply_lib.target import files_that_call_the_browser, loads_on_demand, material, resolve_target, was_loaded, was_offered
@@ -172,11 +173,27 @@ class Evaluation:
         self.folder = self.run_folder()
         self.repeats = max(self.options.repeats, saved_repeats(self.folder))
         self.usage.keep_in(self.folder)
-        runs = self.run_all()
+        runs = self.guarded_runs()
         summary = self.summarize(arguments, runs)
         print("[4/4] Record")
         write = self.write_incomplete if summary["overall"] is None else self.write_record
         return write(summary)
+
+    def guarded_runs(self):
+        self.guard = SettingsGuard(self.folder)
+        self.guard.start()
+        try:
+            return self.run_all()
+        finally:
+            self.claude.stop_all()
+            self.guard.finish()
+
+    def check_settings(self):
+        checking = catching(ComplyError)
+        checking(self.guard.check)()
+        if checking.error:
+            self.claude.stop_all()
+            raise checking.error
 
     def run_folder(self):
         settings = {"skill digest": self.target.digest, "subject model": self.options.model, **self.conditions()}
@@ -213,6 +230,7 @@ class Evaluation:
         return run
 
     def start_run(self, scenario, place):
+        self.check_settings()
         place.mkdir()
         building = catching(ComplyError)
         box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, self.spec.domains)
@@ -220,7 +238,9 @@ class Evaluation:
             return save_run(place, run_facts("failed", str(building.error)), [], "")
         cleanup = nullcontext() if self.options.keep_sandbox else removing(box)
         with cleanup:
-            return self.run_subject(scenario, place, box)
+            saved = self.run_subject(scenario, place, box)
+        self.check_settings()
+        return saved
 
     def run_subject(self, scenario, place, box):
         done = self.claude.run_subject(scenario.prompt, box, self.options, self.usage, keeps_session=loads_on_demand(self.target))

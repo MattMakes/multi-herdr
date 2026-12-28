@@ -12,7 +12,7 @@ from unittest import mock
 import support
 import comply
 from comply_lib import sandbox
-from comply_lib.model import Claude, end_state
+from comply_lib.model import Claude, ModelError, end_state
 from comply_lib.process import Process
 from comply_lib.trace import Session
 from support import SKILL, init, obeying_stream, result, said
@@ -78,11 +78,11 @@ class ProcessTest(support.TempCase):
         self.assertFalse(call.is_alive())
         self.assertEqual((self.done.exit_code, self.done.timed_out), (-9, False))
 
-    def test_a_call_after_stop_all_ends_at_once(self):
+    def test_a_call_after_stop_all_starts_nothing(self):
         self.claude.stop_all()
-        self.start("sleep 40", 30)
-        self.assertEqual(self.done.exit_code, -9)
-        self.assertLess(self.done.seconds, 20)
+        with self.assertRaisesRegex(ModelError, "stopped"):
+            self.start("touch started", 30)
+        self.assertEqual(list(self.tmp.iterdir()), [])
 
     def test_a_call_that_ended_is_not_a_running_call(self):
         self.start("cat; echo out; echo err >&2; exit 3", 30)
@@ -237,7 +237,7 @@ class InterruptTest(ComplyCase):
         self.patch(comply, "build_sandbox", mock.Mock(side_effect=KeyboardInterrupt))
         with self.assertRaises(KeyboardInterrupt):
             self.run_comply()
-        stopped.assert_called_once_with()
+        stopped.assert_called_with()
 
 
 if __name__ == "__main__":
