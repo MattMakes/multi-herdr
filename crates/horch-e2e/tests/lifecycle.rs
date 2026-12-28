@@ -413,6 +413,47 @@ fn arc_16_crash_after_insert_not_live() {
     assert_eq!(live.len(), 1, "only the new spawn is live");
 }
 
+fn panes(h: &Harness) -> Vec<String> {
+    let mut list = std::process::Command::new(h.bin.join("herdr"));
+    h.seal(&mut list);
+    let out = list.args(["pane", "list"]).output().unwrap();
+    let listed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let panes = listed["result"]["panes"].as_array().unwrap();
+    panes
+        .iter()
+        .map(|p| p["pane_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_spawn_that_stopped_after_its_split_has_its_pane_named_and_not_closed() {
+    let mut h = fleet("split-crash", "default");
+    let worker = spawn(&h, &["sonnet"]);
+    let before = panes(&h);
+    h.set("HORCH_FAULT", "abort-after-pane-split");
+    let args = ["spawn", "sonnet", "--from-pane", "w1:p1", "--no-tile"];
+    let out = h.run(&args);
+    assert_eq!(out.status.code(), Some(86), "{}", text(&out));
+    let left: Vec<String> = panes(&h)
+        .into_iter()
+        .filter(|pane| !before.contains(pane))
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+
+    h.unset("HORCH_FAULT");
+    h.set("HORCH_NOW", "2026-09-28T18:05:00Z");
+    let out = h.run(&args);
+    assert!(out.status.success(), "{}", text(&out));
+    let said = String::from_utf8_lossy(&out.stderr);
+    let note = said
+        .lines()
+        .find(|line| line.contains("stopped before it recorded its pane"))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(note.contains(&left[0]), "{note}");
+    assert!(!note.contains(&worker), "a pane with a record: {note}");
+    assert!(panes(&h).contains(&left[0]), "horch closed the pane");
+}
+
 #[test]
 fn spawn_model_fable_reaches_the_claude_command_line_and_the_resume() {
     let h = fleet("spawn-model-fable", "exec,stay");

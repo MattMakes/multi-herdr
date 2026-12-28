@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
@@ -219,6 +220,7 @@ impl ExecutionService<'_> {
         match self.store.recover_abandoned(crate::clock::now()) {
             Ok(closed) => {
                 for r in closed {
+                    self.name_the_pane_left_by(&r);
                     if r.workspace_id.as_deref() == Some(self.mailbox.workspace_id()) {
                         self.mailbox.unregister(&r.role);
                     }
@@ -226,6 +228,37 @@ impl ExecutionService<'_> {
             }
             Err(e) => eprintln!("horch spawn: recovering abandoned spawns failed: {e:#}"),
         }
+    }
+
+    fn name_the_pane_left_by(&self, stopped: &LedgerRecordV1) {
+        let (Some(_), Some(workspace)) = (&stopped.brief, &stopped.workspace_id) else {
+            return;
+        };
+        let left = match self.panes_without_a_record(workspace) {
+            Ok(panes) if panes.is_empty() => return,
+            Ok(panes) => format!(
+                "One of these can be left over from it: {}",
+                panes.join(", ")
+            ),
+            Err(e) => format!("horch could not list the panes there: {e:#}"),
+        };
+        eprintln!(
+            "horch spawn: NOTE: the spawn of {} in workspace {workspace} stopped before it \
+             recorded its pane. {left}. horch closes none, because a pane without an agent can \
+             also be your own shell.",
+            stopped.role
+        );
+    }
+
+    fn panes_without_a_record(&self, workspace: &str) -> Result<Vec<String>> {
+        let recorded = self.store.read()?.into_iter().filter_map(|r| r.pane_id);
+        let registered = self.mailbox.roles().into_iter().map(|(_, pane)| pane);
+        let known: HashSet<String> = recorded.chain(registered).collect();
+        let panes = self.workspace.pane_list(workspace)?.into_iter();
+        Ok(panes
+            .filter(|pane| pane.agent.is_none() && !known.contains(&pane.pane_id))
+            .map(|pane| pane.pane_id)
+            .collect())
     }
 
     fn insert(&self, plan: ExecutionPlan, role: Option<&str>) -> Result<ExecutionPlan, SpawnError> {

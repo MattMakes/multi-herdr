@@ -3,3 +3,5 @@
   When the gate folder stays, a second `horch ledger run close` removes it.
 - A worker that starts while another command writes the ledger now waits up to
   5 minutes, not 30 seconds, so its start is recorded.
+- When a `horch spawn` died before it recorded its pane, the next spawn in the
+  project names the panes that can be left over from it. It closes none of them.
