@@ -65,7 +65,7 @@ The commands on PMIDs take 20 identifiers per run and list the rest in `not_proc
 | `PMC7000001`, or `pmid: 31000001` | Full-text extract |
 | `fulltext: 31000001, PMC7000002` or `sections: ...` | The same for several articles: 2 without `--limit`, 5 at most |
 
-Article addresses at NCBI, PMC and Europe PMC work as identifiers. After 40 seconds the tool opens no more article files.
+Article addresses at NCBI, PMC and Europe PMC work as identifiers. After 40 seconds the tool opens no more article files. The service often needs 25 to 65 seconds before it sends a file, so ask for 1 article per run.
 
 ## biorxiv and medrxiv
 

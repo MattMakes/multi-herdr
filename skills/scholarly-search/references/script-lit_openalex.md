@@ -129,7 +129,7 @@ def venue_record(venue):
 
 def listing(call, path, params, mode, record, cap, notes=(), **extra):
 	data = call.get_json("openalex", path, [*params, ("per_page", cap)])
-	found = [record(item) for item in lit.rows(data, "results")[:cap]]
+	found = [record(item) for item in call.records_in("openalex", data, "results")[:cap]]
 	total = lit.number(lit.dig(data, "meta", "count"))
 	total = len(found) if total is None else total
 	return call.result("openalex", mode, found, total=total, notes=notes,
@@ -153,8 +153,10 @@ def find_work(call, argument):
 	step = "doi:" + lit.segment(doi) if doi else ident
 	data = call.get_json("openalex", "/works/" + step,
 		[("select", WORK_FIELDS + ",referenced_works")], missing=(404,))
-	work = data if lit.dig(data, "id") else lit.dig(data, "results", 0)
-	return work if lit.dig(work, "id") else None
+	if data is None or data.get("id"):
+		return data
+	found = call.records_in("openalex", data, "results")
+	return found[0] if found and found[0].get("id") else None
 
 def cited_ids(work):
 	ids = [short(i) for i in work.get("referenced_works") or []]
@@ -192,25 +194,33 @@ def references(call, argument, cap):
 		data = call.get_json("openalex", "/works", [
 			("filter", "ids.openalex:" + "|".join(wanted)), ("select", WORK_FIELDS),
 			("per_page", len(wanted))])
-		loaded = {short(item.get("id")): work_record(item) for item in lit.rows(data, "results")}
+		loaded = {short(item.get("id")): work_record(item) 
+			for item in call.records_in("openalex", data, "results")}
 	records = [loaded[i] for i in wanted if i in loaded]
 	return call.result("openalex", "references", records, total=len(ids),
 		citing_work=short(work["id"]), referenced_ids=ids,
 		no_record=[i for i in wanted if i not in loaded],
 		remote=["referenced_ids"], truncated=len(ids) > len(wanted))
 
+def find_profile(call, path):
+	"""Load 1 author or venue. Return None when there is none."""
+	data = call.get_json("openalex", path, missing=(404,))
+	if data is not None and not data.get("id"):
+		raise call.unreadable("openalex", "it holds no profile")
+	return data
+
 def get_author(call, argument, settings):
 	ident = read_ident(argument) or ""
 	if not ident.startswith("A"):
 		raise lit.InputError(f"openalex_get_author needs {NEEDS['openalex_get_author']}.")
 	sample = lit.whole(settings.get("works_sample", "10"), "works_sample", 1, 50)
-	data = call.get_json("openalex", "/authors/" + ident, missing=(404,))
-	if not lit.dig(data, "id"):
+	data = find_profile(call, "/authors/" + ident)
+	if data is None:
 		return absent(call, "author", "author")
 	works = call.get_json("openalex", "/works", [
 		("filter", f"author.id:{ident}"), ("sort", "cited_by_count:desc"),
 		("select", WORK_FIELDS), ("per_page", sample)])
-	top = [work_record(item) for item in lit.rows(works, "results")[:sample]]
+	top = [work_record(item) for item in call.records_in("openalex", works, "results")[:sample]]
 	return call.result("openalex", "author", [author_record(data)], remote=["top_works"],
 		top_works=top)
 
@@ -219,9 +229,8 @@ def venue(call, argument, cap):
 	issn = re.fullmatch(r"(?:issn\W*)?(\d{4}-\d{3}[\dx])", argument, re.I)
 	if not issn and not ident.startswith("S"):
 		return listing(call, "/sources", [("search", argument)], "venue-search", venue_record, cap)
-	data = call.get_json("openalex", "/sources/" + ("issn:" + issn[1].upper() if issn else ident),
-		missing=(404,))
-	if not lit.dig(data, "id"):
+	data = find_profile(call, "/sources/" + ("issn:" + issn[1].upper() if issn else ident))
+	if data is None:
 		return absent(call, "venue", "venue")
 	profile = venue_record(data)
 	return call.result("openalex", "venue", [profile], remote=list(profile), **profile)
@@ -235,7 +244,7 @@ def usage(call):
 			"only for a key, so no request was sent."])
 	limits = lit.dig(call.get_json("openalex", "/rate-limit"), "rate_limit")
 	if not isinstance(limits, dict):
-		raise call.unreadable("OpenAlex", "it holds no allowance")
+		raise call.unreadable("openalex", "it holds no allowance")
 	names = ("daily_budget_usd", "daily_used_usd", "daily_remaining_usd", "prepaid_balance_usd",
 		"resets_at", "resets_in_seconds")
 	return call.result("openalex", "usage", [{

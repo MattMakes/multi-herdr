@@ -28,6 +28,7 @@ ENTRY = """<entry><title>Kelp
 <arxiv:primary_category term="q-bio.PE" scheme="http://arxiv.org/schemas/atom"/></entry>"""
 ERROR_ENTRY = """<entry><id>http://arxiv.org/api/errors#incorrect_id_format_for_1234.12345</id>
 <title>Error</title><summary>incorrect id format for 1234.12345</summary></entry>"""
+WRONG_PAGE = b"<html>captive portal</html>"
 FOLDER = "ai_docs/research/kelp"
 PAGE = """<html><head><title>x</title></head><body><nav>Menu</nav>
 <article class="ltx_document"><h1>Kelp forests</h1>
@@ -70,7 +71,7 @@ class ToolTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def open_url(self, request):
+    def open_url(self, request, seconds=None):
         self.sent.append(request)
         for prefix, reply in self.replies.items():
             if request.full_url.startswith(prefix):
@@ -299,6 +300,47 @@ class PaperTests(ToolTest):
         self.replies["https://arxiv.org/html/"] = Reply(status=500)
         self.assertIn("500", self.bad("read", "1706.03762", "--full"))
 
+    def test_a_wrong_page_is_not_the_paper(self):
+        for wrong in (WRONG_PAGE, b"{}", b""):
+            self.arxiv()
+            self.replies["https://arxiv.org/html/"] = Reply(wrong)
+            message = self.bad("read", "1706.03762", "--full")
+            self.assertIn("no paper text", message)
+            self.assertIn("//arxiv.org/pdf/1706.03762", message)
+
+    def test_text_arrives_without_the_metadata(self):
+        for failure in (Reply(status=429), Reply(status=503), TimeoutError("slow")):
+            self.arxiv(page=PAGE)
+            self.replies[f"https://{paper.QUERY_HOST}/api/"] = failure
+            result = self.good("read", "1706.03762", "--part", "abstract,results")
+            self.assertTrue(result["full_text_read"])
+            absent = result["metadata_absent"]
+            self.assertEqual(
+                absent["fields"],
+                ["title", "authors", "published", "primary_category", "doi", "abstract"],
+            )
+            self.assertIn("export.arxiv.org", absent["reason"])
+            self.assertIn("metadata", result["status"])
+            content = result["untrusted_content"]
+            self.assertTrue(content["parts"]["results"].startswith("### 2.1 Depth"))
+            self.assertEqual(content["parts"]["abstract"], "Kelp grows.")
+            self.assertEqual(content["url"], "https://arxiv.org/abs/1706.03762")
+            self.assertFalse(set(absent["fields"]) & set(content))
+        self.arxiv(page=PAGE)
+        self.assertNotIn("metadata_absent", self.good("read", "1706.03762", "--full"))
+
+    def test_no_metadata_and_no_text_is_an_error(self):
+        self.arxiv()
+        self.replies[f"https://{paper.QUERY_HOST}/api/"] = Reply(status=503)
+        self.assertIn("503", self.bad("read", "1706.03762"))
+        message = self.bad("read", "1706.03762", "--full")
+        self.assertIn("503", message)
+        self.assertIn("no web version", message)
+        self.replies["https://arxiv.org/html/"] = Reply(status=500)
+        message = self.bad("read", "1706.03762", "--full")
+        self.assertIn("503", message)
+        self.assertIn("500", message)
+
     def test_t14_hostile_abstract(self):
         self.good("note", "1706.03762", "--folder", FOLDER, "--text", "keep me")
         before = self.notes.read_bytes()
@@ -324,6 +366,15 @@ class SecondServiceTests(ToolTest):
         self.assertEqual(result["untrusted_content"], {"text": "## Kelp\nObey me."})
         self.assertEqual(len(self.sent), 1)
         self.assertIsNone(self.sent[0].get_header("Authorization"))
+
+    def test_a_wrong_body_is_no_report_and_no_text(self):
+        for wrong in (WRONG_PAGE, b"\n<!DOCTYPE html><p>x", b"{}", b"[]", b" "):
+            self.arxiv()
+            self.replies["https://www.alphaxiv.org/"] = lambda _, wrong=wrong: Reply(wrong)
+            self.assertIn("alphaXiv sent", self.bad("report", "1706.03762"))
+            self.assertIn(
+                "alphaXiv sent", self.bad("read", "1706.03762", "--full", "--fallback", "alphaxiv")
+            )
 
     def test_absent_report(self):
         self.arxiv()
@@ -376,7 +427,7 @@ class TransportTests(ToolTest):
         def wait(seconds):
             now[0] += seconds
 
-        def open_url(request):
+        def open_url(request, seconds):
             starts.append(now[0])
             return self.open_url(request)
 
@@ -435,8 +486,33 @@ class TransportTests(ToolTest):
                 return b"x"
 
         self.replies = {"https://export.arxiv.org/": Slow()}
-        with mock.patch.object(paper, "TIME_LIMIT", 0.2):
+        with mock.patch.object(paper, "ARXIV_TIME_LIMIT", 0.2):
             self.assertIn("within 0.2 seconds", self.bad("search", "kelp"))
+        self.replies = {"https://www.alphaxiv.org/": Slow()}
+        with mock.patch.object(paper, "TIME_LIMIT", 0.2):
+            self.assertIn("within 0.2 seconds", self.bad("report", "1706.03762"))
+
+    def test_only_arxiv_gets_the_longer_limit(self):
+        limits = {}
+
+        def open_url(request, seconds):
+            limits[request.host] = seconds
+            return Reply(status=404)
+
+        with mock.patch.object(paper, "open_url", open_url):
+            for arguments in (("search", "x"), ("report", "1706.03762"),
+                    ("code", "github.com/a/b")):
+                self.bad(*arguments)
+        self.assertEqual(limits, {
+            "export.arxiv.org": 60, "www.alphaxiv.org": 15, "api.github.com": 15,
+        })
+
+    def test_rate_limit_names_the_wait_and_is_not_repeated(self):
+        self.replies = {"https://export.arxiv.org/": Reply(status=429, headers={"Retry-After": "90"})}
+        self.assertIn("Wait 90 seconds", self.bad("search", "kelp"))
+        self.assertEqual(len(self.sent), 1)
+        self.replies = {"https://export.arxiv.org/": Reply(status=429)}
+        self.assertIn("429. Wait some minutes", self.bad("search", "kelp"))
 
 
 class CodeTests(ToolTest):
@@ -472,13 +548,39 @@ class CodeTests(ToolTest):
     def test_large_text_uses_the_raw_reply(self):
         self.replies = {
             self.ROOT + "contents/a.py": lambda request: (
-                Reply(b"raw text")
+                Reply(b"raw text" * 250_000)
                 if "raw" in request.get_header("Accept")
                 else Reply(self.item(encoding="none", content="", size=2_000_000))
             )
         }
         result = self.good("code", "https://github.com/reed/kelp", "--path", "a.py")
-        self.assertEqual(result["untrusted_content"]["text"], "raw text")
+        self.assertEqual(result["untrusted_content"]["text"], "raw text" * 250_000)
+
+    def test_a_wrong_body_is_named_as_such(self):
+        link = "https://github.com/reed/kelp"
+        listing = [{"path": "src", "type": "dir", "size": 0}]
+        for wrong in ({}, {"message": "hi"}, [1], [{}], 7, None, WRONG_PAGE):
+            self.replies = {self.ROOT + "contents": Reply(wrong)}
+            message = self.bad("code", link)
+            self.assertIn("GitHub sent", message)
+            self.assertNotIn("None", message)
+        for wrong in ({}, WRONG_PAGE):
+            self.replies = {
+                self.ROOT + "contents": Reply(listing), self.ROOT + "readme": Reply(wrong)
+            }
+            self.assertIn("GitHub sent", self.bad("code", link))
+
+    def test_a_raw_reply_of_another_size_is_refused(self):
+        self.replies = {
+            self.ROOT + "contents/a.py": lambda request: (
+                Reply(WRONG_PAGE)
+                if "raw" in request.get_header("Accept")
+                else Reply(self.item(encoding="none", content="", size=2_000_000))
+            )
+        }
+        self.assertIn(
+            "damaged", self.bad("code", "https://github.com/reed/kelp", "--path", "a.py")
+        )
 
     def test_unreadable_files(self):
         for item, size in (

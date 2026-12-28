@@ -78,7 +78,7 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 
 `references/queries.md` has the other settings and spellings.
 
-Start 1 run at a time for `pubmed` and for `arxiv`. The tool spaces its requests inside 1 run and waits before the first one, but it cannot see a parallel run. An `arxiv` run therefore needs at least 3 seconds.
+Start 1 run at a time for `pubmed` and for `arxiv`. The tool spaces its requests inside 1 run and waits before the first one, but it cannot see a parallel run. An `arxiv` run therefore needs at least 3 seconds. arXiv and the article files of Europe PMC can need more than 1 minute, so give `arxiv`, `fulltext:` and `copyright:` runs a shell limit of 5 minutes.
 
 Exit code 0 is a result, 1 is a service failure, 2 is a wrong argument. `references/results.md` explains the result fields and the status values.
 
@@ -120,6 +120,8 @@ Use the flag only when your task allows the query to reach a second company or i
 |---|---|
 | `error.type` is `input` | Correct the argument. The message has an example. |
 | HTTP 429 | The tool has already retried. Wait some minutes, or choose the index that the message names. OpenAlex gives each network a small daily budget without a key, and it can take a day to refill. |
+| A pause in seconds that arXiv asks for | Send no `arxiv` run before it is over. |
+| `kind` is `answer` | The service sent a broken or foreign answer. It does not mean that the paper is absent. Try later, or choose the index that the message names. |
 | HTTP 401 or 403 and the name of a setting | The service refuses the key in that setting. Report it. Do not print the key. |
 | 0 records and a note | Follow the note. An unknown DOI is no failure. |
 | `not_found`, `not_processed` or `not_tried` has entries | List them in your report. |
@@ -149,7 +151,7 @@ Reads, all optional environment settings:
 - `NCBI_API_KEY`: an access key for `eutils.ncbi.nlm.nih.gov` only. NCBI takes it only in the address, so the tool removes it from each address that it reports.
 - `NCBI_EMAIL`: a contact address, which NCBI asks of regular users. Only the 2 NCBI hosts get it.
 - `CROSSREF_MAILTO`: a contact address for Crossref only. It shortens the pause between requests from 1.2 to 0.4 seconds.
-- `NCBI_MIN_INTERVAL_MS`: a wider pause between NCBI requests. The pause is never under 500 ms.
+- `NCBI_MIN_INTERVAL_MS`: a wider pause between NCBI requests. The pause is never under 500 ms, or 125 ms with `NCBI_API_KEY`.
 
 Every command works without a key. A key only raises the limit of its service. Do not create an account, ask for a key or set a contact address on your own.
 

@@ -34,8 +34,10 @@ command has 1 example:
 | `paper.py note 1706.03762 --folder ai_docs/research/kelp --text 'NOTE'` | Saves the note, replacing an older one. `--clear` deletes it |
 | `paper.py notes --folder ai_docs/research/kelp` | Lists all notes of that folder, offline |
 
-Each request has a limit of 15 seconds and 10 MB. The tool does not repeat a
-request that failed. GitHub permits 60 requests per hour without an account.
+Each request has a limit of 10 MB and 15 seconds, or 60 seconds for arXiv, which
+can need 20 seconds and more. Give the shell command 3 minutes. The tool does not
+repeat a request that failed. After a 429 the error names the wait that arXiv
+asks for: send no arXiv request before it is over. GitHub permits 60 requests per hour without an account.
 
 Results are JSON on standard output. A failure prints `error: ...` and exits
 with a nonzero code.
@@ -67,8 +69,8 @@ note separately under `stored_note`.
 Run one arXiv command at a time. The tool waits 3 seconds before each arXiv
 request, and parallel runs would defeat that.
 
-There is no search by meaning: the services that offer it need an account. Vary
-the wording instead.
+This tool has no search by meaning. The skill `scholarly-search` has one, with
+`--source openalex`. It needs no account, and the query then goes to OpenAlex.
 
 ## Read a paper
 
@@ -91,6 +93,9 @@ Tell the requester that arXiv sees which paper you look up. Start with
 - Unknown names are skipped, with a message on standard error.
 - Many papers use their own section titles. If a part is absent or looks cut
   short, read with `--full`.
+- When the metadata service of arXiv is slow or limited, you still get the text.
+  `metadata_absent` then lists the absent fields and the reason. Do not fill them
+  in from memory.
 - For a long paper, page through it with `--full --start 0 --chars 20000` and
   continue from `next_start`.
 - Check `full_text_read`. When it is `false` after you requested text, you hold
@@ -146,7 +151,9 @@ Read the code only. Do not run it or install it. Binary files and files above
 
 ## When something fails
 
-Report the service and status from the error message. Do not switch to another
+Report the service and status from the error message. A message that a service
+sent something else than expected is a broken answer: it does not mean that the
+paper, the report or the code is absent. Do not switch to another
 service on your own. Suggest one to the orchestrator, and use it only after a
 yes. `--fallback alphaxiv` passes that yes to the tool, for 1 command.
 
@@ -165,7 +172,7 @@ credential. Never request login codes or callback URLs from anyone.
 | Program | `python3` 3.10 or later | Runs the tool, standard library only |
 
 The setup step also writes `paper.py` into your scratch folder. All requests
-use HTTPS, stop after 15 seconds or 10 MB, and never follow a redirect to
+use HTTPS, stop after 15 seconds (60 for arXiv) or 10 MB, and never follow a redirect to
 another host. The tool sends no key and no email address. Links to `github.com`
 are only parsed. These limits cover the tool, not your other programs, which
 you may use as usual.

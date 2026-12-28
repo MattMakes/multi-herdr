@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from xml.etree import ElementTree
 from xml.parsers import expat
@@ -383,17 +383,19 @@ class Service:
 	max_wait: float = 0
 	growing: bool = False
 	heed_advice: bool = True
+	never_early: bool = False
 	retry_faults: bool = False
 
 NCBI = {"pace": "ncbi", "retries": 1, "first_wait": 1.5, "max_wait": 1.5, "heed_advice": False}
 EBI = "www.ebi.ac.uk"
 
 SERVICES = {
-	"arxiv": Service("arXiv", "export.arxiv.org", "arxiv", 25, 2, 3, 10, growing=True),
+	"arxiv": Service("arXiv", "export.arxiv.org", "arxiv", 60, 2, 3, 30, growing=True,
+		never_early=True),
 	"eutils": Service("PubMed", "eutils.ncbi.nlm.nih.gov", **NCBI),
 	"idconv": Service("PMC ID converter", "pmc.ncbi.nlm.nih.gov", **NCBI),
 	"epmc": Service("Europe PMC", EBI),
-	"epmc-text": Service("Europe PMC", EBI, "", 30, 1, 2, 10, retry_faults=True),
+	"epmc-text": Service("Europe PMC", EBI, "", 100, 1, 2, 10, retry_faults=True),
 	"crossref": Service("Crossref", "api.crossref.org", "crossref", 25, 1, 1.5, 5),
 	"s2": Service("Semantic Scholar", "api.semanticscholar.org", "s2", 25, 1, 1, 15),
 	"openalex": Service("OpenAlex", "api.openalex.org", "", 25, 1, 1, 5),
@@ -402,15 +404,16 @@ SERVICES = {
 
 @dataclass(frozen=True)
 class Key:
-	"""How a service takes its optional access key: in a header, or in the address."""
+	"""How a service takes its optional access key, and the retries that the key permits."""
 	variable: str
 	header: str = ""
 	scheme: str = ""
 	parameter: str = ""
+	retries: int = 0
 
 KEYS = {
 	"api.openalex.org": Key("OPENALEX_API_KEY", "Authorization", "Bearer "),
-	"api.semanticscholar.org": Key("SEMANTIC_SCHOLAR_API_KEY", "x-api-key"),
+	"api.semanticscholar.org": Key("SEMANTIC_SCHOLAR_API_KEY", "x-api-key", retries=5),
 	"api.crossref.org": Key("CROSSREF_API_KEY", "crossref-api-key", "Bearer "),
 	"eutils.ncbi.nlm.nih.gov": Key("NCBI_API_KEY", parameter="api_key"),
 }
@@ -469,7 +472,8 @@ class Client:
 		self.keys = {host: (env.get(key.variable) or "").strip() for host, key in KEYS.items()}
 		spacing = (env.get("NCBI_MIN_INTERVAL_MS") or "").strip()
 		spacing = int(spacing) if re.fullmatch(r"[0-9]{1,9}", spacing) else 0
-		ncbi_gap = max(500, min(60000, spacing)) / 1000
+		least = 125 if self.keys["eutils.ncbi.nlm.nih.gov"] else 500
+		ncbi_gap = max(least, min(60000, spacing)) / 1000
 		crossref_gap = 0.4 if self.crossref_mailto else 1.2
 		self.pacers = {
 			"ncbi": Pacer(ncbi_gap, False, clock, sleep, True),
@@ -485,6 +489,12 @@ class Client:
 				yield
 		else:
 			yield
+
+	def service(self, key):
+		"""Return the service, with more and growing retries when its key permits them."""
+		service = SERVICES[key]
+		retries = KEYS[service.host].retries if self.keys.get(service.host) else 0
+		return replace(service, retries=retries, growing=True) if retries else service
 
 	def credentials(self, host):
 		"""Return (headers, address parameters) with the key of this host, if it has one."""
@@ -527,7 +537,7 @@ class Call:
 		self.requests = []
 		self.failed = []
 
-	def attempt(self, service, name, url, headers, missing):
+	def attempt(self, key, service, name, url, headers, missing):
 		"""Return (answer, None), or (answer or None, error)."""
 		where = f"{name} ({service.host})"
 		try:
@@ -537,7 +547,7 @@ class Call:
 				raise BodyTooLarge()
 		except BodyTooLarge:
 			size = MAX_BODY // (1024 * 1024)
-			return None, self.unreadable(name, f"it is larger than {size} MB")
+			return None, self.unreadable(key, f"it is larger than {size} MB", name)
 		except (OSError, http.client.HTTPException) as error:
 			cause = getattr(error, "reason", None)
 			if isinstance(error, TimeoutError) or isinstance(cause, TimeoutError):
@@ -560,7 +570,7 @@ class Call:
 
 	def get(self, key, path, params=(), private=(), missing=(), name=None):
 		"""Send a GET. `private` parameters never reach the reported address."""
-		service = SERVICES[key]
+		service = self.client.service(key)
 		params = [(k, v) for k, v in params if v is not None]
 		address = f"https://{service.host}{path}"
 		entry = {
@@ -573,7 +583,8 @@ class Call:
 		url = address + ("?" + urllib.parse.urlencode(everything, safe=",") if everything else "")
 		while True:
 			entry["attempts"] += 1
-			answer, error = self.attempt(service, name or service.name, url, headers, missing)
+			answer, error = self.attempt(
+				key, service, name or service.name, url, headers, missing)
 			if error is None:
 				return answer
 			again = error.kind == "rate" or (
@@ -585,25 +596,38 @@ class Call:
 			if wait is None:
 				growth = 2 ** (entry["attempts"] - 1) if service.growing else 1
 				wait = service.first_wait * growth
+			elif service.never_early and wait > service.max_wait:
+				raise ServiceError(
+					f"{error.message} It asks for a pause of {wait} seconds before the next request.",
+					error.kind, error.reason, error.status, error.host)
 			self.client.sleep(min(wait, service.max_wait))
 
 	@staticmethod
-	def unreadable(name, why):
-		return ServiceError(f"The answer of {name} cannot be used: {why}.", "answer", why)
+	def unreadable(key, why, name=None):
+		service = SERVICES[key]
+		return ServiceError(f"The answer of {name or service.name} cannot be used: {why}.",
+			"answer", why, host=service.host)
+
+	def records_in(self, key, data, *steps, count=(), name=None):
+		"""Return the dictionaries of the list at `steps`. No list is right only for a count of 0."""
+		if not isinstance(dig(data, *steps), list) and not (
+				count and number(dig(data, *count)) == 0):
+			raise self.unreadable(key, "it has no list of records", name)
+		return rows(data, *steps)
 
 	def get_json(self, key, *args, **options):
 		answer = self.get(key, *args, **options)
 		if answer.status == 404:
 			return None
-		name = options.get("name") or SERVICES[key].name
+		name = options.get("name")
 		try:
 			data = json.loads(answer.body)
 		except RecursionError:
-			raise self.unreadable(name, "its JSON is nested too deeply") from None
+			raise self.unreadable(key, "its JSON is nested too deeply", name) from None
 		except ValueError:
-			raise self.unreadable(name, "its JSON is not readable") from None
+			raise self.unreadable(key, "its JSON is not readable", name) from None
 		if not isinstance(data, dict):
-			raise self.unreadable(name, "its JSON has an unknown layout")
+			raise self.unreadable(key, "its JSON has an unknown layout", name)
 		return data
 
 	def get_xml(self, key, *args, **options):
@@ -612,7 +636,7 @@ class Call:
 		try:
 			return parse_xml(answer.body), len(answer.body)
 		except ValueError as error:
-			raise self.unreadable(SERVICES[key].name, str(error)) from None
+			raise self.unreadable(key, str(error)) from None
 
 	def result(self, source, mode, records, total=None, notes=(), remote=(), **extra):
 		"""Build the common result. `remote` names extra fields with outside text."""

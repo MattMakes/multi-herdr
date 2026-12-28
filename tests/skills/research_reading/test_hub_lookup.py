@@ -15,7 +15,7 @@ hub = load_script("model-hub-lookup", "hub-lookup")
 
 
 def reply(body=b"", status=200, **headers):
-    return status, {"Content_Type": "text/plain", **headers}, body
+    return status, {"Content_Type": "text/plain", "X_Repo_Commit": "7ae5576", **headers}, body
 
 
 def record(value, **headers):
@@ -109,7 +109,7 @@ class HubLookup(unittest.TestCase):
         self.assertEqual(self.urls(), ["https://huggingface.co/api/datasets/acme/rain-gauge"])
 
     def test_older_schema_key(self):
-        source = {"cardData": {"dataset_infos": {"default": {"splits": ["a"]}}}}
+        source = {"id": "solo", "cardData": {"dataset_infos": {"default": {"splits": ["a"]}}}}
         _, body, _ = self.answer(["dataset", "solo"], record(source))
         self.assertEqual(json.loads(body)["schema"], {"default": {"splits": ["a"]}})
 
@@ -121,7 +121,7 @@ class HubLookup(unittest.TestCase):
         self.assertEqual(json.loads(body)["likes"], 5)
 
     def test_long_file_list_in_dataset_report(self):
-        source = {"siblings": [{"rfilename": f"f{n}"} for n in range(201)]}
+        source = {"id": "a/b", "siblings": [{"rfilename": f"f{n}"} for n in range(201)]}
         facts, body, _ = self.answer(["dataset", "a/b"], record(source))
         self.assertEqual((facts["files_total"], facts["files_shortened"]), (201, True))
         self.assertEqual(len(json.loads(body)["files"]), 200)
@@ -254,7 +254,7 @@ class HubLookup(unittest.TestCase):
 
     def test_t12_no_credential_without_the_option(self):
         lookups = [
-            (["dataset", "a/b"], record({})),
+            (["dataset", "a/b"], record({"id": "a/b"})),
             (["list", "a/b"], record([])),
             (["read", "a/b", "c"], reply(b"t")),
         ]
@@ -283,7 +283,7 @@ class HubLookup(unittest.TestCase):
 
     def test_token_follows_a_redirect_on_the_hub_only(self):
         home = reply(status=307, Location="/api/datasets/new/b")
-        self.run_hub(["dataset", "b", "--use-token"], home, record({}))
+        self.run_hub(["dataset", "b", "--use-token"], home, record({"id": "new/b"}))
         self.assertEqual(
             [request.get_header("Authorization") for request in self.stub.requests],
             [f"Bearer {self.TOKEN}"] * 2,
@@ -334,11 +334,37 @@ class HubLookup(unittest.TestCase):
         facts, body, _ = self.answer(
             ["read", "a/b", "c"], reply(status=307, Location=target), reply(b"text")
         )
-        self.assertEqual((facts["redirected"], body), (True, "text"))
+        self.assertEqual((facts["redirected"], body), (False, "text"))
         self.assertEqual(self.urls()[1], "https://huggingface.co" + target)
         moved = reply(status=307, Location="/api/datasets/new/b")
         facts, body, _ = self.answer(["dataset", "b"], moved, record({"id": "new/b"}))
         self.assertEqual((facts["redirected"], json.loads(body)["id"]), (True, "new/b"))
+
+    def test_only_a_renamed_repository_counts_as_redirected(self):
+        cache = "/api/resolve-cache/models/"
+        for asked, targets, renamed in (
+            ("acme/tagger", [cache + "acme/tagger/123/c?x=1"], False),
+            ("solo", [cache + "solo/123/c"], False),
+            ("acme/tagger", ["/acme/labeler/resolve/main/c", cache + "acme/labeler/123/c"], True),
+            ("acme/tagger", ["/acme/tagger-2/resolve/main/c"], True),
+            ("solo", ["/acme/solo/resolve/main/c"], True),
+        ):
+            hops = [reply(status=307, Location=target) for target in targets]
+            facts, _, _ = self.answer(["read", asked, "c", "--kind", "model"], *hops, reply(b"t"))
+            self.assertEqual(facts["redirected"], renamed, (asked, targets))
+
+    def test_a_page_that_is_not_from_the_hub_is_no_file(self):
+        for body, kind in (
+            (b"<html>captive portal</html>", "text/html"), (b"{}", "application/json"),
+        ):
+            stranger = (200, {"Content_Type": kind}, body)
+            self.refused(["read", "a/b", "README.md"], stranger, requests=1, says="unusable")
+            self.refused(["dataset", "a/b"], stranger, requests=1, says="unreadable")
+            self.refused(["list", "a/b"], stranger, requests=1, says="unreadable")
+
+    def test_a_listing_without_paths_is_unreadable(self):
+        for entries in ([{}], ["c.txt"]):
+            self.refused(["list", "a/b"], record(entries), requests=1, says="unreadable")
 
     def test_redirect_loop(self):
         loop = reply(status=307, Location="/api/datasets/a/b")

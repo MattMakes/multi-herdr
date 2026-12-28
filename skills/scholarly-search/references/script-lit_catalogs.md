@@ -76,7 +76,9 @@ def crossref(call, text, limit):
 	if doi:
 		data = call.get_json("crossref", "/works/" + lit.segment(doi), (), private, (404,))
 		work = lit.dig(data, "message")
-		records = [crossref_record(work)] if isinstance(work, dict) else []
+		if data is not None and not lit.dig(work, "DOI"):
+			raise call.unreadable("crossref", "it holds no DOI record")
+		records = [crossref_record(work)] if work else []
 		notes = [] if records else [
 			"Crossref does not hold this DOI. Another agency may have registered it, as "
 			"DataCite does for arXiv papers. Try the source arxiv or openalex."
@@ -85,7 +87,8 @@ def crossref(call, text, limit):
 	size = lit.bounded(limit)
 	data = call.get_json("crossref", "/works",
 		[("query", text), ("rows", size), ("select", CROSSREF_FIELDS)], private)
-	records = [crossref_record(work) for work in lit.rows(data, "message", "items")[:size]]
+	found = call.records_in("crossref", data, "message", "items")
+	records = [crossref_record(work) for work in found[:size]]
 	return call.result("crossref", "search", records,
 		total=lit.number(lit.dig(data, "message", "total-results")))
 
@@ -142,11 +145,12 @@ def semantic_scholar(call, text, limit, sort):
 			if error.kind != "rate":
 				raise
 			order, data = bulk("citationCount")
-			notes.append("Semantic Scholar refused its relevance search twice with HTTP 429. "
+			notes.append("Semantic Scholar kept refusing its relevance search with HTTP 429. "
 				"These records come from its bulk search, most cited first.")
 	else:
 		order, data = bulk("publicationDate" if sort == "pub_date" else "citationCount")
-	papers = [p for p in lit.rows(data, "data") if p.get("paperId")]
+	found = call.records_in("s2", data, "data", count=("total",))
+	papers = [p for p in found if p.get("paperId")]
 	return call.result("semanticscholar", "search", [paper_record(p) for p in papers[:size]],
 		total=lit.number(lit.dig(data, "total")), notes=notes, sort=order,
 		years=lit.span(first, last), license_page=LICENSE_PAGE)
@@ -155,7 +159,9 @@ def paper_by_arxiv(call, base):
 	"""Return the record of 1 arXiv paper, or None."""
 	data = call.get_json("s2", GRAPH + "paper/ARXIV:" + lit.segment(base),
 		[("fields", PAPER_FIELDS)], missing=(404,))
-	if not lit.dig(data, "paperId"):
+	if data is None:
 		return None
+	if not data.get("paperId"):
+		raise call.unreadable("s2", "it holds no paper")
 	return {**paper_record(data), "arxiv_id": base}
 ```

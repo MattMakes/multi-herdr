@@ -98,8 +98,9 @@ code.
   hub has further pages, so write "at least N".
 - `dataset` shows at most 200 file names. `files_total` has the full count, and
   `list` shows more.
-- `redirected: true` can mean that the repository was renamed. In a `dataset`
-  answer, compare `id` with the name you asked for.
+- `redirected: true` means that the hub answered from a repository with another
+  name, because yours was renamed or moved. In a `dataset` answer, `id` is the
+  new name.
 
 ## Before you recommend a dataset
 
@@ -129,6 +130,7 @@ command it cannot parse exits with 2 and prints the usage.
 | `HF_TOKEN` | It is absent, malformed or not permitted. Tell the orchestrator. |
 | Rate limited twice | The program already waited (at most 5 seconds) and retried once. Wait for the time in the message. |
 | The 25 second limit | Try later. |
+| An unreadable or unusable answer | The hub did not send it, or it is broken. It does not mean that the item is absent. Try later. |
 | A redirect to another host | Stop there. Do not fetch that address with another tool. |
 
 ## What this skill touches

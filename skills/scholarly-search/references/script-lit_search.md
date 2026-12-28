@@ -211,6 +211,14 @@ def rate_advice(client, error):
 	return [f"{KEY_HINTS[error.host]} The setting {lit.KEYS[error.host].variable} can hold "
 		"your own key."]
 
+def next_step(call, error):
+	"""Name the index to ask next. Only Europe PMC has article text."""
+	needs_text = call.source == "pubmed" or europepmc.wants_full_text(call.query) is not None
+	if error.host == lit.EBI and needs_text:
+		return ("No other index of this tool has article text or its licence. The PMC page of "
+			"the article can have both.")
+	return f"You can choose {NEXT_CHOICE[call.source]} next."
+
 def explain(call, error):
 	"""Finish the message of a failure with advice for the caller."""
 	source, client = call.source, call.client
@@ -226,7 +234,7 @@ def explain(call, error):
 		names = ", ".join(lit.DISPLAY[entry["source"]] for entry in error.fallback_failed)
 		lines.append(f"The fallback gave no answer either: {names}.")
 	else:
-		lines.append(f"You can choose {NEXT_CHOICE[source]} next.")
+		lines.append(next_step(call, error))
 	if call.offers:
 		lines.append("To permit another index in the same run, add --fallback "
 			+ ",".join(call.offers) + ".")

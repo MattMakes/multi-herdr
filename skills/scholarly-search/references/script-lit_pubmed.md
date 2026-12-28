@@ -82,9 +82,11 @@ def search(call, text, limit, sort):
 			("maxdate", query_date(last or "3000", "date_to"))]
 	data = lit.dig(eutil(call, "esearch.fcgi", params), "esearchresult")
 	if not isinstance(data, dict) or data.get("ERROR"):
-		raise call.unreadable("PubMed", "the service reports a problem with the query")
-	pmids = [str(p) for p in data.get("idlist") or [] if str(p).isdigit()][:size]
-	total = lit.number(data.get("count")) or 0
+		raise call.unreadable("eutils", "the service reports a problem with the query")
+	if lit.number(data.get("count")) is None or not isinstance(data.get("idlist"), list):
+		raise call.unreadable("eutils", "it has no list of PMIDs")
+	pmids = [str(p) for p in data["idlist"] if str(p).isdigit()][:size]
+	total = lit.number(data["count"])
 	records = summaries(call, pmids) if pmids else []
 	return call.result(
 		"pubmed", "search", records, total=total, sort=order, offset=offset,
@@ -95,6 +97,8 @@ def search(call, text, limit, sort):
 
 def summaries(call, pmids):
 	data = eutil(call, "esummary.fcgi", [("id", ",".join(pmids)), ("retmode", "json")])
+	if not isinstance(lit.dig(data, "result"), dict):
+		raise call.unreadable("eutils", "it holds no summaries")
 	records = []
 	for pmid in pmids:
 		entry = lit.dig(data, "result", pmid)
@@ -206,6 +210,8 @@ def read_record(node):
 def fetch_nodes(call, pmids):
 	"""Load complete records. Return {PMID: XML node}."""
 	root, _ = eutil(call, "efetch.fcgi", [("id", ",".join(pmids)), ("retmode", "xml")], "get_xml")
+	if root.tag != "PubmedArticleSet":
+		raise call.unreadable("eutils", "it is not a set of PubMed records")
 	return {
 		lit.inner(node.find("MedlineCitation/PMID")): node
 		for node in root.iter("PubmedArticle")
@@ -225,7 +231,7 @@ def convert_ids(call, ids, kind):
 		[("tool", lit.TOOL), ("format", "json"), ("idtype", kind), ("ids", ",".join(ids))],
 		private(call),
 	)
-	return lit.rows(data, "records")
+	return call.records_in("idconv", data, "records")
 
 def convert(call, text):
 	settings, rest = lit.take_settings(text, ("idtype",))
@@ -270,7 +276,7 @@ def related(call, text, limit):
 		("cmd", "neighbor"), ("retmode", "json"), ("tool", lit.TOOL),
 	], private(call))
 	groups = {}
-	for linkset in lit.rows(data, "linksets"):
+	for linkset in call.records_in("eutils", data, "linksets"):
 		for found in lit.rows(linkset, "linksetdbs"):
 			ids = groups.setdefault((found.get("linkname") or link, found.get("dbto")), [])
 			ids += [str(i) for i in found.get("links") or [] if str(i) not in ids]
@@ -391,9 +397,11 @@ def cite(call, text):
 		parts = [part.strip() for part in line.split("|")]
 		if len(parts) > 6:
 			answers[parts[5]] = parts[6]
+	if any(citation["label"] not in answers for citation in citations):
+		raise call.unreadable("eutils", "it does not answer each citation")
 	records = []
 	for citation in citations:
-		value = answers.get(citation["label"], "")
+		value = answers[citation["label"]]
 		good = re.fullmatch(r"[0-9]{1,9}", value) is not None
 		record = {"label": citation["label"], "status": "found" if good else "not-found"}
 		if good:

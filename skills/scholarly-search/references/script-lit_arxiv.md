@@ -132,6 +132,8 @@ def load(call, wanted):
 	ids = list(dict.fromkeys(item.versioned for item in wanted if item.base))
 	root, _ = call.get_xml("arxiv", "/api/query",
 		[("id_list", ",".join(ids)), ("max_results", len(ids))])
+	if root.tag != "feed":
+		raise call.unreadable("arxiv", "it is not an Atom feed")
 	papers = {}
 	for node in root.findall("entry"):
 		if "/api/errors" in lit.inner(node.find("id")):

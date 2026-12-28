@@ -19,14 +19,14 @@ COMMANDS = {
 }
 SETTINGS = ("date_from", "date_to", "days", "offset", "category", "publisher", "until")
 
-BIORXIV_CATEGORIES = sorted([
-	"zoology", "plant biology", "ecology", "paleontology", "evolutionary biology",
-	"animal behavior and cognition", "neuroscience", "physiology", "genetics", "biochemistry",
-	"molecular biology", "cell biology", "developmental biology", "genomics", "bioinformatics",
-	"systems biology", "synthetic biology", "bioengineering", "biophysics", "microbiology",
-	"immunology", "pathology", "cancer biology", "pharmacology and toxicology", "epidemiology",
-	"clinical trials", "scientific communication and education",
-])
+BIORXIV_CATEGORIES = [
+	"animal behavior and cognition", "biochemistry", "bioengineering", "bioinformatics",
+	"biophysics", "cancer biology", "cell biology", "clinical trials", "developmental biology",
+	"ecology", "epidemiology", "evolutionary biology", "genetics", "genomics", "immunology",
+	"microbiology", "molecular biology", "neuroscience", "paleontology", "pathology",
+	"pharmacology and toxicology", "physiology", "plant biology",
+	"scientific communication and education", "synthetic biology", "systems biology", "zoology",
+]
 
 def value(row, name):
 	found = row.get(name)
@@ -34,6 +34,11 @@ def value(row, name):
 
 def ask(call, path, params=()):
 	return call.get_json("preprints", path, params, name=lit.DISPLAY[call.source])
+
+def ask_page(call, path, params=()):
+	"""Load 1 page of postings. Return (page, entries)."""
+	data = ask(call, path, params)
+	return data, call.records_in("preprints", data, "collection", name=lit.DISPLAY[call.source])
 
 def page_total(data):
 	return lit.number(lit.dig(data, "messages", 0, "total"))
@@ -99,9 +104,9 @@ def preprint(row, server):
 def read_offset(settings):
 	return lit.whole(settings.get("offset", "0"), "offset", 0, 10**7)
 
-def postings(data, category=None):
+def postings(entries, category=None):
 	"""The entries that have a DOI and, on request, 1 category."""
-	rows = [r for r in lit.rows(data, "collection") if value(r, "doi")]
+	rows = [r for r in entries if value(r, "doi")]
 	return in_category(rows, category, "category")
 
 def records_of(call, rows):
@@ -109,8 +114,8 @@ def records_of(call, rows):
 
 def by_doi(call, doi, limit):
 	prefix, _, suffix = doi.partition("/")
-	data = ask(call, f"/details/{call.source}/{prefix}/{lit.segment(suffix)}/na/json")
-	rows = postings(data)
+	_, entries = ask_page(call, f"/details/{call.source}/{prefix}/{lit.segment(suffix)}/na/json")
+	rows = postings(entries)
 	kept = rows[-lit.bounded(limit):]
 	notes = [] if rows else [
 		f"{lit.DISPLAY[call.source]} has no preprint with this DOI. The other preprint server "
@@ -122,9 +127,9 @@ def by_doi(call, doi, limit):
 def by_window(call, words, window, settings, limit):
 	category = read_category(settings)
 	offset = read_offset(settings)
-	data = ask(call, f"/details/{call.source}/{interval(window)}/{offset}/json",
+	data, entries = ask_page(call, f"/details/{call.source}/{interval(window)}/{offset}/json",
 		[("category", category)])
-	page = postings(data)
+	page = postings(entries)
 	phrase = words.lower()
 
 	def fits(row):
@@ -150,11 +155,11 @@ def latest(call, text, settings, limit):
 	category = read_category(settings)
 	path = f"/details/{call.source}/{interval(window)}/"
 	params = [("category", category)]
-	total = page_total(ask(call, path + "0/json", params)) or 0
+	total = page_total(ask_page(call, path + "0/json", params)[0]) or 0
 	rows = []
 	if total:
-		data = ask(call, f"{path}{max(0, total - wanted)}/json", params)
-		rows = postings(data, category)
+		_, entries = ask_page(call, f"{path}{max(0, total - wanted)}/json", params)
+		rows = postings(entries, category)
 	return call.result(call.source, "latest", records_of(call, rows[-wanted:]),
 		total=total, window=window, notes=["The newest posting comes last."])
 
@@ -172,9 +177,9 @@ def published(call, text, settings, limit):
 		raise lit.InputError("publisher must be a DOI prefix such as 10.5555.")
 	else:
 		path = f"/publisher/{publisher}/{interval(window)}/{offset}"
-	data = ask(call, path)
+	data, entries = ask_page(call, path)
 	records = []
-	for row in in_category(lit.rows(data, "collection"), category, "preprint_category"):
+	for row in in_category(entries, category, "preprint_category"):
 		preprint_doi = value(row, "preprint_doi") or value(row, f"{call.source}_doi")
 		journal_doi = value(row, "published_doi")
 		records.append({
@@ -204,9 +209,9 @@ def funder(call, text, settings, limit):
 		)
 	offset = read_offset(settings)
 	category = read_category(settings)
-	data = ask(call, f"/funder/{call.source}/{interval(window)}/{shown.lower()}/{offset}/json",
+	data, entries = ask_page(call, f"/funder/{call.source}/{interval(window)}/{shown.lower()}/{offset}/json",
 		[("category", category)])
-	rows = postings(data, category)
+	rows = postings(entries, category)
 	kept = records_of(call, rows[:lit.bounded(limit)])
 	total = page_total(data)
 	return call.result(call.source, "funder", kept, window=window, offset=offset,
@@ -223,8 +228,10 @@ def statistics(call, kind, text, settings, limit):
 	if until is not None and not re.fullmatch(r"\d{4}(-(0[1-9]|1[0-2]))?", until):
 		raise lit.InputError("until must look like 2022 or 2022-05.")
 	path = f"/sum/{step}/json" if kind == "stats" else f"/usage/{step}/{call.source}/json"
-	data = ask(call, path) or {}
-	rows = next((lit.rows(v) for k, v in data.items() if k != "messages" and lit.rows(v)), [])
+	data = ask(call, path)
+	tables = [k for k, v in data.items() if k != "messages" and isinstance(v, list)]
+	rows = call.records_in("preprints", data, *(tables[:1] or ["collection"]),
+		name=lit.DISPLAY[call.source])
 
 	def period(row):
 		return str(row.get("month") or row.get("year") or "")

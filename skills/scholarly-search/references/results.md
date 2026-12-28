@@ -13,6 +13,8 @@
 | `untrusted` | A notice, and the names of the fields that hold outside text |
 | `records` | The records. Each paper, author and venue starts with `stable_id`, such as `doi:10.5555/toy` or `arXiv:2301.00099v2`, and with `link`. |
 
+An answer without the expected layout is a failure with the `kind` `answer`, never an empty result.
+
 A failure prints `error` with `type`, `message` and, for a service, `kind`, `status` and `fallback_failed`, plus the requests made so far.
 
 ## Fields of some modes
@@ -53,4 +55,8 @@ A text that was cut ends with `…`. At `europepmc`, `overview` lists all sectio
 
 ## Waiting and retries
 
-The pause between 2 starts is 3 s at arXiv, 0.5 s at NCBI, 1 s at Semantic Scholar, and 1.2 s at Crossref. HTTP 429 leads to 2 more tries at arXiv and to 1 at NCBI, Crossref, Semantic Scholar, OpenAlex and the Europe PMC article service. A request ends after 25 s, or 30 s for article files.
+The pause between 2 starts is 3 s at arXiv, 0.5 s at NCBI (0.125 s with `NCBI_API_KEY`), 1 s at Semantic Scholar, and 1.2 s at Crossref. HTTP 429 leads to 2 more tries at arXiv and to 1 at NCBI, Crossref, Semantic Scholar, OpenAlex and the Europe PMC article service. With `SEMANTIC_SCHOLAR_API_KEY`, Semantic Scholar gets 5 more tries, with growing waits of 15 s at most.
+
+When arXiv asks for a pause of more than 30 s, the tool does not try again, and the error names the pause.
+
+A request ends after 25 s, after 60 s at arXiv, and after 100 s for the article service of Europe PMC. On 2026-12-28 that service took 26 s and 64 s to start 2 files.

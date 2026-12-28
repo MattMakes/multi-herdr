@@ -13,6 +13,14 @@ OPENALEX = "api.openalex.org"
 ARXIV = "export.arxiv.org"
 SCHOLAR = "api.semanticscholar.org"
 
+EMPTY_ANSWERS = {
+    "arxiv": feed(), "biorxiv": {"collection": []}, "medrxiv": {"collection": []},
+    "crossref": {"message": {"items": []}},
+    "europepmc": {"hitCount": 0, "resultList": {"result": []}},
+    "openalex": listed(), "pubmed": {"esearchresult": {"count": "0", "idlist": []}},
+    "semanticscholar": {"total": 0, "data": []},
+}
+
 def run(web, source, query, **options):
     return lit_search.search(source, query, client=web.client(), **options)
 
@@ -36,8 +44,7 @@ class Routing(unittest.TestCase):
             "semanticscholar": SCHOLAR}
         self.assertEqual(set(hosts), set(lit.DISPLAY))
         for source, host in hosts.items():
-            reply = feed() if source == "arxiv" else {"esearchresult": {"count": "0"}}
-            web = Web((host, reply))
+            web = Web((host, EMPTY_ANSWERS[source]))
             result = run(web, source, "2301.00099" if source == "arxiv" else "lake")
             self.assertEqual((result["source"], len(web.urls)), (source, 1))
             self.assertIn(lit.DISPLAY[source], lit_search.__doc__)

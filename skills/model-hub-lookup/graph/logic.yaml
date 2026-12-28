@@ -1,6 +1,6 @@
 schema_version: 1
 skill: model-hub-lookup
-source_digest: "sha256:46a5e1c709488560bf5f77c3fe1af8282a07c7e1087a5b15dace613927b69ff7"
+source_digest: "sha256:1afbd89703adedcd4f639bd7c9483daca71768c1b24d0550529a52dabaea715c"
 kind: procedure
 category: general
 intent: >-

@@ -78,11 +78,15 @@ OPENER = make_opener()
 
 
 class Answer:
-    def __init__(self, status, headers, body, redirected):
+    def __init__(self, status, headers, body, url):
         self.status = status
         self.headers = headers
         self.body = body
-        self.redirected = redirected
+        self.url = url
+
+    def is_from_another_repository(self, *homes):
+        path = urllib.parse.urlsplit(self.url).path.casefold() + "/"
+        return not any(path.startswith(home.casefold() + "/") for home in homes)
 
 
 def hub_token():
@@ -215,7 +219,7 @@ def read_capped(response, cap):
 
 
 def run_attempt(url, route, accept, cap, token):
-    for hop in range(MOST_REDIRECTS + 1):
+    for _ in range(MOST_REDIRECTS + 1):
         response = send(url, token)
         try:
             target = response.headers.get("Location")
@@ -227,7 +231,7 @@ def run_attempt(url, route, accept, cap, token):
             if response.status == 200:
                 accept(response.headers)
                 body = read_capped(response, cap)
-            return Answer(response.status, response.headers, body, hop > 0)
+            return Answer(response.status, response.headers, body, url)
         finally:
             response.close()
     raise Refusal("The hub redirected too many times.")
@@ -339,8 +343,12 @@ def fetch_record(url, own_route, plural, shape, token):
     except (ValueError, RecursionError):
         record = None
     if not isinstance(record, shape):
-        raise Refusal("The hub answer is unreadable: it is not the expected JSON.")
+        raise unreadable()
     return record, answer
+
+
+def unreadable():
+    return Refusal("The hub answer is unreadable: it is not the expected JSON.")
 
 
 def as_list(value):
@@ -358,6 +366,8 @@ def dataset_report(repo, token=None):
     check_repo(repo)
     own_route = f"/api/datasets/{encode_path(repo)}"
     record, answer = fetch_record(BASE + own_route, own_route, "datasets", dict, token)
+    if not isinstance(record.get("id"), str):
+        raise unreadable()
     card = record.get("cardData")
     schema = declared_schema(card)
     files = [
@@ -369,7 +379,7 @@ def dataset_report(repo, token=None):
         "lookup": "dataset",
         "repository": repo,
         "address": f"{BASE}/datasets/{encode_path(repo)}",
-        "redirected": answer.redirected,
+        "redirected": answer.is_from_another_repository(own_route),
         "schema_declared": bool(schema),
         "files_total": len(files),
         "files_shortened": len(files) > LIST_DEFAULT,
@@ -404,10 +414,11 @@ def folder_report(
     own_route = f"/api/{plural}/{encode_path(repo)}/tree"
     url = f"{BASE}{own_route}/{tail}?recursive={'true' if nested else 'false'}"
     entries, answer = fetch_record(url, own_route, plural, list, token)
+    if not all(isinstance(entry, dict) and entry.get("path") for entry in entries):
+        raise unreadable()
     shown = [
         {key: entry.get(key) for key in ("type", "path", "size")}
         for entry in entries[:active]
-        if isinstance(entry, dict)
     ]
     more_pages = re.search(r'rel="?next', answer.headers.get("Link", ""))
     facts = {
@@ -418,7 +429,7 @@ def folder_report(
         "folder": folder,
         "nested": nested,
         "address": f"{BASE}/{prefix}{encode_path(repo)}/tree/{tail}",
-        "redirected": answer.redirected,
+        "redirected": answer.is_from_another_repository(own_route),
         "limit": active,
         "total": len(entries),
         "total_is_partial": bool(more_pages),
@@ -432,6 +443,11 @@ def media_type(headers):
 
 
 def accept_text(headers):
+    if not headers.get("X-Repo-Commit"):
+        raise Refusal(
+            "The answer is unusable: it is not a file of the hub. "
+            "A proxy or a sign-in page of the network can be the cause."
+        )
     kind = media_type(headers)
     if not kind:
         return
@@ -461,6 +477,7 @@ def file_report(repo, location, kind="dataset", revision="main", limit=None, tok
     active = bounded(limit, TEXT_DEFAULT, TEXT_MOST)
     home = f"/{prefix}{encode_path(repo)}"
     tail = f"{encode(revision)}/{encode_path(location)}"
+    cache_home = f"/api/resolve-cache/{plural}/{encode_path(repo)}"
     redirect_route = (
         rf"/api/resolve-cache/{plural}/|/{prefix}[^/]+(/[^/]+)?/resolve/"
     )
@@ -477,7 +494,7 @@ def file_report(repo, location, kind="dataset", revision="main", limit=None, tok
         "revision": revision,
         "location": location,
         "address": f"{BASE}{home}/blob/{tail}",
-        "redirected": answer.redirected,
+        "redirected": answer.is_from_another_repository(f"{home}/resolve", cache_home),
         "media_type": media_type(answer.headers) or "not declared",
         "limit": active,
         "characters": len(text),

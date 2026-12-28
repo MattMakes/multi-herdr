@@ -1,6 +1,6 @@
 schema_version: 1
 skill: paper-reading
-source_digest: "sha256:c3e93af746878a964c2bd1d568cdd64fc71ec388803c80724f89d10fb38ef12f"
+source_digest: "sha256:35fa82d0fdd72608cf9672f90e31610c513322edc14ff51ed00cf000a203d050"
 kind: procedure
 category: general
 intent: >-

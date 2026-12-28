@@ -156,6 +156,47 @@ class Network(unittest.TestCase):
         lit.Call(web.client(), "arxiv", "x").get_xml("arxiv", "/x")
         self.assertEqual([round(s, 1) for s in web.starts], [3, 6, 12])
 
+    def test_arxiv_gets_a_longer_limit_than_the_others(self):
+        limits = {}
+
+        def transport(url, timeout, headers):
+            limits[lit.urllib.parse.urlsplit(url).hostname] = timeout
+            return lit.Answer(200)
+
+        client = lit.Client({}, transport, Web().clock, lambda seconds: None)
+        client.pacers = {name: lit.Pacer(0, False, lambda: 0, None, False)
+            for name in client.pacers}
+        for key in lit.SERVICES:
+            if key != "epmc-text":
+                lit.Call(client, "arxiv", "x").get(key, "/x")
+        self.assertEqual(limits.pop("export.arxiv.org"), 60)
+        self.assertEqual(set(limits.values()), {25})
+
+    def test_article_files_may_need_more_than_a_minute(self):
+        self.assertGreaterEqual(lit.SERVICES["epmc-text"].timeout, 64 * 1.5)
+
+    def test_arxiv_is_not_asked_before_the_wait_that_it_names(self):
+        web = Web(("/x", lit.Answer(429, "", {"retry-after": "20"}), "<a/>"))
+        lit.Call(web.client(), "arxiv", "x").get_xml("arxiv", "/x")
+        self.assertGreaterEqual(web.starts[1] - web.starts[0], 20)
+        web = Web(("/x", lit.Answer(429, "", {"retry-after": "600"})))
+        with self.assertRaisesRegex(lit.ServiceError, "429.*600 seconds"):
+            lit.Call(web.client(), "arxiv", "x").get_xml("arxiv", "/x")
+        self.assertEqual(len(web.urls), 1)
+
+    def test_semantic_scholar_gets_six_tries_with_a_key_and_two_without(self):
+        for env, starts in (({}, [0, 1]),
+                ({"SEMANTIC_SCHOLAR_API_KEY": "toy-key-value"}, [0, 1, 3, 7, 15, 30])):
+            web = Web(("/x", 429))
+            with self.assertRaisesRegex(lit.ServiceError, "429"):
+                lit.Call(web.client(**env), "semanticscholar", "x").get("s2", "/x")
+            self.assertEqual([round(start) for start in web.starts], starts)
+        web = Web(("/x", 429))
+        with self.assertRaises(lit.ServiceError):
+            lit.Call(web.client(OPENALEX_API_KEY="toy-key-value"), "openalex", "x").get(
+                "openalex", "/x")
+        self.assertEqual(len(web.urls), 2)
+
 class Pacing(unittest.TestCase):
     def run_together(self, client, key, count):
         def one():
@@ -218,7 +259,10 @@ class Pacing(unittest.TestCase):
 
     def test_gaps_on_a_simulated_clock(self):
         for key, env, gap in (("crossref", {}, 1.2), ("eutils", {}, 0.5),
-            ("idconv", {"NCBI_MIN_INTERVAL_MS": "900"}, 0.9), ("s2", {}, 1)):
+            ("idconv", {"NCBI_MIN_INTERVAL_MS": "900"}, 0.9), ("s2", {}, 1),
+            ("eutils", {"NCBI_API_KEY": "toy-key-value"}, 0.125),
+            ("eutils", {"NCBI_API_KEY": "toy-key-value", "NCBI_MIN_INTERVAL_MS": "50"}, 0.125),
+            ("eutils", {"NCBI_API_KEY": "toy-key-value", "NCBI_MIN_INTERVAL_MS": "300"}, 0.3)):
             web = Web(("/x", {}))
             call = lit.Call(web.client(**env), "pubmed", "x")
             call.get(key, "/x")
@@ -226,6 +270,7 @@ class Pacing(unittest.TestCase):
             for _ in range(3):
                 call.get(key, "/x")
             self.assert_gaps(web.starts, gap)
+            self.assertLess(web.starts[-1] - web.starts[-2], gap + 0.02)
 
 KEYS = {
     "OPENALEX_API_KEY": "toy-openalex+1", "SEMANTIC_SCHOLAR_API_KEY": "toy-scholar+2",

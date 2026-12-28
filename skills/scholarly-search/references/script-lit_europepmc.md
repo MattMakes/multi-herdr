@@ -56,26 +56,25 @@ def ask(call, service, query, form, size):
 		("format", "json"),
 	])
 	if data is None or "errCode" in data:
-		raise call.unreadable("Europe PMC", "the service reports a problem with the query")
-	return data
+		raise call.unreadable(service, "the service reports a problem with the query")
+	return data, call.records_in(service, data, "resultList", "result", count=("hitCount",))
 
 def search(call, text, limit):
 	size = lit.bounded(limit)
-	data = ask(call, "epmc", text, "lite", size)
-	hits = [h for h in lit.rows(data, "resultList", "result") if h.get("id") and h.get("source")]
+	data, found = ask(call, "epmc", text, "lite", size)
+	hits = [h for h in found if h.get("id") and h.get("source")]
 	return call.result(
 		"europepmc", "search", [describe(hit) for hit in hits[:size]],
 		total=lit.number(data.get("hitCount")),
 		has_more=bool(data.get("nextCursorMark")),
 	)
 
-NCBI = r"ncbi\.nlm\.nih\.gov"
 ADDRESS = re.compile(
 	r"(?:https?://)?(?:www\.)?(?:"
 	r"pubmed\.ncbi\.nlm\.nih\.gov/(?P<a>\d+)"
 	r"|ncbi\.nlm\.nih\.gov/pubmed/(?P<b>\d+)"
 	r"|ncbi\.nlm\.nih\.gov/pmc/articles/(?P<c>PMC\d+)"
-	rf"|pmc\.{NCBI}/articles/(?P<d>PMC\d+)"
+	r"|pmc\.ncbi\.nlm\.nih\.gov/articles/(?P<d>PMC\d+)"
 	r"|europepmc\.org/(?:article|abstract)/MED/(?P<e>\d+)"
 	r"|europepmc\.org/(?:article/PMC|articles)/(?P<f>(?:PMC)?\d+)"
 	r")(?:[/?#].*)?",
@@ -267,8 +266,8 @@ def floats(article, tag):
 def find_article(call, kind, value):
 	"""Ask whether an article exists and is open. Return the entry or None."""
 	query = f"PMCID:{value}" if kind == "pmcid" else f"EXT_ID:{value} AND SRC:MED"
-	data = ask(call, "epmc-text", query, "core", 5)
-	for hit in lit.rows(data, "resultList", "result"):
+	_, found = ask(call, "epmc-text", query, "core", 5)
+	for hit in found:
 		known = {str(hit.get(k) or "").upper() for k in ("id", "pmid", "pmcid")}
 		if value in known:
 			return hit
@@ -287,7 +286,7 @@ def open_article(call, hit, in_time):
 		root, size = call.get_xml("epmc-text", f"{BASE}/{pmcid}/fullTextXML")
 		article = root if root.tag == "article" else next(root.iter("article"), None)
 		if article is None:
-			raise call.unreadable("Europe PMC", "it holds no article")
+			raise call.unreadable("epmc-text", "it holds no article")
 	except lit.ServiceError as error:
 		return "file-unavailable", f"The article file did not load: {error.reason}.", None, None
 	return "ok", None, article, size
