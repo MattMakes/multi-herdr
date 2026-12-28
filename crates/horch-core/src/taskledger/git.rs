@@ -948,21 +948,41 @@ impl Git {
     }
 
     pub fn main_root(&self, dir: &Path) -> Option<PathBuf> {
-        let common = self
-            .try_run(
-                dir,
-                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            )
-            .ok()
-            .filter(|o| o.ok)?
-            .stdout;
-        let common = PathBuf::from(common.trim());
+        let common = self.repository_path(dir, "--git-common-dir")?;
         let root = if common.file_name().is_some_and(|n| n == ".git") {
             common.parent()?.to_path_buf()
         } else {
-            common
+            self.main_root_away_from_its_git_dir(&common, dir)?
         };
         Some(root.canonicalize().unwrap_or(root))
+    }
+
+    fn main_root_away_from_its_git_dir(&self, common: &Path, dir: &Path) -> Option<PathBuf> {
+        let work_tree = |dir: &Path| self.repository_path(dir, "--show-toplevel");
+        if let Some(submodule) = work_tree(common) {
+            return Some(submodule);
+        }
+        if self.is_bare(common) {
+            return Some(common.to_path_buf());
+        }
+        let holder_of_fleet_worktree = dir
+            .ancestors()
+            .filter(|folder| folder.file_name().is_some_and(|n| n == ".worktrees"))
+            .filter_map(Path::parent)
+            .find(|folder| self.repository_path(folder, "--git-dir").as_deref() == Some(common));
+        work_tree(holder_of_fleet_worktree.unwrap_or(dir))
+    }
+
+    fn repository_path(&self, dir: &Path, which: &str) -> Option<PathBuf> {
+        self.try_run(dir, &["rev-parse", "--path-format=absolute", which])
+            .ok()
+            .filter(|o| o.ok)
+            .map(|o| PathBuf::from(o.stdout.trim()))
+    }
+
+    fn is_bare(&self, git_dir: &Path) -> bool {
+        self.try_run(git_dir, &["rev-parse", "--is-bare-repository"])
+            .is_ok_and(|o| o.ok && o.stdout.trim() == "true")
     }
 
     pub fn current_branch(&self, dir: &Path) -> Option<String> {
@@ -1780,5 +1800,75 @@ mod tests {
         assert_eq!(hard.current_branch(&wt).as_deref(), Some("feat"));
         let author = hard.run(&wt, &["log", "-1", "--format=%an"]).unwrap();
         assert_eq!(author, "t");
+    }
+
+    fn add_worktree(git: &Git, checkout: &Path, path: &Path) {
+        let path = path.to_str().unwrap();
+        let args = ["worktree", "add", "-q", "--detach", path];
+        git.run(checkout, &args).unwrap();
+    }
+
+    fn submodule(w: &World) -> PathBuf {
+        let outer = w.top.join("outer");
+        std::fs::create_dir(&outer).unwrap();
+        w.plain.run(&outer, &["init", "-q"]).unwrap();
+        let from = w.root.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        let args = ["-c", allow, "submodule", "add", "-q", from, "app"];
+        w.plain.run(&outer, &args).unwrap();
+        outer.join("app")
+    }
+
+    fn separate_git_dir(w: &World) -> PathBuf {
+        let store = format!("--separate-git-dir={}", w.top.join("store.git").display());
+        let args = ["clone", "-q", &store, "repo", "separate"];
+        w.plain.run(&w.top, &args).unwrap();
+        w.top.join("separate")
+    }
+
+    #[test]
+    fn the_main_root_of_a_linked_worktree_is_the_main_checkout() {
+        let w = world();
+        assert_eq!(w.plain.main_root(&w.wt), Some(w.root));
+    }
+
+    #[test]
+    fn the_main_root_of_a_submodule_is_its_work_tree() {
+        let w = world();
+        let app = submodule(&w);
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &app, &linked);
+        assert_eq!(w.plain.main_root(&app), Some(app.clone()));
+        assert_eq!(w.plain.main_root(&linked), Some(app));
+    }
+
+    #[test]
+    fn the_main_root_with_a_separate_git_dir_is_the_checkout() {
+        let w = world();
+        let checkout = separate_git_dir(&w);
+        let fleet = checkout.join(".worktrees").join("T1-y");
+        add_worktree(&w.plain, &checkout, &fleet);
+        assert_eq!(w.plain.main_root(&checkout), Some(checkout.clone()));
+        assert_eq!(w.plain.main_root(&fleet), Some(checkout));
+    }
+
+    #[test]
+    fn an_outside_worktree_of_a_separate_git_dir_is_its_own_main_root() {
+        let w = world();
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &separate_git_dir(&w), &linked);
+        assert_eq!(w.plain.main_root(&linked), Some(linked));
+    }
+
+    #[test]
+    fn the_main_root_of_a_bare_repository_is_its_folder() {
+        let w = world();
+        let args = ["clone", "-q", "--bare", "repo", "bare.git"];
+        w.plain.run(&w.top, &args).unwrap();
+        let bare = w.top.join("bare.git");
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &bare, &linked);
+        assert_eq!(w.plain.main_root(&bare), Some(bare.clone()));
+        assert_eq!(w.plain.main_root(&linked), Some(bare));
     }
 }

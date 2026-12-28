@@ -1,3 +1,4 @@
+use crate::taskledger::git::Git;
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ fn identity(project: &Path) -> Result<PathBuf> {
                     if common.file_name().is_some_and(|n| n == ".git") {
                         return Ok(common.parent().context("git common parent")?.to_owned());
                     }
-                    return Ok(common);
+                    return Ok(Git::new("git").main_root(dir).unwrap_or(common));
                 }
                 return Ok(dir.to_owned());
             }
@@ -106,7 +107,7 @@ pub fn host_line(shell: Option<&str>) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::host_line;
+    use super::*;
 
     const ZSH: &str = r#"zsh: quote a word that starts with "=" ; a glob with no match is an error (test with ls or use (N)); $var does not split (use an array or ${=var})"#;
 
@@ -120,5 +121,28 @@ mod tests {
     fn host_line_has_no_zsh_facts_for_another_shell() {
         assert_eq!(host_line(Some("/bin/bash")), host_line(None));
         assert!(!host_line(None).contains("zsh"));
+    }
+
+    #[test]
+    fn a_submodule_and_its_linked_worktree_share_their_facts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let run = |args: &[&str]| {
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            let args = [&identity, args].concat();
+            Git::new("git").run(&top, &args).unwrap();
+        };
+        run(&["init", "-q", "source"]);
+        run(&["-C", "source", "commit", "-q", "--allow-empty", "-m", "a"]);
+        run(&["init", "-q", "outer"]);
+        let source = top.join("source");
+        let allow = "protocol.file.allow=always";
+        let add = ["-C", "outer", "-c", allow, "submodule", "add", "-q"];
+        run(&[&add[..], &[source.to_str().unwrap(), "app"]].concat());
+        run(&["-C", "outer/app", "worktree", "add", "-q", "../../linked"]);
+
+        let state = top.join("state");
+        record(&state, &top.join("outer/app"), "a fact").unwrap();
+        assert_eq!(read(&state, &top.join("linked")).unwrap(), ["a fact"]);
     }
 }

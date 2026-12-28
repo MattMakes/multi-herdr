@@ -131,7 +131,7 @@ phases:
     gate: { ask: "Are the notes of at least 2 real interviews in the folder notes, next to docs/discovery/03-script.md?" }
     goal: Decide for each assumption if the interviews support it, contradict it or say nothing about it.
     rule: >-
-      Read each file in docs/discovery/notes/ of the main checkout, which is the first line of git worktree list. The notes are not in your worktree, because they are not in git.
+      Read each file in docs/discovery/notes/ of the main checkout, which is the folder that the variable HORCH_PROJECT_DIR names. The notes are not in your worktree, because they are not in git.
       Do not change, move or commit a note. When there are fewer than 2, send a QUESTION: to the orchestrator and end your turn.
       Never invent an interview, a quote or a person.
       Count what a person did or paid as evidence. Count a compliment, a promise or an opinion about the future as no evidence.

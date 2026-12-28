@@ -238,3 +238,14 @@ fn each_bundled_workflow_is_valid() {
         assert_eq!(check(&catalog, &id, &around), [], "{id}");
     }
 }
+
+#[test]
+fn no_bundled_workflow_takes_the_main_checkout_from_the_list_of_worktrees() {
+    let catalog = WorkflowCatalog::bundled();
+    for id in catalog.ids() {
+        assert!(
+            !catalog.yaml(&id).unwrap().contains("git worktree list"),
+            "{id}"
+        );
+    }
+}

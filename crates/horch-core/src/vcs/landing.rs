@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::digest::sha256_bytes;
 use crate::fsx::{self, DirLock, PRIVATE_FILE};
+use crate::taskledger::git::Git;
 use crate::vcs::outside_root;
 
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(60 * 60);
@@ -605,7 +606,7 @@ impl Landing {
 
     fn only_base_checkout(&self, repo: &Repo, claim: &Claim) -> Result<Option<PathBuf>> {
         let base_checkouts = self
-            .worktrees(&repo.top)?
+            .checkouts(repo)?
             .into_iter()
             .filter(|worktree| worktree.branch.as_deref() == Some(claim.base.as_str()))
             .map(|worktree| worktree.path)
@@ -623,6 +624,15 @@ impl Landing {
             );
         }
         Ok(base_checkouts.into_iter().next())
+    }
+
+    fn checkouts(&self, repo: &Repo) -> Result<Vec<Worktree>> {
+        let mut listed = self.worktrees(&repo.top)?;
+        let is_top_listed = listed.iter().any(|worktree| worktree.path == repo.top);
+        if let Some(main) = listed.first_mut().filter(|_| !is_top_listed) {
+            main.path.clone_from(&repo.top);
+        }
+        Ok(listed)
     }
 
     fn abort_rebase(&self, claim: &Claim, old_branch: &str, rebase: &GitOutput) -> anyhow::Error {
@@ -742,13 +752,10 @@ impl Landing {
     }
 
     fn repo(&self, dir: &Path) -> Result<Repo> {
-        let top = self
-            .worktrees(dir)?
-            .into_iter()
-            .next()
-            .map(|worktree| worktree.path)
-            .ok_or_else(|| anyhow!("git worktree list returned no main worktree"))?;
-        let common = top.join(self.text(&top, &["rev-parse", "--git-common-dir"])?);
+        let common = dir.join(self.text(dir, &["rev-parse", "--git-common-dir"])?);
+        let top = Git::new(self.runner.bin())
+            .main_root(dir)
+            .ok_or_else(|| anyhow!("git names no main checkout for {}", dir.display()))?;
         let common = common
             .canonicalize()
             .with_context(|| format!("canonicalizing git common dir {}", common.display()))?;
@@ -2263,5 +2270,40 @@ mod tests {
             .landing
             .reopen_landed_for_record("record-1")
             .is_err());
+    }
+
+    fn assert_lands_in(fixture: &Fixture, checkout: &Path) {
+        let landing = &fixture.landing;
+        let claim = landing.create(checkout, "worker", None, "one").unwrap();
+        assert_eq!(claim.path, checkout.join(".worktrees/worker-one"));
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(checkout.join("worker.txt")).unwrap(),
+            "work\n"
+        );
+    }
+
+    #[test]
+    fn a_claim_of_a_submodule_lands_in_its_work_tree() {
+        let fixture = Fixture::new();
+        let outer = fixture.state.with_file_name("outer");
+        fs::create_dir(&outer).unwrap();
+        fixture.git(&outer, &["init"]);
+        let from = fixture.repo.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        fixture.git(&outer, &["-c", allow, "submodule", "add", from, "app"]);
+        assert_lands_in(&fixture, &outer.canonicalize().unwrap().join("app"));
+    }
+
+    #[test]
+    fn a_claim_with_a_separate_git_dir_lands_in_its_checkout() {
+        let fixture = Fixture::new();
+        let top = fixture.repo.parent().unwrap().canonicalize().unwrap();
+        let store = format!("--separate-git-dir={}", top.join("store.git").display());
+        fixture.git(&top, &["clone", &store, "repo", "separate"]);
+        assert_lands_in(&fixture, &top.join("separate"));
     }
 }
