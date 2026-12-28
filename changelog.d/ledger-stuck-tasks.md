@@ -15,3 +15,5 @@
   worktree. Before, it printed a folder that was gone.
 - A worktree command keeps its lock for as long as its process lives, also when
   the Mac sleeps in between.
+- A compaction that starts after its worker is gone ends at once and sends no
+  `BLOCKED` to the orchestrator.

@@ -1053,10 +1053,22 @@ fn refuse_child(
             )
         });
     append_log(log, Step::Start, &line);
-    if let Err(e) = report(env, &line) {
+    if worker_is_gone(env, role) {
+        append_log(log, Step::Start, "not sent: the worker is gone");
+    } else if let Err(e) = report(env, &line) {
         append_log(log, Step::Start, &format!("not sent: {e:#}"));
     }
     Outcome::code(EXIT_REPORTED)
+}
+
+fn worker_is_gone(env: &Env, role: &str) -> bool {
+    match env.src.ledger.live_for_role(role, Some(env.workspace())) {
+        Err(_) => false,
+        Ok(None) => true,
+        Ok(Some(_)) => env.mailbox.pane_for(role).is_none_or(|pane| {
+            PaneHost::for_workspace(env.src.ctx, env.workspace()).pane_ended(&pane)
+        }),
+    }
 }
 
 fn report(env: &Env, line: &str) -> Result<()> {
@@ -2530,6 +2542,25 @@ mod tests {
             request.contains("NOTE: sonnet-1 compacted. Context 9 -> 1 tokens."),
             "{request}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_that_starts_after_its_worker_is_gone_sends_no_alarm() {
+        let f = Fleet::new();
+        f.start_herdr();
+        let orch = f.pane("orchestrator");
+        f.w.worker("r-1", "no-pane-1", "claude", "sonnet", Some(SMALL));
+        for role in ["no-record-1", "no-pane-1"] {
+            let o = f.run(role, |a| a.foreground = true);
+
+            assert_eq!(o.code, EXIT_REPORTED, "{o:?}");
+            let dir = f.env().job_dir(role);
+            assert!(!dir.join(JOB_FILE).exists(), "{role}");
+            assert!(last_blocked_line(&dir.join(LOG_FILE)).is_some(), "{role}");
+        }
+        assert!(f.mail().is_empty(), "{:?}", f.mail());
+        assert!(f.typed_by_herdr(&orch).is_empty());
     }
 
     #[test]
