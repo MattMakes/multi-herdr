@@ -220,7 +220,7 @@ phases:
     loop: { fix: ["07"], max_rounds: 3 }
     goal: Prove that each fix closes its finding, that no other way reaches the same operation, and that no file in docs/security/ has a secret value.
     rule: >-
-      Change no code. Run the test of each fix and each script of docs/security/06-pentest.md, if it ran, against a new copy that you make as that file says.
+      Change no code. Run the test of each fix and each script of docs/security/06-pentest.md, if it ran, against a new copy of the present commit. Make the copy with git archive in a new temporary folder, and start it as docs/security/06-pentest.md says. Never copy your worktree folder, because it can hold a secret that git ignores.
       Then try 1 or more bypasses on this host: another encoding, another entry point, or another place with the same cause.
       Write each finding that a new fix must close as 1 line that starts with "- [ ]". The fix task sees only these lines, so each one gives the path,
       the input that still works, the result that closes it, and the words "failing test first, made-up values, no secret value".

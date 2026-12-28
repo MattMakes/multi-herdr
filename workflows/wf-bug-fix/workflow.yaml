@@ -199,16 +199,17 @@ phases:
     loop: { fix: ["03", "05"], max_rounds: 3 }
     goal: Prove that a user no longer meets the bug, and that a test fails when the bug comes back.
     rule: >-
-      Change no file except the report. Do each experiment in a copy of the repository in a temporary folder.
+      Change no file except the report. Do each experiment in a clone that you make with git clone in a temporary folder.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back.
       Repeat each step of docs/bug/01-repro.md in the same way, and with web_ui = yes in a browser. Then try the steps beside them:
       the same action 2 times, with an unknown or empty input, and after a restart.
       Do the same for each corrected place of docs/bug/03-fix.md.
       With cause_known = no, compare the places that docs/bug/02-cause.md lists with docs/bug/03-fix.md. With cause_known = yes, search for the same cause yourself.
       A place that has the cause, and has no correction and no good reason, is a finding.
-      In the copy, put the product code back to the commit in the first line of docs/bug/01-repro.md and keep the new tests.
-      Each test of the bug must fail, and because of the bug. A test of the data repair is not a test of the bug: break the repair in the copy, and see that test fail.
+      In the clone, put the product code back to the commit in the first line of docs/bug/01-repro.md and keep the new tests.
+      Each test of the bug must fail, and because of the bug. A test of the data repair is not a test of the bug: break the repair in the clone, and see that test fail.
       Compare the test of docs/bug/01-repro.md with its first version. A mark that stays, or an assertion that is weaker, is a finding.
-      With data_damage = yes, run the dry run, the repair, the repair again and the way back of docs/bug/05-data-repair.md on a new copy, never on live data.
+      With data_damage = yes, run the dry run, the repair, the repair again and the way back of docs/bug/05-data-repair.md on a new copy of the data, never on live data.
       Look also for a deploy, a start of the program or a migration tool that runs the repair by itself. That is a finding.
       When the approved repair plan is wrong, send a QUESTION, because a fix cannot change it, and do not finish before the answer comes.
       A check that nobody can run here is not a finding, because no fix can close it. Write it under "Not tested" with the reason.
@@ -216,7 +217,7 @@ phases:
       Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]".
       The fix task sees only these lines, so each one gives the steps, the wrong result, the result that closes it,
       and the words "failing test first, fix the cause, no live data".
-      Put each script in the report, so that a new session can repeat the work. Put no personal data in it. At the end, delete only the copies that you made.
+      Put each script in the report, so that a new session can repeat the work. Put no personal data in it. At the end, delete only the clones and the copies of the data that you made.
     done_when: >-
       The report has the output of each step, of each test of the bug with and without the fix, and of a run of {repo_check}.
       The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.

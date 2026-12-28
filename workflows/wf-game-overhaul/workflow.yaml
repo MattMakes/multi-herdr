@@ -55,10 +55,11 @@ phases:
       Change no game file. This ticket permits you to write and commit 3 more files: .agents/godot-project-context.md, which each later Godot teammate reads,
       and an empty .gdignore in docs/overhaul/ and in ai_docs/, so that Godot imports no report and no build of this run.
       When the request does not say what must change, ask the orchestrator, and do not finish before the answer.
-      Run the game before you judge it. Run it in a temporary copy of the repository, because an import writes files next to the scripts and horch refuses to finish with an untracked file.
+      Run the game before you judge it. Run it in a clone that you make with git clone in a temporary folder, because an import writes files next to the scripts and horch refuses to finish with an untracked file.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
       Give each run a private HOME as godot-build-verify does, so that no run touches the save files of the operator.
       Read the output of Godot and not only its exit code. Say which finding you saw in a run and which one you only read in the code.
-      In the temporary copy, break 1 test and run the check of the repository, because the check that horch finds runs only tests of the add-on GUT.
+      In the clone, break 1 test and run the check of the repository, because the check that horch finds runs only tests of the add-on GUT.
       Number the findings U1, U2 and so on. Give the unfinished work of earlier runs from horch ledger unfinished too.
     done_when: >-
       The file names the start commit, the engine version, the language, the command that starts the game, and the result of the check, the tests and a run of 10 seconds.
@@ -126,7 +127,8 @@ phases:
       Change no game file. Keep the rules and the number of resets of the game.
       Write the target ranges before the first simulation, and take the present game as the first row.
       When the game has a bot or a simulator, use it. Else use the model of the skill and say that no bot confirmed it.
-      Run the game only in a temporary copy of the repository and with a private HOME, so that no run touches the save files of the operator.
+      Run the game only in a clone that you make with git clone in a temporary folder, and with a private HOME, so that no run touches the save files of the operator.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
       Put the model and the workbook in the folder of this ticket, and put each number that a builder needs into 04-balance.md.
       The operator can refuse each REMOVE finding alone. So prove the balance with all of them, with none, and with each one refused, and name each number that depends on one of them.
     done_when: >-
@@ -148,7 +150,8 @@ phases:
       Propose less where the game has too much, and name the actions that must stay plain.
       Number the ideas J1, J2 and so on, from the most to the least useful. Give 5 to 10 ideas, unless the request names a count.
       Copy no name, character, art or sound of another game.
-      Run the game only in a temporary copy of the repository and with a private HOME, so that no run touches the save files of the operator.
+      Run the game only in a clone that you make with git clone in a temporary folder, and with a private HOME, so that no run touches the save files of the operator.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
     done_when: Each idea has its number, the action, the place in the code, the start values, its cost and a way to check it.
   - id: "06"
     title: Overhaul brief and tickets
@@ -242,6 +245,7 @@ phases:
     rule: >-
       Take the budget from the request or from brief.md, else use 16.7 milliseconds on this host.
       Compare with the start commit of 01-state.md. After an engine upgrade, compare with the first commit of the new version, which 02-port.md names.
+      Make the old version with git clone in a temporary folder, and check out that commit there. Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
       Measure before you change code. This ticket permits a game window, because a run without a window does not measure drawing. Use 1 window at a time.
       Give each run a private HOME, so that no run touches the save files of the operator.
       Put no time limit into the check of the repository, because a busy host then fails each later phase.
@@ -266,7 +270,8 @@ phases:
       Change tests and test tools only. Commit only tests that pass, and put the text of a failing test in the report, because a failing check stops the fix.
       Play the whole loop with a bot that uses the input actions, from the menu to the end of a run and into a second run.
       Load the save that 02-port.md names after a port, else a save from the start commit that 01-state.md names.
-      When no file is there, make one with that commit in a temporary copy of the repository. Keep it as a test file, and play on from it.
+      When no file is there, make a clone with git clone in a temporary folder, check out that commit there, and make a save with it. Keep the save as a test file, and play on from it.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
       Give each run a private HOME, so that no run touches the save files of the operator.
       Look at a picture of each screen that changed. This ticket permits a game window for the pictures, 1 at a time.
       Keep each test that needs a window, a long run or a time limit out of the check of the repository.

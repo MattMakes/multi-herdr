@@ -314,7 +314,8 @@ phases:
       Correct a failure with markup, attributes or styles. Keep the visible text, the functions, the routes and the numbered rules of the direction.
       When only a new accessible name or attribute closes a failure, change it and the expected value of its pin test. List each one under "Pin changes", with the criterion, the old value and the new value.
       When only a change of the visible text or of a direction rule closes a failure, send a QUESTION.
-      For the speed, start the product of the commit in docs/redesign/01-audit.md in a temporary copy, and compare it with the present one on this computer, each on its own free port.
+      For the speed, make a clone with git clone in a temporary folder, and check out the commit in docs/redesign/01-audit.md there. Start the product of the clone, and compare it with the present one on this computer, each on its own free port.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
       Load each page 5 times in each version, and give the median time to the largest element, the layout shift and the bytes.
       A page that is slower than before gets a correction, or a reason that the operator can judge.
       Commit no test with a time limit, because a busy host makes it fail.

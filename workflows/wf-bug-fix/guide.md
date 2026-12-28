@@ -67,7 +67,7 @@ Do not pass `--scope` when the cause is not known. The flag limits the files tha
 2. **Find the cause (02).** A separate session looks for the cause before anyone changes code. This prevents a fix that only hides the symptom. The phase also looks for the same cause in other places.
 3. **Fix it (03).** The fix removes the mark, sees the test fail, and then corrects the code. The code review comes before the fix lands.
 4. **Repair the data (04, 05).** The plan comes after the fix, because a repair that runs beside the old code gets damaged again. For the same reason, run the repair on live data only after the fix is live.
-5. **Confirm (06).** Another teammate repeats the original steps. It also removes the fix in a copy, to see that the new tests fail without it, and it checks that no place with the same cause was left out.
+5. **Confirm (06).** Another teammate repeats the original steps. It also removes the fix in a temporary `git clone`, to see that the new tests fail without it, and it checks that no place with the same cause was left out.
 6. **Learn from it (07).** The note comes last, because it needs the proved cause and the result. It changes no code.
 
 ## Questions and gates
