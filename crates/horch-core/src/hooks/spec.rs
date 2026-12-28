@@ -168,6 +168,11 @@ impl TaskFile {
     }
 }
 
+pub fn mark_runner_failure(spec_path: &Path) -> Result<()> {
+    let marker = spec_path.with_file_name(RUNNER_FAILED);
+    std::fs::write(&marker, "").with_context(|| format!("writing {}", quoted(&marker)))
+}
+
 pub(crate) fn take_runner_failure(host: &Host, worker: &Worker) -> Option<String> {
     let record_id = worker.legacy_record_id.as_deref()?;
     let marker = folder(&host.data_root, record_id).ok()?.join(RUNNER_FAILED);

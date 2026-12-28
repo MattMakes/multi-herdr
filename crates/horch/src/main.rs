@@ -3,6 +3,8 @@ mod cmd;
 #[cfg(all(test, unix))]
 mod test_support;
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -65,8 +67,13 @@ enum Command {
 }
 
 fn main() -> std::process::ExitCode {
+    let argv: Vec<OsString> = std::env::args_os().collect();
     match run() {
         Ok(code) => code,
+        Err(e) if starts_a_hook_run(&argv) => {
+            report_failed_hook_run(&argv, &e);
+            std::process::ExitCode::SUCCESS
+        }
         Err(e)
             if matches!(
                 e.downcast_ref::<SpawnError>(),
@@ -85,6 +92,29 @@ fn main() -> std::process::ExitCode {
             }
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+fn starts_a_hook_run(argv: &[OsString]) -> bool {
+    matches!(argv, [_, hook, run, ..] if hook == "hook" && run == "run")
+}
+
+fn report_failed_hook_run(argv: &[OsString], e: &anyhow::Error) {
+    eprintln!("horch: no hook ran: {e:#}");
+    if let Some(spec) = spec_argument(argv) {
+        if let Err(e) = horch_core::hooks::spec::mark_runner_failure(&spec) {
+            eprintln!("horch: the failure was not recorded: {e:#}");
+        }
+    }
+}
+
+fn spec_argument(argv: &[OsString]) -> Option<PathBuf> {
+    let at = argv
+        .iter()
+        .position(|word| word == "--spec" || word.to_string_lossy().starts_with("--spec="))?;
+    match argv[at].to_str()?.strip_prefix("--spec=") {
+        Some(path) => Some(path.into()),
+        None => argv.get(at + 1).map(PathBuf::from),
     }
 }
 
@@ -127,7 +157,7 @@ fn plain_command(argv: &[String]) -> String {
 }
 
 fn run() -> Result<std::process::ExitCode> {
-    let cli = Cli::parse();
+    let cli = parsed_command()?;
     let mut ctx = bootstrap::context_with_backend(cli.backend.as_deref())?;
     let report_socket = ctx.report_socket.clone();
     if let Some(socket) = report_socket.filter(|_| !cli.command.runs_hooks()) {
@@ -150,6 +180,15 @@ fn run() -> Result<std::process::ExitCode> {
         cmd::taskledger_watch::ensure(&ctx);
     }
     result
+}
+
+fn parsed_command() -> Result<Cli> {
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    match Cli::try_parse_from(&argv) {
+        Ok(cli) => Ok(cli),
+        Err(e) if e.use_stderr() && starts_a_hook_run(&argv) => Err(e.into()),
+        Err(e) => e.exit(),
+    }
 }
 
 impl Command {

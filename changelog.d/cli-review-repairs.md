@@ -1,0 +1,3 @@
+- `horch hook run` exits 0 also when it does not know an argument or cannot
+  start, so it never blocks a tool of a pane. The finish of the task still says
+  that a hook did not run.
