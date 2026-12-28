@@ -1084,7 +1084,8 @@ mod tests {
                 std::fs::write(&go, "").unwrap();
                 written
             });
-            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+            let code = super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops());
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS);
             writer.join().unwrap()
         });
         written.unwrap();
@@ -1098,7 +1099,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (mut t, mut store, run, folder) = settled_run_with_a_gate_folder(dir.path());
         t.git = git_whose_removal_first(dir.path(), "echo 'not today' >&2; exit 1");
-        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        let code = super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops());
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
         assert!(folder.exists());
 
         t.git = Git::new("git");
