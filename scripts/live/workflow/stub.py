@@ -120,11 +120,6 @@ def ready_tasks(ledger: Ledger) -> list:
     return [task["task_id"] for task in queued if task["task_id"] not in waiting]
 
 
-def tasks_without_worker(ledger: Ledger) -> list:
-    unclaimed = [worker for worker in ledger.live_workers() if not worker["claimed_at"]]
-    return ready_tasks(ledger)[len(unclaimed) :]
-
-
 def answer_demo(text: str) -> None:
     task = default_gate(scratch_ledger())
     report(f"demo answer: {text}")
@@ -196,7 +191,9 @@ class Orchestrator:
             report("late file written")
 
     def spawn_ready(self, ledger: Ledger) -> None:
-        for _ in tasks_without_worker(ledger):
+        unclaimed = [worker for worker in ledger.live_workers() if not worker["claimed_at"]]
+        waiting = ready_tasks(ledger)[len(unclaimed) :]
+        for _ in waiting:
             horch("spawn", "sonnet", "--exact", "--force")
 
     def show(self, text: str) -> None:
