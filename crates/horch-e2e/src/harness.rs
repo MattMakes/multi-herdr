@@ -124,6 +124,7 @@ impl Harness {
         if cfg!(target_os = "linux") {
             h.add_linux_sandbox();
         }
+        h.trust_project();
         h
     }
 
@@ -173,11 +174,10 @@ impl Harness {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
-        self.trust_project();
         self
     }
 
-    pub fn trust_project(&self) {
+    fn trust_project(&self) {
         let root = self
             .project
             .canonicalize()
@@ -194,10 +194,17 @@ impl Harness {
             codex.join("config.toml"),
             format!(
                 "[projects.{}]\ntrust_level = \"trusted\"\n",
-                serde_json::Value::from(root)
+                serde_json::Value::from(root.as_str())
             ),
         )
         .expect("writing the codex trust fixture");
+        let antigravity = self.home.join(".gemini/antigravity-cli");
+        std::fs::create_dir_all(&antigravity).expect("creating the antigravity home");
+        std::fs::write(
+            antigravity.join("settings.json"),
+            serde_json::json!({ "trustedWorkspaces": [root] }).to_string(),
+        )
+        .expect("writing the antigravity trust fixture");
     }
 
     pub fn git_bin(&self) -> Option<&Path> {

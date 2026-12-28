@@ -193,6 +193,7 @@ fn herdr_calls(h: &Harness) -> Vec<Vec<String>> {
 #[test]
 fn a_worker_whose_folder_cannot_be_trusted_starts_no_agent_and_tells_the_orchestrator() {
     let h = workspace("startup-trust", "0");
+    std::fs::remove_file(h.home.join(".claude.json")).unwrap();
     let mailbox = h.state.join("herdr-orchestration-w1");
     std::fs::create_dir_all(&mailbox).unwrap();
     std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
@@ -228,6 +229,7 @@ fn a_worker_whose_folder_cannot_be_trusted_starts_no_agent_and_tells_the_orchest
 #[test]
 fn a_fleet_that_a_script_starts_opens_no_workspace_when_it_cannot_record_the_trust() {
     let h = Harness::new("fleet-trust");
+    std::fs::remove_file(h.home.join(".claude.json")).unwrap();
     let out = h.run(&["fleet", "--no-update"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(
