@@ -5,7 +5,7 @@ tokenizer for each language family, written with the Python standard
 library. The tokenizer removes comments and separates string literals from
 code. The tool then reads the import statements and builds a coarse graph of
 file dependencies. A third-party parser would break
-[ADR 0255](0255-no-third-party-program-runs-in-the-fleet-and-a-needed-tool-is-built-here.md)
+[ADR 0266](0266-no-third-party-program-runs-in-the-fleet-and-a-needed-tool-is-built-here.md)
 and would add a supply-chain risk to a tool that reads untrusted source.
 
 ## Consequences

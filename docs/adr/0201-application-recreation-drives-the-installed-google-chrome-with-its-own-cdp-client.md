@@ -3,7 +3,7 @@
 Application recreation observes a web app in the Google Chrome that the
 operator already installed, and drives it with its own client of the
 Chrome DevTools Protocol (CDP). This is an operator-approved exception to
-[ADR 0255](0255-no-third-party-program-runs-in-the-fleet-and-a-needed-tool-is-built-here.md).
+[ADR 0266](0266-no-third-party-program-runs-in-the-fleet-and-a-needed-tool-is-built-here.md).
 Playwright, Puppeteer and other browser tools stay forbidden for it. The
 outside app is not a tool. It is the subject of observation, and it runs
 only inside an OS sandbox.
