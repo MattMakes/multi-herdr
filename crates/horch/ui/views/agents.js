@@ -84,10 +84,12 @@ function group([state, title, tone], rows, ctx, now) {
 const groupOf = (rows, ctx, now) => entry => inState(rows, entry[0]).length ? group(entry, inState(rows, entry[0]), ctx, now) : '';
 const countText = rows => ([state, , tone, words]) => `<span class="swatch-${tone}">${inState(rows, state).length} ${words}</span>`;
 const summary = rows => `<p class="agent-summary" role="status">${GROUPS.map(countText(rows)).join(' · ')}</p>`;
-const emptyCard = () => `<section class="card"><p class="note">${esc(EMPTY)}</p></section>`;
-const groups = (rows, ctx, now) => rows.length ? GROUPS.map(groupOf(rows, ctx, now)).join('') : emptyCard();
+const hiddenText = count => `The filters hide ${count} live pane${count === 1 ? '' : 's'}.`;
+const emptyText = data => data?.rows?.length ? hiddenText(data.rows.length) : EMPTY;
+const emptyCard = text => `<section class="card"><p class="note">${esc(text)}</p></section>`;
+const groups = (data, ctx, now) => rowsOf(data, ctx).length ? GROUPS.map(groupOf(rowsOf(data, ctx), ctx, now)).join('') : emptyCard(emptyText(data));
 
-const rowsPart = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(rowsOf(data, ctx), ctx, now)}</div>`;
+const rowsPart = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(data, ctx, now)}</div>`;
 const staleNote = readAt => `<p class="form-error" role="status">Could not refresh: the present state is not known. Last read at ${clock(readAt)}Z.</p>`;
 const staleRows = (data, ctx, now) => rowsOf(data, ctx).length ? rowsPart(data, ctx, now) : '';
 const body = (store, data, ctx, now) => store.stale ? `${staleNote(store.readAt)}${staleRows(data, ctx, now)}` : rowsPart(data, ctx, now);

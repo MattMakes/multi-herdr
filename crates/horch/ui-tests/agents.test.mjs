@@ -134,6 +134,19 @@ test('the global filters narrow the rows and the counts', async () => {
   assert.match(markup, /data-record="p4"/);
 });
 
+const NOWHERE = [['project', '/work/gamma']];
+
+test('filters that hide every row say how many live panes they hide, never that none runs', async () => {
+  const { markup } = await loaded({ filters: NOWHERE });
+  assert.match(markup, /The filters hide 6 live panes\./);
+  assert.doesNotMatch(markup, /No live panes|data-group=/);
+});
+
+test('filters that hide the only live pane name 1 pane', async () => {
+  const { markup } = await loaded({ rows: [row('p1', 'working')], filters: NOWHERE });
+  assert.match(markup, /The filters hide 1 live pane\./);
+});
+
 test('no row draws 1 note and no group', async () => {
   const { markup } = await loaded({ rows: [] });
   assert.match(markup, /No live panes\./);
