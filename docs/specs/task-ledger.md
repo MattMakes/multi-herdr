@@ -788,13 +788,19 @@ durable mail, and ends its wait and run file. A `finish` while the run is
 alive prints the same line and starts nothing. When the recorded process
 is gone (`procid` compares the PID and its start time) and left no
 result, `finish` prints `the detached finish (PID <n>) ended without a
-result; finish runs again` and starts a new run. A watchdog pass finds the
+result; finish runs again` and starts a new run. With `--wait` or `--json`,
+`finish` waits for the live run to end, and then runs the steps that are left.
+A watchdog pass finds the
 same dead run first when the worker waits: it sets each `running` step
 whose verdict is not `waiting` to `failed`, ends the wait, tells the
-worker 1 time to run `finish` again, and removes the run file. Outside the
+worker 1 time to run `finish` again, and removes the run file. It records the
+lost run 1 time, also when it cannot reach the worker. Outside the
 worker's pane, and with `--wait` or `--json`, the steps run in the
 foreground; without a flag, 1 line on stderr says why. A foreground run has
 no run file, so the watchdog does not see it die.
+
+A step before `land` fails with verdict `worktree gone` when the worktree
+folder is gone. It never judges the main checkout for a worktree task.
 
 1. **check** - runs the task's `land_check` in the worktree, else the run's
    `default_check`. Passes on exit 0. Evidence: the check log. A task with
@@ -876,8 +882,14 @@ no run file, so the watchdog does not see it die.
    waits for is open (5.9). A check runs at most its timeout
    (`horch ledger add --check-timeout`, default 20 minutes). A red gate fails the step and
    `run_branch` stays unchanged. A red check after a successful rebase
-   resets the branch to its tip from before the rebase (`git reset --hard
-   <tip>` in the worktree), so the branch and the worktree are as they were.
+   puts the branch and its files back at the tip from before the rebase, with
+   `git update-ref` and `git read-tree -m -u`, never with `git reset`. When the
+   worker made a commit or edited a tracked file during the land, the branch
+   stays on its rebase, nothing is lost, and the step note says so. Only the
+   commit that the check saw lands: a new commit, an uncommitted edit or an
+   untracked file after the check fails the step, also in a broker pane. The
+   note names at most 5 of the changed files. A file that the check makes must
+   be in `.gitignore`.
    The land lock is stale only after the check timeout (at most 24 h) plus
    10 min. The holder writes that age into the lock, and a waiter uses the
    longer of its own age and the holder's. A lock with no task (triage
@@ -899,6 +911,9 @@ no run file, so the watchdog does not see it die.
    or git config sets them, and kills the git child after 10 min for a push
    and 3 min for the others. The step then
    fails with the command and the bound, and the next `finish` runs it again.
+   Every `gh` call of the ledger goes through `taskledger::gh` and has the
+   limit of 3 min. A `gh pr create` that fails or hits the limit can have
+   worked, so horch reads the open pull request of the branch and uses it.
 6. **pr** - makes sure the run's PR exists (creates it from `run_branch`
    into `base_branch` if `runs.pr_number` is empty) and updates its
    description. The PR title is `runs.title`, else the title of the first
