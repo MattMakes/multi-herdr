@@ -182,17 +182,22 @@ def stub_plan(demo: str, foreign: int) -> dict:
     return {**named, "foreign_pid": foreign, "phases": phases}
 
 
+LIVE_PACE = {
+    "LIVE_WORKFLOW_POLL": "0.5",
+    "LIVE_WORKFLOW_QUIET": "3",
+    "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
+    "LIVE_WORKFLOW_WAIT_LIMIT": WAIT_LIMIT_SECS,
+    "LIVE_WORKFLOW_IDLE_LIMIT": IDLE_LIMIT,
+}
+
+
 def live_variables(base: Path, folder: Path) -> dict:
     return {
+        **LIVE_PACE,
         "LIVE_WORKFLOW_SPEC": str(folder / "spec.json"),
         "LIVE_WORKFLOW_FIXTURES": str(base / "fixtures"),
         "LIVE_WORKFLOW_SCRATCH": str(folder / "scratch"),
         "LIVE_WORKFLOW_EVIDENCE": str(folder / "evidence"),
-        "LIVE_WORKFLOW_POLL": "0.5",
-        "LIVE_WORKFLOW_QUIET": "3",
-        "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
-        "LIVE_WORKFLOW_WAIT_LIMIT": WAIT_LIMIT_SECS,
-        "LIVE_WORKFLOW_IDLE_LIMIT": IDLE_LIMIT,
         "LIVE_WORKFLOW_LOAD": str(folder / "load"),
         "HORCH_QUOTA_FILE": str(folder / "quota.json"),
     }
@@ -350,6 +355,13 @@ def check_limits(case: Case) -> None:
     check("the fire sets its spawn limits in its own state root and says them", said, report_of(case))
 
 
+def check_result_notes(case: Case) -> None:
+    check_prompt_listed(case)
+    check_named_request(case)
+    said = "Codex: not available" in case.record()
+    check("a fire with a Codex login says nothing about Codex", not said, report_of(case))
+
+
 def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     code = case.fire()
     check("a fire with a stub ends with Verdict: pass", code == 0, report_of(case))
@@ -359,11 +371,8 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_gate(case)
     check_processes(case, foreign)
     check_limits(case)
-    check_prompt_listed(case)
     check_long_launch(case)
-    check_named_request(case)
-    said = "Codex: not available" in case.record()
-    check("a fire with a Codex login says nothing about Codex", not said, report_of(case))
+    check_result_notes(case)
 
 
 def typed_texts(case: Case) -> list:
@@ -700,10 +709,13 @@ def check_shared_record(case: Case) -> None:
     check("a second fire that writes the same result file is refused", ok, f"exit {code}: {case.output}")
 
 
+def set_key(path: Path, key: str, value: str) -> None:
+    write(path, json.dumps({**json.loads(path.read_text()), key: value}))
+
+
 def renamed(case: Case, workflow: str) -> Case:
-    for name, key in (("spec.json", "id"), ("plan.json", "workflow")):
-        found = json.loads((case.folder / name).read_text())
-        write(case.folder / name, json.dumps({**found, key: workflow}))
+    set_key(case.folder / "spec.json", "id", workflow)
+    set_key(case.folder / "plan.json", "workflow", workflow)
     case.workflow = workflow
     case.evidence = Path(case.env["LIVE_WORKFLOW_EVIDENCE"]) / f"{workflow}.md"
     return case
@@ -762,9 +774,10 @@ def seen_ports(cases: list, fires: list) -> list:
     seen = [set() for _ in cases]
 
     def all_seen() -> bool:
+        ended = all(process.poll() is not None for process in fires)
         for ports, case in zip(seen, cases):
             ports.update(ports_of(case))
-        return all(seen) or all(process.poll() is not None for process in fires)
+        return all(seen) or ended
 
     wait_until(all_seen, HANG_SECS, 1)
     return seen
@@ -799,19 +812,27 @@ def check_own_files(shared: Path) -> None:
     check("4 finished fires leave no slot lock", not held, str(held))
 
 
-def check_four_at_once(base: Path) -> None:
-    shared = base / "u"
-    set_load(shared / "load", HIGH_LOAD)
-    cases = [sharing_case(base, shared, workflow) for workflow in FOUR]
-    fires = [start_own(case) for case in cases]
+def check_while_load_is_high(base: Path, shared: Path, fires: list) -> None:
     check_waiting_for_load(shared, fires)
     check_fifth_beside_four(base, shared)
+
+
+def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
     set_load(shared / "load", LIMIT_LOAD)
     seen = seen_ports(cases, fires)
     ended = [finished(process) for process in fires]
     check_own_ports(seen)
     check_own_records(cases, ended)
     check_own_files(shared)
+
+
+def check_four_at_once(base: Path) -> None:
+    shared = base / "u"
+    set_load(shared / "load", HIGH_LOAD)
+    cases = [sharing_case(base, shared, workflow) for workflow in FOUR]
+    fires = [start_own(case) for case in cases]
+    check_while_load_is_high(base, shared, fires)
+    check_after_load_falls(shared, cases, fires)
 
 
 def check_quota_after_wait(case: Case) -> None:

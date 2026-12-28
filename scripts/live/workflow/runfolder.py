@@ -185,9 +185,10 @@ def holder(lock: Path) -> dict:
 
 
 def refuse_shared_record(held: list, record: str) -> None:
-    writers = [found["id"] for found in held if found.get("record") == record]
-    if writers:
-        raise Busy(f"{writers[0]} already runs and writes {record}; 2 fires never write 1 result file")
+    writer = next((found["id"] for found in held if found.get("record") == record), "")
+    fault = f"{writer} already runs and writes {record}; 2 fires never write 1 result file"
+    if writer:
+        raise Busy(fault)
 
 
 def free_slot(folder: Path, record: str) -> Path:
@@ -241,8 +242,8 @@ def load_average(places: Places) -> float:
 
 def wait_for_load(places: Places, workflow: str, pause: float) -> None:
     load = load_average(places)
+    said = f"the 1-minute load average is {load:.0f}, above {LOAD_LIMIT}; the fire starts when it is not"
     if load > LOAD_LIMIT:
-        said = f"the 1-minute load average is {load:.0f}, above {LOAD_LIMIT}; the fire starts when it is not"
         print(f"WAIT {workflow}: {said}", flush=True)
     while load_average(places) > LOAD_LIMIT:
         time.sleep(pause)

@@ -278,14 +278,18 @@ def fired(job: Job, stage: Stage) -> int:
     return record(job, stage, fire)
 
 
+def fire_in_slot(job: Job, stage: Stage, port: int) -> int:
+    stage.env["PORT"] = str(port)
+    runfolder.wait_for_load(job.places, job.args.workflow, pace_of(job.places).poll)
+    require_claude_pool(stage)
+    return fired(job, stage)
+
+
 def fire_workflow(job: Job) -> int:
     stage = prepare(job)
     held = runfolder.slot(job.places, job.args.workflow, evidence_file(job).name, stage.spec["toolchain"])
     with held as port:
-        stage.env["PORT"] = str(port)
-        runfolder.wait_for_load(job.places, job.args.workflow, pace_of(job.places).poll)
-        require_claude_pool(stage)
-        return fired(job, stage)
+        return fire_in_slot(job, stage, port)
 
 
 def held_answer(job: Job) -> int:
