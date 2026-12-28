@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, Transaction};
 use serde::{Serialize, Serializer};
 
 use super::model::{
-    Actor, EventKind, SpawnRefusalReason, TaskWaitReason, WorkerKind, WorkerStatus,
+    Actor, EventKind, SpawnRefusalReason, TaskStatus, TaskWaitReason, WorkerKind, WorkerStatus,
 };
 use super::runs::{self, Run};
 use super::sql_words::{list, word, WORKERS_LIVE};
@@ -542,7 +542,8 @@ fn retry_delay(failures: usize) -> TimeDelta {
 }
 
 fn has_failed_launches(conn: &Connection, run_id: &str) -> Result<bool> {
-    for task in tasks::startable(conn, run_id)? {
+    let queued = |task: &Task| task.status == TaskStatus::Queued.as_str();
+    for task in tasks::of_run(conn, run_id)?.into_iter().filter(queued) {
         if !FailedLaunches::in_a_row(conn, &task)?.is_empty() {
             return Ok(true);
         }
@@ -1142,6 +1143,16 @@ mod tests {
                         "the agent exited with code 1 before it claimed a task",
                         clock::stamp(self.now)
                     ],
+                )
+                .unwrap();
+        }
+
+        fn set_status(&self, task: &Task, status: TaskStatus) {
+            self.store
+                .conn()
+                .execute(
+                    "UPDATE tasks SET status = ?2 WHERE task_id = ?1",
+                    params![task.task_id, status.as_str()],
                 )
                 .unwrap();
         }
@@ -1764,6 +1775,22 @@ mod tests {
             "{:?}",
             stopped.decisions
         );
+    }
+
+    #[test]
+    fn a_resume_starts_the_count_of_a_task_that_waits_for_a_file_again() {
+        let mut fleet = Fleet::new();
+        let shared = |t: &mut NewTask| t.own = vec!["src/shared.rs".into()];
+        fleet.add("a", shared);
+        fleet.fail_until_stopped("no pane");
+        let other = fleet.add("b", shared);
+        fleet.set_status(&other, TaskStatus::Running);
+        let startable = tasks::startable(fleet.store.conn(), &fleet.run_id).unwrap();
+        assert_eq!(startable.len(), 0, "the other task holds the file");
+        fleet.resume();
+        fleet.date_events_now();
+        fleet.set_status(&other, TaskStatus::Done);
+        assert!(fleet.tries_a_spawn(Reply::Start));
     }
 
     #[test]
