@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use horch_marketplace::git::{harden, GitOutput, GitRunner, FIXED_CONFIG};
+use horch_marketplace::git::{GitError, GitOutput, GitRunner, StrictCommand};
 
 use crate::runtime::process;
 
@@ -91,26 +91,50 @@ pub(crate) fn stall_config(configured: &str) -> Vec<String> {
 }
 
 pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput> {
-    let configured = GitRunner::new(bin)
-        .output(dir, &["config", "--get-regexp", STALL_KEYS])
-        .map(|o| o.stdout_text())
+    let runner = GitRunner::new(bin);
+    let configured = runner
+        .output(dir, &["config", "--show-scope", "--get-regexp", STALL_KEYS])
+        .map(|o| without_the_ssh_command_of_the_repository(&o.stdout_text()))
         .unwrap_or_default();
-    let mut cmd = command(bin, dir);
-    cmd.arg("-C").arg(std::path::absolute(dir)?);
-    for c in FIXED_CONFIG {
-        cmd.arg("-c").arg(c);
-    }
+    let StrictCommand {
+        mut command,
+        args: strict_args,
+    } = match runner.strict(dir, args) {
+        Ok(strict) => strict,
+        Err(e @ GitError::Spawn { .. }) => return Err(e.into()),
+        Err(refused) => return Ok(did_not_run(&refused)),
+    };
     for c in stall_config(&configured) {
-        cmd.arg("-c").arg(c);
+        command.arg("-c").arg(c);
     }
-    bounded(cmd, args)
+    let strict_args: Vec<&str> = strict_args.iter().map(String::as_str).collect();
+    bounded(command, &strict_args).map_err(|e| match e.downcast::<Timeout>() {
+        Ok(timeout) => Timeout {
+            command: format!("git {}", args.join(" ")),
+            ..timeout
+        }
+        .into(),
+        Err(other) => other,
+    })
 }
 
-fn command(bin: &Path, dir: &Path) -> Command {
-    let mut cmd = Command::new(bin);
-    cmd.current_dir(dir);
-    harden(&mut cmd);
-    cmd
+fn without_the_ssh_command_of_the_repository(scoped: &str) -> String {
+    scoped
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(scope, setting)| {
+            matches!(*scope, "global" | "system") || !setting.starts_with("core.sshcommand ")
+        })
+        .map(|(_, setting)| format!("{setting}\n"))
+        .collect()
+}
+
+fn did_not_run(refused: &GitError) -> GitOutput {
+    GitOutput {
+        status: -1,
+        stdout: Vec::new(),
+        stderr: refused.to_string().into_bytes(),
+    }
 }
 
 pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
@@ -162,8 +186,11 @@ mod tests {
 
     #[test]
     fn mut_09_a_network_git_command_removes_the_anthropic_key() {
-        let cmd = command(Path::new("git"), Path::new("/repo"));
-        let envs: Vec<_> = cmd.get_envs().collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let strict = GitRunner::new("git")
+            .strict(tmp.path(), &["fetch"])
+            .unwrap();
+        let envs: Vec<_> = strict.command.get_envs().collect();
         assert!(
             envs.iter()
                 .any(|(k, v)| *k == "ANTHROPIC_API_KEY" && v.is_none()),
