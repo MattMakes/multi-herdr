@@ -622,22 +622,18 @@ mod tests {
         );
     }
 
-    #[test]
-    fn trf_45_note_and_ledger_progress_are_1_command_and_write_no_json() {
-        use horch_core::runtime::MapEnv;
+    fn ledger_with_a_working_worker(
+        db: &std::path::Path,
+        root: &std::path::Path,
+    ) -> (horch_core::taskledger::Store, String) {
         use horch_core::taskledger::runs::{self, NewRun};
         use horch_core::taskledger::workers::{self, NewWorker};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("repo");
-        let state = dir.path().join("state");
-        std::fs::create_dir_all(&root).unwrap();
-        let db = dir.path().join("ledger.sqlite3");
-        let mut store = horch_core::taskledger::Store::open(&db).unwrap();
+        let mut store = horch_core::taskledger::Store::open(db).unwrap();
         let wid = store
             .immediate(|tx| {
                 let run = runs::create(
                     tx,
-                    &root,
+                    root,
                     &NewRun {
                         slug: "r1".into(),
                         ..Default::default()
@@ -660,6 +656,18 @@ mod tests {
                 Ok(id)
             })
             .unwrap();
+        (store, wid)
+    }
+
+    #[test]
+    fn trf_45_note_and_ledger_progress_are_1_command_and_write_no_json() {
+        use horch_core::runtime::MapEnv;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let state = dir.path().join("state");
+        std::fs::create_dir_all(&root).unwrap();
+        let db = dir.path().join("ledger.sqlite3");
+        let (store, wid) = ledger_with_a_working_worker(&db, &root);
         let ctx = |record: Option<&str>, worker: Option<&str>| {
             let mut env = MapEnv::new(&root)
                 .with("HOME", &dir.path().to_string_lossy())
