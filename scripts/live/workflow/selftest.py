@@ -241,9 +241,13 @@ def fast_quota() -> dict:
     return quota_of(**{pool: window(0.5, 6) for pool in pools})
 
 
+def write_home(home: Path) -> None:
+    write(home / ".gitconfig", GITCONFIG)
+    write(home / ".claude/.claude.json", "{}")
+
+
 def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
-    write(folder / "h/.gitconfig", GITCONFIG)
-    write(folder / "h/.claude/.claude.json", "{}")
+    write_home(folder / "h")
     write(folder / "quota.json", json.dumps(roomy_quota()))
     write(folder / "load", LOW_LOAD)
     write(folder / "spec.json", json.dumps(spec(fixture, demo)))
@@ -731,8 +735,7 @@ def set_load(path: Path, load: str) -> None:
 def sharing_case(base: Path, shared: Path, workflow: str) -> Case:
     case = Case(base, f"u-{workflow}", "none")
     home = shared / f"h-{workflow}"
-    write(home / ".gitconfig", GITCONFIG)
-    write(home / ".claude/.claude.json", "{}")
+    write_home(home)
     case.env["HOME"] = str(home)
     case.env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
     case.env["LIVE_WORKFLOW_SCRATCH"] = str(shared / "scratch")
