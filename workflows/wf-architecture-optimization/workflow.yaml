@@ -55,7 +55,7 @@ questions:
     ask: Which outbound services does the app call in production?
     type: text
     required: true
-    informs: ["07"]
+    informs: ["01", "05", "06", "07", "09"]
   - id: modules
     ask: Which modules are in scope for this run, and which are frozen?
     type: text
@@ -84,6 +84,9 @@ phases:
       Start docs/PERFORMANCE.md with the hash of HEAD before your first commit, and with each answer in this ticket that the code or the profile contradicts, or the words "no answer is wrong".
       Use 1 measuring tool for every comparison of the run, and drive the app from outside, so that the same command runs on the start commit and on each later commit.
       Use made data of the size in the answers. Put no personal data and no secret in a file of the repository.
+      Put a local stand-in with a fixed delay in the place of each outbound service, and send no load to a real service or to production.
+      Commit the scripts that make the data, start the stand-ins and measure, and give their paths in docs/PERFORMANCE.md.
+      The repository check runs each new test. When no suite exists, write the first one in the way of the language, so that the check runs it.
       Keep the measurement out of the repository check, because a busy host makes a time limit fail.
       Log each bug found as debt in docs/TESTING.md and do not fix it here. Change product code only to open a seam, in its own commit, and list that commit in docs/TESTING.md.
       When 1 of the 2 files exists already, keep each section that this run does not own.
@@ -153,12 +156,15 @@ phases:
     review: full
     checks: [artifacts, repo]
     gate: { ask: "Confirm target latency/throughput budget from baseline?" }
-    goal: Rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply the top fix.
+    goal: Rank the candidate fixes across the whole profile, data layer included, by the overall gain that Amdahl's law bounds, then by cost and uncertainty, and apply them from the top until each target holds.
     rule: >-
       Change the code yourself in this phase; a design is not the result.
       The operator gives the targets in the answer at the gate of this task: read it with `horch ledger show` and the id of this task. Use the proposed target of docs/PERFORMANCE.md for each flow that the answer does not name.
       Start docs/opt/05-bottleneck.md with the target of each flow, because each later phase reads it there.
-      The top fix can be in the data layer, also when data_layer is no. Then read real query plans, use a plain EXPLAIN by default, and turn query statistics on only outside production, unless the operator approves production. List the other data findings for a later phase or a later run.
+      Apply 1 fix at a time and measure again after each one. Stop when each target holds, or when no fix of the ranking is left.
+      The top fix can be in the data layer, also when data_layer is no. When data_layer is yes, apply only the top fix there and leave the other data findings to phase 06. When it is no, apply each data fix that a target needs, and list the others for a later run.
+      For a data fix, read real query plans, use a plain EXPLAIN by default, and turn query statistics on only outside production, unless the operator approves production. Write each schema change in the way of the repository, with its way back, and run it on no production store. Measure the writes that an index makes slower.
+      Change no frozen module.
       Keep a change only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every other target still holds; revert it otherwise.
       Keep each answer of the app equal, and change no assertion of a test.
     done_when: "`docs/opt/05-bottleneck.md` holds the target of each flow, the ranked fixes, the before and after values with a keep or revert verdict, and the findings that are left. `{repo_check}` passes."
@@ -180,7 +186,8 @@ phases:
       Enable query statistics or slow logs off production, unless the operator approves production; use a plain EXPLAIN by default and time a write only on an approved disposable copy.
       Write each schema change in the way of the repository, with its way back, and run it on no production store.
       Keep a speed change, an index included, only when repeated runs with the baseline tool, workload and environment show a gain larger than their spread and every regression budget, write latency included, still holds; revert it otherwise. Prove the fix of a race with a test and not with a speed value.
-      A limit on a list changes an answer of the app: ask the operator before you add one.
+      Change no frozen module. Keep each answer of the app equal, and change no assertion of a test.
+      A limit on a list changes an answer of the app: ask the operator before you add one. After a yes, change only the assertions of that answer, and list the approval and each of these assertions in docs/opt/06-data-layer.md.
       When no finding is left, change no code and say so.
     done_when: "`docs/opt/06-data-layer.md` records each query finding with its fix or a reason, and each speed change with before and after values and a keep or revert verdict, or says that no finding is left. `{repo_check}` passes."
   - id: "07"
@@ -196,6 +203,7 @@ phases:
     checks: [artifacts, repo]
     goal: Give every outbound dependency, a data store on another host included, timeouts, bounded retries, its own pool and metrics, so that 1 slow dependency cannot use up the app.
     rule: >-
+      Change no frozen module and no assertion of a test that exists. Give each new behavior under failure its own test.
       Retry only operations that are safe to repeat.
       Take each timeout from the target of its flow in docs/opt/05-bottleneck.md. Test each limit against a slow and an absent dependency that the test controls, and never against a real service.
       When the app has no outbound dependency, change no code and say so.
@@ -246,16 +254,19 @@ phases:
     artifact: docs/opt/09-result.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["05", "06", "03", "04", "07", "08"], max_rounds: 3 }
+    loop: { fix: ["05", "06", "03", "04", "07", "08", "01"], max_rounds: 3 }
     goal: Prove with new measurements that each target holds, that the behavior is the same, and that each thing the request asks for is done.
     rule: >-
       Change no code. Trust no number of an earlier report: run the commands of docs/PERFORMANCE.md again.
       Export the start commit of docs/PERFORMANCE.md with `git archive` to a temporary folder, and run each measurement on that copy and on the present code in turn, on the same host. Delete the copy at the end.
       Compare each flow, also the flows that nobody changed, and measure at the peak load when the answers give one.
       On a busy host, measure again before you list a missed target.
-      Run the repository check and each guard of docs/opt/08-budgets.md. Look in the git history for an assertion of a phase 01 test that a later phase changed.
-      Check each part of the request, each module change of docs/opt/03-modules.md and each row of docs/RELIABILITY.md in the code.
-      Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+      Run the repository check and each guard of docs/opt/08-budgets.md. Look in the git history for an assertion of a phase 01 test that a later phase changed. Only a change that an earlier report lists with the approval of the operator is no finding.
+      Check each part of the request, each module change of docs/opt/03-modules.md and each row of docs/RELIABILITY.md in the code. Look in the git history for a change of a frozen module.
+      Send no load to a real service or to production: use the stand-ins of docs/PERFORMANCE.md.
+      Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the flow or the file, the command, the value, the target, and an order to change the code, because the fix worker gets only these lines and the path of this report.
+      Under the heading "Limits of a fix", list the frozen modules, and write that a fix changes no assertion of a test, runs nothing on a production store, keeps a speed change only with a gain larger than the spread, and updates the report of the phase that it corrects.
+      When no fix can close a finding, such as a target that stays missed with no fix left in the ranking, send a QUESTION before you write the verdict, and do not finish before the answer comes. A value that the operator accepts is the new target, and not an open finding.
       Put what nobody can measure here, such as production traffic, under the heading "Not tested", and not as an open finding.
       Keep each command, its workload and its output in the report, so that a new session can repeat the round.
     done_when: "Each flow has its target, its value on the start commit, its value now and the spread of both, and each part of the request has its proof. The report gives the result of `{repo_check}` and of each guard. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
