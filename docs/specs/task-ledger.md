@@ -804,14 +804,28 @@ no run file, so the watchdog does not see it die.
    `light` 1 round of at most 2 reviewers, `full` at most 3 rounds of at
    most 3 reviewers. Rounds 2 and 3 review only the change since the last
    reviewed tree, with `codex-reviewer-light` and
-   `architect-reviewer-light`. A finding keeps its `F<n>` id in every
+   `architect-reviewer-light`. A tree counts as reviewed only when every
+   review of its round is done and horch can read its report. If not, the
+   next round starts from the tree before it. After a rebase, `finish`
+   replays the last reviewed tree onto the new base, so the round diff has
+   no change of another task. When the replay has a conflict, the round
+   reviews the whole branch. A finding keeps its `F<n>` id in every
    round, so answers and waivers carry. Each reviewer writes its findings
-   file and ends. `finish` merges them into the report with the skill's
+   file in the form of its ticket and ends: the headings `## Critical`,
+   `## Important` and `## Minor`, each with 1 finding per list line or
+   `- none`. A `## Summary` at the end is allowed. A report without a
+   Critical or an Important heading, or with text that is not in the form,
+   fails the step as `UNREADABLE`. It never passes. `finish` merges them
+   into the report with the skill's
    verdict rules. The author worker fixes every Critical and Important
    finding, or answers an Important finding with a line `F<n>: <reason>`
    in the answers file, then runs `finish` again. The reviewers of the next
    round rule on each answer under `## Answers`: `- F<n> accepted` or
-   `- F<n> rejected: <why>`. After the last round, an Important finding
+   `- F<n> rejected: <why>`. Before the last round, a new wording does not
+   settle a rejected answer: the author commits a fix, or the orchestrator
+   waives the finding. An open Critical finding stays open in each later
+   round until a reviewer writes `- F<n> fixed` under `## Answers` or the
+   orchestrator waives it. After the last round, an Important finding
    with no accepted answer and no waiver becomes a QUESTION to the
    orchestrator, not another round. The author never answers a Critical finding. Only the
    orchestrator waives a Critical or an Important finding
@@ -823,7 +837,9 @@ no run file, so the watchdog does not see it die.
    host, the round goes to the fallback at once. A review that the
    orchestrator cancels in the current round is queued again; a new round
    cancels the open reviews of the old one as superseded.
-   `finish --rereview` starts a new round for the same tree. The round
+   `finish --rereview` reviews the same tree again when a review was
+   cancelled, or ended without a report that horch can read. It does so at
+   most 2 times in a round. Then the orchestrator gets a QUESTION. The round
    state belongs to the task, so a replacement worker reuses it.
    Evidence: the report.
 3. **complexity-sweep** - the worker runs the `complexity-sweep` skill
