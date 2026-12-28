@@ -260,6 +260,11 @@ def locate(item: Item, source: Source) -> None:
         item.parameters = parameters_of(source.blanked, item.name_at)
 
 
+def locate_all(sources: dict[str, Source], items: list[Item]) -> None:
+    for item in items:
+        locate(item, sources[item.path])
+
+
 def modules_by_name(items: list[Item]) -> dict[str, set[str]]:
     """Return the modules that hold a free item of each name."""
     out: dict[str, set[str]] = defaultdict(set)
@@ -382,8 +387,6 @@ def by_name(mentions: list[Mention]) -> dict[str, list[Mention]]:
 
 
 def mentions_of(sources: dict[str, Source], items: list[Item], tests: dict[str, bytearray]) -> dict[str, list[Mention]]:
-    """Locate the items, then collect every mention of their names, with the item whose body holds it."""
-    for item in items:
-        locate(item, sources[item.path])
+    """Collect every mention of the name of an item, with the item whose body holds it."""
     names = {i.name for i in items}
     return by_name([m for path, s in sources.items() for m in Bodies(s, items).mentions(names, tests[path])])
