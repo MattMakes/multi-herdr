@@ -842,6 +842,9 @@ fn spawn_only_check(
 fn resume_record(req: &SpawnRequest, sc: &SpawnContext) -> Result<Option<Record>> {
     if let Some(key) = req.resume.as_deref() {
         sc.store.end_if_pane_closed(key, &sc.herdr)?;
+        if let Some(refused) = sc.store.old_file_refusal(key)? {
+            return Err(SpawnError::Plan(refused).into());
+        }
     }
     let existing = req.resume.as_deref().and_then(|key| sc.store.get(key).ok());
     refuse_competition_record(existing.as_ref())?;
@@ -2641,6 +2644,22 @@ esac
                 ("opus".into(), resume, InvocationOutcome::Refused),
                 ("unknown".into(), resume, InvocationOutcome::LaunchFailed),
             ]
+        );
+    }
+
+    #[test]
+    fn a_resume_of_a_record_that_only_an_old_file_has_names_the_way_out() {
+        let w = World::new(0.1, 0.1);
+        let store = ExecutionStore::open_in(&w.ctx()).unwrap();
+        let old = ExecutionStore::render_json(&[old_record("rec-old")]).unwrap();
+        std::fs::create_dir_all(store.path().parent().unwrap()).unwrap();
+        std::fs::write(store.path(), old).unwrap();
+        let refused = w.spawn(resume("rec-old")).unwrap_err().to_string();
+        assert!(refused.contains("only the old session file"), "{refused}");
+        assert!(refused.contains("horch ledger import"), "{refused}");
+        assert!(
+            w.records().iter().all(|r| r.role == "opus-9"),
+            "no session started"
         );
     }
 
