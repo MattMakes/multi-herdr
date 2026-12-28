@@ -4,6 +4,85 @@
 
 ## Unreleased
 
+## v0.7.17 - 2026-12-28
+
+- `intake cr scan` now reports a draft that `intake cr handoff` would refuse on
+  its form, so the analyst can fix it before the sanitizer runs.
+- The skill-intake analyst is told to keep audit findings out of
+  `replace_or_remove`, and to leave a removed behaviour out of the whole spec.
+- `recreate acquire` no longer stops with `Operation not permitted` on macOS when
+  a git transfer over the size cap ends at the moment that it is stopped. It
+  gives the size refusal.
+- `ui-prop-tester` no longer reports a property with a `.within` limit as failed
+  only because the run ended. At the action limit, and at the end of a replay,
+  it takes more states without an action until each such property settles or its
+  own limit passes. A pending property with no limit still fails at the end.
+- `scholarly-search` filters OpenAlex searches by `work_type=` and `venue=`
+  (OpenAlex identifier or ISSN), sorts them with `sort=relevance`, `citations`
+  or `date`, and takes filters without search words.
+- `scholarly-search` finds an OpenAlex author by ORCID, and an unknown
+  identifier leads to the search by name.
+- When several OpenAlex works have 1 DOI, `scholarly-search` uses the one with
+  the most citations, says so, and lists the others.
+- An OpenAlex work in `scholarly-search` has its PMID, PMCID and licence, and
+  the ORCID and institutions of its authors.
+- An OpenAlex work in `scholarly-search` has its language, volume, issue, pages,
+  field-weighted citation score, number of references, kind of open access, PDF
+  address, main topic, keywords, venue identifier and ISSN, and the position of
+  each author. Author and venue profiles have the i10 index and yearly counts.
+- `openalex_citations:` in `scholarly-search` takes `sort=date`. Most cited
+  first is the default.
+- `scholarly-search` gives the address of the article XML of a preprint, and the
+  platform and institution of a preprint that became an article.
+- `model-hub-lookup` with `--use-token` reads `HUGGING_FACE_HUB_TOKEN`, then
+  `HUGGINGFACE_HUB_TOKEN`, when `HF_TOKEN` is not set.
+- A training recipe names the training objective, the optimizer and the
+  learning-rate schedule in `evidence-investigation`, `training-recipe-finder`
+  and `experiment-reproduction`.
+- `document-preview` finds pandoc in `/opt/homebrew/bin` when `PATH` has none.
+- The research plan names the document to deliver and the journal or conference.
+  Health surveys label cohort studies, case-control studies and secondary
+  summaries, and report the smallest change that matters to patients.
+- `scholarly-search` and `paper-reading` wait up to 60 seconds for arXiv, and
+  `scholarly-search` waits up to 100 seconds for an article file of Europe PMC.
+  After a 429, neither tool asks arXiv again before the pause that it names.
+- `paper-reading` gets the text of a paper also when the metadata service of
+  arXiv is slow or limited, and lists the absent fields in `metadata_absent`.
+- `scholarly-search`, `paper-reading` and `model-hub-lookup` report an answer
+  with a wrong body as an error. It was "not found", 0 records or a report.
+- `scholarly-search` makes 6 tries at a rate limit of Semantic Scholar with a
+  key, and spaces NCBI requests by 125 ms with a key.
+- `model-hub-lookup` shows `redirected` only for a repository that was renamed
+  or moved.
+- New workflow `wf-research`: `horch workflow plan wf-research` turns a research
+  question into tickets for a plan that you approve, parallel evidence, a draft,
+  a claim and citation check, a peer review, the fixes, and a report with a
+  provenance record. The comparison of a paper with its code, the reproduction
+  of a result and the experiment loop are optional phases. The orchestrator
+  saves your request and the intake answers in
+  `ai_docs/research/<slug>/request.md` before the first phase starts.
+- New teammate `evidence-researcher` answers research questions from papers and
+  the web. It carries the new skills `evidence-investigation`,
+  `literature-survey`, `long-text-digest`, `plain-explanation`,
+  `research-ground-rules` and `source-matrix`.
+- New teammate `citation-verifier` checks the claims and citations of a research
+  draft, and a paper against its code. It carries the new skills
+  `claim-source-check` and `paper-code-check`.
+- New teammate `research-writer` writes papers and reports from verified
+  evidence. It carries the new skills `research-manuscript`,
+  `document-preview`, `research-records` and `session-lookup`.
+- New teammate `research-reviewer` peer-reviews a paper or a research report and
+  never edits it. It carries the new skill `research-critique`, and can load the
+  new skill `research-quality-evals`, which holds 12 questions and the scoring
+  rules to measure the citations of a research agent.
+- New teammate `experiment-runner` reproduces published results and runs
+  measured experiment loops. It carries the new skills
+  `experiment-reproduction`, `metric-search-loop`, `training-recipe-finder` and
+  `isolated-experiment-runs`.
+- The `researcher` teammate can load 5 new skills on demand:
+  `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup`
+  and `web-evidence-search`.
+
 ## v0.7.16 - 2026-12-23
 
 - `horch` and `herdr-install` ship new versions of the libraries for TLS, JSON,
