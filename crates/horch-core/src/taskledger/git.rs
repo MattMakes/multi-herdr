@@ -2015,6 +2015,17 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_worktree_is_not_a_main_checkout_with_a_recorded_git_folder() {
+        let w = world();
+        let own = w.root.join(".git").join("worktrees").join("T1-x");
+
+        let made = hardened_in(&w, &w.wt, &own);
+
+        let why = made.err().unwrap().to_string();
+        assert!(why.contains("is not a main checkout"), "{why}");
+    }
+
+    #[test]
     fn a_checkout_with_its_recorded_git_folder_and_its_linked_worktree_are_open() {
         let w = world();
         for layout in POINTER_LAYOUTS {
