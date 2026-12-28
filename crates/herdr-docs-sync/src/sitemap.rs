@@ -3,7 +3,7 @@ use quick_xml::escape::resolve_xml_entity;
 use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 
-pub const DOCS_PREFIX: &str = "https://herdr.dev/docs/";
+pub const DOCS_PREFIX: &str = "https://herdr.dev/tui/docs/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sitemap {
@@ -113,6 +113,7 @@ fn local_name(name: &str) -> &str {
 pub struct DocPage {
     pub url: String,
     pub file_name: String,
+    pub raw: bool,
 }
 
 pub fn doc_pages(urls: &[String]) -> Vec<DocPage> {
@@ -122,15 +123,16 @@ pub fn doc_pages(urls: &[String]) -> Vec<DocPage> {
             let rest = url.strip_prefix(DOCS_PREFIX)?;
             let slug = rest.trim_end_matches('/');
             let file_name = if slug.is_empty() {
-                "README.md".to_string()
+                "tui/README.md".to_string()
             } else if slug.contains('/') || !is_plain_slug(slug) {
                 return None;
             } else {
-                format!("{slug}.md")
+                format!("tui/{slug}.md")
             };
             Some(DocPage {
                 url: url.clone(),
                 file_name,
+                raw: false,
             })
         })
         .collect();
@@ -139,7 +141,7 @@ pub fn doc_pages(urls: &[String]) -> Vec<DocPage> {
     pages
 }
 
-fn is_plain_slug(slug: &str) -> bool {
+pub fn is_plain_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug
             .chars()
@@ -168,20 +170,20 @@ mod tests {
         let xml = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
                              xmlns:xhtml="http://www.w3.org/1999/xhtml">
               <url>
-                <loc>https://herdr.dev/docs/install/</loc>
-                <xhtml:link rel="alternate" hreflang="ja" href="https://herdr.dev/ja/docs/install/"/>
-                <xhtml:link rel="alternate" hreflang="zh-CN" href="https://herdr.dev/zh-cn/docs/install/"/>
+                <loc>https://herdr.dev/tui/docs/install/</loc>
+                <xhtml:link rel="alternate" hreflang="ja" href="https://herdr.dev/ja/tui/docs/install/"/>
+                <xhtml:link rel="alternate" hreflang="zh-CN" href="https://herdr.dev/zh-cn/tui/docs/install/"/>
               </url>
             </urlset>"#;
         assert_eq!(
             parse(xml).unwrap(),
-            Sitemap::Urls(vec!["https://herdr.dev/docs/install/".to_string()])
+            Sitemap::Urls(vec!["https://herdr.dev/tui/docs/install/".to_string()])
         );
     }
 
     #[test]
     fn rejects_truncated_xml() {
-        let err = parse("<urlset><url><loc>https://herdr.dev/docs/install/</loc>")
+        let err = parse("<urlset><url><loc>https://herdr.dev/tui/docs/install/</loc>")
             .unwrap_err()
             .to_string();
         assert!(err.contains("looks truncated"), "{err}");
@@ -192,11 +194,11 @@ mod tests {
 
     #[test]
     fn collects_only_loc_text_and_trims_it() {
-        let xml = "<urlset><url><loc> https://herdr.dev/docs/a/ </loc>\
+        let xml = "<urlset><url><loc> https://herdr.dev/tui/docs/a/ </loc>\
                    <lastmod>2026-01-01</lastmod></url></urlset>";
         assert_eq!(
             parse(xml).unwrap(),
-            Sitemap::Urls(vec!["https://herdr.dev/docs/a/".to_string()])
+            Sitemap::Urls(vec!["https://herdr.dev/tui/docs/a/".to_string()])
         );
     }
 
@@ -229,17 +231,17 @@ mod tests {
 
     #[test]
     fn maps_the_docs_index_to_readme() {
-        let pages = doc_pages(&["https://herdr.dev/docs/".to_string()]);
+        let pages = doc_pages(&["https://herdr.dev/tui/docs/".to_string()]);
         assert_eq!(pages.len(), 1);
-        assert_eq!(pages[0].file_name, "README.md");
+        assert_eq!(pages[0].file_name, "tui/README.md");
     }
 
     #[test]
     fn maps_slugs_to_markdown_files() {
         let urls: Vec<String> = [
-            "https://herdr.dev/docs/install/",
-            "https://herdr.dev/docs/cli-reference/",
-            "https://herdr.dev/docs/config-reference/",
+            "https://herdr.dev/tui/docs/install/",
+            "https://herdr.dev/tui/docs/cli-reference/",
+            "https://herdr.dev/tui/docs/config-reference/",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -248,7 +250,11 @@ mod tests {
         let names: Vec<&str> = pages.iter().map(|p| p.file_name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["cli-reference.md", "config-reference.md", "install.md"]
+            vec![
+                "tui/cli-reference.md",
+                "tui/config-reference.md",
+                "tui/install.md"
+            ]
         );
     }
 
@@ -259,26 +265,26 @@ mod tests {
             "https://herdr.dev/blog/",
             "https://herdr.dev/blog/herdr-0-6-3/",
             "https://herdr.dev/compare/",
-            "https://herdr.dev/ja/docs/install/",
-            "https://herdr.dev/zh-cn/docs/install/",
-            "https://herdr.dev/docs/install/",
+            "https://herdr.dev/ja/tui/docs/install/",
+            "https://herdr.dev/zh-cn/tui/docs/install/",
+            "https://herdr.dev/tui/docs/install/",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect();
         let pages = doc_pages(&urls);
         assert_eq!(pages.len(), 1, "{pages:#?}");
-        assert_eq!(pages[0].url, "https://herdr.dev/docs/install/");
+        assert_eq!(pages[0].url, "https://herdr.dev/tui/docs/install/");
     }
 
     #[test]
     fn skips_entries_that_are_not_clean_slugs() {
         let urls: Vec<String> = [
-            "https://herdr.dev/docs/\"/>",
-            "https://herdr.dev/docs/a/b/",
-            "https://herdr.dev/docs/../etc/",
-            "https://herdr.dev/docs/.hidden/",
-            "https://herdr.dev/docs/with space/",
+            "https://herdr.dev/tui/docs/\"/>",
+            "https://herdr.dev/tui/docs/a/b/",
+            "https://herdr.dev/tui/docs/../etc/",
+            "https://herdr.dev/tui/docs/.hidden/",
+            "https://herdr.dev/tui/docs/with space/",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -289,8 +295,8 @@ mod tests {
     #[test]
     fn deduplicates_pages_that_map_to_the_same_file() {
         let urls: Vec<String> = [
-            "https://herdr.dev/docs/install/",
-            "https://herdr.dev/docs/install",
+            "https://herdr.dev/tui/docs/install/",
+            "https://herdr.dev/tui/docs/install",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -305,11 +311,11 @@ mod tests {
           <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
                   xmlns:xhtml="http://www.w3.org/1999/xhtml">
             <url><loc>https://herdr.dev/</loc></url>
-            <url><loc>https://herdr.dev/docs/</loc>
-              <xhtml:link rel="alternate" hreflang="ja" href="https://herdr.dev/ja/docs/"/></url>
-            <url><loc>https://herdr.dev/docs/agent-automation/</loc></url>
-            <url><loc>https://herdr.dev/docs/troubleshooting/</loc></url>
-            <url><loc>https://herdr.dev/ja/docs/install/</loc></url>
+            <url><loc>https://herdr.dev/tui/docs/</loc>
+              <xhtml:link rel="alternate" hreflang="ja" href="https://herdr.dev/ja/tui/docs/"/></url>
+            <url><loc>https://herdr.dev/tui/docs/agent-automation/</loc></url>
+            <url><loc>https://herdr.dev/tui/docs/troubleshooting/</loc></url>
+            <url><loc>https://herdr.dev/ja/tui/docs/install/</loc></url>
           </urlset>"#;
         let Sitemap::Urls(urls) = parse(xml).unwrap() else {
             panic!("expected a urlset");
@@ -318,7 +324,11 @@ mod tests {
         let names: Vec<&str> = pages.iter().map(|p| p.file_name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["README.md", "agent-automation.md", "troubleshooting.md"]
+            vec![
+                "tui/README.md",
+                "tui/agent-automation.md",
+                "tui/troubleshooting.md"
+            ]
         );
     }
 }

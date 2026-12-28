@@ -2,19 +2,24 @@
 
 ## Purpose
 
-Mirrors the Herdr documentation of herdr.dev as local Markdown in `herdr-docs/`. It finds the pages in the sitemap, converts each to Markdown and writes it to the output folder.
+Mirrors the Herdr documentation as local Markdown in `herdr-docs/`: the TUI pages of herdr.dev in `tui/`, and the docs of the latest release of `herdr-core` and `herdr-app` in `core/` and `app/`.
 
 ## Ownership
 
-- `src/sitemap.rs`: the page list, from the site's `sitemap.xml`
-- `src/page.rs`, `src/clean.rs`: fetching a page and converting its markup to Markdown
-- `src/main.rs`: the flags (`--out`, default `herdr-docs`) and the prune
+- `src/sitemap.rs`: the TUI page list, from the site's `sitemap.xml`
+- `src/page.rs`, `src/clean.rs`: converting the markup of a site page to Markdown
+- `src/repo.rs`: the repositories (`REPOS`), the latest release tag of each and the files to mirror from it
+- `src/main.rs`: the flags (`--out`, default `herdr-docs`), the index `herdr-docs/README.md` and the prune
 - The output folder `herdr-docs/` at the repository root
 
 ## Local Contracts
 
-- The page list comes from the sitemap, not from a crawl of links ([ADR 0163](../../docs/adr/0163-herdr-docs-sync-lists-pages-from-the-sitemap-and-prunes-only-from-a-complete-run.md))
-- Pruning deletes local files that the site no longer lists. It runs only after a complete run
+- The TUI page list comes from the sitemap, not from a crawl of links ([ADR 0163](../../docs/adr/0163-herdr-docs-sync-lists-pages-from-the-sitemap-and-prunes-only-from-a-complete-run.md))
+- The `herdr-core` and `herdr-app` docs come from GitHub, at the release tag with the highest version, and are written as they are ([ADR 0255](../../docs/adr/0255-herdr-docs-sync-mirrors-herdr-core-and-herdr-app-from-the-latest-release-tag-on-github.md))
+- From a repository it takes `README.md`, `CHANGELOG.md`, the `.md` files of `docs/` and `schema/`, and each `SKILL.md`. It never writes a file named `AGENTS.md`
+- A file name is the path under `herdr-docs/`: `tui/install.md`, `core/docs/commands.md`
+- Pruning deletes every `.md` file under `herdr-docs/` that no source lists. It runs only after a complete run
+- It sends no token to GitHub. A run makes 4 requests to the GitHub API, which allows 60 an hour without a login
 - Starlight markup is re-serialised before it is converted ([ADR 0164](../../docs/adr/0164-herdr-docs-sync-reserialises-starlight-markup-before-conversion.md))
 - `herdr-docs/` is output. A hand edit there is lost on the next sync
 - It does not depend on `horch-core`
@@ -24,6 +29,7 @@ Mirrors the Herdr documentation of herdr.dev as local Markdown in `herdr-docs/`.
 ## Verification
 
 - `cargo test -p herdr-docs-sync`
+- `just herdr-docs --dry-run`: reads the live sources and writes nothing
 
 ## Child KEYS Index
 

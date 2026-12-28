@@ -930,6 +930,7 @@ dependencies = [
  "htmd",
  "quick-xml",
  "scraper",
+ "serde_json",
  "tempfile",
  "ureq",
 ]

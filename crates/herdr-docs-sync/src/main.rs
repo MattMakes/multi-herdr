@@ -1,5 +1,6 @@
 mod clean;
 mod page;
+mod repo;
 mod sitemap;
 
 use std::collections::BTreeSet;
@@ -8,18 +9,21 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 
+use repo::{Repo, REPOS};
 use sitemap::{DocPage, Sitemap};
 
 const SITEMAP_URL: &str = "https://herdr.dev/sitemap.xml";
+const INDEX_FILE: &str = "README.md";
 
 #[derive(Parser)]
 #[command(
     name = "herdr-docs-sync",
     version,
     about = "Mirror the Herdr documentation as local markdown",
-    long_about = "Mirror the Herdr documentation (https://herdr.dev/docs/) as local markdown.\n\n\
-                  Discovers pages from the sitemap, converts each to markdown, and writes\n\
-                  them to the output directory. Re-run any time to refresh."
+    long_about = "Mirror the Herdr documentation as local markdown: the TUI pages of\n\
+                  https://herdr.dev/tui/docs/ into tui/, and the docs of the latest release of\n\
+                  herdr-core and herdr-app on GitHub into core/ and app/.\n\n\
+                  Re-run any time to refresh."
 )]
 struct Cli {
     /// Where to write the markdown files.
@@ -34,7 +38,7 @@ struct Cli {
     #[arg(long)]
     keep_stale: bool,
 
-    /// Where to discover pages from.
+    /// Where to discover the TUI pages from.
     #[arg(long, default_value = SITEMAP_URL, value_name = "URL")]
     sitemap: String,
 }
@@ -81,24 +85,32 @@ fn run() -> Result<bool> {
     let cli = Cli::parse();
 
     println!("Discovering pages from {}...", cli.sitemap);
-    let pages = discover(&cli.sitemap)?;
+    let mut pages = discover(&cli.sitemap)?;
     if pages.is_empty() {
         bail!(
             "the sitemap listed no pages under {}. Has the docs site moved?",
             sitemap::DOCS_PREFIX
         );
     }
-    println!("Found {} documentation pages.\n", pages.len());
-
-    if !cli.dry_run {
-        std::fs::create_dir_all(&cli.out)
-            .with_context(|| format!("creating {}", cli.out.display()))?;
+    let mut sources = vec![format!(
+        "| `tui/` | <{}> | the live site |",
+        sitemap::DOCS_PREFIX
+    )];
+    for repo in &REPOS {
+        let (tag, found) = discover_repo(repo)?;
+        sources.push(format!(
+            "| `{}/` | <https://github.com/{}> | {tag} |",
+            repo.dir, repo.slug
+        ));
+        pages.extend(found);
     }
+    println!("Found {} documentation pages.\n", pages.len());
 
     let mut counts = [0usize; 5];
     for doc in &pages {
         counts[sync_page(doc, &cli.out, cli.dry_run) as usize] += 1;
     }
+    counts[sync_index(&sources, &cli.out, cli.dry_run) as usize] += 1;
 
     prune_stale(&cli, &pages, &mut counts)?;
     Ok(print_summary(&counts, cli.dry_run) == 0)
@@ -120,7 +132,7 @@ fn remove_stale(cli: &Cli, pages: &[DocPage], counts: &mut [usize; 5]) -> Result
         println!(
             "  {:<14} {}",
             Outcome::Removed.label(cli.dry_run),
-            removed.file_name().unwrap_or_default().to_string_lossy()
+            relative_name(&cli.out, &removed)
         );
         if !cli.dry_run {
             std::fs::remove_file(&removed)
@@ -173,25 +185,65 @@ fn child_urls(children: Vec<String>, urls: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+fn discover_repo(repo: &Repo) -> Result<(String, Vec<DocPage>)> {
+    println!("Discovering pages from https://github.com/{}...", repo.slug);
+    let tag = repo::latest_tag(&fetch(&repo.tags_url())?)
+        .with_context(|| format!("finding the latest release of {}", repo.slug))?;
+    let pages = repo.doc_pages(&tag, &fetch(&repo.tree_url(&tag))?)?;
+    if pages.is_empty() {
+        bail!(
+            "{} at {tag} has no documentation. Has the repository changed its layout?",
+            repo.slug
+        );
+    }
+    Ok((tag, pages))
+}
+
 fn sync_page(doc: &DocPage, out_dir: &Path, dry_run: bool) -> Outcome {
-    match fetch_and_write(doc, &out_dir.join(&doc.file_name), dry_run) {
+    report(
+        &doc.file_name,
+        fetch_and_write(doc, &out_dir.join(&doc.file_name), dry_run),
+        dry_run,
+    )
+}
+
+fn sync_index(sources: &[String], out_dir: &Path, dry_run: bool) -> Outcome {
+    report(
+        INDEX_FILE,
+        write_page(&out_dir.join(INDEX_FILE), &index_markdown(sources), dry_run),
+        dry_run,
+    )
+}
+
+fn report(name: &str, result: Result<Outcome>, dry_run: bool) -> Outcome {
+    match result {
         Ok(outcome) => {
-            println!("  {:<14} {}", outcome.label(dry_run), doc.file_name);
+            println!("  {:<14} {name}", outcome.label(dry_run));
             outcome
         }
         Err(e) => {
-            eprintln!(
-                "  {:<14} {} - {e:#}",
-                Outcome::Failed.label(dry_run),
-                doc.file_name
-            );
+            eprintln!("  {:<14} {name} - {e:#}", Outcome::Failed.label(dry_run));
             Outcome::Failed
         }
     }
 }
 
+fn index_markdown(sources: &[String]) -> String {
+    format!(
+        "# Herdr documentation mirror\n\n\
+         `herdr-docs-sync` writes this folder. A hand edit is lost on the next sync.\n\n\
+         | Folder | Source | Version |\n|---|---|---|\n{}\n",
+        sources.join("\n")
+    )
+}
+
 fn fetch_and_write(doc: &DocPage, target: &Path, dry_run: bool) -> Result<Outcome> {
-    let markdown = page::to_markdown(&fetch(&doc.url)?)?;
+    let body = fetch(&doc.url)?;
+    let markdown = if doc.raw {
+        body
+    } else {
+        page::to_markdown(&body)?
+    };
     write_page(target, &markdown, dry_run)
 }
 
@@ -202,32 +254,48 @@ fn write_page(target: &Path, markdown: &str, dry_run: bool) -> Result<Outcome> {
         None => Outcome::Added,
     };
     if outcome != Outcome::Unchanged && !dry_run {
-        std::fs::write(target, markdown).context("writing failed")?;
+        write_file(target, markdown).context("writing failed")?;
     }
     Ok(outcome)
 }
 
+fn write_file(target: &Path, markdown: &str) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(target, markdown)
+}
+
 fn stale_files(out_dir: &Path, pages: &[DocPage]) -> Result<Vec<PathBuf>> {
-    let expected: BTreeSet<&str> = pages.iter().map(|p| p.file_name.as_str()).collect();
-    let Ok(entries) = std::fs::read_dir(out_dir) else {
-        return Ok(Vec::new());
+    let mut expected: BTreeSet<&str> = pages.iter().map(|p| p.file_name.as_str()).collect();
+    expected.insert(INDEX_FILE);
+    let mut found = Vec::new();
+    markdown_files(out_dir, &mut found);
+    found.retain(|path| !expected.contains(relative_name(out_dir, path).as_str()));
+    found.sort();
+    Ok(found)
+}
+
+fn markdown_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
-    Ok(entries
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|path| is_markdown_file(path))
-        .filter(|path| is_unexpected(path, &expected))
-        .collect())
+    for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+        if path.is_dir() {
+            markdown_files(&path, found);
+        } else if path.extension().is_some_and(|e| e == "md") {
+            found.push(path);
+        }
+    }
 }
 
-fn is_markdown_file(path: &Path) -> bool {
-    path.is_file() && path.extension().is_some_and(|e| e == "md")
-}
-
-fn is_unexpected(path: &Path, expected: &BTreeSet<&str>) -> bool {
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|name| !expected.contains(name))
+fn relative_name(out_dir: &Path, path: &Path) -> String {
+    path.strip_prefix(out_dir)
+        .unwrap_or(path)
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn fetch(url: &str) -> Result<String> {
@@ -265,8 +333,9 @@ mod tests {
         names
             .iter()
             .map(|n| DocPage {
-                url: format!("https://herdr.dev/docs/{n}/"),
+                url: format!("https://herdr.dev/tui/docs/{n}/"),
                 file_name: format!("{n}.md"),
+                raw: false,
             })
             .collect()
     }
@@ -279,14 +348,79 @@ mod tests {
         }
         std::fs::create_dir(tmp.path().join("subdir.md")).unwrap();
 
-        let mut stale: Vec<String> = stale_files(tmp.path(), &pages(&["install"]))
+        let stale: Vec<String> = stale_files(tmp.path(), &pages(&["install"]))
             .unwrap()
             .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .map(|p| relative_name(tmp.path(), p))
             .collect();
-        stale.sort();
 
-        assert_eq!(stale, vec!["README.md", "agent-guide.md"]);
+        assert_eq!(stale, vec!["agent-guide.md"]);
+    }
+
+    #[test]
+    fn stale_files_looks_inside_folders_and_compares_the_whole_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in [
+            "tui/install.md",
+            "tui/gone.md",
+            "core/docs/commands.md",
+            "core/docs/gone.md",
+            "core/install.md",
+            "install.md",
+            "core/docs/notes.txt",
+        ] {
+            write_file(&tmp.path().join(name), "x").unwrap();
+        }
+
+        let stale: Vec<String> =
+            stale_files(tmp.path(), &pages(&["tui/install", "core/docs/commands"]))
+                .unwrap()
+                .iter()
+                .map(|p| relative_name(tmp.path(), p))
+                .collect();
+
+        assert_eq!(
+            stale,
+            vec![
+                "core/docs/gone.md",
+                "core/install.md",
+                "install.md",
+                "tui/gone.md"
+            ]
+        );
+    }
+
+    #[test]
+    fn write_page_creates_the_folders_of_a_nested_page() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("core").join("docs").join("commands.md");
+        assert_eq!(write_page(&target, "v1", false).unwrap(), Outcome::Added);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "v1");
+
+        let dry = tmp.path().join("app").join("README.md");
+        assert_eq!(write_page(&dry, "v1", true).unwrap(), Outcome::Added);
+        assert!(!tmp.path().join("app").exists());
+    }
+
+    #[test]
+    fn sync_index_writes_a_row_per_source_and_survives_the_prune() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sources = [
+            "| `tui/` | <https://herdr.dev/tui/docs/> | the live site |".to_string(),
+            "| `core/` | <https://github.com/herdrdev/herdr-core> | v0.1.23 |".to_string(),
+        ];
+        assert_eq!(sync_index(&sources, tmp.path(), false), Outcome::Added);
+        assert_eq!(sync_index(&sources, tmp.path(), false), Outcome::Unchanged);
+        let index = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
+        assert!(
+            index.ends_with(
+                "| Folder | Source | Version |\n|---|---|---|\n\
+                 | `tui/` | <https://herdr.dev/tui/docs/> | the live site |\n\
+                 | `core/` | <https://github.com/herdrdev/herdr-core> | v0.1.23 |\n"
+            ),
+            "{index}"
+        );
+        assert!(stale_files(tmp.path(), &[]).unwrap().is_empty());
     }
 
     #[test]
@@ -367,7 +501,8 @@ mod tests {
     #[test]
     fn write_page_reports_a_write_failure() {
         let tmp = tempfile::tempdir().unwrap();
-        let target = tmp.path().join("missing-dir").join("install.md");
+        std::fs::write(tmp.path().join("a-file"), "x").unwrap();
+        let target = tmp.path().join("a-file").join("install.md");
         let err = format!("{:#}", write_page(&target, "x", false).unwrap_err());
         assert!(err.starts_with("writing failed: "), "{err}");
     }
