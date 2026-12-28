@@ -21,6 +21,8 @@ pub const REQUEST_DEADLINE: Duration = Duration::from_secs(20 * 60);
 
 pub const MAX_REQUESTS: usize = 2;
 
+const MAX_UNMEASURED_COMPACTIONS: usize = 2;
+
 pub const HANDOFF_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,12 +157,21 @@ fn classify_reading(r: &Reading, i: &RowInputs) -> RowState {
 }
 
 fn still_over_after_compaction(i: &RowInputs, r: &Reading) -> bool {
-    let over = |n: Option<u64>| n.is_some_and(|n| n >= i.threshold);
-    over(r.tokens)
-        && over(post_compaction_tokens(
-            i.history,
-            r.last_compaction.as_ref(),
-        ))
+    let over = |n: u64| n >= i.threshold;
+    r.tokens.is_some_and(over)
+        && post_compaction_tokens(i.history, r.last_compaction.as_ref()).map_or_else(
+            || unmeasured_compactions(i.history) >= MAX_UNMEASURED_COMPACTIONS,
+            over,
+        )
+}
+
+fn unmeasured_compactions(history: &[HistoryEntry]) -> usize {
+    history
+        .iter()
+        .rev()
+        .filter(|e| e.event == EVENT_COMPACTED)
+        .take_while(|e| compacted_post(&e.text).is_none())
+        .count()
 }
 
 pub fn post_compaction_tokens(
@@ -578,6 +589,38 @@ mod tests {
         ));
         history.push(ev("2026-09-20T11:00:00Z", EVENT_REQUESTED, ""));
         assert!(!resumed_with_handoff(&history, written));
+    }
+
+    #[test]
+    fn compactions_that_nobody_can_measure_end_in_the_handoff_route() {
+        let unmeasured = |at| ev(at, EVENT_COMPACTED, &compacted_text(None, None, "h.md"));
+        let mut history = vec![unmeasured("2026-09-20T10:05:00Z")];
+        let m = Some(mark("2026-09-20T10:04:00Z", None));
+        assert_eq!(
+            with_mark(&history, m, "2026-09-20T10:06:00Z"),
+            RowState::Over
+        );
+        history.push(ev("2026-09-20T10:10:00Z", EVENT_REQUESTED, ""));
+        history.push(unmeasured("2026-09-20T10:15:00Z"));
+        let m = Some(mark("2026-09-20T10:14:00Z", None));
+        assert_eq!(
+            with_mark(&history, m, "2026-09-20T10:16:00Z"),
+            RowState::Handoff
+        );
+    }
+
+    #[test]
+    fn a_measured_compaction_starts_the_count_of_unmeasured_ones_again() {
+        let unmeasured = |at| ev(at, EVENT_COMPACTED, &compacted_text(None, None, "h.md"));
+        let history = [
+            unmeasured("2026-09-20T10:05:00Z"),
+            compacted_at("2026-09-20T10:15:00Z", 330_000, 9_000),
+            unmeasured("2026-09-20T10:25:00Z"),
+        ];
+        assert_eq!(
+            with_mark(&history, None, "2026-09-20T10:26:00Z"),
+            RowState::Over
+        );
     }
 
     #[test]
