@@ -100,9 +100,12 @@ class Player:
         self.memory = Memory()
         self.prompts = Prompts()
 
+    def write_log(self, entries) -> None:
+        lines = "".join(f"{json.dumps({'time': now(), **entry})}\n" for entry in entries)
+        append_text(self.run.base / "operator.jsonl", lines)
+
     def log(self, kind: str, **fields) -> None:
-        line = json.dumps({"time": now(), "kind": kind, **fields})
-        append_text(self.run.base / "operator.jsonl", f"{line}\n")
+        self.write_log([{"kind": kind, **fields}])
 
     def idle(self):
         return self.host.transcript().ended_turn()
@@ -137,20 +140,20 @@ class Player:
         self.tick()
         return self.is_settled()
 
+    def outcome_of(self, settled: bool) -> str:
+        self.log_prompts(self.prompts.close_all())
+        if settled:
+            return "settled"
+        self.log("stuck", screen=self.host.screen(self.host.pane))
+        return HELD_BY_QUOTA if self.ledger.held_by_quota() else "time limit"
+
     def play(self, limit_secs: float) -> str:
         deadline = time.monotonic() + limit_secs
         ready = self.until(deadline, self.is_ready)
         if ready:
             self.say("request", self.script.spec["request"])
         settled = ready and self.until(deadline, self.step)
-        self.log_prompts(self.prompts.close_all())
-        outcome = "settled" if settled else self.unsettled()
-        if not settled:
-            self.log("stuck", screen=self.host.screen(self.host.pane))
-        return outcome
-
-    def unsettled(self) -> str:
-        return HELD_BY_QUOTA if self.ledger.held_by_quota() else "time limit"
+        return self.outcome_of(settled)
 
     def tick(self) -> None:
         self.watch_workers()
@@ -221,7 +224,8 @@ class Player:
         return gates + held
 
     def note_question(self, text: str) -> None:
-        unnamed = unnamed_question(text, self.named_asks()) if self.ledger.tasks() else ""
+        asks = self.named_asks()
+        unnamed = unnamed_question(text, asks) if self.ledger.tasks() else ""
         if unnamed:
             self.log("unnamed-question", text=unnamed)
 
@@ -257,30 +261,30 @@ class Player:
         listed = ("pane", "list", "--workspace", self.host.workspace)
         return self.host.result(*listed).get("panes", []) if self.host.answers(*listed) else []
 
-    def worker_of(self, pane: str) -> dict:
-        found = [worker for worker in self.ledger.workers() if worker["pane_id"] == pane]
-        return max(found, key=lambda worker: worker["spawned_at"] or "", default={})
-
     def pending_in(self, pane: str) -> str:
-        session = self.host.session if pane == self.host.pane else self.worker_of(pane).get("session_id")
+        session = self.host.session if pane == self.host.pane else self.ledger.worker_in(pane).get("session_id")
         return self.host.transcript_of(session or "").pending_command()
 
     def owner_of(self, pane: str) -> dict:
-        worker = self.worker_of(pane)
+        worker = self.ledger.worker_in(pane)
         unowned = {"name": "-", "phase": None}
         task = next((task for task in self.ledger.tasks() if task["task_id"] == worker.get("task_id")), unowned)
         phase = phase_of(task) or task["name"]
         return {"task": task["name"], "phase": phase, "teammate": worker.get("persona") or "-"}
 
     def log_prompts(self, records: list) -> None:
-        for record in records:
-            self.log("prompt", **record)
+        self.write_log({"kind": "prompt", **record} for record in records)
+
+    def open_prompt(self, pane: str, command: str) -> None:
+        self.prompts.add(pane, command, self.owner_of(pane))
+        self.log("blocked", pane=pane, command=command, screen=self.host.screen(pane))
 
     def follow_prompts(self, found: dict) -> None:
-        self.log_prompts(self.prompts.ended(found))
-        for pane in self.prompts.fresh(found):
-            self.prompts.add(pane, found[pane], self.owner_of(pane))
-            self.log("blocked", pane=pane, command=found[pane], screen=self.host.screen(pane))
+        ended = self.prompts.ended(found)
+        fresh = self.prompts.fresh(found)
+        self.log_prompts(ended)
+        for pane in fresh:
+            self.open_prompt(pane, found[pane])
 
     def watch_panes(self) -> None:
         listed = self.panes()

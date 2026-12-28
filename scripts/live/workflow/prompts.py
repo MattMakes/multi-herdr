@@ -24,7 +24,6 @@ class Prompt:
     command: str
     owner: dict
     since: float
-    typed: bool = False
 
     def is_over(self, blocked: bool, now: str) -> bool:
         replaced = bool(now and self.command and now != self.command)
@@ -34,8 +33,10 @@ class Prompt:
 class Prompts:
     def __init__(self):
         self.open = {}
+        self.typed = set()
 
     def add(self, pane: str, command: str, owner: dict) -> None:
+        self.typed.discard(pane)
         self.open[pane] = Prompt(command, owner, time.monotonic())
 
     def fresh(self, found: dict) -> list:
@@ -44,7 +45,7 @@ class Prompts:
     def close(self, pane: str, how: str) -> dict:
         prompt = self.open.pop(pane)
         seconds = round(time.monotonic() - prompt.since)
-        closed = TYPED_INTO if prompt.typed else how
+        closed = TYPED_INTO if pane in self.typed else how
         return {"pane": pane, **prompt.owner, "command": prompt.command, "seconds": seconds, "closed": closed}
 
     def ended(self, found: dict) -> list:
@@ -55,6 +56,4 @@ class Prompts:
         return [self.close(pane, STILL_OPEN) for pane in list(self.open)]
 
     def typed_into(self, pane: str) -> None:
-        held = self.open.get(pane)
-        if held:
-            held.typed = True
+        self.typed.add(pane)

@@ -63,6 +63,10 @@ class Ledger:
         skipped = self.blocked_tasks() | set(self.default_gates())
         return [task for task in self.tasks() if is_held(task) and task["task_id"] not in skipped]
 
+    def worker_in(self, pane: str) -> dict:
+        by_pane = {worker["pane_id"]: worker for worker in self.workers()}
+        return by_pane.get(pane, {})
+
     def live_workers(self) -> list:
         return [w for w in self.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
 

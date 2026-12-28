@@ -9,6 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
+from host import wait_until
 from ledger import Ledger, append_text, jsonl
 from runfolder import require_below
 
@@ -161,12 +162,10 @@ class Orchestrator:
         horch("ledger", "add-map", "tickets/MAP.md")
 
     def answer_of(self, text: str):
-        if self.heard == 2:
-            return self.queue
-        if text.startswith("My answers"):
-            return report
         gate = functools.partial(answer_gate, expected=self.plan["expected"])
-        return answer_demo if "demo video" in text else gate
+        other = answer_demo if "demo video" in text else gate
+        known = report if text.startswith("My answers") else other
+        return self.queue if self.heard == 2 else known
 
     def act(self, text: str) -> None:
         self.answer_of(text)(text)
@@ -286,12 +285,6 @@ def seen(kind: str, command: str) -> bool:
     return any(entry["kind"] == kind and entry.get("command") == command for entry in jsonl(log))
 
 
-def wait_until_seen(kind: str, command: str) -> None:
-    deadline = time.monotonic() + PROMPT_WAIT_SECS
-    while not seen(kind, command) and time.monotonic() < deadline:
-        time.sleep(0.3)
-
-
 def set_status(status: str) -> None:
     pane = os.environ["HERDR_PANE_ID"]
     command = [os.environ["HORCH_HERDR_BIN"], "pane", "test-state", pane, "--status", status]
@@ -301,20 +294,22 @@ def set_status(status: str) -> None:
 def show_prompt(session: Session, command: str, extra_secs: float) -> None:
     session.turn_part("assistant", {"type": "tool_use", "id": command, "name": "Bash", "input": {"command": command}})
     set_status("blocked")
-    wait_until_seen("blocked", command)
+    wait_until(functools.partial(seen, "blocked", command), PROMPT_WAIT_SECS, 0.3)
     time.sleep(extra_secs)
     set_status("working")
-    wait_until_seen("prompt", command)
+    wait_until(functools.partial(seen, "prompt", command), PROMPT_WAIT_SECS, 0.3)
     session.turn_part("user", {"type": "tool_result", "tool_use_id": command, "content": "blocked"})
 
 
 def show_prompts(session: Session, phase: str) -> None:
     waits = plan().get("prompts", {}).get(phase, [])
-    for number, extra_secs in enumerate(waits, 1):
-        show_prompt(session, f"rm -rf $SCRATCH/{phase}-{number}", extra_secs)
+    commands = [f"rm -rf $SCRATCH/{phase}-{number}" for number in range(1, len(waits) + 1)]
+    for command, extra_secs in zip(commands, waits):
+        show_prompt(session, command, extra_secs)
 
 
-def deliver(phase: str) -> None:
+def deliver(session: Session, phase: str) -> None:
+    show_prompts(session, phase)
     owned = next(found["owns"] for found in plan()["phases"] if found["id"] == phase)
     time.sleep(WORK_SECS)
     worktree = committed_worktree(phase, owned)
@@ -327,8 +322,7 @@ def work(session: Session) -> None:
     session.user("briefing")
     phase = claimed_phase()
     if phase:
-        show_prompts(session, phase)
-        deliver(phase)
+        deliver(session, phase)
     session.reply("Done.")
 
 
