@@ -7,7 +7,7 @@ use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::Store;
 use crate::workflows::answers::parse_pairs;
 use crate::workflows::schema::{Question, QuestionType};
-use crate::workflows::testkit::{example, final_steps, EXAMPLE_YAML};
+use crate::workflows::testkit::{example, final_steps, with_slug_in_each_path, EXAMPLE_YAML};
 
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|i| i.to_string()).collect()
@@ -353,6 +353,48 @@ fn a_ticket_that_a_question_informs_has_the_answer() {
     assert!(!other.contains("Answers:"), "{other}");
 }
 
+fn named_by_slug() -> Workflow {
+    let yaml = with_slug_in_each_path(EXAMPLE_YAML);
+    let mut workflow: Workflow = serde_yaml::from_str(&yaml).unwrap();
+    workflow.phases[0].goal = "{slug}".into();
+    let mut question = asking().questions.pop().unwrap();
+    question.id = "slug".into();
+    workflow.questions.push(question);
+    workflow
+}
+
+#[test]
+fn the_answer_slug_goes_into_each_path_and_text_of_the_plan() {
+    let workflow = named_by_slug();
+    let plan = plan(&workflow, &final_steps(), &options(&["slug=tree-cooling"])).unwrap();
+    let texts = plan.tickets.iter().map(rendered);
+    for text in texts.chain([render_map(&plan, SOURCE)]) {
+        assert!(!text.contains("{slug}"), "{text}");
+    }
+    let spec = ticket(&plan, "02");
+    assert_eq!(spec.artifacts, ["docs/tree-cooling/02-spec.md"]);
+    assert_eq!(spec.inputs, ["docs/tree-cooling/01-research.md"]);
+    assert_eq!(ticket(&plan, "01").goal, "tree-cooling");
+    let map = &ticket(&plan, "06").fan_out.as_ref().unwrap().map;
+    assert_eq!(map, "docs/tree-cooling/tickets/MAP.md");
+}
+
+#[test]
+fn a_gate_warning_names_the_path_with_the_answer_slug() {
+    let options = PlanOptions {
+        skip: strings(&["02"]),
+        ..options(&["slug=tree-cooling"])
+    };
+    let workflow = named_by_slug();
+    let plan = plan(&workflow, &final_steps(), &options).unwrap();
+    let warnings = gate_warnings(&workflow, &plan);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("names docs/tree-cooling/02-spec.md, which phase 02 writes"),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn a_scope_path_makes_the_edit_phases_parallel_and_gives_a_reason_for_a_folder() {
     let own = |scope: &[&str], id: &str| {
@@ -394,7 +436,7 @@ fn fields_that_depend_on_git(ticket: &str) -> Vec<String> {
 #[test]
 fn a_phase_with_all_outputs_in_ai_docs_is_a_report_that_owns_nothing() {
     let outputs = ["ai_docs/spec.md", "ai_docs/notes/"];
-    let tests = "test -s ai_docs/spec.md && test -n \"$(ls -A ai_docs/notes/)\"";
+    let tests = "test -s ai_docs/spec.md -o -s \"$(git rev-parse --git-common-dir)/../ai_docs/spec.md\" && test -n \"$(ls -A ai_docs/notes/ 2>/dev/null; ls -A \"$(git rev-parse --git-common-dir)/../ai_docs/notes/\" 2>/dev/null)\"";
     let expected = |check: &str| {
         [
             "**Kind:** report".to_string(),
@@ -419,7 +461,7 @@ fn a_phase_with_an_output_in_ai_docs_and_in_git_owns_only_the_path_in_git() {
         fields_of_phase_02(&["repo"], &outputs),
         [
             "**Kind:** feature",
-            "**Check:** `test -s ai_docs/log.md && test -s ai_docs_old/spec.md && cargo test`",
+            "**Check:** `test -s ai_docs/log.md -o -s \"$(git rev-parse --git-common-dir)/../ai_docs/log.md\" && test -s ai_docs_old/spec.md && cargo test`",
             "**Own:** `ai_docs_old/spec.md`",
         ]
     );

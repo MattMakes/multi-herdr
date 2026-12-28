@@ -14,6 +14,12 @@ pub(super) fn example() -> Workflow {
     serde_yaml::from_str(EXAMPLE_YAML).unwrap()
 }
 
+pub(super) fn with_slug_in_each_path(yaml: &str) -> String {
+    let block_style: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
+    let text = serde_yaml::to_string(&block_style).unwrap();
+    text.replace("docs/feature/", "docs/{slug}/")
+}
+
 pub(super) fn final_steps() -> FinalSteps {
     serde_yaml::from_str(FINAL_YAML).unwrap()
 }

@@ -51,6 +51,15 @@ so `yes` and `no` stay text.
   workflow cannot have the key.
 - `not_fired: true` hides a workflow that never ran for real from
   `horch workflow list`. `show`, `check` and `plan` read it.
+- `{slug}` in a path, a check or a text of a workflow is the answer to its
+  required question `slug`. `plan` puts it there, so 2 runs of `wf-research`
+  do not write the same files. An edit of the planned files after `--out`
+  cannot do this: it breaks the digest in their last line and hides the
+  reports of an earlier run from `plan`. The value is lowercase words and
+  digits with hyphens, because it goes into paths and shell commands.
+- The `Check` of an output in `ai_docs/` passes when the file is in the
+  worktree or in the main checkout. Where git ignores the folder, only the
+  main checkout is visible to the next worker.
 - `--dir <path>` reads another folder in the place of `workflows/`, so an
   author can check a workflow before it is compiled in.
 - A skill with `references/workflow.md` still lists and plans until its

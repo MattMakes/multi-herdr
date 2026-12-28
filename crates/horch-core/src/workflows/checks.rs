@@ -3,6 +3,7 @@ use std::fmt;
 
 use super::schema::{Phase, REPO_CHECK};
 use super::shell;
+use super::text::is_in_ai_docs;
 
 pub const REPO: &str = "repo";
 pub const VERDICT: &str = "verdict";
@@ -89,10 +90,19 @@ fn artifacts(phase: &Phase) -> Result<String, CheckError> {
 }
 
 pub(super) fn output_test(path: &str) -> String {
-    match path.ends_with('/') {
-        true => format!("test -n \"$(ls -A {path})\""),
-        false => format!("test -s {path}"),
+    let main = in_main_checkout(path);
+    match (path.ends_with('/'), is_in_ai_docs(path)) {
+        (true, true) => {
+            format!("test -n \"$(ls -A {path} 2>/dev/null; ls -A {main} 2>/dev/null)\"")
+        }
+        (true, false) => format!("test -n \"$(ls -A {path})\""),
+        (false, true) => format!("test -s {path} -o -s {main}"),
+        (false, false) => format!("test -s {path}"),
     }
+}
+
+fn in_main_checkout(path: &str) -> String {
+    format!("\"$(git rev-parse --git-common-dir)/../{path}\"")
 }
 
 fn tickets(phase: &Phase) -> Result<String, CheckError> {
@@ -110,8 +120,15 @@ fn verdict(phase: &Phase) -> Result<String, CheckError> {
         id: VERDICT,
         needs: "a .md report",
     })?;
+    let (find, report) = match is_in_ai_docs(report) {
+        true => (
+            format!("r={report}; test -s $r || r={}; ", in_main_checkout(report)),
+            "\"$r\"",
+        ),
+        false => (String::new(), report.as_str()),
+    };
     Ok(format!(
-        "if grep -q '^[[:space:]]*- \\[ \\]' {report}; then w='changes|HOLD|no-go'; else w='accept|PASS|go'; fi && tail -n 1 {report} | grep -Eqx \"Verdict: ($w)\""
+        "{find}if grep -q '^[[:space:]]*- \\[ \\]' {report}; then w='changes|HOLD|no-go'; else w='accept|PASS|go'; fi && tail -n 1 {report} | grep -Eqx \"Verdict: ($w)\""
     ))
 }
 
@@ -213,6 +230,70 @@ mod tests {
         assert!(!passes(&check, "x"));
         let filled = format!("mkdir out && : >out/a && {check}");
         assert!(passes(&filled, "x"));
+    }
+
+    struct Checkouts {
+        dir: tempfile::TempDir,
+    }
+
+    impl Checkouts {
+        fn new() -> Checkouts {
+            let dir = tempfile::tempdir().unwrap();
+            let checkouts = Checkouts { dir };
+            std::fs::create_dir(checkouts.main()).unwrap();
+            checkouts.git(&["init", "-q"]);
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
+            let commit = ["commit", "-q", "--allow-empty", "-m", "a"];
+            checkouts.git(&[&identity[..], &commit[..]].concat());
+            checkouts.git(&["worktree", "add", "-q", "../linked"]);
+            checkouts
+        }
+
+        fn main(&self) -> std::path::PathBuf {
+            self.dir.path().join("main")
+        }
+
+        fn linked(&self) -> std::path::PathBuf {
+            self.dir.path().join("linked")
+        }
+
+        fn git(&self, args: &[&str]) {
+            let done = Command::new("git")
+                .args(args)
+                .current_dir(self.main())
+                .status();
+            assert!(done.unwrap().success(), "git {args:?}");
+        }
+
+        fn passes(&self, check: &str) -> bool {
+            let check = Command::new("sh")
+                .args(["-c", check])
+                .current_dir(self.linked())
+                .status();
+            check.unwrap().success()
+        }
+    }
+
+    #[test]
+    fn an_output_in_ai_docs_counts_in_the_worktree_and_in_the_main_checkout() {
+        let file = check_of(&["artifacts"], &["ai_docs/r.md"]);
+        let folder = check_of(&["artifacts"], &["ai_docs/out/"]);
+        let verdict = check_of(&["artifacts", "verdict"], &["ai_docs/r.md"]);
+        for place in [Checkouts::main, Checkouts::linked] {
+            let checkouts = Checkouts::new();
+            let docs = place(&checkouts).join("ai_docs");
+            std::fs::create_dir_all(docs.join("out")).unwrap();
+            for check in [&file, &folder, &verdict] {
+                assert!(!checkouts.passes(check), "{check}");
+            }
+            std::fs::write(docs.join("out/a"), "a").unwrap();
+            std::fs::write(docs.join("r.md"), "- [ ] a\nVerdict: accept\n").unwrap();
+            assert!(checkouts.passes(&file), "{file}");
+            assert!(checkouts.passes(&folder), "{folder}");
+            assert!(!checkouts.passes(&verdict), "{verdict}");
+            std::fs::write(docs.join("r.md"), "Verdict: accept\n").unwrap();
+            assert!(checkouts.passes(&verdict), "{verdict}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::{check, Problem, Surroundings};
 use crate::workflows::catalog::FINAL_FILE;
-use crate::workflows::testkit::{example_catalog, roster, skills, EXAMPLE};
+use crate::workflows::testkit::{example_catalog, roster, skills, with_slug_in_each_path, EXAMPLE};
 
 pub(super) fn problems_of(edit: impl Fn(&str, &str) -> String) -> Vec<Problem> {
     let around = Surroundings {
@@ -108,6 +108,36 @@ fn v01_an_unknown_key_version_category_type_or_step() {
         (shared.len(), shared[0].file.as_str()),
         (1, "workflows/_final.yaml")
     );
+}
+
+const SLUG_QUESTION: &str =
+    "default: yes\n  - { id: slug, ask: Which name?, type: text, required: true, informs: [\"01\"] }\n\nphases";
+
+fn planted_with_slug(changes: &[(&str, &str)]) -> Vec<Problem> {
+    problems_of(|path, text| {
+        if !path.ends_with("workflow.yaml") {
+            return text.to_string();
+        }
+        with_slug_in_each_path(&replaced(text, changes))
+    })
+}
+
+#[test]
+fn v01_a_slug_in_a_path_needs_the_required_question_slug() {
+    let asked = [
+        ("default: yes\n\nphases", SLUG_QUESTION),
+        ("answers: { size", "answers: { slug: tree-cooling, size"),
+    ];
+    assert_eq!(planted_with_slug(&asked), []);
+    let absent = planted_with_slug(&[]);
+    assert_eq!(absent.len(), 1, "{absent:#?}");
+    assert_found(&absent, "V1", "questions", "'slug'");
+    let with_default = SLUG_QUESTION.replace("required: true", "default: name");
+    let optional = planted_with_slug(&[(asked[0].0, &with_default), asked[1]]);
+    assert_found(&optional, "V1", "questions", "'slug'");
+    let not_a_slug = "answers: { slug: Tree cooling, size";
+    let wrong = planted_with_slug(&[asked[0], (asked[1].0, not_a_slug)]);
+    assert_found(&wrong, "V19", "fire.answers", "Tree cooling");
 }
 
 #[test]

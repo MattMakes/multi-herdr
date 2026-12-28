@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use super::schema::{Question, QuestionType};
+use super::slug;
 
 pub type Answers = BTreeMap<String, String>;
 
@@ -26,6 +27,9 @@ pub enum AnswerError {
     },
     NotANumber {
         key: String,
+        value: String,
+    },
+    NotASlug {
         value: String,
     },
     Missing {
@@ -58,6 +62,11 @@ impl fmt::Display for AnswerError {
                     "'{value}' is not an answer to '{key}'; answer with a number"
                 )
             }
+            AnswerError::NotASlug { value } => write!(
+                f,
+                "'{value}' is not an answer to '{}'; answer with lowercase words and digits, with 1 hyphen between them",
+                slug::QUESTION
+            ),
             AnswerError::Missing { questions } => {
                 f.write_str("these questions need an answer:")?;
                 questions
@@ -141,6 +150,11 @@ pub fn accepts(question: &Question, value: &str) -> Result<(), AnswerError> {
         QuestionType::Text => !value.trim().is_empty(),
         QuestionType::Number => value.parse::<f64>().is_ok_and(f64::is_finite),
     };
+    if is_accepted && question.id == slug::QUESTION && !slug::is_slug(value) {
+        return Err(AnswerError::NotASlug {
+            value: value.to_string(),
+        });
+    }
     if is_accepted {
         return Ok(());
     }
@@ -305,6 +319,22 @@ mod tests {
             refused("color=red"),
             AnswerError::UnknownQuestion { key, .. } if key == "color"
         ));
+    }
+
+    #[test]
+    fn a_slug_is_lowercase_words_and_digits_with_hyphens() {
+        let slug = question("slug", QuestionType::Text, None);
+        for value in ["tree-cooling", "gpt-5", "x"] {
+            assert_eq!(accepts(&slug, value), Ok(()), "{value}");
+        }
+        for value in ["Tree", "a b", "-a", "a--b", "a/b", "../a", "a_b", "é"] {
+            assert!(
+                matches!(accepts(&slug, value), Err(AnswerError::NotASlug { .. })),
+                "{value}"
+            );
+        }
+        let other = question("source", QuestionType::Text, None);
+        assert_eq!(accepts(&other, "a b"), Ok(()));
     }
 
     #[test]

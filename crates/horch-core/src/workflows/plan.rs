@@ -10,6 +10,7 @@ use super::schema::{
     Edits, FanOut, FinalStep, FinalSteps, Gate, Phase, Review, ReviewLoop, Workflow, REPO_CHECK,
 };
 use super::shell::{self, ShellError};
+use super::slug as folder_name;
 use super::text::{dedup, named_phases, names_path, normalize, slug};
 use super::toolchain;
 use super::when::WhenError;
@@ -193,6 +194,7 @@ pub fn plan(
     if !missing.is_empty() && !options.allow_missing_answers {
         return Err(AnswerError::Missing { questions: missing }.into());
     }
+    let workflow = &folder_name::in_workflow(workflow, &answers);
     let tail = Tail::of(workflow, steps, &answers)?;
     let mut phases = workflow.phases.clone();
     phases.extend(tail.tickets.iter().map(|t| t.phase.clone()));
@@ -650,6 +652,7 @@ fn joined(moved: Vec<String>, own: Option<&Gate>) -> Option<Gate> {
 }
 
 pub fn gate_warnings(workflow: &Workflow, plan: &Plan) -> Vec<String> {
+    let workflow = folder_name::in_workflow(workflow, &plan.answers);
     let absent: Vec<&Phase> = workflow
         .phases
         .iter()

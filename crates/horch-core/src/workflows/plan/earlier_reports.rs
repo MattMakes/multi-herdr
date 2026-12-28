@@ -6,6 +6,7 @@ use anyhow::Result;
 use super::{Plan, PlanOptions};
 use crate::taskledger::git::Git;
 use crate::workflows::schema::Workflow;
+use crate::workflows::slug;
 use crate::workflows::text::{dedup, normalize};
 use crate::workspace::paneshell::shell_word;
 
@@ -32,7 +33,8 @@ pub fn earlier_reports(
     git: &Git,
     repo: &Path,
 ) -> Result<EarlierReports> {
-    let (planned, switched_off) = outputs(workflow, plan, options);
+    let workflow = slug::in_workflow(workflow, &plan.answers);
+    let (planned, switched_off) = outputs(&workflow, plan, options);
     let tracked = Tracked::of(git, repo)?;
     let found = |outputs: PhaseOfOutput| -> Result<Vec<Report>> {
         let reports = outputs

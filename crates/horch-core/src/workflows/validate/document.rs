@@ -4,6 +4,7 @@ use crate::workflows::answers::accepts;
 use crate::workflows::checks::BUILT_IN;
 use crate::workflows::schema::{Phase, Web, Workflow, DEMO_STEP, FORMAT_VERSION, REPO_CHECK};
 use crate::workflows::shell;
+use crate::workflows::slug;
 use crate::workflows::text::is_in_ai_docs;
 use crate::workflows::toolchain;
 use crate::workflows::when::Condition;
@@ -81,6 +82,11 @@ fn head(spot: &Spot, workflow: &Workflow) -> Vec<Problem> {
     if workflow.triggers.len() < 2 {
         add("triggers", "name 2 or more request phrases".into());
     }
+    if slug::lacks_its_question(workflow) {
+        let id = slug::QUESTION;
+        let text = format!("{{{id}}} needs a text question '{id}' with required: true");
+        add("questions", text);
+    }
     for name in &workflow.toolchain {
         if toolchain::find(name).is_none() {
             add("toolchain", format!("'{name}' is not a known tool"));
@@ -135,7 +141,7 @@ fn phase_text(spot: &Spot, phase: &Phase) -> Vec<Problem> {
     }
     let map = phase.fan_out.iter().map(|f| ("fan_out.map", &f.map));
     for (key, path) in phase.artifact.iter().map(|a| ("artifact", a)).chain(map) {
-        if !is_repository_path(path) {
+        if !is_repository_path(&slug::in_text(path, slug::QUESTION)) {
             add(
                 key,
                 format!("'{path}' is not a path in the repository with no space or wildcard"),
