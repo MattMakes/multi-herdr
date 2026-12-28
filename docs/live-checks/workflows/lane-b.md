@@ -1,0 +1,5 @@
+# Fires of lane B
+
+| date | workflow | verdict | evidence |
+| --- | --- | --- | --- |
+| 2026-12-28 | wf-rust-feature | fail | docs/live-checks/workflows/wf-rust-feature.md |
