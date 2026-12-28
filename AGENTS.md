@@ -92,7 +92,7 @@ The root owns what no child doc covers:
 - `.cargo/mutants.toml`: the files that `cargo mutants` examines
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
-- `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
+- `herdr-docs/`: the mirror of the Herdr docs that `crates/herdr-docs-sync` writes: `tui/` (the `herdr` TUI server), `core/` (`herdr-core`) and `app/` (`herdr-app`). Refresh it with `just herdr-docs`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
@@ -123,7 +123,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - `crates/horch/src/cmd/`: every entry needs a row in `docs/architecture.md` (`crates/horch-core/tests/architecture_doc.rs`). Its rules are in `crates/horch/AGENTS.md`
 - `crates/horch/ui/`: `ui_assets_serve_every_file` fails on any file that is not `index.html`, `.js` or `.css`. Its rules are in `crates/horch/AGENTS.md`
 - `crates/horch/review-ui/`: `rev_ui_assets_serve_every_file` fails the same way. Its rules are in `crates/horch/AGENTS.md`
-- `herdr-docs/`: it holds `agents.md`, which is the same name on a case-insensitive disk, and the sync prunes files
+- `herdr-docs/` and every folder under it: `tui/` holds `agents.md`, which is the same name on a case-insensitive disk, and the sync prunes files
 
 ### Repository rules
 
@@ -135,7 +135,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
 - Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
 - `.claude/rules/horch/` in a project is untracked output of horch (the mirror of the language rules, [ADR 0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)), kept out of git by 1 line of `.git/info/exclude`. This repository commits no file there, and `AGENTS.md` stays the only committed instruction file
-- Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages the site no longer lists
+- Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages that its sources no longer list
 
 ## Work Guidance
 
@@ -175,7 +175,7 @@ A tool check, a constant, a test that pins a list, or a line in a doc says what 
 - [crates/horch-e2e/AGENTS.md](crates/horch-e2e/AGENTS.md) — Fake harness binaries and the hermetic end-to-end tests.
 - [crates/horch-marketplace/AGENTS.md](crates/horch-marketplace/AGENTS.md) — Skill sources, installs and the lockfile.
 - [crates/herdr-install/AGENTS.md](crates/herdr-install/AGENTS.md) — The installer of the Herdr CLI.
-- [crates/herdr-docs-sync/AGENTS.md](crates/herdr-docs-sync/AGENTS.md) — The mirror of the herdr.dev docs into `herdr-docs/`.
+- [crates/herdr-docs-sync/AGENTS.md](crates/herdr-docs-sync/AGENTS.md) — The mirror of the herdr, herdr-core and herdr-app docs into `herdr-docs/`.
 - [crates/ui-prop-tester/AGENTS.md](crates/ui-prop-tester/AGENTS.md) — Property testing for web and terminal UIs.
 - [scripts/AGENTS.md](scripts/AGENTS.md) — The gate, its checks, the live checks, and the install and release scripts.
 - [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs and live-check results.

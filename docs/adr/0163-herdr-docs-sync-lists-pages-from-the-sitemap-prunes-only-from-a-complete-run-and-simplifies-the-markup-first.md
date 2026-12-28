@@ -1,13 +1,14 @@
 # herdr-docs-sync lists pages from the sitemap, prunes only from a complete run and simplifies the markup first
 
-`crates/herdr-docs-sync` discovers the documentation pages from herdr.dev's
+`crates/herdr-docs-sync` discovers the TUI documentation pages from herdr.dev's
 `sitemap.xml` (`crates/herdr-docs-sync/src/sitemap.rs`) instead of crawling
 links. The sitemap is the authoritative page list. Pages appear and
 disappear between releases, and a crawl would also have to decide what
 counts as documentation. Because pages disappear, the sync prunes local
-files that the site no longer lists, and pruning deletes local
-documentation. So it acts only on a complete and trustworthy picture of the
-site.
+files that no source lists any more, and pruning deletes local
+documentation. So it acts only on a complete and trustworthy picture of
+every source. The `herdr-core` and `herdr-app` docs come from GitHub
+([ADR 0255](0255-herdr-docs-sync-mirrors-herdr-core-and-herdr-app-from-the-latest-release-tag-on-github.md)).
 
 The docs site is Astro Starlight with Expressive Code, which wraps content
 in presentation markup that a generic HTML-to-markdown pass turns into

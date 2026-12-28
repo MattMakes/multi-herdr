@@ -12,7 +12,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `paneshell.rs`: the command line a pane runs
 - `place.rs`, `layout.rs`, `tile.rs`, `arrange.rs`, `balance.rs`: placement and layout
 - `app_tree.rs`: the pure planner for the split tree of the Herdr app. `AppFleet` in `arrange.rs` reads and writes that tree through `hc.rs`
-- The spec is `docs/specs/pane-host.md`. The herdr CLI reference is `herdr-docs/cli-reference.md`
+- The spec is `docs/specs/pane-host.md`. The herdr CLI reference is `herdr-docs/tui/cli-reference.md`. The `hc` and `herdr-app` command references are `herdr-docs/core/docs/commands.md` and `herdr-docs/app/docs/commands.md`
 
 ## Local Contracts
 
@@ -34,7 +34,7 @@ The "Workspace and pane layout" section of `docs/adr/README.md` lists the other 
 
 ## Work Guidance
 
-- Check a herdr command against `herdr-docs/` before you call it
+- Check a `herdr`, `hc` or `herdr-app` command against `herdr-docs/` before you call it
 - After a herdr upgrade, run the smoke checks. They spend no tokens
 
 ## Verification

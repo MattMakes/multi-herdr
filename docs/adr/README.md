@@ -219,6 +219,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 - [0165](0165-herdr-install-is-a-rust-port-that-keeps-the-manifests-and-the-windows-layout-of-the-official-installer.md) herdr-install is a Rust port that keeps the manifests and the Windows layout of the official installer
 - [0163](0163-herdr-docs-sync-lists-pages-from-the-sitemap-prunes-only-from-a-complete-run-and-simplifies-the-markup-first.md) herdr-docs-sync lists pages from the sitemap, prunes only from a complete run and simplifies the markup first
+- [0255](0255-herdr-docs-sync-mirrors-herdr-core-and-herdr-app-from-the-latest-release-tag-on-github.md) herdr-docs-sync mirrors herdr-core and herdr-app from the latest release tag on GitHub
 - [0162](0162-git-children-select-their-repository-only-by-the-c-directory.md) Git children select their repository only by the -C directory
 - [0167](0167-marketplace-store-changes-only-under-a-guard-directory-lock.md) The marketplace store changes only under a guard directory lock
 - [0168](0168-marketplace-treats-skill-sources-and-lock-entries-as-untrusted-input.md) The marketplace treats skill sources and lock entries as untrusted input
