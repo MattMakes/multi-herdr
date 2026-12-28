@@ -22,11 +22,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-mod intent;
+pub(crate) mod intent;
 
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(10 * 60);
 
-const LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) fn valid_name(name: &str) -> Result<()> {
     if name.is_empty()
@@ -339,7 +339,12 @@ pub fn create(
     let row = WorktreeRow {
         task_id: task.filter(|_| !scratch).map(|t| t.task_id),
         worker_id: Some(worker_id.to_string()),
-        reason: Some(Intent::Create.text()?),
+        reason: Some(
+            Intent::Create {
+                leftover_branch_at: None,
+            }
+            .text()?,
+        ),
         ..open_row(&run, &path, branch, base.to_string(), commit.clone())
     };
     let name = format!("{name}{suffix}");

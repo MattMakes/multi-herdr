@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::Result;
 
@@ -150,21 +149,14 @@ impl Scene {
 
     fn killed(&self, op: Op, on: &str, does: &str) {
         self.git_that(on, does);
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "taskledger::worktree_ops::intent::tests::child_runs_1_command",
-                "--ignored",
-                "--test-threads=1",
-            ])
-            .env(OP, format!("{op:?}"))
-            .env(TOP, &self.top)
-            .env(WORKER, &self.worker)
-            .output()
-            .unwrap();
-        let signal = std::os::unix::process::ExitStatusExt::signal(&out.status);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(signal, Some(libc::SIGKILL), "{op:?}: {stdout}");
+        test_support::assert_child_is_killed(
+            "taskledger::worktree_ops::intent::tests::child_runs_1_command",
+            &[
+                (OP, format!("{op:?}").as_ref()),
+                (TOP, self.top.as_ref()),
+                (WORKER, self.worker.as_ref()),
+            ],
+        );
     }
 
     fn drop_fails_after(&self, removes: &str) -> String {

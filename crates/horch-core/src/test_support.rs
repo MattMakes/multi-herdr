@@ -77,3 +77,14 @@ pub(crate) fn another_writer(ledger: &Path) -> anyhow::Result<()> {
     other.conn().busy_timeout(Duration::from_secs(1))?;
     other.immediate(|_| Ok(()))
 }
+
+pub(crate) fn assert_child_is_killed(test: &str, env: &[(&str, &std::ffi::OsStr)]) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--ignored", "--test-threads=1"])
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let signal = std::os::unix::process::ExitStatusExt::signal(&out.status);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(signal, Some(libc::SIGKILL), "{env:?}: {stdout}");
+}

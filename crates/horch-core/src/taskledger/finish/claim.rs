@@ -7,8 +7,9 @@ use super::shared_start_path;
 use crate::taskledger::git::Git;
 use crate::taskledger::runs::{self, Run};
 use crate::taskledger::store::Store;
-use crate::taskledger::tasks::{self, ClaimOutcome, Task};
+use crate::taskledger::tasks::{self, ClaimOutcome, Claimed, Task};
 use crate::taskledger::workers;
+use crate::taskledger::worktree_ops::intent;
 
 pub fn claim_task(
     store: &mut Store,
@@ -17,7 +18,7 @@ pub fn claim_task(
     worker_id: &str,
 ) -> Result<ClaimOutcome> {
     let checked_out = checked_out_branch(store.conn(), git, worker_id)?;
-    let outcome = store.immediate(|tx| {
+    let mut outcome = store.immediate(|tx| {
         let outcome = tasks::claim(tx, worker_id)?;
         if let ClaimOutcome::Claimed(c) = &outcome {
             let run = runs::get(tx, &c.task.run_id)?;
@@ -25,11 +26,23 @@ pub fn claim_task(
         }
         Ok(outcome)
     })?;
-    if let ClaimOutcome::Claimed(c) = &outcome {
+    if let ClaimOutcome::Claimed(c) = &mut outcome {
+        settle_worktree(store, git, c)?;
         let run = runs::get(store.conn(), &c.task.run_id)?;
         record_shared_start(git, evidence_root, &run, &c.task)?;
     }
     Ok(outcome)
+}
+
+fn settle_worktree(store: &mut Store, git: &Git, claimed: &mut Claimed) -> Result<()> {
+    let recorded = super::worktree_of(store.conn(), &claimed.task.task_id)?;
+    let Some(pending) = recorded.filter(intent::is_pending) else {
+        return Ok(());
+    };
+    let settled = intent::settle(store, git, pending)?;
+    claimed.worktree = settled.as_ref().map(|row| row.path.clone());
+    claimed.worktree_branch = settled.map(|row| row.branch);
+    Ok(())
 }
 
 fn checked_out_branch(conn: &Connection, git: &Git, worker_id: &str) -> Result<Option<String>> {

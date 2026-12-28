@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{branch_tip, delete_branch, dir_lock, remove_stale_entry, taken, verified_head};
 use crate::fsx::DirLockGuard;
 use crate::taskledger::{
-    finish::{self, WorktreeRow, WORKTREE_COLUMNS},
+    finish::{WorktreeRow, WORKTREE_COLUMNS},
     git::Git,
     model::WorktreeStatus,
     sql_words::{self, word},
@@ -20,8 +20,11 @@ const HAS_INTENT: &str = "reason LIKE '{\"horch_intent\":%'";
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "horch_intent", rename_all = "snake_case")]
-pub(super) enum Intent {
-    Create,
+pub(crate) enum Intent {
+    Create {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leftover_branch_at: Option<String>,
+    },
     Move {
         to: String,
         earlier_reason: Option<String>,
@@ -34,18 +37,40 @@ pub(super) enum Intent {
 }
 
 impl Intent {
-    pub(super) fn text(&self) -> Result<String> {
+    pub(crate) fn text(&self) -> Result<String> {
         Ok(serde_json::to_string(self)?)
     }
 
     fn of(row: &WorktreeRow) -> Option<Intent> {
-        let gone = sql_words::WORKTREES_GONE;
         let reason = row.reason.as_deref()?;
-        if gone.iter().any(|s| s.as_str() == row.status) {
+        if is_gone(row) {
             return None;
         }
         serde_json::from_str(reason).ok()
     }
+}
+
+pub(crate) fn is_pending(row: &WorktreeRow) -> bool {
+    Intent::of(row).is_some()
+}
+
+pub(crate) fn settle(
+    store: &mut Store,
+    git: &Git,
+    row: WorktreeRow,
+) -> Result<Option<WorktreeRow>> {
+    if !is_pending(&row) {
+        return Ok(Some(row));
+    }
+    let _lock = lock(store.conn(), &row.worktree_id, super::LOCK_WAIT)?;
+    let settled = repaired(store, git, &row.worktree_id)?;
+    Ok(settled.filter(|row| !is_gone(row)))
+}
+
+fn is_gone(row: &WorktreeRow) -> bool {
+    sql_words::WORKTREES_GONE
+        .iter()
+        .any(|gone| gone.as_str() == row.status)
 }
 
 pub(super) fn repair_run(store: &mut Store, git: &Git, run_id: &str) -> Result<()> {
@@ -75,11 +100,11 @@ pub(super) fn hold(
     Ok((lock, row))
 }
 
-pub(super) fn lock(conn: &Connection, worktree_id: &str, wait: Duration) -> Result<DirLockGuard> {
+pub(crate) fn lock(conn: &Connection, worktree_id: &str, wait: Duration) -> Result<DirLockGuard> {
     dir_lock(conn, &format!("wt-{worktree_id}"), wait)
 }
 
-pub(super) fn record(conn: &Connection, row: &WorktreeRow, intent: &Intent) -> Result<()> {
+pub(crate) fn record(conn: &Connection, row: &WorktreeRow, intent: &Intent) -> Result<()> {
     let recorded = conn.execute(
         "UPDATE worktrees SET reason = ?2
          WHERE worktree_id = ?1 AND status = ?3 AND path = ?4 AND reason IS ?5",
@@ -175,10 +200,14 @@ fn find(conn: &Connection, id: &str) -> Result<Option<WorktreeRow>> {
 }
 
 fn repaired(store: &mut Store, git: &Git, id: &str) -> Result<Option<WorktreeRow>> {
-    let row = finish::worktree(store.conn(), id)?;
+    let Some(row) = find(store.conn(), id)? else {
+        return Ok(None);
+    };
     match Intent::of(&row) {
         None => return Ok(Some(row)),
-        Some(Intent::Create) => repair_create(store, git, &row)?,
+        Some(Intent::Create { leftover_branch_at }) => {
+            undo_create(store, git, &row, leftover_branch_at.as_deref())?;
+        }
         Some(Intent::Move { to, earlier_reason }) => {
             repair_move(store, git, &row, &to, earlier_reason.as_deref())?;
         }
@@ -197,12 +226,19 @@ fn repaired(store: &mut Store, git: &Git, id: &str) -> Result<Option<WorktreeRow
     find(store.conn(), id)
 }
 
-fn repair_create(store: &mut Store, git: &Git, row: &WorktreeRow) -> Result<()> {
-    let Err(kept) = remove_unused(git, row) else {
-        return delete_row(store, &row.worktree_id);
+pub(crate) fn undo_create(
+    store: &mut Store,
+    git: &Git,
+    row: &WorktreeRow,
+    leftover_branch_at: Option<&str>,
+) -> Result<Option<anyhow::Error>> {
+    let Err(kept) = remove_unused(git, row, leftover_branch_at) else {
+        delete_row(store, &row.worktree_id)?;
+        return Ok(None);
     };
     if is_complete(git, Path::new(&row.path))? {
-        return forget(store.conn(), &row.worktree_id, None);
+        forget(store.conn(), &row.worktree_id, None)?;
+        return Ok(Some(kept));
     }
     store.conn().execute(
         &format!(
@@ -215,10 +251,10 @@ fn repair_create(store: &mut Store, git: &Git, row: &WorktreeRow) -> Result<()> 
             format!("git did not finish this worktree: {kept:#}")
         ],
     )?;
-    Ok(())
+    Ok(Some(kept))
 }
 
-fn remove_unused(git: &Git, row: &WorktreeRow) -> Result<()> {
+fn remove_unused(git: &Git, row: &WorktreeRow, leftover_branch_at: Option<&str>) -> Result<()> {
     let root = Path::new(&row.repo_root);
     let start = row.base_commit.as_deref().context("no base commit")?;
     if taken(Path::new(&row.path)) {
@@ -232,7 +268,19 @@ fn remove_unused(git: &Git, row: &WorktreeRow) -> Result<()> {
     } else if let Some(why) = remove_stale_entry(git, root, &row.path)? {
         bail!(why);
     }
-    delete_branch(git, root, &row.branch, start).map(drop)
+    match leftover_branch_at {
+        Some(tip) => restore_branch(git, root, &row.branch, start, tip),
+        None => delete_branch(git, root, &row.branch, start).map(drop),
+    }
+}
+
+fn restore_branch(git: &Git, root: &Path, branch: &str, start: &str, tip: &str) -> Result<()> {
+    if branch_tip(git, root, branch)?.is_none_or(|now| now.commit == tip) {
+        return Ok(());
+    }
+    let reference = format!("refs/heads/{branch}");
+    git.run(root, &["update-ref", &reference, tip, start])
+        .map(drop)
 }
 
 fn is_complete(git: &Git, folder: &Path) -> Result<bool> {
