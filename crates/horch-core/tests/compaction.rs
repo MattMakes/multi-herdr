@@ -1251,7 +1251,10 @@ fn ctx_15_lost_job_classifies_compact_lost() {
         JobLiveness::None
     );
     assert!(dir.join(LOG_FILE).exists());
+}
 
+#[test]
+fn ctx_15_heartbeat_pid_and_spawn_time_decide_the_liveness() {
     let now = at("2026-10-02T12:00:30Z");
     let hb = |at: &str| Heartbeat {
         pid: 7,
