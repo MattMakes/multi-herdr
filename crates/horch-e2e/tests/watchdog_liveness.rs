@@ -179,6 +179,48 @@ fn a_busy_pi_worker_with_no_timer_is_kept_until_the_cap_then_one_suspect_wake_th
     );
 }
 
+fn idle_pane(h: &Harness) {
+    fake(h, &["workspace", "create", "--label", "idle"]);
+    fake(h, &["pane", "test-state", "w1:p1", "--status", "idle"]);
+}
+
+fn held_wakes_with(store: &Store, words: &str) -> usize {
+    store
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE event = 'held' AND instr(text, ?1) > 0",
+            [words],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_damaged_question_file_stops_no_check_and_reaps_no_live_worker() {
+    let (h, store, run, worker, _agent) = pinned_worker("wd843-bad-question");
+    idle_pane(&h);
+    let questions = h.state.join("mail").join("w1").join("questions");
+    std::fs::create_dir_all(&questions).unwrap();
+    let damaged = questions.join("damaged.json");
+    std::fs::write(&damaged, "{").unwrap();
+    let status = || workers::get(store.conn(), &worker).unwrap().status;
+
+    let verdicts = ["00:10", "00:20", "00:30"]
+        .map(|at| pinned_check(&h, &run, &format!("2030-01-01T{at}:00Z"))["verdict"].clone());
+
+    assert_eq!(verdicts, ["no_progress", "no_progress", "dead"]);
+    assert_eq!(
+        status(),
+        "working",
+        "its open question can be the damaged one"
+    );
+    assert_eq!(held_wakes_with(&store, questions.to_str().unwrap()), 1);
+
+    std::fs::remove_file(&damaged).unwrap();
+    pinned_check(&h, &run, "2030-01-01T00:40:00Z");
+    assert_eq!(status(), "incomplete", "the questions are known again");
+}
+
 fn watchdog_world(name: &str) -> (Harness, String) {
     let mut h = Harness::new(name).with_git();
     let db = h.root.join("ledger.sqlite3");

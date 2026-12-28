@@ -23,8 +23,9 @@ use horch_core::taskledger::auto_spawn::{
 use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::gates;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::model::StopRequester;
+use horch_core::taskledger::model::{OutboxEvent, StopRequester};
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::outbox::Wake;
 use horch_core::taskledger::presence::Lock;
 use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
@@ -168,13 +169,7 @@ fn pass(
     )?;
     super::taskledger_finish::tell_lost(ctx, store, run);
     let live = Live::Context(ctx);
-    if let Some(workspace) = run.workspace_id.as_deref() {
-        horch_core::taskledger::workers::sync_questions(
-            store.conn(),
-            &ctx.paths.state_root,
-            workspace,
-        )?;
-    }
+    let are_questions_known = are_questions_read(ctx, store, run);
     let checked = watchdog::check_run(store, run, &live, force)?;
     let push_budget = || {
         horch_core::messaging::delivery::start_push_budget(
@@ -183,7 +178,9 @@ fn pass(
     };
     let checks_budget = push_budget();
     for c in &checked {
-        act_on(ctx, store, run, c);
+        if are_questions_known || !is_live_reap(store, c)? {
+            act_on(ctx, store, run, c);
+        }
     }
     taskledger_wake::after_watch(ctx, store, run);
     drop(checks_budget);
@@ -241,6 +238,41 @@ fn pass(
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
     taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
+}
+
+fn are_questions_read(ctx: &RuntimeContext, store: &Store, run: &Run) -> bool {
+    let Some(workspace) = run.workspace_id.as_deref() else {
+        return true;
+    };
+    let state_root = &ctx.paths.state_root;
+    let Err(e) = workers::sync_questions(store.conn(), state_root, workspace) else {
+        return true;
+    };
+    let folder = state_root.join("mail").join(workspace).join("questions");
+    let text = format!(
+        "the questions of the workers were not read: {e:#}. The watchdog reaps no worker whose process runs until it can read them. \
+         Look for a damaged file in {}.",
+        folder.display()
+    );
+    tell_fault(ctx, store, run, "questions", &text);
+    false
+}
+
+fn is_live_reap(store: &Store, c: &watchdog::Checked) -> Result<bool> {
+    Ok(c.verdict == "dead" && agent_alive(&workers::get(store.conn(), &c.worker_id)?))
+}
+
+fn tell_fault(ctx: &RuntimeContext, store: &Store, run: &Run, part: &str, text: &str) {
+    eprintln!("horch ledger watch: {text}");
+    let now = horch_core::taskledger::util::now();
+    let day = now.split('T').next().unwrap_or_default();
+    let wake = Wake::new(
+        OutboxEvent::Held,
+        format!("watchdog-fault:{part}"),
+        format!("[horch] NOTE: {text}"),
+    )
+    .on_board(format!("{day} {text}"));
+    taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
 }
 
 fn auto_spawn_at(
