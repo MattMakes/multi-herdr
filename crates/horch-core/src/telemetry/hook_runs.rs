@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::store::private_options;
 use crate::harness::HarnessKind;
 use crate::hooks::spec::Session;
 use crate::hooks::Level;
@@ -95,13 +95,16 @@ pub fn append(state_root: &Path, run: &HookRun) -> Result<()> {
         .with_context(|| format!("hook run time {} is not RFC 3339", run.time))?;
     let text = serde_json::to_string(run)? + "\n";
     let dir = super::dir(state_root);
+    ensure!(
+        !dir.is_symlink(),
+        "{} is a link, and horch writes no hook run through it",
+        dir.display()
+    );
     crate::fsx::ensure_private_dir(&dir)?;
-    let path = dir.join(month_file(at));
+    let name = month_file(at);
+    let path = dir.join(&name);
     let is_new_month = !path.exists();
-    private_options()
-        .create(true)
-        .append(true)
-        .open(&path)
+    open_log(&dir, &name)
         .and_then(|mut file| file.write_all(text.as_bytes()))
         .with_context(|| format!("writing {}", path.display()))?;
     if is_new_month {
@@ -111,6 +114,47 @@ pub fn append(state_root: &Path, run: &HookRun) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn open_log(dir: &Path, name: &str) -> std::io::Result<File> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let folder = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)?;
+    let name = std::ffi::CString::new(name)?;
+    let mode = libc::c_uint::from(crate::fsx::PRIVATE_FILE);
+    let flags = libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC;
+    let no_link_or_wait = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    // SAFETY: `folder` and `name` live through the call, and `name` ends with a zero byte.
+    let opened = unsafe {
+        libc::openat(
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            flags | no_link_or_wait,
+            mode,
+        )
+    };
+    if opened < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `opened` is a new descriptor that nothing else owns.
+    let file = unsafe { File::from_raw_fd(opened) };
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_log(dir: &Path, name: &str) -> std::io::Result<File> {
+    super::store::private_options()
+        .create(true)
+        .append(true)
+        .open(dir.join(name))
 }
 
 fn month_file(at: DateTime<Utc>) -> String {
@@ -208,6 +252,49 @@ mod tests {
             .map(|r| r.time)
             .collect();
         assert_eq!(kept, ["2025-12-05T00:00:00Z", "2026-12-05T00:00:00Z"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_log_or_its_folder_is_refused_and_its_target_stays_as_it_is() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let row = run("2026-12-05T00:00:00Z", "a", HookOutcome::Pass, 1);
+        for linked in ["telemetry", "telemetry/hook-runs-2026-12.jsonl"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (state, own) = (tmp.path().join("state"), tmp.path().join("own"));
+            std::fs::create_dir_all(state.join(linked).parent().unwrap()).unwrap();
+            std::fs::create_dir(&own).unwrap();
+            std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::write(own.join("settings.json"), "{}").unwrap();
+            let target = match linked {
+                "telemetry" => own.clone(),
+                _ => own.join("settings.json"),
+            };
+            symlink(target, state.join(linked)).unwrap();
+
+            assert!(append(&state, &row).is_err(), "{linked}");
+
+            assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1, "{linked}");
+            let text = std::fs::read_to_string(own.join("settings.json")).unwrap();
+            assert_eq!(text, "{}", "{linked}");
+            let mode = std::fs::metadata(&own).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755, "{linked}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_is_a_pipe_is_refused() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = super::super::dir(state.path());
+        std::fs::create_dir(&folder).unwrap();
+        let pipe = folder.join("hook-runs-2026-12.jsonl");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let mut both_ends = std::fs::OpenOptions::new();
+        let _reader = both_ends.read(true).write(true).open(&pipe).unwrap();
+        let row = run("2026-12-05T00:00:00Z", "a", HookOutcome::Pass, 1);
+        assert!(append(state.path(), &row).is_err());
     }
 
     #[test]
