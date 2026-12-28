@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:92b8c12affcd77d416ddf4a925dd5cb22cf4232e386c9cf5bb0f15bc3053a87b"
+source_digest: "sha256:073883f6c3b8d2968a8f55312797ed5c5b4c38dabc4f3d9d1b977b5d78eac5f2"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a

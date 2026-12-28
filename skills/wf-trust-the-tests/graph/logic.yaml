@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-trust-the-tests
-source_digest: "sha256:99c05a6444b38f4a5f116d6db2a5ef4fbb50e2c032b8826b6e613afb0483519c"
+source_digest: "sha256:eda38e8eeeb57b51f3c0c1cada252021a578b7a446b1f4e1ab830ae81200953e"
 kind: workflow
 intent: >-
   A 4-phase workflow that proves a test suite catches real faults before a

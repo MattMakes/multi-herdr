@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-remove-technical-debt
-source_digest: "sha256:7d4bd9e915bc699852c2092aff4dba92ff84d15a310bb841e74bd0f9f97bd51b"
+source_digest: "sha256:dd092ed4fcc1403550015d994b15e3411a68bacf5821ddd96bea88906d09e5f4"
 kind: workflow
 category: general
 intent: >-

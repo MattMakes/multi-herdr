@@ -134,3 +134,9 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   answer, so a worker could do more than the operator approved. `add-map --into`
   now refuses a gated ticket without `--answer`
   ([ADR 0261](0261-fan-out-phases-expand-with-add-map-into.md)).
+- Text in a shell command (worker, orchestrator and report briefing): 112
+  files of `skills/`, `teammates/` and `workflows/` had a command that took
+  text from a document, a request or a file name with no single quotes. The
+  shell read a part of that text as its own syntax. The commands now have
+  single quotes, and `command_templates.rs` checks them. A worker also writes
+  commands that no file has, so the rule is in the 3 base files.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-fleet-game-dev
-source_digest: "sha256:89c81aca80cfc691474e6ebd1a875760df927fb30c2d315d591b08879b5c5345"
+source_digest: "sha256:94dcb4eb9177586588b6c5e6e263f697cd852e8442daa3672c3646615faa4c15"
 kind: workflow
 category: godot
 intent: >-

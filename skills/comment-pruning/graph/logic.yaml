@@ -1,6 +1,6 @@
 schema_version: 1
 skill: comment-pruning
-source_digest: "sha256:c200f8c1c71f54a002bf78481d1f4a9b23d0fc22db09b6a9e4ec54d25cd1deb7"
+source_digest: "sha256:1b0207cd5e291540a07e2201b3a38f559387f1538295d75b0225ca7a6640a918"
 kind: workflow
 category: fleet
 intent: >-

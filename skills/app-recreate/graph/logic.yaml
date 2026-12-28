@@ -1,6 +1,6 @@
 schema_version: 1
 skill: app-recreate
-source_digest: "sha256:f8fe35eda5aa3f63b2670de8f8d49dfc1bc938f946011453a944d012787626e6"
+source_digest: "sha256:5a05e1b07840901d77bf62022327a0d05674ad93cc8cd92474b0f761dabc48b1"
 kind: workflow
 category: fleet
 intent: >-

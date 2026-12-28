@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:9c016e10846ab362ac4d1f5ea72893df318e6ca0a6ddeead5e3005a808089495"
+source_digest: "sha256:23d501c73fcd69f7b5e5abe7aa4ab453b5bf6c39d1689fc471bdfaa4fc7ccc1f"
 kind: workflow
 category: fleet
 intent: >-

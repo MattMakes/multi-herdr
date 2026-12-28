@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debug-levers
-source_digest: "sha256:d95a6d549460beaaec85f1ce2776f2b96a3e6e6ecdef9eb82fe296c45379c114"
+source_digest: "sha256:8c7655a5b2f4a8228076f9812c8000bc2d1a90e2594f20fbaef7f07844ac4536"
 kind: procedure
 category: godot
 intent: >-
