@@ -77,6 +77,23 @@ fn a_requeued_task_gets_its_worktree_name_again_with_a_suffix() {
 }
 
 #[test]
+fn a_requeued_task_gets_its_name_again_after_the_cleanup_of_its_worktree() {
+    let mut w = World::new(&[StepName::Land], false);
+    let id = w.claimed("opus", |_| {});
+    let first = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    dropped(&mut w, "T1-feat", "landed", false).unwrap();
+    w.store
+        .conn()
+        .execute("UPDATE worktrees SET status = 'cleaned'", [])
+        .unwrap();
+    let next = next_attempt(&mut w, &id);
+
+    let again = finish::worktree_new(&mut w.store, &w.tools.git, &next, "feat").unwrap();
+
+    assert_eq!(again.path, format!("{}-2", first.path));
+}
+
+#[test]
 fn a_requeued_task_gets_its_name_again_from_a_chosen_base() {
     let mut w = World::new(&[StepName::Land], false);
     let id = w.claimed("opus", |_| {});
