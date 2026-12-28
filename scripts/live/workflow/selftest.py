@@ -102,9 +102,10 @@ NOT_STARTED_EXIT = 6
 IDLE_LIMIT = "120"
 SHORT_IDLE_LIMIT = "20"
 NEVER_CLOSED_SECS = 600
-SIX = (WORKFLOW, "wf-stub-2", "wf-stub-3", "wf-stub-4", "wf-stub-5", "wf-stub-6")
-HOLDERS = ("wf-first", "wf-second", "wf-third", "wf-fourth", "wf-fifth", "wf-sixth")
-OLD_HOLDERS = HOLDERS[:4]
+SLOT_COUNT = 10
+TEN = (WORKFLOW, *(f"wf-stub-{number}" for number in range(2, SLOT_COUNT + 1)))
+HOLDERS = tuple(f"wf-holder-{number:02d}" for number in range(1, SLOT_COUNT + 1))
+OLD_HOLDERS = HOLDERS[:6]
 BUSY_EXIT = 4
 HELD_EXIT = 5
 LOW_LOAD = "1"
@@ -131,7 +132,7 @@ def make_fixture(root: Path, name: str, extra: str = "") -> None:
     oracle = root / f"{name}.oracle"
     write(oracle / "seed.sh", SEED + extra, 0o755)
     write(oracle / "verify.sh", VERIFY, 0o755)
-    for workflow in SIX:
+    for workflow in TEN:
         supply_operator(oracle / "operator" / workflow)
 
 
@@ -700,12 +701,12 @@ def hold_slot(scratch: Path, number: int, workflow: str, record: str) -> None:
     write(scratch / f"live-workflow-slots/slot-{number}", json.dumps(held))
 
 
-def check_seventh_run(case: Case) -> None:
+def check_eleventh_run(case: Case) -> None:
     for number, held in enumerate(HOLDERS, 1):
         hold_slot(case.folder / "scratch", number, held, f"{held}.md")
     code = case.fire()
-    named = "all 6 slots" in case.output and all(held in case.output for held in HOLDERS)
-    check("a seventh fire is refused and names the 6 holders", code == BUSY_EXIT and named, f"exit {code}: {case.output}")
+    named = "all 10 slots" in case.output and all(held in case.output for held in HOLDERS)
+    check("an eleventh fire is refused and names the 10 holders", code == BUSY_EXIT and named, f"exit {code}: {case.output}")
 
 
 def ports_beside(places: Places, count: int) -> list:
@@ -720,8 +721,8 @@ def check_old_holders(folder: Path) -> None:
     for number, held in enumerate(OLD_HOLDERS, 1):
         hold_slot(folder, number, held, f"{held}.md")
     found = ports_beside(places, 2)
-    wanted = [41005, 41006]
-    check("2 fires beside the 4 slots of an old worktree get the ports 41005 and 41006", found == wanted, str(found))
+    wanted = [41007, 41008]
+    check("2 fires beside the 6 slots of an old worktree get the ports 41007 and 41008", found == wanted, str(found))
 
 
 def check_shared_record(case: Case) -> None:
@@ -772,18 +773,18 @@ def started_orchestrators(shared: Path) -> list:
 def check_waiting_for_load(shared: Path, fires: list) -> None:
     lines = [process.stdout.readline() for process in fires]
     said = [line for line in lines if line.startswith("WAIT ") and f"{HIGH_LOAD}, above {LIMIT_LOAD}" in line]
-    check("6 fires hold a slot and say that they wait for the load", len(said) == len(SIX), str(lines))
+    check("10 fires hold a slot and say that they wait for the load", len(said) == len(TEN), str(lines))
     time.sleep(2)
     running = [process.poll() is None for process in fires]
     idle = all(running) and not started_orchestrators(shared)
     check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
 
 
-def check_seventh_beside_six(base: Path, shared: Path) -> None:
-    case = sharing_case(base, shared, "wf-stub-7")
+def check_eleventh_beside_ten(base: Path, shared: Path) -> None:
+    case = sharing_case(base, shared, "wf-stub-11")
     done = finished(start_own(case))
-    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in SIX)
-    check("a seventh fire beside 6 running ones is refused and names them", named, done.stdout)
+    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in TEN)
+    check("an eleventh fire beside 10 running ones is refused and names them", named, done.stdout)
 
 
 def ports_of(case: Case) -> set:
@@ -807,8 +808,8 @@ def seen_ports(cases: list, fires: list) -> list:
 
 def check_own_ports(seen: list) -> None:
     single = all(len(ports) == 1 for ports in seen)
-    distinct = len(set().union(*seen)) == len(SIX)
-    check("6 fires at once each have their own PORT", single and distinct, str(seen))
+    distinct = len(set().union(*seen)) == len(TEN)
+    check("10 fires at once each have their own PORT", single and distinct, str(seen))
 
 
 def fire_of_record(case: Case) -> dict:
@@ -819,24 +820,24 @@ def fire_of_record(case: Case) -> dict:
 def check_own_records(cases: list, ended: list) -> None:
     written = [tables_of(case.record()) for case in cases]
     faults = [written_rules(tables) for tables in written]
-    check("6 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
+    check("10 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
     fires = [fire_of_record(case) for case in cases]
     states = {fire.get("state") for fire in fires}
     sessions = {fire.get("session") for fire in fires}
-    own = len(states - {None}) == len(SIX) and len(sessions - {None}) == len(SIX)
-    check("6 fires at once share no state folder and no session", own, f"{states} {sessions}")
+    own = len(states - {None}) == len(TEN) and len(sessions - {None}) == len(TEN)
+    check("10 fires at once share no state folder and no session", own, f"{states} {sessions}")
 
 
 def check_own_files(shared: Path) -> None:
     files = sorted(path.name for path in shared.glob("evidence/*"))
-    check("6 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in SIX), str(files))
+    check("10 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in TEN), str(files))
     held = list(shared.glob("scratch/live-workflow-slots/slot-*"))
-    check("6 finished fires leave no slot lock", not held, str(held))
+    check("10 finished fires leave no slot lock", not held, str(held))
 
 
 def check_while_load_is_high(base: Path, shared: Path, fires: list) -> None:
     check_waiting_for_load(shared, fires)
-    check_seventh_beside_six(base, shared)
+    check_eleventh_beside_ten(base, shared)
 
 
 def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
@@ -848,10 +849,10 @@ def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
     check_own_files(shared)
 
 
-def check_six_at_once(base: Path) -> None:
+def check_ten_at_once(base: Path) -> None:
     shared = base / "u"
     set_load(shared / "load", HIGH_LOAD)
-    cases = [sharing_case(base, shared, workflow) for workflow in SIX]
+    cases = [sharing_case(base, shared, workflow) for workflow in TEN]
     fires = [start_own(case) for case in cases]
     check_while_load_is_high(base, shared, fires)
     check_after_load_falls(shared, cases, fires)
@@ -982,7 +983,7 @@ def make_fixtures(base: Path) -> None:
 def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
-    check_seventh_run(Case(base, "e", "yes"))
+    check_eleventh_run(Case(base, "e", "yes"))
     check_old_holders(base / "old-holders")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
@@ -1328,7 +1329,7 @@ def check_in_two_lanes(base: Path) -> Case:
 
 def run_cases(base: Path) -> None:
     make_fixtures(base)
-    check_six_at_once(base)
+    check_ten_at_once(base)
     full = check_in_two_lanes(base)
     if full.base:
         check_verify(full, base / "fixtures")
