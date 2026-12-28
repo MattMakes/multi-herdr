@@ -61,8 +61,12 @@ export async function startApp(project, dataDir) {
   throw new Error(`scripts/start.sh does not answer on PORT (${state || "60 s"})`);
 }
 
-export function runCheckScript(project) {
-  if (!existsSync(join(project, "scripts/check.sh"))) return "no scripts/check.sh";
-  const { status, stdout } = runBounded(CHECK_LIMIT_S, ["sh", "scripts/check.sh"], { cwd: project });
+function faultOfRun({ status, stdout }) {
   return status === 0 ? "" : `exit ${status}: ${stdout.trim().split("\n").at(-1)}`;
+}
+
+export function runCheckScript(project) {
+  const hasScript = existsSync(join(project, "scripts/check.sh"));
+  const command = ["sh", "scripts/check.sh"];
+  return hasScript ? faultOfRun(runBounded(CHECK_LIMIT_S, command, { cwd: project })) : "no scripts/check.sh";
 }

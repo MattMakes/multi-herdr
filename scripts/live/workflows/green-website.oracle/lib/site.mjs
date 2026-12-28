@@ -39,11 +39,11 @@ export function absentClaims(text) {
 }
 
 function pathOf(url) {
+  let path = "/no-such-address";
   try {
-    return normalize(decodeURIComponent(new URL(url, "http://site").pathname));
-  } catch {
-    return "/no-such-address";
-  }
+    path = normalize(decodeURIComponent(new URL(url, "http://site").pathname));
+  } catch {}
+  return path;
 }
 
 function fileOf(root, url) {

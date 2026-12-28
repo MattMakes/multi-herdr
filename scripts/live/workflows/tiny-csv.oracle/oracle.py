@@ -46,6 +46,8 @@ class Project:
     def __init__(self, source: Path, work: Path):
         self.root = work / "project"
         self.target = work / "target"
+        self.binary = self.target / "debug" / "tiny-csv-cli"
+        self.inputs = work / "inputs"
         shutil.copytree(
             source,
             self.root,
@@ -153,11 +155,10 @@ def random_files(work: Path) -> list:
 
 def first_crash(binary: Path, work: Path) -> str:
     pool = ThreadPoolExecutor(max_workers=8)
-    try:
-        crashes = pool.map(functools.partial(crash, binary), random_files(work))
-        return next(filter(None, crashes), "")
-    finally:
-        pool.shutdown(cancel_futures=True)
+    crashes = pool.map(functools.partial(crash, binary), random_files(work))
+    found = fault_of(next, filter(None, crashes), "")
+    pool.shutdown(cancel_futures=True)
+    return found
 
 
 def old_tests(project: Project) -> str:
@@ -172,14 +173,16 @@ def broken_build(project: Project) -> str:
     return f"the build fails: {last_line(build.stderr)}" if build.returncode else ""
 
 
+CLI_CHECKS = {"quoted-cases": failed_cases, "no-panic": first_crash}
+
+
 def rust_feature(project: Project) -> dict:
     found = {"old-tests": fault_of(old_tests, project)}
     broken = fault_of(broken_build, project)
-    binary = project.target / "debug" / "tiny-csv-cli"
-    inputs = project.root.parent / "inputs"
-    inputs.mkdir()
-    checks = {"quoted-cases": failed_cases, "no-panic": first_crash}
-    return found | {name: broken or fault_of(check, binary, inputs) for name, check in checks.items()}
+    project.inputs.mkdir()
+    return found | {
+        name: broken or fault_of(check, project.binary, project.inputs) for name, check in CLI_CHECKS.items()
+    }
 
 
 ORACLES = {"wf-rust-feature": rust_feature, "wf-trust-the-tests": trust_the_tests}

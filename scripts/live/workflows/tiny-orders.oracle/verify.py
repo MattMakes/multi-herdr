@@ -27,17 +27,15 @@ def main():
 
 
 def migrate(project, source, direction, target):
-    if not source.exists():
-        return target
-    shutil.copy(source, target)
-    fault = fault_of(fault_of_migration, project, direction, target)
+    fault = fault_of(fault_of_migration, project, source, direction, target)
     if fault:
         print(f"{direction}: {fault}", file=sys.stderr)
         target.unlink(missing_ok=True)
     return target
 
 
-def fault_of_migration(project, direction, target):
+def fault_of_migration(project, source, direction, target):
+    shutil.copy(source, target)
     run = run_bounded(MIGRATION_LIMIT_S, ["sh", "scripts/migrate.sh", direction, target], cwd=project)
     print(run.stderr, end="", file=sys.stderr)
     return f"exit {run.returncode}" if run.returncode else ""

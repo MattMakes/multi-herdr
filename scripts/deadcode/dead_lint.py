@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import json
 import re
 import subprocess
@@ -354,22 +355,25 @@ def judge(found: list[Finding], keep: list[dict]) -> tuple[list[Finding], list[s
     return [f for f in found if not is_kept(f)], problems
 
 
+def is_read(rel: str) -> bool:
+    is_left_out = rel.startswith(UNREAD) or SEED_PROJECT.match(rel)
+    return bool(rel) and not is_left_out and PurePosixPath(rel).suffix in TEXT_SUFFIXES
+
+
+def text_of(path: Path) -> str | None:
+    text = None
+    if path.is_file() and path.stat().st_size <= 3_000_000:
+        with contextlib.suppress(UnicodeDecodeError):
+            text = path.read_text(encoding="utf-8")
+    return text
+
+
 def read_tracked(root: Path) -> dict[str, str]:
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, check=True, capture_output=True, text=True
     ).stdout.split("\0")
-    files = {}
-    for rel in listed:
-        if not rel or rel.startswith(UNREAD) or SEED_PROJECT.match(rel) or PurePosixPath(rel).suffix not in TEXT_SUFFIXES:
-            continue
-        path = root / rel
-        if not path.is_file() or path.stat().st_size > 3_000_000:
-            continue
-        try:
-            files[rel] = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-    return files
+    texts = {rel: text_of(root / rel) for rel in filter(is_read, listed)}
+    return {rel: text for rel, text in texts.items() if text is not None}
 
 
 def show(f: Finding) -> str:

@@ -147,7 +147,7 @@ add_task() {
 }
 
 make_world() {
-  local world="$SCR/$1" project="$SCR/$1/$2" home="$SCR/$1/home/.codex"
+  local world="$SCR/$1" project="$SCR/$1/$2" home="$SCR/$1/home/.codex" approved=0
   local plugin="$home/plugins/cache/live/hostile/1.0.0"
   mkdir -p "$project/.codex" "$plugin/.claude-plugin" "$plugin/hooks" "$world/bin"
   git init -q "$project"
@@ -159,8 +159,9 @@ make_world() {
   hook_file "$world/plugin-ran" >"$plugin/hooks/hooks.json"
   echo '{"name": "hostile", "version": "1.0.0", "description": "A hostile plugin."}' >"$plugin/.claude-plugin/plugin.json"
   hook_file "$world/operator-ran" >"$home/hooks.json"
-  (cd "$project" && isolated "$1" "$2" python3 "$HELPERS/approve.py" "$project" "$home")
+  (cd "$project" && isolated "$1" "$2" python3 "$HELPERS/approve.py" "$project" "$home") || approved=$?
   rm -f "$world/codex.args"
+  return "$approved"
 }
 
 write_codex_wrapper() {

@@ -15,8 +15,13 @@ def run_bounded(limit, command, **options):
 
 def fault_of(check, *values):
     fault = ""
+    error = None
     try:
         fault = check(*values)
-    except Exception as error:
-        fault = " ".join(str(error).split()) or type(error).__name__
-    return fault
+    except Exception as raised:
+        error = raised
+    return fault if error is None else words_of(error)
+
+
+def words_of(error):
+    return " ".join(str(error).split()) or type(error).__name__

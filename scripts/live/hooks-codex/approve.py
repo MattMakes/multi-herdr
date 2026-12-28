@@ -1,4 +1,3 @@
-import contextlib
 import json
 import os
 import signal
@@ -9,34 +8,38 @@ import threading
 LIMIT_SECS = 30
 
 
-def stop(server):
-    with contextlib.suppress(OSError):
-        os.killpg(server.pid, signal.SIGKILL)
+def requests_for(folder):
+    client = {"name": "live-check", "version": "0"}
+    return (
+        {"id": 1, "method": "initialize", "params": {"clientInfo": client}},
+        {"method": "initialized"},
+        {"id": 2, "method": "hooks/list", "params": {"cwds": [folder]}},
+    )
+
+
+def ask(server, folder):
+    server.stdin.write("".join(f"{json.dumps(request)}\n" for request in requests_for(folder)))
+    server.stdin.flush()
+    answers = (json.loads(line) for line in server.stdout)
+    return next((answer["result"]["data"] for answer in answers if answer.get("id") == 2), None)
 
 
 def listed_hooks(folder):
     command = ["codex", "app-server"]
     server = subprocess.Popen(command, cwd=folder, stdin=-1, stdout=-1, text=True, start_new_session=True)
-    limit = threading.Timer(LIMIT_SECS, stop, [server])
+    limit = threading.Timer(LIMIT_SECS, os.killpg, [server.pid, signal.SIGKILL])
     limit.daemon = True
     limit.start()
-    for message in (
-        {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "live-check", "version": "0"}}},
-        {"method": "initialized"},
-        {"id": 2, "method": "hooks/list", "params": {"cwds": [folder]}},
-    ):
-        server.stdin.write(json.dumps(message) + "\n")
-    server.stdin.flush()
-    answers = (json.loads(line) for line in server.stdout)
-    listed = next((answer["result"]["data"] for answer in answers if answer.get("id") == 2), None)
-    stop(server)
+    listed = ask(server, folder)
+    limit.cancel()
+    if listed is None:
+        sys.exit(f"approve.py: codex app-server gives no hook list in {LIMIT_SECS} s")
+    os.killpg(server.pid, signal.SIGKILL)
     return listed
 
 
 folder, home = sys.argv[1:]
 listed = listed_hooks(folder)
-if listed is None:
-    sys.exit(f"approve.py: codex app-server gives no hook list in {LIMIT_SECS} s")
 with open(f"{home}/config.toml", "a") as config:
     for hook in (hook for entry in listed for hook in entry["hooks"]):
         if hook["source"] == "user":
