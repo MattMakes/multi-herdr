@@ -1,8 +1,12 @@
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
 
 use super::policy::{EVENT_COMPACTED, EVENT_FAILED, EVENT_RESUMED};
+use crate::harness::HarnessKind;
 use crate::telemetry::context::{CompactionMark, Reading};
 use crate::telemetry::readers::Unreadable;
 use crate::workspace::model::at_prompt;
@@ -29,6 +33,9 @@ pub trait JobPorts {
     }
     fn restore_mode(&self) -> Option<Result<()>> {
         None
+    }
+    fn tell_worker(&self, _line: &str) -> Result<()> {
+        Ok(())
     }
     fn log(&self, step: Step, text: &str);
     fn sleep(&self, d: Duration);
@@ -143,9 +150,27 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
                 ));
             }
             best_effort(ports, fail.step, ports.report(&line));
+            let line = line_for_the_worker(plan, fail);
+            best_effort(ports, fail.step, ports.tell_worker(&line));
         }
     }
     result
+}
+
+fn line_for_the_worker(plan: &JobPlan, fail: &JobFailure) -> String {
+    let next = if fail.step.is_after_the_compaction() {
+        format!(
+            "Your session is compacted. Read {} now. \
+             Then continue your task from its next step.",
+            plan.handoff
+        )
+    } else {
+        "Do not wait for it. Go on with your task now.".into()
+    };
+    format!(
+        "Your compaction failed at step {}: {}. {next}",
+        fail.step, fail.reason
+    )
 }
 
 fn restore_mode_after_failure(ports: &dyn JobPorts, fail: JobFailure) -> JobFailure {
@@ -379,8 +404,8 @@ fn wait_idle(
         if status.is_err() && ports.pane_ended() {
             break Err(failed(step, PANE_CLOSED.into()));
         }
-        let ready = status.is_ok_and(|s| at_prompt(s.as_deref()));
-        idle = if ready { idle + 1 } else { 0 };
+        let stopped = status.is_ok_and(|s| at_a_stop(ports, plan, s.as_deref()));
+        idle = if stopped { idle + 1 } else { 0 };
         if idle >= plan.idle_polls.max(1) {
             break Ok(());
         }
@@ -408,11 +433,12 @@ fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailu
             break Ok(false);
         }
         let shown = status.as_ref().ok().and_then(Option::as_deref);
-        idle = if at_prompt(shown) { idle + 1 } else { 0 };
+        let stopped = at_a_stop(ports, plan, shown);
+        idle = if stopped { idle + 1 } else { 0 };
         if idle >= plan.idle_polls.max(1) {
             break Ok(true);
         }
-        if in_turn(shown) {
+        if !stopped && in_turn(shown) {
             if !worked {
                 ports.log(step, "the worker works again; waiting for its next stop");
             }
@@ -428,6 +454,41 @@ fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailu
             break Err(no_idle(step, plan.settle_timeout));
         }
         ports.sleep(plan.poll);
+    }
+}
+
+fn at_a_stop(ports: &dyn JobPorts, plan: &JobPlan, agent_status: Option<&str>) -> bool {
+    at_prompt(agent_status)
+        || (agent_status == Some("working")
+            && plan.harness == HarnessKind::Claude.as_str()
+            && ports
+                .reading()
+                .is_ok_and(|r| claude_turn_is_over(&r.transcript).unwrap_or(false)))
+}
+
+const FIRST_TAIL: u64 = 256 << 10;
+
+fn claude_turn_is_over(transcript: &Path) -> std::io::Result<bool> {
+    let mut file = File::open(transcript)?;
+    let len = file.metadata()?.len();
+    let mut window = FIRST_TAIL;
+    loop {
+        let from = len.saturating_sub(window);
+        let mut tail = Vec::new();
+        file.seek(SeekFrom::Start(from))?;
+        (&mut file).take(len - from).read_to_end(&mut tail)?;
+        let tail = String::from_utf8_lossy(&tail);
+        let whole_lines = match from {
+            0 => &tail[..],
+            _ => tail.split_once('\n').map_or("", |(_, rest)| rest),
+        };
+        if let Some(over) = super::policy::claude_turn_is_over(whole_lines) {
+            return Ok(over);
+        }
+        if from == 0 {
+            return Ok(false);
+        }
+        window = window.saturating_mul(2);
     }
 }
 
@@ -486,9 +547,17 @@ fn fill(tmpl: &str, pre: Option<u64>, post: Option<u64>, step: Step, reason: &st
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
+    use std::io::Write;
 
     use super::*;
+
+    const REPLY: &str = r#"{"type":"assistant","message":{"stop_reason":"end_turn"}}"#;
+    const TURN_END: &str = r#"{"type":"system","subtype":"turn_duration","durationMs":1873124}"#;
+    const NOTIFICATION: &str =
+        r#"{"type":"user","message":{"content":"<task-notification>done</task-notification>"}}"#;
+    const COMPACTED_BY_COMMAND: &str =
+        r#"{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual"}}"#;
+    const COMMAND_OUTPUT: &str = r#"{"type":"user","message":{"content":"<local-command-stdout>Compacted</local-command-stdout>"}}"#;
 
     struct Fake {
         trail: RefCell<Vec<String>>,
@@ -504,6 +573,7 @@ mod tests {
         silent_until: Duration,
         closes_at: Option<Duration>,
         logs: RefCell<Vec<String>>,
+        transcript: tempfile::NamedTempFile,
     }
 
     impl Fake {
@@ -522,6 +592,21 @@ mod tests {
                 silent_until: Duration::ZERO,
                 closes_at: None,
                 logs: RefCell::new(vec![]),
+                transcript: tempfile::NamedTempFile::new().unwrap(),
+            }
+        }
+
+        fn busy_with_transcript(records: &[&str]) -> Fake {
+            let mut fake = Fake::new(None);
+            fake.idle = false;
+            fake.transcribe(records);
+            fake
+        }
+
+        fn transcribe(&self, records: &[&str]) {
+            let mut file = self.transcript.as_file();
+            for record in records {
+                writeln!(file, "{record}").unwrap();
             }
         }
 
@@ -551,6 +636,9 @@ mod tests {
         fn send(&self, line: &str) -> Result<()> {
             self.trail.borrow_mut().push(format!("send {line}"));
             self.sent.set(self.sent.get() + 1);
+            if line == "/compact" {
+                self.transcribe(&[COMPACTED_BY_COMMAND, COMMAND_OUTPUT]);
+            }
             Ok(())
         }
         fn pane_text(&self) -> Result<String> {
@@ -584,7 +672,7 @@ mod tests {
                 last_compaction: mark,
                 marks: 0,
                 marks_at: vec![],
-                transcript: PathBuf::new(),
+                transcript: self.transcript.path().to_path_buf(),
             })
         }
         fn native_compaction(&self) -> Option<CompactionMark> {
@@ -598,6 +686,10 @@ mod tests {
         }
         fn report(&self, line: &str) -> Result<()> {
             self.trail.borrow_mut().push(format!("report {line}"));
+            Ok(())
+        }
+        fn tell_worker(&self, line: &str) -> Result<()> {
+            self.trail.borrow_mut().push(format!("tell-worker {line}"));
             Ok(())
         }
         fn restore_mode(&self) -> Option<Result<()>> {
@@ -687,6 +779,8 @@ mod tests {
                 "report failed at restore-mode: the menu did not open \
                  The session is compacted and got no resume line. \
                  Tell codex-plan-1 to read h.md and to continue.",
+                "tell-worker Your compaction failed at step restore-mode: the menu did not open. \
+                 Your session is compacted. Read h.md now. Then continue your task from its next step.",
             ]
         );
     }
@@ -758,6 +852,65 @@ mod tests {
         assert_eq!(fail.step, Step::WaitIdle);
         assert_eq!(fail.reason, "no idle status in 10 s");
         assert!(fake.trail().iter().all(|t| !t.starts_with("send")));
+    }
+
+    fn claude_plan() -> JobPlan {
+        JobPlan {
+            harness: "claude".into(),
+            ..plan()
+        }
+    }
+
+    #[test]
+    fn a_background_command_after_the_end_of_the_turn_does_not_delay_the_compaction() {
+        let fake = Fake::busy_with_transcript(&[REPLY, TURN_END]);
+        run(&fake, &claude_plan()).unwrap();
+        assert_eq!(fake.trail()[..2], ["send /compact", "send resume"]);
+        assert!(fake.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_end_of_the_turn_is_found_behind_a_record_larger_than_the_first_read() {
+        let hint = format!(
+            r#"{{"type":"attachment","text":"{}"}}"#,
+            "x".repeat(700_000)
+        );
+        let fake = Fake::busy_with_transcript(&[REPLY, TURN_END, &hint]);
+        run(&fake, &claude_plan()).unwrap();
+        assert_eq!(fake.trail()[0], "send /compact");
+    }
+
+    #[test]
+    fn a_claude_pane_in_its_turn_gets_no_compact_line() {
+        for records in [
+            &[TURN_END, NOTIFICATION, REPLY][..],
+            &[TURN_END, NOTIFICATION],
+            &[],
+        ] {
+            let fake = Fake::busy_with_transcript(records);
+            let fail = run(&fake, &claude_plan()).unwrap_err();
+            assert_eq!(fail.step, Step::WaitIdle);
+            assert!(fake.trail().iter().all(|t| !t.starts_with("send")));
+        }
+    }
+
+    #[test]
+    fn a_job_that_fails_before_the_compaction_tells_the_worker_once_to_go_on() {
+        let mut fake = Fake::new(None);
+        fake.idle = false;
+        run(&fake, &plan()).unwrap_err();
+        let told: Vec<_> = fake
+            .trail()
+            .into_iter()
+            .filter(|t| t.starts_with("tell-worker"))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "tell-worker Your compaction failed at step wait-idle: no idle status in 10 s. \
+              Do not wait for it. Go on with your task now."
+            ]
+        );
     }
 
     #[test]

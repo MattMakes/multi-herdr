@@ -156,6 +156,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 - [0068](0068-briefings-are-roster-files-rendered-by-single-pass-substitution.md) Briefings are roster files rendered by single-pass substitution
 - [0069](0069-compaction-runs-as-one-file-claimed-job-per-role.md) Compaction runs as 1 file-claimed job per role
+- [0278](0278-the-end-of-a-claude-turn-counts-as-idle-for-a-compaction.md) The end of a Claude turn counts as idle for a compaction
 - [0070](0070-cross-process-locks-are-directories-published-with-their-owner.md) Cross-process locks are directories published with their owner
 - [0072](0072-durable-and-bounded-file-io-goes-through-fsx.md) Durable and bounded file I/O goes through fsx
 - [0073](0073-horch-reads-the-time-from-one-pinnable-clock.md) horch reads the time from 1 pinnable clock

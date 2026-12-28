@@ -723,7 +723,11 @@ Steps: `start`, `wait-idle`, `send`, `wait-marker`, `wait-idle-after`,
 `restore-mode`, `resume`, `wait-reading`, `report`. Idle is the 1 predicate
 `workspace::model::at_prompt` (`idle` or `done`) on 2 polls in a row, 2 s
 apart; `working`, `blocked`, `unknown`, no status or a failed poll start the
-count again. Timeouts: idle `--timeout` (default 1,800 s), Codex resend
+count again. A Claude pane that is `working` also counts as idle when its
+transcript shows that the turn is over, because Claude reports `working` while a
+background command runs
+([ADR 0278](../adr/0278-the-end-of-a-claude-turn-counts-as-idle-for-a-compaction.md)).
+Timeouts: idle `--timeout` (default 1,800 s), Codex resend
 after 30 s with no marker (at most 3 sends), marker 600 s from the newest
 send, idle after the marker 600 s, reading 180 s.
 
@@ -733,6 +737,10 @@ send, idle after the marker 600 s, reading 180 s.
 - A worker that works after the marker is a complete compaction. When it then
   shows no stop for 600 s without a `working` status, or for the idle timeout
   in total, the job types no resume line and reports no failure.
+- The job does not stop a background command of the worker. Its notification
+  starts a turn after the compaction.
+- A failed job sends the worker 1 mail: go on with the task, or, after the
+  marker, read the handoff file first. A closed pane gets none.
 - The resume line gets at most 3 tries (`RESUME_TRIES`), 30 s apart. A failure
   after the marker adds to the report that the session is compacted and got no
   resume line, and which handoff file the worker must read.
@@ -777,7 +785,8 @@ a job that runs in its own herdr pane.
 | an old horch rewrites the ledger | `compact_window` dropped | SOURCE shows `(now)` until the next launch |
 | the `horch note` check errors or panics | caught; no output; the note is recorded; exit 0 | nothing |
 | `horch note` fails in a `read-only` Codex pane (`permission_mode: plan` ignores `--add-dir`) | the worker goes on to `COMPACT-READY`; no warning for that worker | the orchestrator checkpoint only; `workspace-write` Codex panes pass B2 |
-| the pane never idle | the job fails `wait-idle`, `compact-failed`, `[horch] BLOCKED:` | orchestrator line, ledger |
+| the pane never idle | the job fails `wait-idle`, `compact-failed`, `[horch] BLOCKED:`; the worker gets 1 mail to go on | orchestrator line, worker mail, ledger |
+| a background command of a Claude worker runs after its turn | the end of the turn in the transcript counts as idle; the command goes on | none |
 | `/compact` rejected (Codex busy) | sent again after 30 s, at most 3 sends | `job.log` lines |
 | the marker never appears | fails `wait-marker` 600 s after the newest send | `[horch] BLOCKED:` line |
 | the worker works after the marker and never stops | the compaction is complete after at most the idle timeout; no resume line | `job.log` line |

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 
 use super::window::BASE_THRESHOLD;
 use crate::execution::legacy::HistoryEntry;
@@ -483,12 +484,108 @@ pub fn compact_line(caps: CompactionCaps, instructions: &str) -> Option<String> 
     }
 }
 
+pub fn claude_turn_is_over(transcript_lines: &str) -> Option<bool> {
+    transcript_lines
+        .lines()
+        .rev()
+        .filter(|line| !line.trim().is_empty())
+        .find_map(|line| match serde_json::from_str(line) {
+            Ok(record) => record_ends_the_turn(&record),
+            Err(_) => Some(false),
+        })
+}
+
+fn record_ends_the_turn(record: &Value) -> Option<bool> {
+    if record["isSidechain"] == true {
+        return None;
+    }
+    match (record["type"].as_str()?, record["subtype"].as_str()) {
+        ("system", Some("turn_duration")) => Some(true),
+        ("system", Some("compact_boundary")) => {
+            Some(record["compactMetadata"]["trigger"] == "manual")
+        }
+        ("user", _) if comes_from_a_local_command(record) => None,
+        ("user" | "assistant" | "queue-operation", _) => Some(false),
+        _ => None,
+    }
+}
+
+const LOCAL_COMMAND_TEXT: [&str; 4] = [
+    "<local-command-caveat>",
+    "<command-name>",
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+];
+
+fn comes_from_a_local_command(record: &Value) -> bool {
+    record["isCompactSummary"] == true
+        || record["message"]["content"]
+            .as_str()
+            .is_some_and(|text| LOCAL_COMMAND_TEXT.iter().any(|tag| text.starts_with(tag)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::harness::capabilities::CompactCommand;
     use crate::telemetry::context::Reading;
     use std::path::PathBuf;
+
+    const TURN_END: &str = r#"{"type":"system","subtype":"turn_duration"}"#;
+    const REPLY: &str = r#"{"type":"assistant","message":{"stop_reason":"end_turn"}}"#;
+
+    fn user(text: &str) -> String {
+        serde_json::json!({"type": "user", "message": {"content": text}}).to_string()
+    }
+
+    fn boundary(trigger: &str) -> String {
+        serde_json::json!({
+            "type": "system", "subtype": "compact_boundary",
+            "compactMetadata": {"trigger": trigger}
+        })
+        .to_string()
+    }
+
+    fn turn_after(records: &[&str]) -> Option<bool> {
+        claude_turn_is_over(&records.join("\n"))
+    }
+
+    #[test]
+    fn a_claude_turn_is_over_after_its_duration_record() {
+        let title = r#"{"type":"ai-title"}"#;
+        let model = user("<command-name>/model</command-name>");
+        let helper = r#"{"type":"assistant","isSidechain":true}"#;
+        assert_eq!(turn_after(&[REPLY]), Some(false));
+        assert_eq!(turn_after(&[REPLY, TURN_END]), Some(true));
+        assert_eq!(
+            turn_after(&[TURN_END, title, &model, helper, ""]),
+            Some(true)
+        );
+        assert_eq!(turn_after(&[title]), None);
+    }
+
+    #[test]
+    fn new_input_after_the_duration_record_starts_a_claude_turn() {
+        let queued = r#"{"type":"queue-operation","operation":"enqueue"}"#;
+        let half_written = r#"{"type":"us"#;
+        for next in [&user("go on"), queued, half_written, REPLY] {
+            assert_eq!(turn_after(&[TURN_END, next]), Some(false), "{next}");
+        }
+    }
+
+    #[test]
+    fn only_a_typed_compaction_leaves_claude_at_its_prompt() {
+        let summary = r#"{"type":"user","isCompactSummary":true,"message":{"content":"This"}}"#;
+        let output = user("<local-command-stdout>Compacted</local-command-stdout>");
+        let typed = boundary("manual");
+        let queued = user("the answer");
+        assert_eq!(turn_after(&[&typed, summary, &output]), Some(true));
+        assert_eq!(
+            turn_after(&[&typed, summary, &output, &queued]),
+            Some(false)
+        );
+        assert_eq!(turn_after(&[&boundary("auto"), summary]), Some(false));
+    }
 
     fn at(raw: &str) -> DateTime<Utc> {
         crate::clock::parse(raw).expect("test time")
