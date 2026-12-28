@@ -693,7 +693,7 @@ It carries `research-critique`, written clean-room with `skill-intake` (see [doc
 
 | teammate | phase | agent, model, effort | fallback | use for |
 |---|---|---|---|---|
-| `experiment-runner` | implementation | claude, sonnet, medium | `codex-sol` | Reproduces paper results and runs measured experiment loops in an isolated environment. |
+| `experiment-runner` | implementation | claude, sonnet, medium | `codex-sol` | Reproduces paper results, runs isolated experiment loops, checks Hugging Face datasets and models on the hub. |
 
 It carries `experiment-reproduction`, `isolated-experiment-runs`, `metric-search-loop` and `training-recipe-finder`, written clean-room with `skill-intake` (see [docs/cleanroom/experiment-reproduction/](../docs/cleanroom/experiment-reproduction/)). It loads `research-ground-rules` at launch, and can load `scholarly-search`, `paper-reading`, `document-reading`, `model-hub-lookup` and `web-evidence-search`. In `wf-research` it runs the 2 optional experiment phases. It is offered in every project.
 
