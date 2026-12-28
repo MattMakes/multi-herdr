@@ -26,7 +26,9 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::Serialize;
 use tempfile::TempDir;
 
-use super::queue_cmd::{cwd_or_root, record_shortlist, record_ticket};
+use super::queue_cmd::{
+    cwd_or_root, record_shortlist, record_ticket, warn_missing_reviews, warn_no_review_for,
+};
 use super::{exit_of, json, project_root, resolve_run, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{load_roster_unwarned, taskledger_wake};
@@ -93,6 +95,10 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
     }
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
+    match &expansion {
+        Some((store, run)) => warn_tickets_without_review(store, run, args, &parsed.items)?,
+        None => warn_if_the_run_exists(ctx, args, &parsed.items)?,
+    }
     if args.json {
         let report = DryRunReport::new(&source, &parsed.items, &problems, &report);
         json(&report)?;
@@ -100,6 +106,42 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
         print_dry_run(&source, &parsed.items, &problems, &report);
     }
     Ok(exit_of(problems.is_empty()))
+}
+
+fn warn_if_the_run_exists(
+    ctx: &RuntimeContext,
+    args: &AddMapArgs,
+    items: &[map::MapItem],
+) -> Result<()> {
+    let Some(store) = taskledger::open_existing_read_only(ctx)? else {
+        return Ok(());
+    };
+    match resolve_run(ctx, &store, &args.run) {
+        Ok(run) => warn_tickets_without_review(&store, &run, args, items),
+        Err(no_run) => {
+            eprintln!("horch ledger: NOTE: horch did not check that a run reviews the code of these tickets: {no_run:#}");
+            Ok(())
+        }
+    }
+}
+
+fn warn_tickets_without_review(
+    store: &Store,
+    run: &Run,
+    args: &AddMapArgs,
+    items: &[map::MapItem],
+) -> Result<()> {
+    let raises_every_ticket = match &args.into {
+        Some(key) => tasks::resolve(store.conn(), &run.run_id, key)?.asks_for_review(),
+        None => false,
+    };
+    let asking = items
+        .iter()
+        .filter(|item| raises_every_ticket || item.task.asks_for_review())
+        .map(|item| format!("ticket {}", item.row_key))
+        .collect();
+    warn_no_review_for(run, asking);
+    Ok(())
 }
 
 fn expansion_problems(
@@ -320,6 +362,7 @@ pub(super) fn add_map(
         output::println(line);
     }
     print_queued(&source.path, &added, &report);
+    warn_missing_reviews(&run, &added);
     for line in isolated.iter().chain(&expanded) {
         output::println(line);
     }

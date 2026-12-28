@@ -452,8 +452,32 @@ pub fn render(r: &Report) -> String {
     render_open_worktrees(&mut out, &r.worktrees);
     render_parked(&mut out, &r.parked);
     render_unsettled(&mut out, &r.unsettled);
+    if let Some(line) = missed_reviews(&r.run, r.tasks.iter().map(|l| &l.task)) {
+        let _ = writeln!(out, "{line}");
+    }
     render_totals(&mut out, r);
     out
+}
+
+pub fn missed_reviews<'a>(run: &Run, tasks: impl IntoIterator<Item = &'a Task>) -> Option<String> {
+    if run.reviews_code() {
+        return None;
+    }
+    let missed: Vec<String> = tasks
+        .into_iter()
+        .filter(|t| t.asks_for_review() && t.status == TaskStatus::Done.as_str())
+        .map(Task::short)
+        .collect();
+    let noun = match missed.len() {
+        0 => return None,
+        1 => "task",
+        _ => "tasks",
+    };
+    Some(format!(
+        "{} {noun} asked for a code review and got none: {}. The run has no code-sweep step.",
+        missed.len(),
+        missed.join(", ")
+    ))
 }
 
 fn render_run(out: &mut String, run: &Run) {

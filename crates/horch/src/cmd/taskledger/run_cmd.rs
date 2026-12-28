@@ -537,12 +537,31 @@ pub(super) fn report_created(r: &Run) {
         r.run_branch.as_deref().unwrap_or("(no git repository)"),
         r.finish_steps.join(", ")
     ));
+    output::println(&reviews_line(r));
     if r.workspace_id.is_none() {
         eprintln!(
             "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {slug} in the orchestrator pane.",
             slug = r.slug
         );
     }
+}
+
+fn reviews_line(r: &Run) -> String {
+    let sweeps: Vec<&str> = r
+        .finish_steps
+        .iter()
+        .map(String::as_str)
+        .filter(|step| step.ends_with("-sweep"))
+        .collect();
+    let sweeps = match sweeps.is_empty() {
+        true => "none".to_string(),
+        false => sweeps.join(", "),
+    };
+    let code_review = match r.reviews_code() {
+        true => "**Review:** in a ticket sets its code-sweep rounds.",
+        false => "No code review: the run has no code-sweep step, so a ticket with **Review:** light or full gets none. --verify full adds it.",
+    };
+    format!("Reviews: {sweeps}. {code_review}")
 }
 
 pub(super) fn run_branches(

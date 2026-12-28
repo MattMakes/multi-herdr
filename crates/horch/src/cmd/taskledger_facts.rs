@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use clap::{Args, ValueEnum};
 use horch_core::clock;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::{self, facts};
+use horch_core::taskledger::{self, facts, status, tasks};
 use horch_core::telemetry::query::run_board::headline::{
     duration_text, estimate_text, Estimate, TimeToLand,
 };
@@ -100,7 +100,12 @@ pub fn facts_cmd(ctx: &RuntimeContext, args: &FactsArgs) -> Result<ExitCode> {
     } else if args.json {
         print_json(query_run_board(conn, &run.run_id, &params)?)?;
     } else {
-        output::println(&summary(&query_run_board(conn, &run.run_id, &params)?).join("\n"));
+        let mut lines = summary(&query_run_board(conn, &run.run_id, &params)?);
+        lines.extend(status::missed_reviews(
+            &run,
+            &tasks::of_run(conn, &run.run_id)?,
+        ));
+        output::println(&lines.join("\n"));
     }
     Ok(ExitCode::SUCCESS)
 }

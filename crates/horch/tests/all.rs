@@ -46,6 +46,8 @@ mod quota_override_cli;
 mod r_cli_cmds_ledger;
 #[path = "r_cli_cmds_selfupdate.rs"]
 mod r_cli_cmds_selfupdate;
+#[path = "review_without_step.rs"]
+mod review_without_step;
 #[path = "rf_autospawn_cli.rs"]
 mod rf_autospawn_cli;
 #[path = "rf_facts_cli.rs"]

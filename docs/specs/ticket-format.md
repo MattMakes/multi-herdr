@@ -48,7 +48,11 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   When no skill has a category, the task is `general`, and `add-map` prints a `WARN` line with
   the category of the top search skill. `horch ledger show --json` shows it as `task.category`.
 - `Review`: `none` has no code review. `light` is 1 round with at most 2 reviewers. `full` is at
-  most 3 rounds with at most 3 reviewers per round.
+  most 3 rounds with at most 3 reviewers per round. The `code-sweep` finish step runs the review,
+  so `light` and `full` need a run that has it: `horch ledger run new <slug> --verify full`. The
+  default profile `light` and the profile `minimal` do not have it, and there the ticket gets no
+  code review. `horch ledger add`, `add-map`, `add-map --dry-run` and `task` then print a warning
+  that names the tasks.
 - `Check`: the command that proves the ticket. horch runs it before it lands the work. When the
   line is absent, the ticket inherits the run's default check. Write `**Check:** none` to run no
   check.

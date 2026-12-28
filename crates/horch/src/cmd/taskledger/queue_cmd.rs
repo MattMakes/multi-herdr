@@ -570,7 +570,24 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         t.claimable_by.as_deref().unwrap_or("?"),
         t.title
     ));
+    warn_missing_reviews(&run, std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn warn_missing_reviews(run: &Run, queued: &[tasks::Task]) {
+    let asking = queued.iter().filter(|t| t.asks_for_review());
+    warn_no_review_for(run, asking.map(tasks::Task::short).collect());
+}
+
+pub(super) fn warn_no_review_for(run: &Run, asking: Vec<String>) {
+    if asking.is_empty() || run.reviews_code() {
+        return;
+    }
+    eprintln!(
+        "horch ledger: warning: no code review runs for {}: run {} has no code-sweep step. To get one, queue a review ticket for a reviewer such as codex-reviewer, or use a run made with horch ledger run new <slug> --verify full. To need none, write **Review:** none in the ticket.",
+        asking.join(", "),
+        run.slug
+    );
 }
 
 pub(super) fn task_cmd(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Result<ExitCode> {
@@ -609,6 +626,7 @@ pub(super) fn queue_one_off_in(
     let shortlist = one_off_shortlist(&selector, &new);
     output::println(&shortlist.line(&t.short()));
     record_shortlist(ctx, store, &t, &shortlist.hits);
+    warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
             "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",

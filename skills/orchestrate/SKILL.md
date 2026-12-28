@@ -12,7 +12,7 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 1. Before planning, check `horch ledger status` for active runs, spawn notes for live orchestrators, and open project PRs. With the operator, reopen (`horch ledger reopen`) or dismiss with a reason (`horch ledger dismiss`) each item of `horch ledger unfinished`.
 2. Vet each idea with the operator. It becomes a spec and a ticket map (§1-§2, and "From a rough idea to tickets" in the briefing).
 3. Run the briefing's "Review gate" on the spec and the map. Run `horch review check <file>`, then print `horch review <file>`; answer page questions with `horch review answer <id> "<text>"`; act on `Result:`, `Next:` and `## Directions` of `review-<target>-<n>.md`.
-4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--no-push]`. It makes the run branch every task lands on; `--no-push` keeps it local. A task with no check lands only if its ticket says `**Check:** none`. Without `--check`, `run new` prints the stack check for the project (`references/stack-checks.md`).
+4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--verify full] [--no-push]`. It makes the run branch tasks land on; `--no-push` keeps it local. A task without a check lands only with `**Check:** none`. Without `--check`, `run new` suggests one (`references/stack-checks.md`).
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`. Review its `God-file evidence` and `Worktree groups` with the operator, unjudged lines first; adjust the judgements in `MAP.md`. Then queue it with `horch ledger add-map <MAP.md>`. For a multi-phase engineering, design, testing or release journey, follow `references/run-controls.md` (`horch workflow list`, `show`, `plan`); release a `gate:` hold with `horch ledger requeue` after the operator approves.
 6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`. Its solo run pushes to `origin` by default.
 7. horch spawns workers for startable tasks. While that is paused, spawn what `horch ledger plan-workers` says: `horch spawn <persona>`. Never type a task into a worker.
@@ -50,7 +50,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 5. Give Codex a writing ticket only in fleet_write mode (project/.git, network); plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses Fable and Astra for any worker but the 2 council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
 7. Select a phase with `--phase research|plan|implementation|validation` when the assignment differs from the teammate's default.
-8. Review a risky change with the other vendor. `codex-reviewer` reviews Claude-built work; `architect-reviewer` or `qa-engineer` review Codex-built work. A ticket's `**Review:**` sets the code-sweep rounds: none 0, light 1, full up to 3.
+8. Review a risky change with the other vendor. `codex-reviewer` reviews Claude-built work; `architect-reviewer` or `qa-engineer` review Codex-built work. In a `--verify full` run only, a ticket's `**Review:**` sets the code-sweep rounds: none 0, light 1, full up to 3.
 
 ## 4. Keep the fleet busy
 

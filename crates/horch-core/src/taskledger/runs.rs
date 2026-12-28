@@ -57,6 +57,11 @@ impl Run {
             .collect()
     }
 
+    pub fn reviews_code(&self) -> bool {
+        let code_sweep = StepName::CodeSweep.as_str();
+        self.finish_steps.iter().any(|step| step == code_sweep)
+    }
+
     fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         Ok(Run {
             run_id: r.get("run_id")?,

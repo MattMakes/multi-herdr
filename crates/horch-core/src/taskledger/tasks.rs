@@ -95,6 +95,13 @@ impl Task {
         self.kind == TaskKind::Review.as_str()
     }
 
+    pub fn asks_for_review(&self) -> bool {
+        let no_review = ReviewMode::NoReview.as_str();
+        self.review_mode
+            .as_deref()
+            .is_some_and(|mode| mode != no_review)
+    }
+
     pub fn is_error_report(&self) -> bool {
         self.kind == TaskKind::Work.as_str() && self.parent_task_id.is_some()
     }
@@ -248,6 +255,11 @@ pub struct NewTask {
 }
 
 impl NewTask {
+    pub fn asks_for_review(&self) -> bool {
+        self.review_mode
+            .is_some_and(|mode| mode != ReviewMode::NoReview)
+    }
+
     pub fn work(title: &str, task_file: &str, primary: &str) -> NewTask {
         NewTask {
             title: title.to_string(),

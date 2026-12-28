@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:77cae938876f5250f96537232c4afdf7cdfc1d8f511ea249825d1594102522fc"
+source_digest: "sha256:9c016e10846ab362ac4d1f5ea72893df318e6ca0a6ddeead5e3005a808089495"
 kind: workflow
 category: fleet
 intent: >-
@@ -195,7 +195,7 @@ scenes:
         source: {file: SKILL.md, section: 2. Write the ticket}
       - id: create-run
         when: "the tickets are ready and no run exists for the slug"
-        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md, and --no-push for a local-only run; a one-off horch ledger task solo run pushes to origin by default; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
+        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md, --verify full when a ticket asks for a review, and --no-push for a local-only run; a one-off horch ledger task solo run pushes to origin by default; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
         check: "horch ledger run new exits 0 and the run branch exists"
         needs: [write-tickets]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
