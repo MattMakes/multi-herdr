@@ -134,6 +134,13 @@ test('0 rows render empty states, a 0 counter and clean markup', async () => {
   assert.doesNotMatch(markup, /data-action="page"/);
 });
 
+test('a count of 1 takes a singular noun in each section note', async () => {
+  const snapshot = { ...SNAPSHOT, snapshot: { live: [liveRow('live-a')] } };
+  const { view, ctx, data } = await loaded({ records: page([sessionRow('r1')]), lanes: page([sessionRow('r1')]), snapshot });
+  const markup = view.render(data, ctx);
+  for (const note of ['>1 session · bubble', '>1 matching session<', '>1 live pane<']) assert.ok(markup.includes(note), note);
+});
+
 test('the day input is bounded to the window', async () => {
   const { view, ctx, data } = await loaded();
   assert.match(view.render(data, ctx), /type="date" data-action="day" min="2026-11-25" max="2026-12-01" value="2026-12-01"/);
@@ -344,7 +351,7 @@ test('the day action asks for that UTC day', async () => {
 test('the day action patches the timeline and its note', async () => {
   const { root } = await pickDay();
   assert.match(part(root, 'timeline'), /data-session="late"/);
-  assert.match(part(root, 'timeline-note'), /1 sessions/);
+  assert.match(part(root, 'timeline-note'), /^1 session ·/);
 });
 
 test('a session that crosses midnight has a lane on the next day', async () => {

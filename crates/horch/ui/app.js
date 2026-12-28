@@ -288,9 +288,7 @@ const filterTarget = state => state.view === 'runs' ? model.setView(state, 'over
 
 function crossFilter(app, pairs) {
   app.dialogs.closeDrawer();
-  const leaving = app.state.view === 'runs';
-  app.focusHeading ||= leaving;
-  commit(app, pairs.reduce(applyPair, filterTarget(app.state)), { push: leaving });
+  commit(app, pairs.reduce(applyPair, filterTarget(app.state)), { push: app.state.view === 'runs' });
 }
 
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });

@@ -110,16 +110,17 @@ const liveRows = (ctx, q) => (ctx.snapshot?.snapshot?.live ?? []).filter(keepsRo
 const section = (name, body, { part, control = '', note = '' }) =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2><p data-part="${part}-note">${esc(note)}</p></div>${control}</div><div data-part="${part}">${body}</div></section>`;
 
+const counted = (count, noun) => `${integer(count)} ${noun}${count === 1 ? '' : 's'}`;
 const timelineNote = data => {
   const shown = data.timeline.rows.length;
   const more = data.timeline.total > shown ? ` · first ${integer(shown)}` : '';
-  return `${integer(data.timeline.total)} sessions · bubble size represents spend${more}`;
+  return `${counted(data.timeline.total, 'session')} · bubble size represents spend${more}`;
 };
 const timelineBody = (data, ctx) => timeline(data.timeline.rows, data.query.day, { roster: rosterOf(ctx) });
 const dayInput = data =>
   `<label>Day (UTC)<input type="date" data-action="day" min="${firstDay(data.window)}" max="${lastDay(data.window)}" value="${esc(data.query.day)}"></label>`;
 
-const liveNote = rows => `${integer(rows.length)} live panes`;
+const liveNote = rows => counted(rows.length, 'live pane');
 const liveOptions = ctx => ({ id: LIVE, projects: knownProjects(ctx), roster: rosterOf(ctx), sort: ctx.state.sorts?.[LIVE], ...shownRows(ctx.state, LIVE, LIVE_LIMIT) });
 const liveBody = (rows, ctx) => liveTable(rows, liveOptions(ctx));
 
@@ -151,7 +152,7 @@ function recordsTable(records, query, ctx) {
 
 const recordsPart = (data, ctx) => data.records.rows.length ? recordsTable(data.records, data.query, ctx) : '';
 const recordsBody = (data, ctx) => recordsPart(data, ctx) + pager(data.records, data.query.offset);
-const recordsNote = data => `${integer(data.records.total)} matching sessions`;
+const recordsNote = data => counted(data.records.total, 'matching session');
 
 const HEAD = { title: 'Sessions', intro: 'Follow each pane through the day and inspect its turns.' };
 
