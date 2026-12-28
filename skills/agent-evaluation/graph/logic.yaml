@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:c71878453b06ee0227cc9d6fd104b9560662f4331efdca07b95822349d49d53d"
+source_digest: "sha256:23b62fa0ef6b264be465077ce62266fd03ef12aee29b7444051014bb86a7d31b"
 kind: procedure
 category: fleet
 intent: >-
@@ -39,6 +39,10 @@ triggers:
     when: "the records contain sensitive content"
     depth: 1
     source: {file: references/reporting.md, section: Sensitive content}
+  - phrase: "recommend a change or a next test from past data"
+    when: "the task draws a conclusion from past results or errors"
+    depth: 0
+    source: {file: SKILL.md, section: Conclusions and next tests}
 skill_links:
   - type: composes_with
     target: retro
@@ -134,6 +138,13 @@ scenes:
         check: "every gate has its own verdict, or readiness is stated as not determined with the missing gates listed, and no combined score appears"
         needs: [show-uncertainty]
         source: {file: references/reporting.md, section: Readiness gates}
+      - id: check-conclusions
+        when: "the report draws a conclusion or recommends a test or a change"
+        do: "State the pass limit of each recommended test before it runs and the result that would reverse the choice, state how the past data differ from the real use and what was never tested because of that, and remove a column or a data point only with cited evidence. A suspicion alone is a check to do, with the result with it and without it."
+        check: "each recommended test has a limit and a reversing result, the untested part is named, and nothing is removed without evidence"
+        needs: [judge-gates]
+        optional: true
+        source: {file: SKILL.md, section: Conclusions and next tests}
   - id: finalize
     type: FINALIZE
     goal: "Write the report without sensitive content."
@@ -144,6 +155,6 @@ scenes:
         when: "the readiness status and any requested comparison verdict are done"
         do: "Name attempts, tasks, setup text values, invalid reasons, evidence and any other input text such as gate names and median keys only by stable digest labels, except known class, rate, metric and setup item names, then write the report to the named path or print it."
         check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals, the readiness status, the comparison verdict when one was requested, and no sensitive text"
-        needs: [judge-gates, compare-setups]
+        needs: [judge-gates, compare-setups, check-conclusions]
         source: {file: SKILL.md, section: Workflow}
 findings: []
