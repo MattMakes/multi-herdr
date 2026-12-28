@@ -28,7 +28,7 @@ from under an idle fleet.
 - `Mailbox::trusted` refuses to read a registry dir that another user owns
   or can write, and prints why: planted id files could redirect
   `horch tell` to another pane.
-- `Mailbox::read_brief` and `Mailbox::read_spawned_brief` refuse a brief in a
+- `Mailbox::recorded_brief` and `Mailbox::read_spawned_brief` refuse a brief in a
   dir that another user can write. A worker also starts only with the brief
   that its `horch spawn` wrote (ADR 0268).
 - `messaging::file_safe` maps a name to 1 file or directory name: ASCII
