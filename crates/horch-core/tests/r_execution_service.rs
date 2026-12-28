@@ -10,7 +10,7 @@ use horch_core::execution::{
     ExecutionPlan, ExecutionStatus, LaunchStage, ReportTarget, SpawnRequest, TilingMode,
 };
 use horch_core::ids::{ExecutionId, SessionId};
-use horch_core::messaging::brief::SCHEMA;
+use horch_core::messaging::brief::{Brief, SCHEMA};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::roster::{Phase, Roster};
 use horch_core::routing::policy::{BalanceMode, Policy};
@@ -365,8 +365,11 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
         lost.is_empty(),
         "the written brief lost or changed: {lost:?}"
     );
+    assert_every_field_has_a_row(&brief, &rows);
+}
 
-    let written = serde_json::to_value(&brief).unwrap();
+fn assert_every_field_has_a_row(brief: &Brief, rows: &[(&str, bool)]) {
+    let written = serde_json::to_value(brief).unwrap();
     let unchecked: Vec<&String> = written
         .as_object()
         .unwrap()
