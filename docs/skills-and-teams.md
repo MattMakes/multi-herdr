@@ -86,7 +86,7 @@ Rules that the tests enforce (`crates/horch-core/tests/skills_catalog.rs`):
   `ddd-orchestrate` is in that list by name; the 10 DDD step skills are not.
   No skill holds a licence or notice file, except the 1 path in
   `ALLOWED_LICENCE_FILES`: `ddd-orchestrate/scripts/vendor/elkjs/LICENSE`
-  ([ADR 0201](adr/0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
+  ([ADR 0260](adr/0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
 - The build skips every file and directory whose name starts with `.`.
 
 The Godot checks in the gate (`scripts/godot/*_check.py --strict-own
@@ -247,7 +247,7 @@ to no phase.
 | `staff-engineer` | `system-design`: forces, options, failure modes, rollout order; names `api-contracts` and `data-migrations`. `codebase-design`: module depth, interfaces, seams, design-it-twice; names `improve-codebase-architecture` |
 | `architect-reviewer` | `architecture-review`: boundaries, contracts, coupling, reversibility, ranked by consequence. `codebase-design`: module depth, interfaces, seams |
 | `backend-developer` | `api-contracts` (validation, error model, idempotency, evolution) and `data-migrations` (expand/contract, online DDL, backfills); names `codebase-design` |
-| `database-dojo` | `schema-design-relational`, `schema-design-nosql` and `schema-design-graph` (own text; sources in `docs/research/schema-design/`): fit check, requirements interview, options with benefit and cost, a data model record that can extend and contract; names `data-migrations`, `system-design` and `api-contracts`. The plan, research and Godot and UE lead seats name the 3 under `available_skills` |
+| `database-dojo` | `schema-design-relational`, `schema-design-nosql` and `schema-design-graph` (own text): fit check, requirements interview, options with benefit and cost, a data model record that can extend and contract; names `data-migrations`, `system-design` and `api-contracts`. The plan, research and Godot and UE lead seats name the 3 under `available_skills` |
 | `opus-architect` | `codebase-design`; `improve-codebase-architecture`: deepening candidates in an HTML report under `ai_docs/reports/` (it has Write and no Edit, so it writes the report and edits no code) |
 | `fable-creative`, `astra-creative`, `opus-creative` | `creative-council`: diverge (1 design per seat, alone, under `ai_docs/designs/<slug>/`) or combine (`combined.md`, each part with its source letters) |
 | `game-design-juicer` | `game-juice`: audits each core action (input, hit-stop, deformation, direction, sound), balances by tier and frequency, writes a ranked idea report under `ai_docs/juice/` |
@@ -468,7 +468,7 @@ fallbacks are in "The DDD team" of
   `budget_exempt` reasons in `skills/copied.json`, `ddd-orchestrate` in
   `EXEMPT_FROM_TEXT_ONLY`, and the `elkjs` licence path in
   `ALLOWED_LICENCE_FILES`
-  ([ADR 0201](adr/0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
+  ([ADR 0260](adr/0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
 - The copied `.mjs` files have a complexity ratchet in
   `skills/ddd-orchestrate/scripts/.static-analysisrc.json`.
   `tests/skills/ddd/complexity_ratchet.test.mjs` fails when a threshold
@@ -478,7 +478,7 @@ fallbacks are in "The DDD team" of
   holds `{}`, so the complexity sweep holds them to the strict default.
 - Step 07 (`ddd-balance`) rates each cross-context integration with
   Khononov's balance rule
-  ([ADR 0200](adr/0200-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md)).
+  ([ADR 0259](adr/0259-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md)).
   `ddd balance draft` never proposes the distance `same-module`; the worker
   sets it.
 - Steps 08 to 10 run 1 task per bounded context and 1 merge task
@@ -536,3 +536,59 @@ request.
 - The shipped teammates are `antigravity` (`gemini-4-hydrogen-medium`), and
   `spec-writer` and `ticket-writer` (`gemini-4-neon-medium`, `fallbacks:
   [opus]`).
+
+## The project skill overlay
+
+The persona of a worker names its skills. A project can add skills to, and
+drop skills from, the skill bundle of each worker that `horch spawn` starts
+in that project. The file is `.fleet/skills.toml` at the project root. The
+file is optional.
+
+### Format
+
+- `add = ["<id>", ...]`: skills that go into the bundle. The briefing names
+  each one in the list "Skills you are expected to use".
+- `drop = ["<id>", ...]`: skills that go out of the bundle. A drop also
+  removes a skill of the phase.
+- `[role.<persona>]`: the same 2 keys for 1 persona, for example
+  `[role.opus]`. The name is the persona name, not the worker name.
+
+An id is a bundled skill or an installed skill (`horch skills`). An operator
+skill and a plugin skill are not in the scope of this file. The file is a
+small part of TOML: comments, the 2 lists of quoted ids, and role tables.
+Write the project lists before the first role table.
+
+### Order of the rules
+
+1. The skills of the persona, its phase and its `skills_when` matches.
+2. Plus the project `add`.
+3. Minus the project `drop`.
+4. Plus the role `add`.
+5. Minus the role `drop`.
+6. Plus the skills of the ticket (`**Skills:**`, see `specs/ticket-format.md`).
+
+In 1 table, `drop` wins over `add`. A role `add` puts back a skill that the
+project dropped. A ticket skill wins over each `drop`.
+
+### Errors
+
+- An unknown id: `horch spawn` prints the error with the file path. The spawn
+  continues without that id. `orchestrate` and `skill-creator` in `add` are
+  errors too, because they belong to the orchestrator only.
+- A file that does not parse, or an unknown key: `horch spawn` prints the
+  error with the file path and the line. The spawn continues without the file.
+- A persona that cannot load skills: `horch spawn` prints a note. The spawn
+  continues without the file.
+
+`horch skills doctor` prints the overlay of the current project and each
+unknown id of each table. It exits 1 when it finds a problem.
+
+### Example: a Godot project
+
+```toml
+add = ["godot-build-verify", "godot-visual-verification"]
+
+[role.opus]
+add = ["godot-debug-levers"]
+drop = ["trace"]
+```

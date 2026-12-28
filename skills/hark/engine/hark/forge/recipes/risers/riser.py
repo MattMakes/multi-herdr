@@ -38,11 +38,6 @@ SPACE = {
     "drone_oct": (0.0, 1.5), "drone_noise": (0.0, 1.0), "metal_n": (9, 40, "int"),
     "metal_glide": (0.0, 1.0), "nb_q": (2.0, 16.0, "log"),
 }
-
-SPACE_R6 = {
-    "r6": (0.0, 1.0), "nbw": (0.8, 4.0), "fifth_db": (-48.0, 0.0), "tone_gate": (0.0, 1.0),
-    "gate_pow": (0.6, 3.0), "rswell_db": (-48.0, 0.0), "rswell_rt": (1.0, 4.0), "pre_dip_ms": (0.0, 60.0),
-}
 R6_OFF = {"r6": 0.0, "nbw": 2.0, "fifth_db": -48.0, "tone_gate": 1.0, "gate_pow": 1.4,
           "rswell_db": -48.0, "rswell_rt": 2.0, "pre_dip_ms": 0.0}
 

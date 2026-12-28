@@ -485,7 +485,7 @@ and the repeat check skip a row with `dropped_at`.
 ### 4.14 Schema v14: the trail, waits, states, searches and merges
 
 Schema v14 moves forward from v13 and changes no earlier migration
-([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md)).
+([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1-and-takes-its-status-words-from-the-model-enums.md)).
 A run that began before v14 has no rows in the new tables and `NULL` in the
 new columns. Every reader prints `not recorded`, or `"recorded": false` in
 JSON, for it. It never guesses a value.
@@ -978,7 +978,6 @@ then writes the notes file and sends the orchestrator 1 mail line from
 `operator` with the result and the path of the notes file. A question the
 operator asks on the page reaches the orchestrator as mail, and
 `horch review answer <id> "<text>"` puts the answer on the page.
-`docs/specs/operator-review.md` specifies the tool.
 
 Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
 
@@ -1109,7 +1108,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 [--as-of <RFC 3339>] [--project-runs <n>] [--json] [--task T-<n>] [--work]
 [--records]` prints the run board of 1 run. It reads and writes nothing. `--json` prints
 the same bytes as `GET /api/runs/<slug>/board`, and `--task` with `--json`
-prints the deep dive of 1 task ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
+prints the deep dive of 1 task ([ADR 0265](../adr/0265-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
 A signal that the ledger did not record prints `not recorded`.
 
 `horch ledger facts --records [--json]` prints the recorded facts of the run
@@ -1147,7 +1146,7 @@ checks 6 conditions (`run_gate_green`, `ci_green`, `pr_mergeable`,
 `no_open_question`, `no_held_task`, `no_unanswered_important_finding`),
 records each attempt in `run_merges`, and calls `gh pr merge` only when all 6
 hold. It refuses a local-only run and a run with `auto_merge` 0
-([ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)).
+([ADR 0234](../adr/0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md)).
 A merge to `main` with a `CHANGELOG.md` line publishes a release.
 
 **No-commit tasks.** A report task, and a solo `horch ledger task --file
@@ -1407,6 +1406,6 @@ Kinds:
 | Finish steps | check, comment-sweep, code-sweep, complexity-sweep, recheck, land, pr, cleanup - in order, evidence-checked, none skippable (5.5) |
 | code-sweep reviewers | ledger reviewer tasks, not subagents: workers never start subagents |
 | Who spawns workers | horch, under 4 capacity guards; the orchestrator is woken only when a decision is needed (5.8, [ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)) |
-| Who merges the run PR | the operator, unless the operator started the fleet with `--auto-merge`; then `horch ledger run merge` checks 6 conditions first (5.8, [ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)) |
+| Who merges the run PR | the operator, unless the operator started the fleet with `--auto-merge`; then `horch ledger run merge` checks 6 conditions first (5.8, [ADR 0234](../adr/0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md)) |
 | A task with no commit | finishes `done` with its outputs recorded, not parked `unlanded` (5.8, [ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)) |
 | Cleanup safety | never `--force`, never `-D`; refuse unless the remote has the commit and the worktree is clean |

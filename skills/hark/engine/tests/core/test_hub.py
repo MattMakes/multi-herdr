@@ -33,7 +33,7 @@ def test_at_20_pinned_clap_states(cfg, snapshot, pin_files):
 
 
 def test_at_21_legacy_snapshot_is_not_used(cfg, snapshot, pin_files):
-    """ARCHITECTURE 15, core Q1: hark drops the legacy pickle state for its own cache."""
+    """hark drops the legacy pickle state for its own cache."""
     files = [f for f in pin_files(CLAP) if f != "model.safetensors"] + ["pytorch_model.bin"]
     snapshot(CLAP, LEGACY_CLAP, files)
     assert hub.resolve(CLAP).state == "missing"

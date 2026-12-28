@@ -31,16 +31,8 @@ starting a dead watchdog of the same project again.
 Only a command that changes the work of a run starts a watchdog, also for the
 real ledger (`Command::starts_a_quiet_watchdog` and
 `LedgerCommand::starts_a_quiet_watchdog`). The list names the commands that
-start one, so a new command starts none until it is added:
-
-| Commands that open the task ledger | Starts a watchdog |
-|---|---|
-| `ledger` commands that write, `spawn`, `done`, `tell`, `note`, `inbox`, `compact`, `mode` | yes |
-| `fleet`, `fleet stop`, `orchestration`, `pane-launch`, `register`, `mail courier` | yes |
-| `worktree new`, `land`, `restore` and `triage apply`, `review` and `review answer` | yes |
-| `telemetry` and its subcommands, `usage`, `cost`, `sessions`, `context`, `peek` | no |
-| `ledger` commands that read, `ledger watch`, `inbox --roles`, `inbox --peek`, `review check` | no |
-| `worktree list`, `worktree triage`, `skills`, `workflow`, `doctor`, `worker` | no |
+start one, so a new command starts none until it is added. A read, a status
+page and a long-lived reader never start one.
 
 The telemetry server opens the ledger read-only. Before this rule it started a
 watchdog for each active run when the server ended.

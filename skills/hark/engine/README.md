@@ -1,8 +1,7 @@
 # hark engine
 
 The Python package behind the `hark` command. The launcher `skills/hark/scripts/hark` runs it with the hark venv
-python (`~/.local/state/hark/venv`, or `HARK_PYTHON`). The specs are in `docs/specs/hark/`. `ARCHITECTURE.md` there
-fixes paths and contracts. The unit specs fix behaviour.
+python (`~/.local/state/hark/venv`, or `HARK_PYTHON`).
 
 ## Layout
 
@@ -54,8 +53,7 @@ PYTHONPATH=skills/hark/engine ~/.local/state/hark/venv/bin/python -m pytest skil
 
 ## Rebuild data
 
-Run each command from `skills/hark/engine` with `PYTHONPATH=.` and the venv python. The plan for every asset is
-`ARCHITECTURE.md` section 12.
+Run each command from `skills/hark/engine` with `PYTHONPATH=.` and the venv python.
 
 | asset | command | notes |
 |---|---|---|

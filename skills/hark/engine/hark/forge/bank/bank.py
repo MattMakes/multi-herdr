@@ -1,9 +1,7 @@
 """The hark sound bank: exact render blocks of named sounds, rendered on demand.
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md (part 1) and the index
-docs/specs/hark/bank-kit-sfx.md, section 3.5. A bank entry is not audio. It is
-the recipe call that makes the sound. ``render`` runs it again and gives one
-take at its level.
+A bank entry is not audio. It is the recipe call that makes the sound.
+``render`` runs it again and gives one take at its level.
 """
 
 from __future__ import annotations
@@ -439,7 +437,7 @@ def build_forge04(out: str, version: str | None = None, ref_clap: dict | None = 
 
 
 def build_derive(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the forge file from the recipe family tables (ARCHITECTURE 12.2)."""
+    """Build the forge file from the recipe family tables."""
     from hark.forge.bank import _build
 
     return _build.build_derive(out, version, log)

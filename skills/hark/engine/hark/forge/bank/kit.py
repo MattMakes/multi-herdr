@@ -1,7 +1,6 @@
 """``hark kit``: a film's sounds by role, rendered into cached takes and a lock.
 
-Spec: docs/specs/hark/bank-kit-sfx-kit.md (part 3). The mix helpers at the end
-are pure numpy and scipy functions that a mixer calls.
+The mix helpers at the end are pure numpy and scipy functions that a mixer calls.
 """
 
 from __future__ import annotations

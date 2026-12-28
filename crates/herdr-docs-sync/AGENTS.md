@@ -13,9 +13,9 @@ Mirrors the Herdr documentation of herdr.dev as local Markdown in `herdr-docs/`.
 
 ## Local Contracts
 
-- The page list comes from the sitemap, not from a crawl of links ([ADR 0163](../../docs/adr/0163-herdr-docs-sync-lists-pages-from-the-sitemap-and-prunes-only-from-a-complete-run.md))
+- The page list comes from the sitemap, not from a crawl of links ([ADR 0163](../../docs/adr/0163-herdr-docs-sync-lists-pages-from-the-sitemap-prunes-only-from-a-complete-run-and-simplifies-the-markup-first.md))
 - Pruning deletes local files that the site no longer lists. It runs only after a complete run
-- Starlight markup is re-serialised before it is converted ([ADR 0164](../../docs/adr/0164-herdr-docs-sync-reserialises-starlight-markup-before-conversion.md))
+- Starlight markup is re-serialised before it is converted ([ADR 0163](../../docs/adr/0163-herdr-docs-sync-lists-pages-from-the-sitemap-prunes-only-from-a-complete-run-and-simplifies-the-markup-first.md))
 - `herdr-docs/` is output. A hand edit there is lost on the next sync
 - It does not depend on `horch-core`
 

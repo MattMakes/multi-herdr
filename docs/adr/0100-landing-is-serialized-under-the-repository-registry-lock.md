@@ -9,26 +9,21 @@ and no commit is lost.
 ## Consequences
 
 - Once the base has moved, a failed cleanup (set upstream, remove worktree,
-  delete branch) is reported as `Landed.cleanup_note`, not as an error. An
-  error here once told the worker the land had failed.
+  delete branch) is reported as a note, not as an error. An error here once
+  told the worker that the land had failed.
 - `git branch -d` checks merged-ness against the upstream when one exists.
-  `Landing::clean_up` sets the landed branch's upstream to its base when
-  the repository's current checkout is unrelated to the landed base, so the
+  So the cleanup sets the landed branch's upstream to its base when the
+  repository's current checkout is unrelated to the landed base, and the
   delete is not refused.
-- `Landing::unregistered` lists changed linked worktrees which have no
-  registry claim. Only worktrees under the repository's `.worktrees/`
-  folder are fleet worktrees. The operator's own checkouts anywhere on disk
-  are never reported, however dirty they are.
-- `Landing::with_recorded_worktrees` takes the paths the task ledger
-  records as worktrees and leaves them out of that scan. Ledger worktrees
-  are not in the claim registry, so without this every worker's `done`
-  lists the other workers' in-flight worktrees as unregistered.
-- A linked worktree git cannot read (prunable, or its folder missing) is
-  named in `UnregisteredScan.skipped`, never dropped in silence. A deleted
-  folder used to fail the whole scan, and `horch done` then reported
-  nothing at all.
-- The test `arc_31_long_check_keeps_the_lock` holds the check until the test
-  releases it. It ages the lock past its stale age by hand and waits for
-  the heartbeat to refresh it. It uses no wall-clock margin: a loaded test
-  run (a slow fsync in the refresh) broke the earlier version at a 0.4 s
-  stale age.
+- The scan for unregistered worktrees lists only changed worktrees under the
+  repository's `.worktrees/` folder. The operator's own checkouts anywhere
+  on disk are never reported, however dirty they are.
+- The scan leaves out the paths that the task ledger records as worktrees.
+  They are not in the claim registry, so without this every worker's
+  `horch done` lists the other workers' worktrees as unregistered.
+- A linked worktree that git cannot read (prunable, or its folder missing)
+  is named as skipped, never dropped in silence. A deleted folder used to
+  fail the whole scan, and `horch done` then reported nothing at all.
+- The test that a long check keeps the lock uses no wall-clock margin. It
+  ages the lock by hand and waits for the heartbeat. A loaded test run broke
+  the earlier version at a 0.4 s stale age.

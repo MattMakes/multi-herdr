@@ -178,4 +178,4 @@ A tool check, a constant, a test that pins a list, or a line in a doc says what 
 - [crates/herdr-docs-sync/AGENTS.md](crates/herdr-docs-sync/AGENTS.md) — The mirror of the herdr.dev docs into `herdr-docs/`.
 - [crates/ui-prop-tester/AGENTS.md](crates/ui-prop-tester/AGENTS.md) — Property testing for web and terminal UIs.
 - [scripts/AGENTS.md](scripts/AGENTS.md) — The gate, its checks, the live checks, and the install and release scripts.
-- [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs, tickets and live-check results.
+- [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs and live-check results.

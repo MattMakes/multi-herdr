@@ -1,6 +1,6 @@
 schema_version: 1
 skill: hark
-source_digest: "sha256:f5615d3d317575b4aab34449f524ed02dd276ce0b2472a57a4cc95823def855d"
+source_digest: "sha256:cb64f538a0c3ac2012b990c4dce9846a7aa86d7d9fe8ad9e77c3c26e9622def3"
 kind: workflow
 category: audio
 intent: >-

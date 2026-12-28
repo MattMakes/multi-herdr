@@ -13,10 +13,11 @@ on this crate, and it has no `libc` for `flock`.
 
 ## Consequences
 
-- `Store::lock` waits up to `LOCK_WAIT` = 60 s, then fails with a
-  `TimedOut` error that names the guard directory.
-- A guard directory older than `STALE_AFTER` = 30 s has no live holder. 30 s
-  is safe because the guarded span is only a rename and 1 small file write.
+- `Store::lock` waits up to `LOCK_WAIT`, then fails with a `TimedOut` error
+  that names the guard directory.
+- A guard directory older than `STALE_AFTER` has no live holder. A short
+  limit is safe because the guarded span is only a rename and 1 small file
+  write.
 - `LOCK_WAIT` is longer than `STALE_AFTER`, so a guard left by a holder that
   died is broken before a waiter gives up.
 - `Store::clear_stale` breaks a stale guard by first renaming it aside to a

@@ -14,10 +14,10 @@ The installer of the Herdr CLI, as 1 binary that needs no shell, no curl and no 
 
 ## Local Contracts
 
-- It reads the same release manifests as `herdr update`, so installs and updates agree on what "latest" means ([ADR 0165](../../docs/adr/0165-herdr-install-is-a-rust-port-that-reads-herdr-update-manifests.md))
+- It reads the same release manifests as `herdr update`, so installs and updates agree on what "latest" means ([ADR 0165](../../docs/adr/0165-herdr-install-is-a-rust-port-that-keeps-the-manifests-and-the-windows-layout-of-the-official-installer.md))
 - macOS and Linux get 1 binary from the stable channel. Windows gets the preview channel, because Herdr publishes Windows builds only there
 - The asset SHA-256 is verified only when the manifest publishes a digest
-- On Windows it mirrors the official versioned junction layout ([ADR 0166](../../docs/adr/0166-herdr-install-mirrors-the-official-windows-junction-layout.md))
+- On Windows it mirrors the official versioned junction layout ([ADR 0165](../../docs/adr/0165-herdr-install-is-a-rust-port-that-keeps-the-manifests-and-the-windows-layout-of-the-official-installer.md))
 - Fetching uses `ureq` with rustls. Do not add a dependency on OpenSSL or on a system tool
 - It does not depend on `horch-core`
 - `src/net.rs` uses only `anyhow`, `ureq`, `sha2` and `std`, which both crates have. Each `pub` item in it must have a caller in `herdr-install` and in `horch`, or one build fails on dead code

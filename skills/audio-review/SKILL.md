@@ -14,8 +14,8 @@ The ear and the meter do different jobs:
 - Your ear (Gemini through agy) is good at the class of a sound, its rough
   character, its fit with the brief, and gross errors: a silent file, a wrong
   sound, a harsh click, a cheap synthetic tone.
-- Your ear is not good at numbers. The probe
-  (`docs/specs/hark/agy-audio-probe.md`) found pitch wrong by up to 260 Hz,
+- Your ear is not good at numbers. A probe of agy's hearing
+  found pitch wrong by up to 260 Hz,
   wrong hit counts, and onsets 0.2-0.5 s late. So every number in the review
   (time, pitch, count, duration, level) comes from hark. Never write a number
   that you heard.

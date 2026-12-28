@@ -105,11 +105,6 @@ class TagScoring:
         ranked = numpy.argsort(-numpy.asarray(p))[:k]
         return [(self.labels[j], round(float(p[j]), 3)) for j in ranked if p[j] >= min_p]
 
-    def top_file(self, path: str, k: int = 10, start: float | None = None,
-                 end: float | None = None) -> list[tuple[str, float]]:
-        """The top labels for a span of a file."""
-        return self.top(self.probs_file(path, start, end), k)
-
     def prob_of(self, p: numpy.ndarray, label: str) -> float:
         """The probability that p gives one named label."""
         return float(p[self.index[label]])

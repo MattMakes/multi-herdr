@@ -1,7 +1,7 @@
-"""Acceptance tests C-T1 .. C-T20 of the LLM critique (surfaces-critique.md C9, ARCHITECTURE.md 10.5).
+"""Acceptance tests C-T1 .. C-T20 of the LLM critique.
 
 agy is a fake executable on PATH in every test except the 1 test marked live.
-The clip is WAV (ARCHITECTURE.md 10.5 overrides the MP3 of C2), so C-T4 checks WAV bytes.
+The clip is WAV, so C-T4 checks WAV bytes.
 """
 
 from __future__ import annotations

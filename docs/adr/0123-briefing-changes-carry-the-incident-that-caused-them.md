@@ -106,8 +106,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     displayed ones.
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
-    app-recreator spawns them for app recreation tasks
-    (`docs/specs/recreate.md`, decision 1).
+    app-recreator spawns them for app recreation tasks.
   - A recreation writer followed the harvest playbook, because the shared
     persona named only `skill-intake` (review R12-F12). The brief now selects
     the role file.

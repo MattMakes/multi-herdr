@@ -1,9 +1,8 @@
 """Cinematic boom and designed sub hit.
 
-Spec: docs/specs/hark/recipes-impacts-impact.md. Two generations live here. A
-parameter set that holds ``pre_len`` uses generation 2, the physical trailer
-boom. Any other set uses generation 3. ``swell`` is a separate air riser that
-other recipes can call.
+Two generations live here. A parameter set that holds ``pre_len`` uses
+generation 2, the physical trailer boom. Any other set uses generation 3.
+``swell`` is a separate air riser that other recipes can call.
 """
 
 from __future__ import annotations

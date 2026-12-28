@@ -232,7 +232,7 @@ do not conflict on it. The release joins the fragments (format:
 
 A file that many tasks change makes them wait on each other. Whether to split
 it first is a judgement, not a rule
-([ADR 0238](adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)):
+([ADR 0238](adr/0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md)):
 
 1. The ticket-writer runs `horch ledger add-map --dry-run <MAP.md>` and reads
    `God-file evidence`: the numbers from this map, the past runs and git history.

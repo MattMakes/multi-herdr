@@ -122,8 +122,7 @@ _Avoid_: review UI, review TUI
 
 A unit here is 1 selected capability in a recreation run. It is not a
 task-ledger **Task**. The sides `C` (contaminated), `D` (drafts) and `K`
-(clean) are the 3 separate data roots of a clean-room run. The spec is
-`docs/specs/recreate.md`.
+(clean) are the 3 separate data roots of a clean-room run.
 
 **Capability**:
 1 thing an application does for its end user, with a behavior rule and a

@@ -1,26 +1,9 @@
 # Spec: trace fixes — making fleet work flow to completion
 
-Status: approved plan, not started. Owner: the operator. Decisions D1-D20 are in
+Status: built. Owner: the operator. Decisions D1-D20 are in
 `ai_docs/plans/trace-fixes/decisions.md` (local), summarised in section 2.
 Inputs: the trace `ai_docs/trace/fleet-work-lifecycle.md` (ids G1-G14, D1-D7, L1-L4, U1-U6) and the
-as-is DDD model `ai_docs/ddd/` (coupling concerns CC1-CC13). Tickets and the map:
-`docs/tickets/trace-fixes/MAP.md`.
-
-## 0. How a fleet runs this plan (orchestrator)
-
-1. Start the fleet with the light profile: `horch fleet --verify light`. Code review is not
-   automated in this run (it is unbounded until ticket 18 lands); tickets 31 and 32 are the reviews.
-2. `horch ledger run new trace-fixes`.
-3. `horch ledger add-map docs/tickets/trace-fixes/MAP.md`.
-4. `horch ledger plan-workers`, then `horch spawn <persona>` with no task text, exactly as many as it
-   says. Run `horch quota` first; every persona here is Claude Opus (operator rule: no Sonnet).
-5. End your turn. Wave 1 is 9 tickets with no blockers. When a ticket lands, `plan-workers` again.
-6. Ticket 04 commits this spec and the tickets to the run branch. Ticket 33 runs the full gate.
-   The operator merges the run PR (a merge to main publishes a release; ticket 30 writes the
-   CHANGELOG line).
-7. This run uses the tool it is fixing. Known traps until their ticket lands: a lost wake (14, 15),
-   no reviewer auto-spawn (16), the greedy board (19), `done` refusing the compaction fresh route
-   (23 — use `horch ledger done --unlanded` only as a last resort and say so).
+as-is DDD model `ai_docs/ddd/` (coupling concerns CC1-CC13).
 
 ## 1. Goal
 
@@ -243,66 +226,6 @@ Each ID needs a test whose name starts with its lowercase form (`trf_07_...`); t
 | TRF-50 | The pr step passes when the remote run branch holds the landed commit, even while GitHub's PR head lags. | 40 | D4 |
 | TRF-51 | Each 30 s watchdog pass rebuilds every wake that a crash after commit can lose, deduplicated by its C3 key. | 46 | D7 |
 | TRF-52 | `run close` never fails because the gate folder cannot be removed; a git error gives 1 NOTE and the run closes. | 51 | D4 |
-
-## 7. Work breakdown
-
-33 tickets in `docs/tickets/trace-fixes/`; the table is generated from them (see MAP.md). Every
-ticket is `**Parallel:** yes`: the ledger serialises tickets whose `Own` paths overlap, and the
-`Blocked by` edges order the ones whose behaviour depends on another.
-
-<!-- generated-table -->
-
-| # | Ticket | Persona | Wave | Blocked by | Requirements |
-|---|---|---|---|---|---|
-| 01 | [Verify the suspected behaviours and measure harness-adapter use](../tickets/trace-fixes/01-verify-suspects.md) | `opus` | 1 | — | report |
-| 02 | [Remove competitive dataset rounds](../tickets/trace-fixes/02-remove-dataset.md) | `opus` | 1 | — | TRF-47 |
-| 03 | [One schema migration for every new field](../tickets/trace-fixes/03-schema-next.md) | `opus` | 1 | — | TRF-01 |
-| 04 | [Publish the ticket contract and make the writers produce it](../tickets/trace-fixes/04-ticket-contract.md) | `opus` | 1 | — | TRF-02 |
-| 05 | [Mail ids on every line, and a courier that stays while mail is pending](../tickets/trace-fixes/05-mail-ids-courier.md) | `opus-hardening` | 1 | — | TRF-03, TRF-04 |
-| 06 | [Land: reset after a red check, recover a timed-out lock](../tickets/trace-fixes/06-land-reset-lock.md) | `opus-hardening` | 1 | — | TRF-05, TRF-06 |
-| 07 | [complexity-sweep covers Rust](../tickets/trace-fixes/07-rust-complexity.md) | `opus` | 1 | — | TRF-07 |
-| 08 | [Compaction: show every state, and 1 cycle before handoff](../tickets/trace-fixes/08-compaction-single-cycle.md) | `opus` | 1 | — | TRF-08, TRF-09 |
-| 09 | [doctor warns about stale ambient herdr skills](../tickets/trace-fixes/09-doctor-stale-skills.md) | `opus` | 1 | — | TRF-10 |
-| 10 | [add-map reads the contract, dry-runs, snapshots and refuses duplicates](../tickets/trace-fixes/10-ticket-parser-snapshot.md) | `opus` | 2 | 03, 04 | TRF-11, TRF-12, TRF-13, TRF-14 |
-| 11 | [One 'run settled' predicate](../tickets/trace-fixes/11-run-settled.md) | `opus` | 2 | 03 | TRF-15 |
-| 12 | [Run default check, no silent no-check, shared diff base](../tickets/trace-fixes/12-run-check-default.md) | `opus` | 2 | 03, 06 | TRF-16, TRF-17, TRF-18 |
-| 13 | [ledger run gate, and close guards](../tickets/trace-fixes/13-run-gate-close.md) | `opus` | 3 | 11 | TRF-19, TRF-20 |
-| 14 | [Wakes through a transactional outbox](../tickets/trace-fixes/14-durable-wakes.md) | `opus-hardening` | 3 | 03, 05, 11 | TRF-21 |
-| 15 | [Watchdog: 30 s reconcile and re-wake](../tickets/trace-fixes/15-fast-reconcile.md) | `opus-hardening` | 4 | 14 | TRF-22, TRF-23 |
-| 16 | [horch spawns code-sweep reviewers](../tickets/trace-fixes/16-reviewer-autospawn.md) | `opus` | 4 | 02, 14 | TRF-24 |
-| 17 | [Answers close 1 question by id](../tickets/trace-fixes/17-question-answers.md) | `opus` | 2 | 02, 05 | TRF-25, TRF-26 |
-| 18 | [Bounded, incremental, cheaper code review](../tickets/trace-fixes/18-review-loop.md) | `opus` | 3 | 03, 10 | TRF-27, TRF-28, TRF-29, TRF-30 |
-| 19 | [Board and claim dead spots](../tickets/trace-fixes/19-board-claim.md) | `opus` | 3 | 10 | TRF-31, TRF-32 |
-| 20 | [Spawn: resume claims, and runs stay in their workspace](../tickets/trace-fixes/20-spawn-fixes.md) | `opus` | 5 | 02, 13, 16 | TRF-33, TRF-34 |
-| 21 | [Park unlanded work instead of cancelling it](../tickets/trace-fixes/21-park-unlanded.md) | `opus` | 4 | 12, 19 | TRF-35 |
-| 22 | [cancel and abandon stop the worker](../tickets/trace-fixes/22-cancel-stops.md) | `opus-hardening` | 5 | 21 | TRF-36 |
-| 23 | [horch ledger handoff](../tickets/trace-fixes/23-ledger-handoff.md) | `opus` | 6 | 17, 22 | TRF-37 |
-| 24 | [Respawn a dead orchestrator, rarely](../tickets/trace-fixes/24-orchestrator-respawn.md) | `opus-hardening` | 7 | 15, 23 | TRF-38, TRF-39, TRF-40 |
-| 25 | [Record spawn-gate decisions](../tickets/trace-fixes/25-spawn-gate-record.md) | `opus` | 6 | 20 | TRF-41 |
-| 26 | [horch ledger task: a cheap one-off](../tickets/trace-fixes/26-one-off-task.md) | `opus` | 6 | 20 | TRF-42 |
-| 27 | [Retire horch assign and task-text spawns](../tickets/trace-fixes/27-retire-push.md) | `opus` | 7 | 17, 25, 26 | TRF-43 |
-| 28 | [Every session reader reads the task ledger](../tickets/trace-fixes/28-sessions-from-ledger.md) | `opus` | 8 | 08, 09, 24, 27 | TRF-44 |
-| 29 | [Stop writing the JSON session ledger](../tickets/trace-fixes/29-retire-json-ledger.md) | `opus` | 9 | 28 | TRF-45 |
-| 30 | [Rewrite the briefings and docs for the new behaviour](../tickets/trace-fixes/30-briefing-rewrite.md) | `opus` | 10 | 07, 18, 29 | TRF-46 |
-| 31 | [Review: delivery, supervision and respawn](../tickets/trace-fixes/31-review-supervision.md) | `codex-reviewer` | 8 | 17, 24 | report |
-| 32 | [Review: session ledger retirement](../tickets/trace-fixes/32-review-ledger-retirement.md) | `codex-reviewer` | 10 | 29 | report |
-| 33 | [Full gate on the run branch](../tickets/trace-fixes/33-final-gate.md) | `opus` | 11 | 30, 31, 32 | report |
-
-Waves: 1: 9, 2: 4, 3: 4, 4: 3, 5: 2, 6: 3, 7: 2, 8: 2, 9: 1, 10: 2, 11: 1. Critical path: 03 → 10 → 19 → 21 → 22 → 23 → 24 → 28 → 29 → 30 → 33 (11 tickets).
-
-## 8. Worker conventions (every ticket)
-
-- Read this spec's section for your ticket, then your ticket. The ticket is the contract.
-- Test first. Name each test for its requirement: `fn trf_<nn>_<what>()`. Put tests in the files
-  you own (`#[cfg(test)]`) or in a new file `crates/<crate>/tests/trf_<nn>_<slug>.rs`.
-- Edit only `Own` paths. If you need another file, send `QUESTION:` with a recommended option.
-- A prompt or doc change belongs to ticket 30, except where your ticket owns the file. If your code
-  changes a golden prompt, bless only that golden and name it in your report.
-- Commit exact files. Never run `just gate` (ticket 33 does). Run your ticket's `Check` before
-  `horch ledger finish`.
-- Report to `ai_docs/reports/trace-fixes/<nn>.md`: what changed, decisions, what was verified only
-  against a fake, follow-ups outside scope.
-- Never read or set `ANTHROPIC_API_KEY`.
 
 ## 9. Out of scope
 

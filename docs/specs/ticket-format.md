@@ -186,7 +186,7 @@ None.
 ### 2.2 Judgements
 
 A god file is a judgement, not a rule
-([ADR 0238](../adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)). The
+([ADR 0238](../adr/0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md)). The
 ticket-writer writes each judgement first. The orchestrator and the operator can change it.
 
 - `## God files`: 1 bullet per file, with 1 sentence of reason. `(in <keys>)` names the break-down
@@ -216,10 +216,6 @@ ticket-writer writes each judgement first. The orchestrator and the operator can
 ```
 
 ## 3. What `add-map` does with a ticket
-
-Ticket 10 of `docs/tickets/trace-fixes/` implements the version check, the `Kind` and `Review`
-fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`, `Parallel`,
-`Check`, `Own` and `Do not touch`.
 
 - It queues 1 task per map row, with the ticket's personas, `Check`, `Skills`, `Own`, `Do not touch`
   and worktree group.

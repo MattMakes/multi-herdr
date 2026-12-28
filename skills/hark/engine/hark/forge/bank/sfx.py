@@ -1,7 +1,6 @@
 """``hark sfx``: list the bank, render one take, audit any sound effect file.
 
-Spec: docs/specs/hark/bank-kit-sfx-sfx.md (part 2). The audit measures. It
-never listens and loads no model.
+The audit measures. It never listens and loads no model.
 """
 
 from __future__ import annotations

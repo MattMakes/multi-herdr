@@ -1,4 +1,4 @@
-"""Acceptance tests Q-1 .. Q-9 of fit-quality.md, plus the optional model checks."""
+"""Acceptance tests Q-1 .. Q-9 of fit quality, plus the optional model checks."""
 
 from __future__ import annotations
 

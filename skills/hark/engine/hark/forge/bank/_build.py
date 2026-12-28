@@ -1,9 +1,7 @@
 """Bank file builders and the fingerprint check (maintenance only).
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md sections 3.1, 7 and 9, and
-ARCHITECTURE.md 12.2 (``build --derive``). Every builder is all-or-nothing:
-one refused item writes nothing and raises one ``BankError`` with every
-failure.
+Every builder is all-or-nothing: one refused item writes nothing and raises
+one ``BankError`` with every failure.
 """
 
 from __future__ import annotations
@@ -629,7 +627,7 @@ def _derived(sound_id: str, recipe: str, fn: str, params: dict) -> dict | None:
 
 def _first_source(sound_id: str, recipe: str, fn: str, cache: dict, used: set,
                   log: Callable | None) -> tuple[str | None, dict]:
-    """The named palette member, else the closest render (ARCHITECTURE 12.2): (closest member or None, params)."""
+    """The named palette member, else the closest render: (closest member or None, params)."""
     category, member = sound_id.split("/", 1)
     try:
         return None, member_params(recipe, fn, category, member)
@@ -661,7 +659,7 @@ def _derive_entry(sound_id: str, cache: dict, used: set, log: Callable | None) -
 
 
 def build_derive(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """The forge file from the recipe family tables, seed 0 (ARCHITECTURE 12.2).
+    """The forge file from the recipe family tables, seed 0.
 
     Every entry's default take passes sfx check. An id with
     no passing render is left out and listed under ``dropped`` with its reason.

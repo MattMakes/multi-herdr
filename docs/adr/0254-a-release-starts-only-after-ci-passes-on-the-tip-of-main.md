@@ -14,6 +14,18 @@ and the rule would block the push.
 
 ## Consequences
 
+- The workflow checks out the tip of `main`, not the sha of the push. A
+  queued run must see the release commit that an earlier run pushed, or it
+  would release again from stale state.
+- `release.yml` is also a reusable workflow that `auto-release.yml` calls
+  after it pushes the tag. A tag pushed with `GITHUB_TOKEN` does not trigger
+  the push event of GitHub, so the tag trigger alone never fires.
+- Users install the release build, so the release profile is linted as it
+  ships: CI has a clippy job on the release profile, and the gate runs
+  clippy a second time on the release bins. Code under
+  `cfg(debug_assertions)` hides release-only warnings from the debug build.
+- The packaging step sets `COPYFILE_DISABLE=1`. The tar of macOS would
+  otherwise add AppleDouble `._*` entries to the tarball.
 - The event check is a security limit. The `branches` filter of `workflow_run`
   matches the name of the head branch, so the CI run of a pull request from a
   fork whose branch is named `main` passes the filter. The triggered workflow

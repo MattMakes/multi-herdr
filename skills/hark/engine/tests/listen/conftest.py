@@ -85,9 +85,6 @@ class FakeAST:
         order = np.argsort(-np.asarray(p), kind="stable")[:k]
         return [(self.labels[i], round(float(p[i]), 3)) for i in order if p[i] >= min_p]
 
-    def top_file(self, path, k=10, start=None, end=None):
-        return self.top(self.probs_file(path, start, end), k)
-
     def prob_of(self, p, label):
         i = self.index.get(label)
         return 0.0 if i is None else float(p[i])

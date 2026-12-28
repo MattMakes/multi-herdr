@@ -29,7 +29,6 @@ HEAD_MAX_DB = -20.0
 FADE_MIN_S = 0.002
 FIT_PITCH = {"hybrid": "pitch", "sines": "transpose", "modal": "size"}
 FIT_LENGTH = {"spectral": "length", "sines": "stretch", "gesture": "length"}
-FIT_PITCH_ST = 12
 TONAL_LIMITS = {"decay": (2, 3000), "onset": (0.5, 300), "bright": (50, 16000), "width": (-1, 1)}
 TONAL_TOL = {"decay": (0.1, 3.0), "onset": (0.15, 3.0), "bright": (0.08, 30.0), "width": (0.0, 0.05)}
 TONAL_ORDER = ("decay", "onset", "bright", "width")
@@ -342,14 +341,6 @@ def describe(entry: dict) -> dict:
             tonal[knob] = None
     out["tonal"] = tonal
     return out
-
-
-def partial_hz(entry: dict, x: np.ndarray) -> float | None:
-    """The heard partial of a click or toggle render, or None."""
-    ps = PITCH.get(entry.get("category"))
-    if not ps or ps["mode"] != "partial":
-        return None
-    return _estimate_pitch(x, float(entry["params"][ps["param"]]), PARTIAL_SPAN_ST)
 
 
 def pitch_warning(edits: dict) -> dict | None:

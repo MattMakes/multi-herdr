@@ -1,49 +1,49 @@
 # Codex write panes run in the fleet_write permissions profile
 
-A codex write pane launches in `FLEET_WRITE_PROFILE` (`fleet_write`), a
-permissions profile that `fleet_write_profile_args` in
-`crates/horch-core/src/harness/codex.rs` defines with `-c` pairs. It extends
-`:workspace`. The pane's folder (codex's project roots) is writable
-throughout, `.git`, `.codex`, `.agents` and `.aws` too, which `:workspace`
-keeps read-only, so a codex worker can commit and make worktrees.
-Everything else stays read-only, `/tmp` and the system temp dir as well.
-`state_root` is the 1 extra writable root: `horch note` and `horch done`
-write the ledger in it, and the pane's `TMPDIR` lives under it. The network
-is on. The sandbox itself keeps processes apart: a sandboxed command can
-signal only processes in its own sandbox (Seatbelt `signal (target
-same-sandbox)`, a PID namespace on Linux).
+A codex write pane launches in `fleet_write`, a permissions profile that
+`crates/horch-core/src/harness/codex.rs` defines with `-c` pairs. It
+extends codex's `:workspace`. The pane's folder is writable throughout,
+`.git`, `.codex`, `.agents` and `.aws` too, which `:workspace` keeps
+read-only, so a codex worker can commit and make worktrees. Everything else
+stays read-only, `/tmp` and the system temp dir as well. The network is on.
+The sandbox itself keeps processes apart: a sandboxed command can signal
+only processes in its own sandbox.
+
+The state root is the pane's extra writable root, with the ledger's folder
+when that lies outside it. `horch note` and `horch done` lock and replace
+the ledger directly there, and `horch tell` spools long messages there. An
+execpolicy `allow` lifts the sandbox only for a command that matches its
+prefix, so `horch note x 2>&1; echo $?` ran sandboxed and failed on the
+lock (live check B2). Opening the root makes the fleet commands work in any
+shell form.
 
 ## Consequences
 
-- `pane_tmpdir` gives each pane a private temp dir,
-  `<state root>/tmp/<role>`, because `/tmp` and the system temp dir are
-  read-only in the profile.
-- A plan pane defines the profile too. Codex lists a permissions profile in
-  its `/permissions` menu only if it was defined at launch, and
-  `horch mode <role> write` selects it there (X6 repro 5). The profile is
-  defined in `prepare`, which knows the state root.
-- `permission_args` gives a plan pane in the profile form
-  `default_permissions=":read-only"`, not `-s read-only`. Only then does
-  `/permissions` list Read Only, so `horch mode <role> plan` can switch
-  back (X6 repro 3). It returns `None` for no mode, or a mode with no codex
-  equivalent.
-- A write pane selects the profile and never asks for approval.
-- `write_profile_form` and `plan_profile_form` use the profile form only
-  when the teammate's own args set no sandbox and no profile, because Codex
-  refuses `sandbox_mode` and `default_permissions` together. A teammate
-  whose own args choose a sandbox gets the plain flags, and its own args,
-  later in the argv, win.
-- Every mode gets `--search`, codex's live web search tool.
-- `sandbox_args` runs a command in the sandbox of a codex write pane (#181)
-  through `codex sandbox`, with the profile, `dir` as its project root and
-  `state_root` as its 1 extra writable root. The command follows the last
-  arg, `--`. `codex sandbox` keeps the command in its own process group, so
-  killing the group of `codex` kills the command too.
-- `status_permissions` reads the newest `Permissions:` line of a `/status`
-  block and joins its wrapped parts. Codex wraps that value at narrow pane
-  widths, even mid-path. A wrapped part is indented under the value, and
-  the next key is not.
-- `status_shows` checks for `Read Only ...` for `Plan` and
-  `Profile fleet_write` for `Write`, ignoring all whitespace, because a
-  wrap can split any word. `/status` does not list a profile's roots, so
-  only the profile name can be checked (X6 repro 5).
+- Each pane gets a private temp dir under the state root, because `/tmp`
+  and the system temp dir are read-only in the profile.
+- A plan pane defines the profile too, and selects read-only in the profile
+  form (`default_permissions=":read-only"`, not `-s read-only`). Codex
+  lists a profile in its `/permissions` menu only if it was defined at
+  launch, and `horch mode <role> write` and `horch mode <role> plan` switch
+  there.
+- A write pane selects the profile and never also passes `-s` or
+  `--sandbox`: Codex refuses `sandbox_mode` and `default_permissions`
+  together. A teammate whose own args choose a sandbox gets the plain flags
+  and no profile, and its own args, later in the argv, win.
+- Outside the profile the state root is passed by the launch sandbox. A
+  `workspace-write` launch gets it as `--add-dir`. Codex 0.160.0 exits 1
+  when `--add-dir` meets a read-only sandbox, so a `read-only` launch gets
+  it as a `sandbox_workspace_write.writable_roots` pair, which codex reads
+  only after a switch to workspace-write. Full access needs no extra root.
+- A check command of a codex write pane runs through `codex sandbox` with
+  the profile, its folder as the project root and the state root as the
+  extra writable root. `codex sandbox` keeps the command in its own
+  process group, so killing the group of `codex` kills the command too.
+- `/status` does not list a profile's roots, so horch can confirm a mode
+  switch only by the profile name. Codex wraps the `Permissions:` value at
+  narrow pane widths, even mid-word, so the comparison ignores whitespace.
+- Whether a codex launch can have the network is judged from the teammate
+  file and the harness defaults only. The operator's `config.toml` can turn
+  the network on and is not read, so the answer fails closed: only a
+  read-only sandbox, or a workspace-write sandbox whose args or forced
+  defaults turn network access off, counts as having none.

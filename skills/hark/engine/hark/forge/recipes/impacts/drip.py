@@ -1,7 +1,4 @@
-"""Recipe drip: a water drop landing in water, modelled as a rising bubble.
-
-Spec: docs/specs/hark/recipes-impacts-tuned.md section 2.
-"""
+"""Recipe drip: a water drop landing in water, modelled as a rising bubble."""
 
 from __future__ import annotations
 

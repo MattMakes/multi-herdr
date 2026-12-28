@@ -1,7 +1,6 @@
 """Take measures of the bank: times, loudness, fingerprint and pitch.
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md sections 6 and 8. Every measure
-works on the mono mix (the channel mean of a 2-D input).
+Every measure works on the mono mix (the channel mean of a 2-D input).
 """
 
 from __future__ import annotations

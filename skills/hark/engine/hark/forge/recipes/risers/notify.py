@@ -132,8 +132,6 @@ FAMILY = {
     "notify": [_over({"style": "bell"}, **dict(zip(_BELL_KEYS, cols))) for _, cols in _BELL_COLS],
 }
 FAMILY_NAMES = {"pro_notify": [label for label, _ in _R5], "notify": [label for label, _ in _BELL_COLS]}
-FAMILY_R5 = {"pro_notify": [dict(cfg) for cfg in FAMILY["pro_notify"]]}
-FAMILY_NAMES_R5 = {"pro_notify": list(FAMILY_NAMES["pro_notify"])}
 FAMILY_R3 = {"pro_notify": [_over({}, **dict(zip(_R3_KEYS, cols))) for cols in _R3_COLS]}
 R4_EDITS = {
     "notify": [{"strike_max": 12, "slope": 1.1, "hard": hv, "strike": sv} for hv, sv in _R4_PAIRS],

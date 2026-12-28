@@ -445,7 +445,7 @@ _GALLERY_SIG = signature(GALLERY_PARAMS).replace(return_annotation="dict[str, An
 def gallery(*args: Any, **kwargs: Any) -> dict[str, Any]:
     """Build 1 static HTML listening page from forge output folders.
 
-    The signature is GALLERY_PARAMS (surfaces.md 1.1): gallery(folder=None, out='gallery.html', results=None,
+    The signature is GALLERY_PARAMS: gallery(folder=None, out='gallery.html', results=None,
     refs=None, compare=None, embed=False, codec='flac', sub='final', title=None, max_refs=6, compressed=False,
     kbps=None, max_mb=25.0, alias=None).
     """

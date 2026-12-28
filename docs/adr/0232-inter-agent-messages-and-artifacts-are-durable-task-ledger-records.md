@@ -31,7 +31,7 @@ explains, and keeping it out of telemetry keeps that store free of content.
   searches, run files, automatic spawns and merge checks. A family with no
   rows prints `not recorded` (`"recorded": false` in JSON). `horch ledger
   facts --json` without `--records` keeps the bytes of `GET
-  /api/runs/<slug>/board` ([ADR 0233](0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
+  /api/runs/<slug>/board` ([ADR 0265](0265-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
 - The sweeper of the state root never deletes the evidence folder.
 - An old run has no `run_files` rows. A reader says `not recorded` for it and
   does not guess.
