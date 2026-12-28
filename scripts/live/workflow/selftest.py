@@ -23,7 +23,7 @@ from ledger import Ledger, Transcript, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input
-from runfolder import Places, RunFolder, git
+from runfolder import Busy, Places, RunFolder, git, slot
 from workflow_spec import Cli, phase_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -102,8 +102,9 @@ NOT_STARTED_EXIT = 6
 IDLE_LIMIT = "120"
 SHORT_IDLE_LIMIT = "20"
 NEVER_CLOSED_SECS = 600
-FOUR = (WORKFLOW, "wf-stub-2", "wf-stub-3", "wf-stub-4")
-HOLDERS = ("wf-first", "wf-second", "wf-third", "wf-fourth")
+SIX = (WORKFLOW, "wf-stub-2", "wf-stub-3", "wf-stub-4", "wf-stub-5", "wf-stub-6")
+HOLDERS = ("wf-first", "wf-second", "wf-third", "wf-fourth", "wf-fifth", "wf-sixth")
+OLD_HOLDERS = HOLDERS[:4]
 BUSY_EXIT = 4
 HELD_EXIT = 5
 LOW_LOAD = "1"
@@ -114,7 +115,7 @@ failures = []
 
 def check(case: str, ok: bool, detail: str = "") -> None:
     line = f"PASS {case}" if ok else f"FAIL {case}: {detail}"
-    print(line, flush=True)
+    print(f"{line}\n", end="", flush=True)
     failures.extend([] if ok else [case])
 
 
@@ -130,7 +131,7 @@ def make_fixture(root: Path, name: str, extra: str = "") -> None:
     oracle = root / f"{name}.oracle"
     write(oracle / "seed.sh", SEED + extra, 0o755)
     write(oracle / "verify.sh", VERIFY, 0o755)
-    for workflow in FOUR:
+    for workflow in SIX:
         supply_operator(oracle / "operator" / workflow)
 
 
@@ -694,21 +695,37 @@ def check_remote(case: Case) -> None:
     check("a fixture with a remote is refused", ok, f"exit {code}: {case.output}")
 
 
-def hold_slot(case: Case, number: int, workflow: str, record: str) -> None:
+def hold_slot(scratch: Path, number: int, workflow: str, record: str) -> None:
     held = {"pid": os.getpid(), "id": workflow, "record": record}
-    write(case.folder / f"scratch/live-workflow-slots/slot-{number}", json.dumps(held))
+    write(scratch / f"live-workflow-slots/slot-{number}", json.dumps(held))
 
 
-def check_fifth_run(case: Case) -> None:
+def check_seventh_run(case: Case) -> None:
     for number, held in enumerate(HOLDERS, 1):
-        hold_slot(case, number, held, f"{held}.md")
+        hold_slot(case.folder / "scratch", number, held, f"{held}.md")
     code = case.fire()
-    ok = code == BUSY_EXIT and all(held in case.output for held in HOLDERS)
-    check("a fifth fire is refused and names the 4 holders", ok, f"exit {code}: {case.output}")
+    named = "all 6 slots" in case.output and all(held in case.output for held in HOLDERS)
+    check("a seventh fire is refused and names the 6 holders", code == BUSY_EXIT and named, f"exit {code}: {case.output}")
+
+
+def ports_beside(places: Places, count: int) -> list:
+    fires = [slot(places, f"wf-new-{number}", f"new-{number}.md", []) for number in range(count)]
+    with contextlib.ExitStack() as held, contextlib.suppress(Busy):
+        return [held.enter_context(fire) for fire in fires]
+    return []
+
+
+def check_old_holders(folder: Path) -> None:
+    places = Places(root=ROOT, main=ROOT, fixtures=folder, scratch=folder, evidence=folder, stubbed=True)
+    for number, held in enumerate(OLD_HOLDERS, 1):
+        hold_slot(folder, number, held, f"{held}.md")
+    found = ports_beside(places, 2)
+    wanted = [41005, 41006]
+    check("2 fires beside the 4 slots of an old worktree get the ports 41005 and 41006", found == wanted, str(found))
 
 
 def check_shared_record(case: Case) -> None:
-    hold_slot(case, 1, "wf-first", "trial.md")
+    hold_slot(case.folder / "scratch", 1, "wf-first", "trial.md")
     code = case.fire()
     ok = code == BUSY_EXIT and "wf-first" in case.output and "trial.md" in case.output
     check("a second fire that writes the same result file is refused", ok, f"exit {code}: {case.output}")
@@ -755,18 +772,18 @@ def started_orchestrators(shared: Path) -> list:
 def check_waiting_for_load(shared: Path, fires: list) -> None:
     lines = [process.stdout.readline() for process in fires]
     said = [line for line in lines if line.startswith("WAIT ") and f"{HIGH_LOAD}, above {LIMIT_LOAD}" in line]
-    check("4 fires hold a slot and say that they wait for the load", len(said) == len(FOUR), str(lines))
+    check("6 fires hold a slot and say that they wait for the load", len(said) == len(SIX), str(lines))
     time.sleep(2)
     running = [process.poll() is None for process in fires]
     idle = all(running) and not started_orchestrators(shared)
     check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
 
 
-def check_fifth_beside_four(base: Path, shared: Path) -> None:
-    case = sharing_case(base, shared, "wf-stub-5")
+def check_seventh_beside_six(base: Path, shared: Path) -> None:
+    case = sharing_case(base, shared, "wf-stub-7")
     done = finished(start_own(case))
-    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in FOUR)
-    check("a fifth fire beside 4 running ones is refused and names them", named, done.stdout)
+    named = done.returncode == BUSY_EXIT and all(f"{workflow}," in f"{done.stdout.strip()}," for workflow in SIX)
+    check("a seventh fire beside 6 running ones is refused and names them", named, done.stdout)
 
 
 def ports_of(case: Case) -> set:
@@ -790,8 +807,8 @@ def seen_ports(cases: list, fires: list) -> list:
 
 def check_own_ports(seen: list) -> None:
     single = all(len(ports) == 1 for ports in seen)
-    distinct = len(set().union(*seen)) == len(FOUR)
-    check("4 fires at once each have their own PORT", single and distinct, str(seen))
+    distinct = len(set().union(*seen)) == len(SIX)
+    check("6 fires at once each have their own PORT", single and distinct, str(seen))
 
 
 def fire_of_record(case: Case) -> dict:
@@ -802,24 +819,24 @@ def fire_of_record(case: Case) -> dict:
 def check_own_records(cases: list, ended: list) -> None:
     written = [tables_of(case.record()) for case in cases]
     faults = [written_rules(tables) for tables in written]
-    check("4 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
+    check("6 fires at once each pass the 6 rules", not any(faults), f"{faults} {[done.stdout for done in ended]}")
     fires = [fire_of_record(case) for case in cases]
     states = {fire.get("state") for fire in fires}
     sessions = {fire.get("session") for fire in fires}
-    own = len(states - {None}) == len(FOUR) and len(sessions - {None}) == len(FOUR)
-    check("4 fires at once share no state folder and no session", own, f"{states} {sessions}")
+    own = len(states - {None}) == len(SIX) and len(sessions - {None}) == len(SIX)
+    check("6 fires at once share no state folder and no session", own, f"{states} {sessions}")
 
 
 def check_own_files(shared: Path) -> None:
     files = sorted(path.name for path in shared.glob("evidence/*"))
-    check("4 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in FOUR), str(files))
+    check("6 fires write 1 result file for each workflow", files == sorted(f"{w}.md" for w in SIX), str(files))
     held = list(shared.glob("scratch/live-workflow-slots/slot-*"))
-    check("4 finished fires leave no slot lock", not held, str(held))
+    check("6 finished fires leave no slot lock", not held, str(held))
 
 
 def check_while_load_is_high(base: Path, shared: Path, fires: list) -> None:
     check_waiting_for_load(shared, fires)
-    check_fifth_beside_four(base, shared)
+    check_seventh_beside_six(base, shared)
 
 
 def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
@@ -831,10 +848,10 @@ def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
     check_own_files(shared)
 
 
-def check_four_at_once(base: Path) -> None:
+def check_six_at_once(base: Path) -> None:
     shared = base / "u"
     set_load(shared / "load", HIGH_LOAD)
-    cases = [sharing_case(base, shared, workflow) for workflow in FOUR]
+    cases = [sharing_case(base, shared, workflow) for workflow in SIX]
     fires = [start_own(case) for case in cases]
     check_while_load_is_high(base, shared, fires)
     check_after_load_falls(shared, cases, fires)
@@ -965,29 +982,29 @@ def make_fixtures(base: Path) -> None:
 def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
-    check_fifth_run(Case(base, "e", "yes"))
+    check_seventh_run(Case(base, "e", "yes"))
+    check_old_holders(base / "old-holders")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
 
 
-def both_at_once(first, second) -> None:
+def both_at_once(first, second) -> list:
     pool = ThreadPoolExecutor(2)
     started = [pool.submit(first), pool.submit(second)]
-    for check_of in started:
-        check_of.result()
+    returned = [check_of.result() for check_of in started]
     pool.shutdown()
+    return returned
 
 
-def check_fires(base: Path, foreign: subprocess.Popen) -> None:
+def check_fires(base: Path, foreign: subprocess.Popen) -> Case:
     full = change_plan(Case(base, "a", "yes"), "yes", foreign.pid, prompts={"01": [0]})
     refused_demo = Case(base, "b", "no")
     both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
     silent_demo = Case(base, "c", "none")
     both_at_once(functools.partial(check_demo_none, silent_demo), functools.partial(check_quota, quota_case(base)))
     check_faulty_fires(base)
-    if full.base:
-        check_verify(full, base / "fixtures")
+    return full
 
 
 def check_faulty_fires(base: Path) -> None:
@@ -1290,19 +1307,31 @@ def check_rules(base: Path) -> None:
     check_declared_artifact()
 
 
-def run_cases(base: Path) -> None:
+def check_short_cases(base: Path) -> None:
     check_rules(base / "rules")
     check_places(base)
     check_hung_cleanup(base)
-    make_fixtures(base)
     check_refusals(base)
     check_no_long_waits(base)
-    check_four_at_once(base)
+
+
+def check_in_two_lanes(base: Path) -> Case:
     foreign = idle_process(str(base / "other-fleet"))
-    try:
-        check_fires(base, foreign)
-    finally:
-        stop_process(foreign)
+    cleanup = contextlib.ExitStack()
+    cleanup.callback(stop_process, foreign)
+    fires = functools.partial(check_fires, base, foreign)
+    short = functools.partial(check_short_cases, base)
+    with cleanup:
+        full, _ = both_at_once(fires, short)
+    return full
+
+
+def run_cases(base: Path) -> None:
+    make_fixtures(base)
+    check_six_at_once(base)
+    full = check_in_two_lanes(base)
+    if full.base:
+        check_verify(full, base / "fixtures")
 
 
 def main() -> int:

@@ -84,7 +84,8 @@ scripts/live/workflow.sh --self-test
   verdict fails.
 - `--self-test` runs the cases with a stub in place of the model and of
   herdr. It costs nothing.
-- Exit 3 prints `SKIP <program>`. Exit 4 means that 2 fires already run.
+- Exit 3 prints `SKIP <program>`. Exit 4 means that 6 fires already run, or that
+  another fire holds the engine lock or writes the same result file.
 - A permission prompt of a fleet pane that closes by itself in 5 minutes, with
   no answer, is no fault. The Run table lists each one with its task,
   teammate, command and seconds. It is a fault when it stays open longer, when
