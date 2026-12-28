@@ -112,6 +112,9 @@ pub(crate) fn check_shared(path: &Path) -> Result<()> {
 }
 
 pub(crate) fn ensure_dir(path: &Path) -> Result<()> {
+    if path.is_symlink() {
+        bail!("{} is a link; horch does not follow it", path.display());
+    }
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

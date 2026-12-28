@@ -37,6 +37,9 @@ impl Harness for Claude {
 
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let mut prepared = Prepared::default();
+        if req.teammate.sandbox.is_some() && req.teammate.horch_access == HorchAccess::Full {
+            super::codex::make_read_only_state_dirs(&ctx.paths.state_root)?;
+        }
         if let Some(path) = install_system_prompt(&ctx.paths.state_root, req.teammate)? {
             prepared.extra_args.extend([
                 "--append-system-prompt-file".to_owned(),
@@ -822,7 +825,9 @@ fn overlay_horch_paths(
         }
     }
     if let (HorchAccess::Full, Some(root)) = (teammate.horch_access, &env.state_root) {
-        changed |= deny_writes(&root.join("skill-bundles"), settings)?;
+        for dir in super::codex::read_only_state_dirs(root) {
+            changed |= deny_writes(&dir, settings)?;
+        }
         changed |= overlay_message_dir(&root.join("messages"), settings)?;
     }
     changed |= overlay_sandbox_dirs(env, teammate, settings)?;

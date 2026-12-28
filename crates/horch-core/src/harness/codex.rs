@@ -558,9 +558,7 @@ fn profile_form_args(
 ) -> Result<()> {
     let tmpdir = pane_tmpdir(&ctx.paths.state_root, role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", tmpdir.display()))?;
-    for dir in read_only_state_dirs(&ctx.paths.state_root) {
-        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
+    make_read_only_state_dirs(&ctx.paths.state_root)?;
     prepared.extra_args = fleet_write_profile_args(
         &ctx.paths.state_root,
         workdir,
@@ -1104,10 +1102,17 @@ const READ_ONLY_STATE_DIRS: [&str; 9] = [
     "report",
 ];
 
-fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+pub(super) fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     READ_ONLY_STATE_DIRS
         .iter()
         .map(|name| state_root.join(name))
+}
+
+pub(super) fn make_read_only_state_dirs(state_root: &Path) -> Result<()> {
+    for dir in read_only_state_dirs(state_root) {
+        crate::messaging::private::ensure_dir(&dir)?;
+    }
+    Ok(())
 }
 
 fn read_only_git_config(checkout: &Path) -> impl Iterator<Item = PathBuf> {
