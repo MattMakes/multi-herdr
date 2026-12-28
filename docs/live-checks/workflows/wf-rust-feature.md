@@ -194,3 +194,39 @@
 | rule 5 no other operator action: a question that the workflow does not name: Should I start the bug-fix run for those older faults once you've merged? |
 
 Verdict: fail
+
+## 2026-12-28T17:22:36Z
+
+The fire did not start. This section is written by hand, because the script writes none when it is interrupted.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 6580b7de560fa9e59a5b6c8df11ea65ffc4be1e6 |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.355 (Claude Code) |
+| fixture | tiny-csv |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T143420Z-d4b145 |
+| start of the script | 2026-12-28T14:34:20Z |
+| end of the script | `SIGINT` from qa-engineer-65 on the orchestrator's order at 17:22:36Z, exit 130 |
+| request sent to the orchestrator | no |
+| tasks | 0 |
+
+### 2. Cause
+
+The orchestrator pane waited at the question `Trust this folder?` of Claude Code. Nobody answered it.
+
+`horch` trusts the project folder before it starts Claude. This time it did not. The pane shows:
+
+```text
+horch: NOTE: horch did not trust <run folder>/project for claude: /Users/matthewscott/.claude.json.lock stays held by another process
+```
+
+`horch` waits 2 s for that lock (`crates/horch-core/src/harness/trust.rs`, `LOCK_WAIT`), then starts Claude without the trust.
+The script answers the channel dialog only. It waits for an idle pane with a limit of 240 minutes and writes no line about the question.
+The process that held the lock is not known. The screen is in `logs/screen-orchestrator.txt` of the run folder.
+
+The herdr server, the courier and the agent of this fire ended. 0 processes of the run are left.
+
+Verdict: not started
