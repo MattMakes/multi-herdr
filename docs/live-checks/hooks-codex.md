@@ -66,3 +66,28 @@ Command: `bash scripts/live/hooks-codex.sh --strict`. It exited 0 with 19 of 19 
 A second probe ran the stop functions of the script alone, with a real daemon and updater and with a `sleep` process as a decoy. 1 pass stopped the recorded daemon and updater. A record with a wrong start time stopped nothing, and `no-process-left` failed and named the decoy. A record with the right start time stopped it.
 
 Not run again: the check on Linux, and a run that is interrupted before `no-process-left`.
+
+## 2026-12-27, the network through the Codex proxy
+
+Command: `bash scripts/live/hooks-codex.sh --strict`. macOS (Darwin 25.5.0, aarch64). codex-cli 0.177.3. Load average: 38 to 60. All 19 steps passed in 3 of 3 runs. 2 runs exited 0. The first run exited 1 after its last step, because Codex still wrote a plugin clone into the run folder while the check removed it.
+
+The next table is from a probe that is not in the script. It used the worlds of this script, a stand-in socket outside the project, and the `horch` from before and after the change ([ADR 0142](../adr/0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)). The Linux rows ran `codex sandbox` of the same version in a container, with no pane.
+
+| case | before | after |
+|---|---|---|
+| a command in the pane opens the stand-in socket | connected | refused |
+| the check of `horch ledger finish --wait` opens it | connected | refused |
+| HTTPS with `curl` in the pane and in the check | 200 | 200 |
+| a server on localhost, and an own socket below `TMPDIR` | works | works |
+| a program resolves a host name itself | works | fails |
+| 15 `horch` commands of the worker briefing in the pane | work | the same results |
+| a pane that starts in plan mode, then `/permissions` to `fleet_write` | not run | the stand-in is refused, HTTPS 200 |
+| `git` over ssh through the proxy, macOS | not run | a push to a scratch server works |
+| Linux: the stand-in socket | connected | refused |
+| Linux: an own socket below `TMPDIR` | not run | refused |
+| Linux: `git` over https | not run | works |
+| Linux: `git` over ssh | not run | fails, because Codex sets no `GIT_SSH_COMMAND` there |
+
+The limit on Linux: use `git` over https in a Codex pane, or let `horch ledger finish` push. It runs outside the sandbox. `a_detached_finish_pushes_without_the_proxy_of_its_codex_pane` in `crates/horch-e2e/tests/taskledger/finish.rs` proves that the push of a detached finish gets no proxy variable of the pane.
+
+Not run: a pane on Linux, and a push from a real pane that closed during the finish.
