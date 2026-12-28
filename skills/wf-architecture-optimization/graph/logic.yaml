@@ -10,7 +10,7 @@ intent: >-
   and guards. A speed change stays only when a new measurement with the
   baseline tool shows a gain, and each decision is recorded in docs/ so a
   later session resumes the program. As a fleet workflow,
-  horch workflow plan turns the same work into 8 ledger phases.
+  horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "make a slow existing app faster"
     when: "the task names slow endpoints, pages or queries of an app that already runs"

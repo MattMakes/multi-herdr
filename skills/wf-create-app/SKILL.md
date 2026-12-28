@@ -27,8 +27,8 @@ material, say so and continue from the built-in notes.
   and the gates. `horch workflow plan wf-create-app --answer <question>=<text>
   --request @<file> --out <dir>`, with 1 `--answer` for each question, writes
   `MAP.md` and the tickets. The file holds the request of the operator, word
-  for word. It needs a repository with a `docs/` folder, and an operator who
-  answers the gate questions of phases 02, 03 and 04. The answer
+  for word. It needs a git repository with 1 or more commits, and an operator who
+  answers the gate questions of phases 02, 03, 04 and 13. The answer
   `apple_client=yes` adds phase 09, for a native Apple client.
 
 ## Files

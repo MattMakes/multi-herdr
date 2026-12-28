@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-remove-technical-debt
-source_digest: "sha256:53a09b7d6b07e92011d001797352992e19b3311018643d8346208b05df83c863"
+source_digest: "sha256:7d4bd9e915bc699852c2092aff4dba92ff84d15a310bb841e74bd0f9f97bd51b"
 kind: workflow
 category: general
 intent: >-
@@ -9,7 +9,7 @@ intent: >-
   readability, complexity, dependency direction, team habits, production
   resilience and domain decomposition. Each decision is asked and recorded in
   markdown files so a later session resumes from the plan. As a fleet
-  workflow, horch workflow plan turns the same work into 8 ledger phases.
+  workflow, horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "pay down technical debt in a legacy codebase without a rewrite"
     when: "the task asks to reduce debt in an old production codebase while it keeps shipping"

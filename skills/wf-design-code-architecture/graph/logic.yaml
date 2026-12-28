@@ -9,8 +9,8 @@ intent: >-
   business model, an optional team stage, capacity sizing, persistence,
   module depth, failure handling, a thin end-to-end slice and the release 1
   scope. Each document is written only after the requester approves its exact
-  text. As a fleet workflow, horch workflow plan turns the same work into 10
-  ledger phases.
+  text. As a fleet workflow, horch workflow plan turns the same work into
+  fleet phases.
 triggers:
   - phrase: "plan the architecture of a new app"
     when: "the task asks how an app that is not built yet should be structured"

@@ -1,6 +1,6 @@
 ---
 name: wf-release-readiness
-description: "Use when a release candidate needs a go/no-go verdict before it ships: audit it against its spec, review security, architecture, migrations and rollback, check the docs and changelog, then run pre-flight. A 5-phase workflow that starts at needs work and ends at an operator-approved verdict."
+description: "Use when a release candidate needs a go/no-go verdict before it ships: audit it against its spec, review security, architecture, migrations and rollback, check the docs and changelog, then run pre-flight. A 5-phase workflow that starts at needs work and ends at a no-go or an operator-approved go."
 ---
 
 # Workflow: release readiness
@@ -8,7 +8,7 @@ description: "Use when a release candidate needs a go/no-go verdict before it sh
 This workflow decides whether a release candidate is ready to ship. Each
 review starts from the verdict "needs work". The candidate moves to "go" only
 with evidence: a passing check, a cited file, a command and its output. The
-last phase writes 1 go/no-go verdict, and the operator approves it.
+last phase writes 1 go/no-go verdict, and the operator approves a go.
 
 `horch workflow show wf-release-readiness` prints the guide, the intake
 questions and the phases. This file says when to use the workflow, how the
@@ -36,7 +36,7 @@ for go into new tickets.
 | 05 | Pre-flight and release go/no-go verdict | `docs/release/05-verdict.md` |
 
 Phases 01, 02 and 03 run in parallel. Phase 04 waits for all 3. Phase 05
-waits for phase 04. The operator approves the verdict and the rollout plan
+waits for phase 04. The operator approves a go verdict and the rollout plan
 inside phase 05, as step 3 below says, because a gate cannot approve a file
 that its own phase has not written yet.
 
@@ -53,11 +53,12 @@ that its own phase has not written yet.
    request of the operator, word for word. It writes `MAP.md` and 1 ticket
    per phase. Each ticket holds the persona, the skills, the check and the
    brief of its phase.
-3. Before phase 05 reports, ask the operator to approve the go/no-go verdict
-   and the rollout plan. Send the verdict file, the candidate SHA and the open blockers of phases 01 to 04.
+3. Before phase 05 finishes a go verdict, ask the operator to approve it and
+   the rollout plan. Send the verdict file and the candidate SHA.
    Record the answer in the verdict file as `Operator answer: approve <SHA>`
-   or `Operator answer: reject <SHA>`. Without an approval for that SHA,
-   the release does not ship.
+   or `Operator answer: reject <SHA>`. A rejected go becomes no-go. A no-go
+   needs no approval. Without an approval for that SHA, the release does not
+   ship.
 
 ## Rules for every phase
 
@@ -66,7 +67,8 @@ that its own phase has not written yet.
 - Each finding has a severity: `blocker` stops the release, `major` needs a
   fix, or a named owner and a date, before the release, `minor` can ship.
 - A failed or unfinished mandatory check is a `blocker`. It is recorded in
-  the artifact; it does not stop the phase from landing.
+  the artifact, and it does not stop a review phase from landing. Phase 04
+  cannot land while the repository check is red.
 - A review phase writes its findings and changes no production file. A fix
   becomes a new ticket that the orchestrator adds.
 - Phase 04 edits only docs, the changelog and the migration guide.
@@ -86,5 +88,5 @@ that its own phase has not written yet.
 - `docs/release/04-docs-check.md`: each doc, changelog and migration-guide
   change, and each documented command that was run.
 - `docs/release/05-verdict.md`: go or no-go, the candidate SHA, each check
-  result, the open blockers, the rollout plan, and the operator answer for
-  that SHA.
+  result, the open blockers, the rollout plan, and, for a go, the operator
+  answer for that SHA.

@@ -23,7 +23,8 @@ prints the intake questions, the phases and the gates. `horch workflow plan
 wf-improve-website --answer <question>=<text> --request @<file> --out <dir>`,
 with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase
 for `horch ledger add-map`. The file holds the request of the user, word for
-word. Each phase ticket names its own teammate, skills, check and gate.
+word. Each phase ticket names its own teammate, skills and check, and a gate
+when the phase has one.
 
 ## Who answers the questions
 

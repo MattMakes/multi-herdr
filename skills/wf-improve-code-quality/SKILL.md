@@ -13,7 +13,7 @@ method of this skill.
 
 ## As a fleet workflow
 
-`horch workflow show wf-improve-code-quality` prints the same work as 9 fleet
+`horch workflow show wf-improve-code-quality` prints the same work as fleet
 phases, with the intake questions and the operator gates.
 `horch workflow plan wf-improve-code-quality --answer <question>=<text>
 --request @<file> --out <dir>`, with 1 `--answer` for each question, writes a

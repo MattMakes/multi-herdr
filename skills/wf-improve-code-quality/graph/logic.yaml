@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:91cdb04fcb3cc40e9a11a5de5062b6e55c3fdb657c55b896063cd60bbe4d8881"
+source_digest: "sha256:afdb9b05ebc29d953de3252f748278bdee42abf2d60960feeb65d4a61695a1e4"
 kind: workflow
 category: general
 intent: >-
@@ -10,7 +10,7 @@ intent: >-
   team habits, resilience, load sizing and data correctness, plus an optional
   domain-language stage. Each decision is asked and recorded in markdown
   files so a later session resumes from the tracker. As a fleet workflow,
-  horch workflow plan turns the same work into 9 ledger phases.
+  horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "make a prototype or AI-built app production ready"
     when: "the task asks for a production-readiness pass of a young codebase"

@@ -55,6 +55,8 @@ workflow closes, as step 3 below says.
 3. After phase 04 writes `docs/TESTING.md`, ask the operator to accept the
    survivors that stay unkilled and the measured result against the agreed
    floor. Record the answer in `docs/TESTING.md` as `Operator answer: <answer>`.
+   Exception: when the first round leaves an open line, phase 04 does not
+   ask. It writes `Operator answer: not asked`, and phase 03 gets a fix.
 
 ## Rules for every phase
 
@@ -69,9 +71,9 @@ workflow closes, as step 3 below says.
 - Do not delete a test unless the ticket says so. Record a test that checks
   nothing, and the decision for it.
 - Do not change production behavior to kill a mutant. A surviving mutant
-  that exposes a bug is reported with a fix ticket, or covered by an
-  expected-failure test that names the ticket. Never assert the buggy output
-  as correct.
+  that exposes a bug is listed in the report with its input and both outputs,
+  or covered by an expected-failure test that names that row. Never assert
+  the buggy output as correct.
 - Each phase writes its artifact, even when it finds nothing. "0 findings"
   with the scope that was examined is a result.
 - A worker that needs a decision sends a question to the orchestrator and

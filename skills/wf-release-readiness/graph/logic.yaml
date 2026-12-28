@@ -1,13 +1,13 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:5f8a0aed9e8d64a85aae5cf9e998fd3f9a7674fa1c6038de59b1a1766cb5e6ce"
+source_digest: "sha256:92b8c12affcd77d416ddf4a925dd5cb22cf4232e386c9cf5bb0f15bc3053a87b"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a
   spec-compliance audit, a security and threat review and an architecture,
   migration and rollback review run in parallel from the verdict needs work;
   then the docs, changelog and migration guide are checked; then pre-flight
-  runs and 1 verdict is written for the operator to approve. Review phases
+  runs and 1 verdict is written, and the operator approves a go. Review phases
   change no production file; fixes become new tickets.
 category: general
 triggers:
@@ -86,9 +86,9 @@ scenes:
         source: {file: SKILL.md, section: ["Rules for every phase", Outputs]}
   - id: verdict
     type: VERIFY
-    goal: "Write 1 verdict and get the operator to approve it."
+    goal: "Write 1 verdict and get the operator to approve a go."
     entry_conditions: ["phase 04 has landed"]
-    exit_conditions: ["the operator approved or rejected the verdict"]
+    exit_conditions: ["the verdict is no-go, or the operator approved or rejected the go"]
     steps:
       - id: write-verdict
         when: "phase 04 has landed"
@@ -97,20 +97,22 @@ scenes:
         needs: [run-docs]
         source: {file: SKILL.md, section: ["Rules for every phase", Outputs]}
       - id: operator-gate
-        when: "the verdict file is written"
-        do: "Ask the operator to approve the go/no-go verdict and the rollout plan, with the verdict file, the candidate SHA and the open blockers of phases 01 to 04, and record the answer in the verdict file."
-        check: "the verdict file holds Operator answer: approve <SHA> or Operator answer: reject <SHA> for the candidate SHA, and a rejected go is rewritten as no-go"
+        when: "the verdict file says go"
+        do: "Ask the operator to approve the go verdict and the rollout plan, with the verdict file and the candidate SHA, and record the answer in the verdict file."
+        check: "a go verdict file holds Operator answer: approve <SHA> or Operator answer: reject <SHA> for the candidate SHA, and a rejected go is rewritten as no-go"
+        optional: true
+        report_skip_reason: true
         needs: [write-verdict]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}
   - id: close
     type: FINALIZE
     goal: "Report the outputs of the workflow."
-    entry_conditions: ["the operator answered the gate"]
+    entry_conditions: ["the verdict is no-go, or the operator answered about the go"]
     exit_conditions: ["the report names each output path and the verdict"]
     steps:
       - id: report-outputs
-        when: "the operator answered the gate"
-        do: "Report the 5 output files, the verdict, the candidate SHA, the operator answer and the new tickets for each fix the reviews asked for; report go only when the operator approved go for that SHA."
+        when: "the verdict is no-go, or the operator answered about the go"
+        do: "Report the 5 output files, the verdict, the candidate SHA, any operator answer and the new tickets for each fix the reviews asked for; report go only when the operator approved go for that SHA."
         check: "the report names each output path, the verdict, the fix tickets, and says no-ship when the approval for the SHA is absent or a reject"
         needs: [operator-gate]
         source: {file: SKILL.md, section: Outputs}

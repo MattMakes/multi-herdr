@@ -25,7 +25,7 @@ Every piece of journey state is kept under `docs/` in the project. The plan file
   question, writes `MAP.md` and the tickets into `<dir>`. The file holds the
   request of the operator, word for word. With `--dry-run` it only prints the
   plan. Add `--check <cmd>` when the repository has no stack check it can
-  detect. It needs a repository with a `docs/` folder, and an operator who
+  detect. It needs a git repository with 1 or more commits, and an operator who
   answers the gate questions of phases 02 and 12.
 
 ## Who answers the questions
