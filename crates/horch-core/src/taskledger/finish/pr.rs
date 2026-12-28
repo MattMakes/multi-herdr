@@ -8,10 +8,10 @@ use super::prnote::{self, PrNote, PrText};
 use super::{land, locks, worktree_of, Ctx, Outcome};
 use crate::taskledger::gh::{self, Fault};
 use crate::taskledger::git::Git;
-use crate::taskledger::model::{Actor, EventKind};
+use crate::taskledger::model::{Actor, EventKind, TaskStatus};
 use crate::taskledger::runs;
 use crate::taskledger::store::Store;
-use crate::taskledger::tasks::Task;
+use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::Worker;
 
@@ -80,10 +80,42 @@ struct Section<'a> {
     note: PrNote,
 }
 
-fn with_sections(body: &str, cx: &Ctx<'_>, sections: &[Section<'_>]) -> String {
-    sections.iter().fold(body.to_string(), |body, s| {
-        with_section(&body, &s.task.short(), &section_text(cx, s))
-    })
+struct RunText<'a> {
+    sections: Vec<Section<'a>>,
+    missed_reviews: Option<String>,
+}
+
+impl RunText<'_> {
+    fn written_into(&self, body: &str, cx: &Ctx<'_>) -> String {
+        let body = self.sections.iter().fold(body.to_string(), |body, s| {
+            with_section(&body, &s.task.short(), &section_text(cx, s))
+        });
+        match &self.missed_reviews {
+            Some(notice) => with_section(&body, "reviews", notice),
+            None => body,
+        }
+    }
+}
+
+fn missed_reviews(store: &Store, run: &runs::Run, landed: &[&Task]) -> Result<Option<String>> {
+    if run.reviews_code() {
+        return Ok(None);
+    }
+    let missed = tasks::of_run(store.conn(), &run.run_id)?
+        .iter()
+        .filter(|t| t.asks_for_review())
+        .filter(|t| {
+            t.status == TaskStatus::Done.as_str() || landed.iter().any(|l| l.task_id == t.task_id)
+        })
+        .count();
+    let noun = match missed {
+        0 => return Ok(None),
+        1 => "task",
+        _ => "tasks",
+    };
+    Ok(Some(format!(
+        "{missed} {noun} of this run asked for a code review and got none, because the run has no `code-sweep` step."
+    )))
 }
 
 fn shorts<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> String {
@@ -116,11 +148,11 @@ fn create_pr(
     cx: &Ctx<'_>,
     run: &runs::Run,
     branches: &Branches,
-    sections: &[Section<'_>],
+    text: &RunText<'_>,
 ) -> Result<i64> {
-    let notes: Vec<String> = sections.iter().map(|s| s.note.markdown("##")).collect();
-    let summary = notes.first().map_or("", String::as_str);
-    let body = with_sections(summary, cx, sections);
+    let first = text.sections.first();
+    let summary = first.map_or_else(String::new, |s| s.note.markdown("##"));
+    let body = text.written_into(&summary, cx);
     let title = prnote::public_title(run.title.as_deref().unwrap_or(&cx.task.title));
     let url = gh::create_pr(
         &cx.tools.git,
@@ -143,16 +175,11 @@ fn create_pr(
     Ok(n)
 }
 
-fn pr_number(
-    store: &Store,
-    cx: &Ctx<'_>,
-    branches: &Branches,
-    sections: &[Section<'_>],
-) -> Result<i64> {
+fn pr_number(store: &Store, cx: &Ctx<'_>, branches: &Branches, text: &RunText<'_>) -> Result<i64> {
     let run = runs::get(store.conn(), &cx.run.run_id)?;
     match run.pr_number {
         Some(n) => Ok(n),
-        None => create_pr(store, cx, &run, branches, sections),
+        None => create_pr(store, cx, &run, branches, text),
     }
 }
 
@@ -160,9 +187,9 @@ fn sync_pr_body(
     store: &Store,
     cx: &Ctx<'_>,
     branches: &Branches,
-    sections: &[Section<'_>],
+    text: &RunText<'_>,
 ) -> Result<(String, PrView)> {
-    let n = pr_number(store, cx, branches, sections)?.to_string();
+    let n = pr_number(store, cx, branches, text)?.to_string();
     let n = n.as_str();
     let view: PrView = serde_json::from_str(&gh(
         &cx.tools.git,
@@ -171,7 +198,7 @@ fn sync_pr_body(
         &["pr", "view", n, "--json", "body,headRefOid"],
     )?)
     .context("reading gh pr view --json body,headRefOid")?;
-    let body = with_sections(&view.body, cx, sections);
+    let body = text.written_into(&view.body, cx);
     if body != view.body {
         let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
         std::fs::write(&file, &body)?;
@@ -182,7 +209,7 @@ fn sync_pr_body(
             &["pr", "edit", n, "--body-file", &file.to_string_lossy()],
         )?;
     }
-    for section in sections {
+    for section in &text.sections {
         util::event(
             store.conn(),
             &About {
@@ -368,11 +395,16 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         }
     }
     let short = shorts(landed_tasks.iter().copied());
-    if sections.is_empty() {
-        return without_section(store, cx, &heads, &short);
+    if sections.is_empty() && runs::get(store.conn(), &cx.run.run_id)?.pr_number.is_none() {
+        let why = "the run has no pull request yet, so no earlier task describes the change";
+        return Ok(no_section_refused(&short, why));
     }
+    let text = RunText {
+        sections,
+        missed_reviews: missed_reviews(store, cx.run, &landed_tasks)?,
+    };
     let lock = locks::pr_lock(cx)?;
-    let (n, view) = sync_pr_body(store, cx, &branches, &sections)?;
+    let (n, view) = sync_pr_body(store, cx, &branches, &text)?;
     drop(lock);
     verdict(&heads, &view.head, &n, &short, &HeadWait::GITHUB)
 }
@@ -447,16 +479,6 @@ fn no_note(short: &str) -> Outcome {
              If {short} only repairs an earlier task of this run, run horch ledger pr-note --no-section \"<reason>\" instead"
         ),
     )
-}
-
-fn without_section(store: &Store, cx: &Ctx<'_>, heads: &Heads<'_>, short: &str) -> Result<Outcome> {
-    let Some(n) = runs::get(store.conn(), &cx.run.run_id)?.pr_number else {
-        let why = "the run has no pull request yet, so no earlier task describes the change";
-        return Ok(no_section_refused(short, why));
-    };
-    let n = n.to_string();
-    let head = heads.pr_head(&n)?;
-    verdict(heads, &head, &n, short, &HeadWait::GITHUB)
 }
 
 pub fn pr_check(

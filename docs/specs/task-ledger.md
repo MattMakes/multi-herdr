@@ -925,14 +925,17 @@ folder is gone. It never judges the main checkout for a worktree task.
    `<!-- horch:task T-<n> -->`, holding the title, the 3 parts of the
    worker's PR note, each code-sweep waiver under its gotchas, and
    "Closes #<n>" when `issue_url` is set. A new section goes after the last
-   section, so it stays inside a `<details>` block that holds them. The
+   section, so it stays inside a `<details>` block that holds them. When the
+   run has no `code-sweep` step and a landed task asked for a review
+   (`review_mode` `light` or `full`), the section between the markers
+   `<!-- horch:task reviews -->` says how many tasks got none. The
    worker gives the note with `horch ledger pr-note <file>`; horch keeps it
    in `<evidence>/<task>/pr-note.json`. The step fails when a task with its
    own commits has no note, or when the note has an empty part, a path
    under `/Users/` or `/home/`, an HTML comment, a task id or the name of a
    worker of the run. A task that only repairs an earlier task runs
    `horch ledger pr-note --no-section "<reason>"`: an event records the
-   reason and the body stays as it is. That is refused while the run has no
+   reason and the body gets no section for the task. That is refused while the run has no
    PR, and for a task with a code-sweep waiver. The task's own commits are
    those of `landed_commit` that neither `base_branch` nor an earlier land
    of the run holds. A task with no commit of its own (a gate task) needs
@@ -1282,7 +1285,7 @@ All under `horch ledger`. `--json` on every read command.
 | `fallback <task> "<reason>"` | orchestrator | let the fallback persona claim it |
 | `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the workspace's solo run `solo-<title>` (added by trace-fixes) |
 | `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs |
-| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. |
+| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. It names the done tasks that asked for a code review and got none, because the run has no `code-sweep` step, and `facts` does too. |
 | `show <task\|worker>` | anyone | 1 row with its events, checks, stops |
 | `claim` | worker | take the next matching task, or record `no_task` |
 | `progress "<text>"` | worker | a milestone; moves `last_progress_at` |
@@ -1294,8 +1297,8 @@ All under `horch ledger`. `--json` on every read command.
 | `finish` | worker | run the finish pipeline from the first step not passed (5.5) |
 | `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
-| `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing |
-| `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
+| `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing. Like `add` and `task`, it warns when a ticket asks for a review and the run has no `code-sweep` step |
+| `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6). The line `Reviews:` of its output names the review steps of the run |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
 | `run merge [--run <slug>] [--dry-run] [--json]` | orchestrator | check the 6 merge conditions and merge the run PR when auto-merge is on (5.8) |

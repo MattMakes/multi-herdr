@@ -306,6 +306,45 @@ fn pr_no_section_is_refused_for_a_task_with_a_waiver() {
     assert!(note(&r, "pr").contains("waived"), "{r:?}");
 }
 
+fn asks_for_a_review(w: &World) {
+    w.store
+        .conn()
+        .execute("UPDATE tasks SET review_mode = 'light'", [])
+        .unwrap();
+}
+
+#[test]
+fn pr_body_counts_the_landed_tasks_that_got_no_review_also_after_a_repair_task() {
+    let mut w = World::new(&[StepName::Land, StepName::Pr], true);
+    let state = fake_gh(&w);
+    let edited = || std::fs::read_to_string(state.join("edited")).unwrap();
+    let why = "asked for a code review and got none, because the run has no `code-sweep` step.";
+
+    let (first, path) = w.noted_task("one.txt");
+    asks_for_a_review(&w);
+    view(&state, "", &git(&path, &["rev-parse", "HEAD"]));
+    assert!(w.finish(&first).complete);
+    finish::complete(&mut w.store, &first, "one", None).unwrap();
+    let body = edited();
+    assert!(
+        body.contains(&format!("\n1 task of this run {why}\n")),
+        "{body}"
+    );
+
+    let (repair, path) = w.task(None, "two.txt");
+    asks_for_a_review(&w);
+    w.no_section(&repair, "repairs the first").unwrap();
+    view(&state, &body, &git(&path, &["rev-parse", "HEAD"]));
+    let r = w.finish(&repair);
+    assert_eq!(step(&r, "pr").status, "passed", "{r:?}");
+    let body = edited();
+    assert!(
+        body.contains(&format!("\n2 tasks of this run {why}\n")),
+        "{body}"
+    );
+    assert_eq!(body.matches("got none").count(), 1, "{body}");
+}
+
 #[test]
 fn pr_adds_a_later_section_inside_the_details_block() {
     let mut w = World::new(&[StepName::Land, StepName::Pr], true);
