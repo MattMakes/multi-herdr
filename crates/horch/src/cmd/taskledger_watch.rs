@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +16,7 @@ use horch_core::roster::Roster;
 use horch_core::routing::policy::Policy;
 use horch_core::routing::quota::pool_for;
 use horch_core::routing::snapshot::{self, QuotaEnv};
-use horch_core::runtime::process::PANE_IDENTITY_ENV;
+use horch_core::runtime::process::{self, PANE_IDENTITY_ENV};
 use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
@@ -42,6 +43,8 @@ use super::taskledger::{is_timeout, stop_grace, within_the_answer_limit, HerdrPa
 use super::taskledger_spawn::{spawn_outcome, ReviewSpawn, CLAIM_TARGET_ENV};
 use super::taskledger_wake;
 use crate::output;
+
+const SPAWN_ENDS_WITHIN: Duration = Duration::from_secs(600);
 
 const DEMAND_POLL: Duration = Duration::from_secs(2);
 
@@ -366,15 +369,50 @@ struct CliSpawn<'a> {
     roster: &'a Roster,
 }
 
+fn output_within(
+    mut command: std::process::Command,
+    limit: Duration,
+) -> std::io::Result<std::process::Output> {
+    let (mut stdout, mut stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    command
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn()?;
+    let deadline = std::time::Instant::now() + limit;
+    let Some(status) = process::wait_until(&mut child, deadline, Duration::from_millis(50))? else {
+        process::kill_group(&mut child);
+        child.wait()?;
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("it did not end within {} s", limit.as_secs()),
+        ));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: written(&mut stdout)?,
+        stderr: written(&mut stderr)?,
+    })
+}
+
+fn written(file: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.seek(std::io::SeekFrom::Start(0))?;
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 impl Spawner for CliSpawn<'_> {
     fn spawn(&self, request: &SpawnRequest<'_>) -> SpawnOutcome {
-        let output =
-            std::env::current_exe().and_then(|exe| spawn_command(self.ctx, &exe, request).output());
+        let output = std::env::current_exe().and_then(|exe| {
+            output_within(spawn_command(self.ctx, &exe, request), SPAWN_ENDS_WITHIN)
+        });
         let output = match output {
             Ok(output) => output,
             Err(e) => {
                 return SpawnOutcome::Failed {
-                    reason: format!("starting horch spawn: {e}"),
+                    reason: format!("running horch spawn: {e}"),
                 }
             }
         };
@@ -1655,6 +1693,49 @@ mod reconcile_tests {
             .query_row("SELECT group_concat(text) FROM outbox", [], |r| r.get(0))
             .unwrap();
         assert!(told.contains("unknown"), "{told}");
+    }
+
+    fn shell(script: &str) -> std::process::Command {
+        let mut command = std::process::Command::new("sh");
+        command
+            .args(["-c", script])
+            .stdin(std::process::Stdio::null());
+        command
+    }
+
+    #[test]
+    fn a_spawn_that_hangs_is_ended_with_its_children() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let script = format!("sleep 8 & echo $! > {}; wait", pidfile.display());
+        let started = std::time::Instant::now();
+        let ended = output_within(shell(&script), Duration::from_secs(1));
+        assert_eq!(
+            ended.map_err(|e| e.kind()).map(|o| o.status),
+            Err(std::io::ErrorKind::TimedOut)
+        );
+        assert!(started.elapsed() < Duration::from_secs(6));
+        let child: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let is_gone = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            !horch_core::procid::alive(child, None)
+        });
+        assert!(is_gone, "PID {child} still runs");
+    }
+
+    #[test]
+    fn a_spawn_that_ends_gives_its_output_though_a_child_keeps_the_pipe() {
+        let started = std::time::Instant::now();
+        let script = "sleep 8 & echo spawned; echo why >&2; exit 3";
+        let ended = output_within(shell(script), Duration::from_secs(60)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(6));
+        assert_eq!(ended.status.code(), Some(3));
+        assert_eq!(ended.stdout, b"spawned\n");
+        assert_eq!(ended.stderr, b"why\n");
     }
 
     #[test]
