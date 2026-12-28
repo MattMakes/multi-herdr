@@ -67,8 +67,12 @@ Read `gh run view <id> --log-failed` and report.
 - **Before the tag was pushed** (the `prepare` job failed): nothing reached
   users. Fix the cause on a branch through `/push-pr`. Merging it runs
   CI and then auto-release, which still sees the fragments.
-- **After the tag** (the `release` job failed): re-run the failed jobs
-  (`gh run rerun <id> --failed`) for a flaky runner. For a broken workflow,
+- **After the tag** (the `release` job failed): `release-retry.yml` re-runs
+  by itself a job that no runner took (conclusion `cancelled`, no steps), up
+  to 5 attempts; follow its run with
+  `gh run list --workflow release-retry.yml --limit 1`. When it gives up, or
+  for another flaky runner, re-run the failed jobs
+  (`gh run rerun <id> --failed`). For a broken workflow,
   merge a fix to `release.yml`, then rebuild the same tag with
   `gh workflow run release.yml -f tag=vX.Y.Z`. A publish that failed
   mid-upload leaves a draft release; a re-run deletes the draft (never the

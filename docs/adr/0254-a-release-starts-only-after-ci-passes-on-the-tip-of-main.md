@@ -43,7 +43,8 @@ and the rule would block the push.
   reason.
 - `workflow_dispatch` starts a release without a look at CI. It is the manual
   way out, so check CI on the tip of `main` first.
-- `rust-toolchain.toml` names the Rust version, and the 3 workflows repeat it,
+- `rust-toolchain.toml` names the Rust version, and `ci.yml`, `auto-release.yml`
+  and `release.yml` repeat it,
   so CI tests the compiler that builds the release. A new Rust release cannot
   turn CI red, and hold a release, on its own. Dependabot changes only
   `rust-toolchain.toml`. A step of the CI job `scripts` then fails until the

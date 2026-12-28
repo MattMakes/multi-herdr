@@ -232,6 +232,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0244](0244-a-slow-script-suite-runs-only-when-its-files-change.md) A slow script suite runs only when its files change
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0254](0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md) A release starts only after CI passes on the tip of main
+- [0267](0267-a-release-waits-out-a-missing-macos-runner.md) A release waits out a missing macOS runner
 - [0177](0177-harness-live-checks-send-only-dummy-prompts-on-the-operators-logins.md) Harness live checks send only dummy prompts on the operator's logins
 - [0171](0171-live-checks-read-each-tools-result-where-the-tool-records-it.md) Live checks read each tool's result where the tool records it
 - [0190](0190-the-linux-live-check-tests-a-committed-snapshot-as-a-normal-user.md) The Linux live check tests a committed snapshot as a normal user
