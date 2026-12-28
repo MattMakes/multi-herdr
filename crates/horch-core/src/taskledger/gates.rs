@@ -71,7 +71,10 @@ const NOT_ANSWERED: &str = "The gate opened with no answer of the operator: ";
 const REFUSED: &str = "The gate was refused: ";
 
 pub fn open_ready(store: &Store, run: &Run, now: &str) -> Result<Vec<Gate>> {
-    if held(store.conn(), run)?.is_empty() {
+    if !held(store.conn(), run)?
+        .iter()
+        .any(Gate::must_open_or_close)
+    {
         return Ok(Vec::new());
     }
     let tx = write_transaction(store)?;
@@ -236,6 +239,10 @@ impl Gate {
                 .ready_at
                 .as_deref()
                 .is_some_and(|ready| self.last_blocker_end().is_none_or(|end| end <= ready))
+    }
+
+    fn must_open_or_close(&self) -> bool {
+        !self.is_open() && (self.waits_for().is_none() || self.ready_at.is_some())
     }
 
     fn ready_from(&self, now: &str) -> Option<String> {
@@ -496,7 +503,7 @@ mod tests {
     use crate::taskledger::workers::{self, NewWorker};
 
     struct World {
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
         store: Store,
         run: Run,
         gated: String,
@@ -538,7 +545,7 @@ mod tests {
                 })
                 .unwrap();
             World {
-                _dir: dir,
+                dir,
                 store,
                 run,
                 gated,
@@ -653,6 +660,20 @@ mod tests {
         w.finish_blocker(5);
         assert_eq!(w.open_ready(5), 1);
         assert_eq!(w.times(), (Some(at(5)), Some(at(35))));
+    }
+
+    #[test]
+    fn a_gate_that_waits_for_its_blocker_needs_no_write_lock() {
+        let w = World::new(YES);
+        let mut other = Store::open(&w.dir.path().join("ledger.sqlite3")).unwrap();
+        w.store
+            .conn()
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let opened = other
+            .immediate(|_| Ok(open_ready(&w.store, &w.run, &at(0)).map(|gates| gates.len())))
+            .unwrap();
+        assert_eq!(opened.unwrap(), 0);
     }
 
     #[test]
