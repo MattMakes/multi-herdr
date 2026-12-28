@@ -19,6 +19,7 @@ use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line}
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
+use crate::taskledger::git::Git;
 use crate::vcs::outside_root::{self, PaneRoots};
 
 pub(crate) const SKILLS_PLUGIN: &str = "horch";
@@ -956,11 +957,9 @@ fn repository_write_paths(workdir: Option<&Path>) -> Option<(PathBuf, PathBuf)> 
         .ok()
         .filter(|output| output.status == 0)?;
     let common = PathBuf::from(output.stdout_text());
-    let root = common
-        .file_name()
-        .is_some_and(|name| name == ".git")
-        .then(|| common.parent().map(Path::to_path_buf))
-        .flatten()?;
+    let root = Git::new("git")
+        .main_root(workdir)
+        .filter(|root| *root != common)?;
     Some((common, root.join(".worktrees")))
 }
 
@@ -1718,6 +1717,46 @@ mod tests {
             &["worktree", "add", "-q", "-b", "w", linked.to_str().unwrap()],
         );
         (repo, linked)
+    }
+
+    fn assert_writes_below(top: &Path, workdir: &Path, expected: [PathBuf; 2]) {
+        let [env, _] = sandbox_envs(top);
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let settings = broker_settings(&env, &sandboxed(json!({})), workdir, None);
+        let mut writes = sorted(&settings["sandbox"]["filesystem"]["allowWrite"]);
+        writes.retain(|path| Path::new(path).starts_with(top));
+        assert_eq!(writes, expected.map(|path| path.display().to_string()));
+    }
+
+    #[test]
+    fn a_sandboxed_launch_in_a_submodule_writes_only_its_own_git_folder_and_worktrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let (source, _) = repo_with_linked_worktree(&top);
+        let outer = top.join("outer");
+        std::fs::create_dir(&outer).unwrap();
+        git(&outer, &["init", "-q"]);
+        let from = source.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        git(
+            &outer,
+            &["-c", allow, "submodule", "add", "-q", from, "app"],
+        );
+        let expected = [".git/modules/app", "app/.worktrees"].map(|path| outer.join(path));
+        assert_writes_below(&top, &outer.join("app"), expected);
+    }
+
+    #[test]
+    fn a_sandboxed_launch_with_a_separate_git_dir_writes_that_folder_and_worktrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        repo_with_linked_worktree(&top);
+        let store = format!("--separate-git-dir={}", top.join("store.git").display());
+        git(&top, &["clone", "-q", &store, "repo", "checkout"]);
+        let expected = ["checkout/.worktrees", "store.git"].map(|path| top.join(path));
+        assert_writes_below(&top, &top.join("checkout"), expected);
     }
 
     const BROKER: &str = "/state/horch-broker/r1.sock";
