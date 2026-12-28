@@ -7,6 +7,10 @@ use std::time::Duration;
 
 use horch_core::taskledger::git::Git;
 
+use crate::warm::write_warmed;
+
+const BOUND: Duration = Duration::from_secs(5);
+
 fn git(dir: &Path, args: &[&str]) {
     let st = Command::new("git")
         .arg("-C")
@@ -19,13 +23,14 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 fn script(at: PathBuf, body: &str) -> PathBuf {
-    std::fs::write(&at, format!("#!/bin/sh\n{body}\n")).unwrap();
-    horch_core::runtime::process::make_executable(&at).unwrap();
+    let text = format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n{body}\n");
+    write_warmed(&at, &text, &["warm"]);
     at
 }
 
-fn git_of_a_user_with_a_stalled_ssh(tmp: &Path) -> PathBuf {
-    let ssh = script(tmp.join("stall-ssh"), "exec sleep 600");
+fn git_of_a_user_with_a_stalled_ssh(tmp: &Path, reached: &Path) -> PathBuf {
+    let stall = format!("echo >> '{}'\nexec sleep 600", reached.display());
+    let ssh = script(tmp.join("stall-ssh"), &stall);
     let config = tmp.join("gitconfig");
     std::fs::write(&config, format!("[core]\nsshCommand = {}\n", ssh.display())).unwrap();
     script(
@@ -60,7 +65,8 @@ fn repo_with_a_remote(tmp: &Path) -> PathBuf {
 fn a_stalled_remote_fails_within_the_bound() {
     let tmp = tempfile::tempdir().unwrap();
     let repo = repo_with_a_remote(tmp.path());
-    let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path());
+    let reached = tmp.path().join("ssh-reached");
+    let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path(), &reached);
     for args in [
         &["fetch", "origin", "main"][..],
         &["ls-remote", "origin", "refs/heads/main"][..],
@@ -73,7 +79,7 @@ fn a_stalled_remote_fails_within_the_bound() {
             args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         );
         std::thread::spawn(move || {
-            horch_core::vcs::network::set_test_bound(Duration::from_millis(1500));
+            horch_core::vcs::network::set_test_bound(BOUND);
             let a: Vec<&str> = a.iter().map(String::as_str).collect();
             let _ = tx.send(Git::new(bin).try_network(&r, &a));
         });
@@ -82,7 +88,8 @@ fn a_stalled_remote_fails_within_the_bound() {
             .unwrap_or_else(|_| panic!("git {args:?} hung past 30 s"))
             .unwrap();
         assert!(!out.ok, "{args:?}");
-        let want = format!("git {} ran past its bound of 1.5 s", args.join(" "));
+        let want = format!("git {} ran past its bound of 5 s", args.join(" "));
         assert!(out.stderr.contains(&want), "{args:?}: {}", out.stderr);
+        std::fs::remove_file(&reached).unwrap_or_else(|e| panic!("{args:?} ran no ssh: {e}"));
     }
 }
