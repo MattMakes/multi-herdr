@@ -5,5 +5,7 @@
 - An update that changes the ledger schema waits while a worker or a watchdog of
   any fleet runs. It installs nothing, names the processes, and `horch fleet`
   starts with the installed horch.
-- The advice to restore a ledger backup also removes the `-wal` and `-shm` files,
-  and a horch that refuses a newer ledger no longer blocks the other processes.
+- The advice to restore a ledger backup is 1 command that also removes the `-wal`
+  and `-shm` files, and a forgotten horch process cannot damage the restored
+  ledger. A horch that refuses a newer ledger no longer blocks the other
+  processes.

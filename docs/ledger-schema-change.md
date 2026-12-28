@@ -113,13 +113,15 @@ time, so it counts as ended.
 ## Restore the automatic backup
 
 Use the backup only when the ledger is damaged. Each record that was written
-after the backup is lost.
+after the backup is lost. A horch that refuses a newer ledger prints steps 2
+and 3 as 1 shell command.
 
 1. Stop every fleet and every horch process.
 2. Move `ledger.sqlite3`, `ledger.sqlite3-wal` and `ledger.sqlite3-shm` to
    another folder. SQLite reports a malformed file when an old `-wal` file is
    next to the restored ledger.
-3. Copy the backup to `ledger.sqlite3`.
+3. Copy the backup to `ledger.sqlite3`. Never copy it over the old file: a
+   process that still has the old file open writes its old log into it.
 4. Put the old binary and the old commit back.
 5. Check that `sqlite3 ~/.horch/ledger.sqlite3 'PRAGMA quick_check'` prints
    `ok`.

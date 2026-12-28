@@ -1012,13 +1012,14 @@ fn offer(backup: &Path, ledger: &Path, skipped: Option<&str>) -> String {
     format!(
         "Run horch self-update, or stop every fleet and every horch process, remove the -wal and \
          -shm files of the ledger and copy the backup {} over the ledger \
-         (rows written after the backup are lost): `rm -f {} {} && cp {} {}`.{}",
+         (rows written after the backup are lost): `cp {} {new} && rm -f {} {} && mv {new} {}`.{}",
         backup.display(),
+        quoted(backup.display().to_string()),
         quoted(format!("{file}-wal")),
         quoted(format!("{file}-shm")),
-        quoted(backup.display().to_string()),
         quoted(file.to_string()),
-        skipped.unwrap_or("")
+        skipped.unwrap_or(""),
+        new = quoted(format!("{file}.restored")),
     )
 }
 
@@ -2392,16 +2393,42 @@ mod backup_tests {
         backup_at(&folder, backup, 12);
         let path = ledger_of_a_killed_horch(&folder);
         let text = hint(&ledger_of_a_killed_horch(&folder));
-        let steps = text.split('`').nth(1).unwrap_or_else(|| panic!("{text}"));
 
         ledger_of_a_killed_horch(&folder);
+        run_the_steps_of(&text);
+
+        check_backup(&path, 12).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forgotten_process_cannot_write_into_the_ledger_that_the_printed_steps_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v15-backup-20261201T000000Z.sqlite3", 15);
+        let path = newer_ledger(dir.path());
+        let text = hint(&path);
+        let forgotten = Connection::open(&path).unwrap();
+        forgotten
+            .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+            .unwrap();
+        forgotten
+            .execute_batch("CREATE TABLE later (n INTEGER)")
+            .unwrap();
+
+        run_the_steps_of(&text);
+        drop(forgotten);
+
+        check_backup(&path, 15).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn run_the_steps_of(text: &str) {
+        let steps = text.split('`').nth(1).unwrap_or_else(|| panic!("{text}"));
         let ran = std::process::Command::new("sh")
             .args(["-c", steps])
             .status()
             .unwrap();
-
         assert!(ran.success(), "{steps}");
-        check_backup(&path, 12).unwrap();
     }
 
     #[test]

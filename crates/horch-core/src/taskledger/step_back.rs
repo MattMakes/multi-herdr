@@ -413,7 +413,7 @@ fn migration_is_allowed() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::model::{Actor, TaskStatus};
     use crate::taskledger::runs::{NewRun, Run};
     use crate::taskledger::tasks::{GateAnswer, GateSpec, NewTask};
     use crate::taskledger::workers::{self, NewWorker};
@@ -657,12 +657,11 @@ mod tests {
     fn an_ended_gate_needs_nothing() {
         let w = World::new();
         let task = w.add("video", with_a_gate);
-        w.conn()
-            .execute(
-                "UPDATE tasks SET status = 'done' WHERE task_id = ?1",
-                [&task.task_id],
-            )
-            .unwrap();
+        let end = format!(
+            "UPDATE tasks SET status = {} WHERE task_id = ?1",
+            word(TaskStatus::Done)
+        );
+        w.conn().execute(&end, [&task.task_id]).unwrap();
 
         let lines = StepBack::open(&w.ledger())
             .unwrap()
