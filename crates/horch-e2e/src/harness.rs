@@ -137,6 +137,11 @@ impl Harness {
         };
         let config = self.root.join("gitconfig");
         std::fs::write(&config, "").expect("writing the empty git config");
+        std::fs::write(
+            self.home.join(".gitconfig"),
+            "[user]\n\tname = Horch Fixture\n\temail = fixture@horch.invalid\n",
+        )
+        .expect("writing the git identity of the home");
         let pinned = [
             ("GIT_CONFIG_GLOBAL", config.to_string_lossy().into_owned()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
@@ -1201,6 +1206,34 @@ mod tests {
             "{message}"
         );
         assert!(message.contains(&long.display().to_string()), "{message}");
+    }
+
+    #[test]
+    fn a_git_that_reads_only_the_home_of_the_harness_knows_who_commits() {
+        let h = Harness::new("identity").with_git();
+        let Some(git) = h.git_bin() else {
+            return;
+        };
+
+        let ident = std::process::Command::new(git)
+            .env_clear()
+            .env("HOME", &h.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.useConfigOnly=true",
+                "var",
+                "GIT_COMMITTER_IDENT",
+            ])
+            .current_dir(&h.project)
+            .output()
+            .unwrap();
+
+        let ident = String::from_utf8_lossy(&ident.stdout);
+        assert!(
+            ident.starts_with("Horch Fixture <fixture@horch.invalid>"),
+            "{ident:?}"
+        );
     }
 
     #[test]
