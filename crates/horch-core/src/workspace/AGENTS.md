@@ -9,7 +9,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `host.rs`: `PaneHost`
 - `herdr.rs`, `hc.rs`, `client.rs`: the 2 host clients
 - `exec.rs`: the bounded CLI command runner
-- `paneshell.rs`: the command line a pane runs
+- `paneshell.rs`: the command line a pane runs, and `shell_word`, which quotes a value for a command line that horch prints
 - `typed_line.rs`: how that command line gets into a new pane
 - `place.rs`, `layout.rs`, `tile.rs`, `arrange.rs`, `balance.rs`: placement and layout
 - `app_tree.rs`: the pure planner for the split tree of the Herdr app. `AppFleet` in `arrange.rs` reads and writes that tree through `hc.rs`
