@@ -1,6 +1,6 @@
 schema_version: 1
 skill: claim-source-check
-source_digest: "sha256:fa04d4fd95555a0101adb5df16598f5fa390069989c02cd9bf9458db887c21ef"
+source_digest: "sha256:82dc8225529bf275e3221b954a6ea328ae02a22216e6df26c1d82087c4794965"
 kind: procedure
 category: general
 intent: >-
@@ -40,7 +40,7 @@ skill_links:
     reason: "evidence-investigation writes the draft and the notes; claim-source-check cites and tests a draft in a separate pass."
   - type: composes_with
     target: literature-survey
-    reason: "a survey draft can go through this check before it is published."
+    reason: "a survey draft can go through this check before it is published, and literature-survey holds the health rules that the last pass reads."
   - type: composes_with
     target: research-ground-rules
     reason: "research-ground-rules holds the shared rules on evidence and labels."
@@ -82,7 +82,7 @@ scenes:
         source: {file: SKILL.md, section: 3. Open every link}
       - id: check-papers
         when: "a cited paper has a DOI or an arXiv ID"
-        do: "Compare title, first author and year with 2 indexes, and ask Crossref and OpenAlex for notices on each DOI. Act on each finding by the table."
+        do: "Compare title, first author and year with 2 indexes, and ask Crossref and OpenAlex for notices on each DOI, also when the task limits the sources. Act on each finding by the table."
         check: "each paper names the indexes asked and what each one returned"
         needs: [match-claims]
         source: {file: SKILL.md, section: 4. Check every cited paper}

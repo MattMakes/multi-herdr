@@ -138,3 +138,4 @@ Answer each question by reading the draft, not from memory:
 - Does each visual state its origin and earn its place?
 - Do the conflicts and caveats of the evidence all appear in the draft?
 - Does each claim have a source id or a citation?
+- For a health subject: is the notice under the title, does each main finding have its class and the items of the reporting list, and is the order at the end correct?

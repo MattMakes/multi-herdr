@@ -18,8 +18,9 @@ orchestrator: send it your questions and summaries as messages.
 
 **In a phase of `wf-research`** the plan is approved, and other teammates write
 and check the report. Do step 1, then step 4 for your own questions, and write
-only your `evidence-<n>.md` (and `catalogue.md` for a person or a group). Then
-report. Without the workflow, do every step.
+only your `evidence-<n>.md`. For a person or a group, the researcher that the
+plan names also writes `catalogue.md`, the research lines and the turning points.
+Then report. Without the workflow, do every step.
 
 ## Rules for the whole run
 

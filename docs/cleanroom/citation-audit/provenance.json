@@ -1,0 +1,26 @@
+{
+  "task_id": "20261228-044635-ee7047",
+  "fetched_at": "2026-12-28T04:46:35+00:00",
+  "source": {
+    "kind": "local",
+    "name": "2B-verify",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "7b1f460314276492862f9eede485e8307778d27a87280e1c8af447d656ac2e4c",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "citation-audit",
+      "renamed_from": null,
+      "sha256": "e2bed07993bb11f75550a25ad095e4be3ab3ff46d1a2277f28f238a916ed7b59"
+    }
+  ],
+  "gate2": "pass"
+}

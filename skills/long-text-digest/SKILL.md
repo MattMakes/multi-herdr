@@ -76,7 +76,7 @@ If the program exits with an error:
 
 - **Mode 1**, short text: run `python3 digest-notes/digest_tool.py whole <label>` and read it all. Make no notes files.
 - **Mode 2**, medium text: follow `references/reading-in-parts.md`, one part at a time, with notes saved after each part.
-- **Mode 3**, long text: follow the helper section of the same file. You read alone unless the orchestrator agrees to helpers. With more than 20 parts, no helper runs at all at that part length.
+- **Mode 3**, long text: follow the helper section of the same file. You read alone unless the orchestrator agrees to helpers. They work in groups of at most four, also for a text of more than 20 parts. With more than 40 parts, no helper runs at that part length.
 
 In modes 2 and 3, never open `digest-notes/<label>-text.txt` directly.
 

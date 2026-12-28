@@ -44,6 +44,18 @@ The last 4 options record an answer. Never add one on your own initiative to get
 
 A failed run leaves an older copy as it was. The script builds in a temporary folder beside the document, moves the finished file into place, and removes the folder.
 
+## Where it looks for pandoc
+
+The script takes the first `pandoc` on `PATH`. When `PATH` has none, it looks in
+the usual install folders of the system. It installs nothing, and it looks for no
+other program there.
+
+| System | Folders |
+|---|---|
+| macOS | `/usr/local/bin` |
+| Linux | `/usr/local/bin`, `/usr/bin`, `~/.local/bin` |
+| Windows | `%ProgramFiles%\Pandoc`, `%LOCALAPPDATA%\Pandoc` |
+
 ## Remote files
 
 pandoc has no option that stops each remote fetch. `--sandbox` limits what
@@ -87,6 +99,11 @@ FORMATS = {
 }
 ENGINES = ("pdflatex", "xelatex", "lualatex")
 SANDBOX_SINCE = (2, 15)
+INSTALL_FOLDERS = {
+    "darwin": ("/usr/local/bin",),
+    "linux": ("/usr/local/bin", "/usr/bin", "~/.local/bin"),
+    "win32": (r"%ProgramFiles%\Pandoc", r"%LOCALAPPDATA%\Pandoc"),
+}
 
 NO_CONVERTER = 10
 NO_ENGINE = 11
@@ -185,8 +202,16 @@ def scan_page(text):
     return scan
 
 
+def find_converter():
+    folders = [
+        os.path.expandvars(os.path.expanduser(folder))
+        for folder in INSTALL_FOLDERS.get(sys.platform, ())
+    ]
+    return shutil.which("pandoc") or shutil.which("pandoc", path=os.pathsep.join(folders))
+
+
 def converter_version():
-    program = shutil.which("pandoc")
+    program = find_converter()
     if program:
         try:
             result = subprocess.run(
@@ -200,7 +225,8 @@ def converter_version():
             return program, version
     raise Stop(
         NO_CONVERTER,
-        f"pandoc is not available. Nothing was rendered. Installation: {INSTALL_PAGE}",
+        "No working pandoc on PATH or in the usual install folders. "
+        f"Nothing was rendered. Installation: {INSTALL_PAGE}",
     )
 
 
@@ -371,7 +397,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -399,6 +425,13 @@ if "-raw_html" in source and not os.environ.get("PANDOC_LEAKS"):
 text = re.sub(r"!\\[[^]]*\\]\\(([^)]+)\\)", r'<img src="\\1">', text)
 Path(args[args.index("--output") + 1]).write_text("<html><body>" + text + "</body></html>")
 """
+
+
+def load_render():
+    spec = importlib.util.spec_from_file_location("render", SCRIPT)
+    render = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(render)
+    return render
 
 
 class RenderTest(unittest.TestCase):
@@ -438,6 +471,18 @@ class RenderTest(unittest.TestCase):
             text=True,
         )
 
+    def run_with_folders(self, folders, *args):
+        render = load_render()
+        errors = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, self.env, clear=True),
+            mock.patch.object(render, "INSTALL_FOLDERS", folders),
+            mock.patch.object(sys, "argv", ["render.py", *map(str, args)]),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(errors),
+        ):
+            return render.main(), errors.getvalue()
+
     def calls(self, name=None):
         lines = self.log.read_text().splitlines() if self.log.exists() else []
         calls = [json.loads(line) for line in lines]
@@ -472,11 +517,30 @@ class RenderTest(unittest.TestCase):
     def test_t3_no_converter_runs_nothing(self):
         (self.bin / "pandoc").unlink()
         source = self.document("soil-survey.md")
-        done = self.run_script(source)
-        self.assertEqual(done.returncode, 10)
-        self.assertIn("https://pandoc.org/installing.html", done.stderr)
+        code, errors = self.run_with_folders({}, source)
+        self.assertEqual(code, 10)
+        self.assertIn("https://pandoc.org/installing.html", errors)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.names(), ["soil-survey.md"])
+
+    def test_converter_outside_path_is_found_in_an_install_folder(self):
+        programs = self.bin.parent / "programs"
+        programs.mkdir()
+        (self.bin / "pandoc").rename(programs / "pandoc")
+        self.env["HOME"] = str(self.bin.parent)
+        folders = {sys.platform: ("/no/such/folder", "~/programs")}
+        code, errors = self.run_with_folders(folders, self.document("soil-survey.md"))
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self.names(), ["soil-survey.html", "soil-survey.md"])
+
+    def test_converter_on_path_wins_over_an_install_folder(self):
+        programs = self.bin.parent / "programs"
+        programs.mkdir()
+        (programs / "pandoc").write_text("#!/bin/sh\nexit 1\n")
+        (programs / "pandoc").chmod(0o755)
+        folders = {sys.platform: (str(programs),)}
+        code, errors = self.run_with_folders(folders, self.document("soil-survey.md"))
+        self.assertEqual(code, 0, errors)
 
     def test_t4_script_from_the_web_is_inert(self):
         source = self.document("web.md", "<script>alert(1)</script>\n")
@@ -656,9 +720,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(source.read_text(), "second")
 
     def test_opener_for_each_system(self):
-        spec = importlib.util.spec_from_file_location("render", SCRIPT)
-        render = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(render)
+        render = load_render()
         cases = [
             ("darwin", {}, "open"),
             ("linux", {"DISPLAY": ":0"}, "xdg-open"),

@@ -1,0 +1,36 @@
+{
+  "task_id": "20261228-044635-1aeda7",
+  "fetched_at": "2026-12-28T04:46:35+00:00",
+  "source": {
+    "kind": "local",
+    "name": "2A-investigate",
+    "ref": null,
+    "commit": null,
+    "subdir": null
+  },
+  "content_sha256": "0d33782ab203217b7a3b2b0f82881b3a5319d6e4a262f838c1c91402814e6976",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "published-work-survey",
+      "renamed_from": null,
+      "sha256": "f2b28359f6fed5f3ac5cb7ad1ac90eb260d4a3f5a85d67a255d16ef04f243cc5"
+    },
+    {
+      "name": "single-source-digest",
+      "renamed_from": null,
+      "sha256": "f9260132ef2878d897a23a20b8fb882e72cdbf694fc6e8c2d40ffd112ebdcb2d"
+    },
+    {
+      "name": "sourced-investigation",
+      "renamed_from": null,
+      "sha256": "912d099ef87bf39b14a2f995f817e68c8eb26b8e4fae5daace7f40ff3ca314fe"
+    }
+  ],
+  "gate2": "pass"
+}

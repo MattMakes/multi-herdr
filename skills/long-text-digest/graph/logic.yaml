@@ -1,6 +1,6 @@
 schema_version: 1
 skill: long-text-digest
-source_digest: "sha256:ddeb328da1a97ec630a6e7104f86b3962fb2914aa7135a1a0529ee75071aa1aa"
+source_digest: "sha256:3aad55c78d5017630415c3510be8070428f1521ab5de113e57112520635fccd2"
 kind: procedure
 category: general
 intent: >-
@@ -78,9 +78,9 @@ scenes:
     exit_conditions: ["the text was read whole, or each part has notes or is listed as missing"]
     steps:
       - id: ask-for-helpers
-        when: "the mode is 3 and 20 parts or fewer exist"
-        do: "Send the count, the parts and the number of helpers to the orchestrator, and read alone until a yes."
-        check: "no helper reads before a yes"
+        when: "the mode is 3 and 40 parts or fewer exist"
+        do: "Send the count, the parts and the number of helpers to the orchestrator, and read alone until a yes. The helpers work in groups of at most 4."
+        check: "no helper reads before a yes, and at most 4 work at a time"
         needs: [obtain-text]
         optional: true
         report_skip_reason: true

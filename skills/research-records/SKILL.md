@@ -16,8 +16,9 @@ recommendation, and go on with the work that does not need it.
 
 `plan.md` is a plain file. Its layout is in `references/templates.md` of
 `research-ground-rules`: question, hypothesis, prior work, subquestions,
-baselines, metrics and datasets, permitted services, experiments, outline,
-tasks, delivery checks and decisions.
+baselines, metrics and datasets, permitted services, experiments, planned
+ablations, known reviewer concerns, outline, tasks, delivery checks and
+decisions.
 
 1. **Look first.** List the research files as shown below. Read earlier work on
    the subject, and name it under `## Prior work`.
@@ -26,8 +27,17 @@ tasks, delivery checks and decisions.
 3. **`plan.md` exists:** never replace it and never write a second plan. Read
    it, then edit it in place: the status, a task row, a check outcome or a new
    line under `## Decisions`. Keep earlier decisions.
-4. **The plan of another subject:** take a new slug, as `research-ground-rules`
+4. **Work that cannot go on:** set its task to `blocked`, and name what it waits
+   for and who can clear it. A session note lists the same task under its open
+   points.
+5. **A new concern of a reviewer:** add a row under `## Known reviewer
+   concerns`, with the person or the file that raised it. Keep the row when the
+   concern is answered.
+6. **The plan of another subject:** take a new slug, as `research-ground-rules`
    says.
+
+Record work on data, but never change the raw data itself. The plan and the
+notes name the raw file, the derived file and the step between them.
 
 ## Write a session note
 

@@ -66,11 +66,14 @@ table row:
 | Label | Remember |
 | --- | --- |
 | Guideline | A recommendation. Look at the evidence under it |
+| Consensus statement | The agreed opinion of a panel. Say who sat on it and how they agreed. It is not a study result |
 | Pooled analysis | Only as good as the studies inside it. Check overlap with single trials you also cite |
 | Randomized trial | Check size, blinding, dropouts and who paid |
 | Observational study | Shows association. Check the adjustment for confounders |
+| Diagnostic accuracy study | Gives sensitivity and specificity against a reference standard. It does not show that testing helps patients |
 | Case report | Signals a possibility, not a rate |
 | Laboratory or animal work | Does not show an effect in people |
+| Registry record | Shows what a trial planned and its state. Posted results had no peer review. Look for the published paper, and name a finished trial that has none |
 | Not peer reviewed | Preprints, conference abstracts, reports. Say so at each mention |
 
 Do not add classes together to make a count such as "nine studies agree".
@@ -84,6 +87,11 @@ study found a benefit." Do not average it away.
 - The queries, the services and the years covered.
 - The size of each main effect with its interval or other uncertainty, when
   the source gives it. If the source gives none, say so.
+- The absolute risk in each group, or the absolute difference, beside every
+  relative figure. "Half the risk" can mean 2 in 100 against 4 in 100. If the
+  source gives only the relative figure, say so.
+- How long the participants were followed. Do not extend a result past that
+  time.
 - Harms, when they are relevant. "The trials did not report harms" is a
   finding.
 - For each outcome, whether patients feel it directly (pain, survival,
@@ -92,13 +100,29 @@ study found a benefit." Do not average it away.
   comes from a single study, few participants, indirect evidence or an
   analysis with no adjustment.
 
+## Keep 5 questions apart
+
+Answer each one that has evidence in its own paragraph or table row. An answer
+to one does not answer another.
+
+| Question | It asks |
+| --- | --- |
+| Efficacy | Does it work under the controlled conditions of a trial? |
+| Effectiveness | Does it work in ordinary care? |
+| Safety | Which harms occur, and how often? |
+| Feasibility | Can the staff deliver it, and do patients keep to it? |
+| Cost | What does it cost, and for which gain? |
+
+Name a question that the request asks and no source answers.
+
 ## Order and notice
 
 End a health survey in this order: limits, unanswered questions, overall
-conclusion. The conclusion is last.
+conclusion. The conclusion is last. Only the source list follows it.
 
 Put this notice near the top, where nobody can miss it:
 
 > **Not medical advice.** This document summarizes published research. It
 > cannot replace the judgment of a qualified health professional about any
-> person's care.
+> person's care. It is not a systematic review and does not replace a
+> registered review protocol.

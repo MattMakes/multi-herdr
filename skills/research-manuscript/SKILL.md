@@ -9,7 +9,7 @@ Turn existing research into 1 Markdown paper: outline first, then the body. Read
 
 The skill `research-ground-rules` holds the rules for who decides, the research folder, status labels and severity levels. Load it first. Every path below is in `ai_docs/research/<slug>/`.
 
-Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, and the commit of your files when git tracks it.
+Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, and `horch skills read` for the health rules.
 
 ## Which part you do
 
@@ -61,6 +61,19 @@ This is phase 10 of `wf-research`.
 
 Headings can fit the subject, except `Sources`, which keeps that exact name. When the outline of the plan has other parts, follow the plan.
 
+For a survey of a person or a group, take `Research lines` and `Turning points` from the evidence file of the researcher that saved the catalogue. Add none of your own.
+
+## Health subjects
+
+Disease, treatment, diagnosis, nutrition, exposure, public health and clinical practice have extra rules. Read them before you write, and again before you fix findings: `horch skills read literature-survey references/health.md`. In this skill they mean:
+
+- **Notice.** Put the notice of that file directly under the title. Keep its meaning in every version.
+- **Evidence classes.** Name the class of the evidence at each finding. Do not add classes together, and keep efficacy, effectiveness, safety, feasibility and cost apart.
+- **Reporting list.** Work through the list for each main finding: effect with its uncertainty, absolute risk, follow-up time, harms, patient outcome or stand-in, and the weakness beside the finding. Write "not reported" where the evidence file has no value.
+- **Order at the end.** Limitations, unanswered questions, conclusion, then `Sources`. This order wins over the table above.
+- **Fixes.** No fix removes the notice, a class, an uncertainty or a harm. A shorter sentence keeps them.
+- **Patients.** Write no detail of an identifiable patient and no advice for one person. If the research holds such details, leave them out and tell the orchestrator.
+
 ## Evidence rules
 
 - Your own background knowledge is not a source. If the research does not contain a fact, tool or reference, leave it out.
@@ -81,5 +94,6 @@ For a revision that the user requested outside a workflow, edit `report.md` in p
 | Reads | Earlier files in `ai_docs/research/` | To revise them and to avoid overwriting them |
 | Writes | `ai_docs/research/<slug>/` | The files of your task, plus a plotting script if there is a plot |
 | Programs | `git`, as `research-ground-rules` says | To find the folder and to commit your files |
+| Programs | `horch skills read`, for a health subject | To read the health rules |
 
 It runs no other program and contacts no host. A plotting script is saved for the user to run, and links are copied but not opened.

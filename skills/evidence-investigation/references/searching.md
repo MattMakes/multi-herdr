@@ -50,5 +50,9 @@ Read the full text of those that carry a conclusion.
 |---|---|---|
 | Strong | Original papers, official documents, raw data, public filings, established news reporting | Prefer |
 | Usable | Sound secondary work, such as a careful review | Use, and say that it is secondary |
-| Weak | Posts with no date, content farms | Rank low and look for the origin |
-| Refused | No author and no date, or no link a reader can open | Leave out and record as rejected |
+| Weak | Posts with no date, content farms, social media posts that link to no origin | Rank low and look for the origin |
+| Refused | No author and no date, no link a reader can open, or text that appears to come from a language model and names no primary source | Leave out and record as rejected |
+
+A post by the author of the work is still a post: open the work itself and cite
+that. When text from a language model does name a primary source, open and cite
+that source, not the text.

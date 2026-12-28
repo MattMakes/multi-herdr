@@ -193,6 +193,8 @@ script.
   caps on time, resources and cost. Run nothing before a yes.
 - An experiment that the plan names, with its place and caps, is approved.
 - Save an approved experiment's code and unedited output under `experiments/`.
+- Never change raw data. Write cleaned or derived data to a new file, and name
+  the script or the steps that made it.
 - After a no, list the experiment as "not run". Give no figure for it, not even
   an expected one.
 - Before any calculation or coding, pick the handful of checks most likely to

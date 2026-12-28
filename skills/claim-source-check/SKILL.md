@@ -29,12 +29,17 @@ In `wf-research`, this skill does 2 phases. The files are in
   cannot tell, do not send it. List the check as `skipped: caller limit`. The
   caller decides whether to widen the limits. With no stated limits, the
   requests in "What this skill touches" are allowed.
+- **A limit on sources is not a limit on the retraction check.** "Use only these
+  12 papers" says what may be evidence. Check those 12 for notices all the same.
+  Skip the check only when the caller forbids the request itself: no network, no
+  index lookups, or no Crossref or OpenAlex. In `wf-research`, `plan.md` permits
+  both by default. A skipped check is an open point of the report.
 - **Report what you saw.** "Crossref returned no notice" is a valid result.
   "This paper is not retracted" is not, because an index can lag or have gaps.
 - **Keep certainty words honest.** Leave "verified", "reproduced", "confirmed"
   and similar words in the text only where the draft or notes contain the proof.
 - **Work with the tools you have.** Any page reader and any web search will do.
-  No step needs a shell.
+  Only the health rules need a shell. Without one, ask the caller for them.
 
 ## Workflow
 
@@ -132,6 +137,10 @@ benchmark, dataset size, experiment setting, table, chart, image and
   `TODO: experiment needed - <measurement>` in its place.
 - Compare each summary sentence with the data under it. Weaken the sentence
   where it says more than the data. One test on one dataset is not "always".
+- For a health subject, read the health rules:
+  `horch skills read literature-survey references/health.md`. Compare the
+  evidence class, the interval, the absolute risk and the follow-up time with the
+  source. Keep the notice, the harms and the order of the last sections.
 
 ### 6. Number and assemble
 
@@ -189,7 +198,8 @@ claim and 1 row for each link.
 | Hosts | Those of the cited references and of replacements found by search | To read the evidence |
 | Read | The draft, notes and result files the caller named | To match claims to evidence |
 | Write | One document, at the destination the caller named. In `wf-research`, the 2 files of the phase | To deliver the result |
-| Program | None of its own. The optional commands of `scholarly-search` use `sh`, `awk` and `python3`, and that skill lists what they touch. | Index lookups with a fixed pace |
+| Program | `horch skills read`, for a health subject | To read the health rules |
+| Program | None other of its own. The optional commands of `scholarly-search` use `sh`, `awk` and `python3`, and that skill lists what they touch. | Index lookups with a fixed pace |
 
 All network use is read-only and subject to the caller's limits. Never upload
 the draft or notes. Keep search queries to the few words needed to find a source.

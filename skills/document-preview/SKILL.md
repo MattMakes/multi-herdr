@@ -29,7 +29,7 @@ The skill `research-ground-rules` holds the shared rules of a research run. A co
 
 The script ends with a different exit code for each cause. The full table is in the reference file.
 
-- **No pandoc.** Say that rendering needs pandoc and link to https://pandoc.org/installing.html. Do not install it, even when a package manager is at hand. The user still has the source file to read.
+- **No pandoc.** The script looked on `PATH` and then in the usual install folders of the system. Say that rendering needs pandoc and link to https://pandoc.org/installing.html. Do not install it, even when a package manager is at hand. The user still has the source file to read.
 - **No TeX engine.** Say that a PDF cannot be made here and offer HTML.
 - **No such document.** Report the path you tried. Do not guess at another file.
 - **Remote files.** See "Remote files" below.
@@ -74,7 +74,7 @@ The check covers files that load without a click. A link that a reader clicks st
 
 ## What this skill touches
 
-- **Reads:** the named document, plus local images it points to, because they belong in the copy. A trusted LaTeX file can also include its own part files.
+- **Reads:** the named document, plus local images it points to, because they belong in the copy. A trusted LaTeX file can also include its own part files. When `PATH` has no pandoc, the script looks for it in the usual install folders.
 - **Writes:** the HTML or PDF copy in the document's folder. A short-lived build folder appears there too, and the script removes it. `render.py` itself goes in a temporary folder.
 - **Runs:** `python3` for the script, `pandoc` to convert, `pdflatex`, `xelatex` or `lualatex` through pandoc for a PDF, and `open` or `xdg-open` to show the result.
 - **Hosts:** none by default, and the pandoc link is for the user. With `--remote-accepted`, pandoc or the browser contacts the hosts in the printed list.

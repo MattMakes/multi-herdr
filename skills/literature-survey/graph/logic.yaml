@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:d85eb5f9ff9a4b48faf9aaaca97c00cb43866947258fa6b9950194bfd4bb9727"
+source_digest: "sha256:cad8f4ae5fa130f7bf57543d3b89b1d97b2b7fc4c0dca5da2525cadba902bb48"
 kind: procedure
 category: general
 intent: >-
@@ -75,12 +75,12 @@ scenes:
     steps:
       - id: save-catalogue
         when: "the subject is a person or a group"
-        do: "Settle the identity, then save the catalogue of publications with its known holes before any interpretation."
-        check: "the catalogue file exists and 1 identity is recorded with its evidence"
+        do: "Settle the identity, then save the catalogue of publications with its known holes before any interpretation. The researcher that saved it writes the research lines and the turning points."
+        check: "the catalogue file exists, 1 identity is recorded with its evidence, and 1 role wrote the interpretation"
         needs: [save-plan]
         optional: true
         report_skip_reason: true
-        source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue]}
+        source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue, 3. Interpret]}
       - id: search-and-note
         when: "the plan is saved"
         do: "Take each question in turn, open the sources, note finding, method and weak points, and look for papers that disagree. For health, search PubMed first."

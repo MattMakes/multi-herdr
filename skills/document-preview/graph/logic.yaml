@@ -1,6 +1,6 @@
 schema_version: 1
 skill: document-preview
-source_digest: "sha256:997dbd2c72e8941180e131918c1880da53aebf11f6f01368e1cecc8582b065d6"
+source_digest: "sha256:1a624827319a531340ffe74b10d86e05d1db334730507913398a35e5cb4b6b93"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,8 @@ intent: >-
   that is on the machine. A bundled Python script renders, refuses to overwrite,
   and treats a document that the user did not write as untrusted. It covers no
   pandoc, no TeX engine, an old pandoc and the risk of a PDF from an untrusted
-  file. It stops with a list when the copy would load a remote file. It installs
+  file. It looks for pandoc on PATH and then in the usual install folders. It
+  stops with a list when the copy would load a remote file. It installs
   nothing and never edits the source.
 triggers:
   - phrase: "preview this Markdown draft in formatted form"

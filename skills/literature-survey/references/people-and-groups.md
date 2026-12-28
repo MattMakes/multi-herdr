@@ -39,6 +39,17 @@ cited in the survey until you open its page.
 
 ## 3. Interpret
 
+**Who writes this.** In `wf-research`, 1 role does it: the `evidence-researcher`
+that saved the catalogue. It writes the sections `## Research lines` and
+`## Turning points` in its own `evidence-<n>.md`, after the catalogue is
+complete, and labels each judgment `inferred`. When the plan has 2 or more
+researchers, it names the one that owns the catalogue. The others send that
+researcher the papers they find. `research-writer` takes both sections into the
+draft and adds no line and no turning point. Without the workflow, you write
+them.
+
+Work only from the catalogue. A paper that is not in it goes in first.
+
 **Research lines.** Describe from three to five. For each one, give its start,
 how the question or method changed, its main papers and its present state.
 

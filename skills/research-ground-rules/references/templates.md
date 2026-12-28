@@ -57,6 +57,14 @@ Status: <proposed, approved, running, done, blocked>
 | ID | Purpose | Place | Time limit | Cost limit | Stop command |
 |---|---|---|---|---|---|
 
+## Planned ablations
+| ID | Part removed or changed | Claim it tests | Experiment | State |
+|---|---|---|---|---|
+
+## Known reviewer concerns
+| Concern | Raised by | Answer, or the task that will answer it |
+|---|---|---|
+
 ## Outline
 | Section | What it will establish | Subquestions |
 |---|---|---|
@@ -64,7 +72,7 @@ Status: <proposed, approved, running, done, blocked>
 ## Tasks
 | Task | Owner | State | Output file |
 |---|---|---|---|
-| <task> | <role> | <todo, doing, done, dropped, merged> | <file> |
+| <task> | <role> | <todo, doing, blocked, done, dropped, merged> | <file> |
 
 ## Delivery checks
 - <Check, and how it is done>: <outcome, or "pending">
@@ -74,6 +82,13 @@ Status: <proposed, approved, running, done, blocked>
 ```
 
 For a dropped or merged task, add the reason, or name the task that took it in.
+For a `blocked` task, name what it waits for and who can clear it, and set it
+back to `doing` when that is settled.
+
+A planned ablation is not permission to run it: it needs an approved row under
+`## Experiments`. A reviewer concern can come from an earlier review, a
+co-author or your own doubt. Say which.
+
 Remove the row of Crossref or OpenAlex only when the caller forbids that service.
 
 ## Main report: `report.md`
@@ -118,9 +133,11 @@ survey can use the sections of its own skill in place of these, but it keeps
 # Provenance: <slug>
 
 - Report: <path>
+- Plan: <path of plan.md>
 - Date: <YYYY-MM-DD, or "unknown">
 - Result: <complete, partial or blocked>
 - Researchers: <count>
+- Search rounds: <count of each researcher, from the evidence files>
 - Services queried: <names, each one permitted in the plan>
 
 ## Sources used

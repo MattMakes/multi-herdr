@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:36cbad9cfa555685887f29480d6ef9e740f0c024cad0948ac96d907a7699a77e"
+source_digest: "sha256:901843ea98faa7efe68a98bf7cc107285df5c2e6cbeff78cda97bbd21df217eb"
 kind: reference
 category: general
 intent: >-
@@ -37,6 +37,10 @@ triggers:
     source: {file: SKILL.md, section: "Today's date"}
   - phrase: "template for a report, a provenance record or a resumable plan"
     when: "a research file is about to be written"
+    depth: 1
+    source: {file: references/templates.md}
+  - phrase: "planned ablations and known reviewer concerns"
+    when: "the plan of a paper or an experiment is written"
     depth: 1
     source: {file: references/templates.md}
 skill_links:
@@ -93,7 +97,7 @@ topics:
   - id: experiments
     title: "Experiments and calculations"
     triggers: ["a point can be settled by running code", "a result looks too tidy"]
-    summary: "Propose the least experiment with its place and caps, and run nothing before a yes. Choose the checks before the calculation and check a tidy result by another route."
+    summary: "Propose the least experiment with its place and caps, and run nothing before a yes. Never change raw data. Choose the checks before the calculation and check a tidy result by another route."
     source: {file: SKILL.md, section: Experiments and calculations}
   - id: delivery
     title: "The report and the checks before delivery"

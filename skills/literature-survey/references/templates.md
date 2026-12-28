@@ -57,7 +57,7 @@ These are working notes, not the survey. Repeat the rest for each question.
 # Q<n>: <question>, <state>
 
 ## Queries
-- <date>, <service>: `<query>`, <number of results looked at>
+- Round <n>, <date>, <service>: `<query>`, <number of results looked at>
 
 ## <Title> (<year>)
 - Authors and venue: <...>
@@ -116,6 +116,7 @@ so the reader can go straight to it.
 - Survey: <path>
 - Plan: <path>
 - Evidence files: <paths>
+- Search rounds: <count>
 - Helpers: <number and task of each. Or: none, no independent helper took part>
 
 ## Sources used

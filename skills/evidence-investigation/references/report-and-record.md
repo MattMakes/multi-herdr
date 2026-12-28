@@ -21,8 +21,8 @@ For a run without `wf-research`. In the workflow, `research-writer` and
 
 `provenance.md` has the layout of the same file. For an investigation:
 
-- Give the number of search rounds, and the helpers that ran: evidence, citation
-  and critic, or 0.
+- Give the path of the plan, the number of search rounds, and the helpers that
+  ran: evidence, citation and critic, or 0.
 - Count the sources that you opened from the evidence files and `claims.md`, not
   from memory. That count equals the sources used plus the sources rejected.
 - Under `## Not done`, name failed helpers, services that failed, full texts

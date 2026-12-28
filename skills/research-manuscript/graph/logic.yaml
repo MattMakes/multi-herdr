@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-manuscript
-source_digest: "sha256:97f0adabc53916b0b79b31be95e32dff7cddaa3fa4f73dcc45de2a0c1b4402e9"
+source_digest: "sha256:ae53048d2b994df7e5ce5b308a4bf7a40c011df6baeaadabb4e416efbc4480c9"
 kind: procedure
 category: general
 intent: >-
@@ -35,6 +35,10 @@ triggers:
     when: "a chart helps the reader to judge the evidence"
     depth: 1
     source: {file: references/drafting.md, section: Plots}
+  - phrase: "medical notice and evidence classes in a health paper"
+    when: "the draft is about disease, treatment, diagnosis or public health"
+    depth: 1
+    source: {file: SKILL.md, section: Health subjects}
 skill_links:
   - type: composes_with
     target: wf-research
@@ -49,6 +53,9 @@ skill_links:
   - type: composes_with
     target: research-ground-rules
     reason: "research-ground-rules holds the shared rules, labels, severity levels and folder."
+  - type: composes_with
+    target: literature-survey
+    reason: "literature-survey holds the health rules that a draft on a health subject follows."
 scenes:
   - id: outline
     type: PREPARE
@@ -78,7 +85,7 @@ scenes:
         do: "Write the parts of the outline with a source id for each claim, group results by question, and put a gap marker where a value or an image is absent. For a requested revision, edit the report in place."
         check: "each claim has a source id, and no copy of the draft exists"
         needs: [take-outline]
-        source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Evidence rules, Revise a draft]}
+        source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Health subjects, Evidence rules, Revise a draft]}
       - id: fix-findings
         when: "phase 10 of wf-research gives a review"
         do: "Copy cited.md to revised.md, answer the findings from Critical to Minor, and write 1 row per finding in fixes.md."

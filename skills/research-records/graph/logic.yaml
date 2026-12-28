@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-records
-source_digest: "sha256:a87ccc210efc3d202977f030fcd80c3b8de2517b8488677493ca4f244be8beaf"
+source_digest: "sha256:86c88cf5b98cf289914f8ec813c4a3b708df23b3a9377e4069b40b5c42da568a"
 kind: procedure
 category: general
 intent: >-
@@ -53,7 +53,7 @@ scenes:
         source: {file: SKILL.md, section: List the research files}
       - id: keep-plan
         when: "plan.md must be created or changed"
-        do: "Create plan.md from the layout when it is missing, else read it and edit it in place."
+        do: "Create plan.md from the layout when it is missing, else read it and edit it in place. Mark a task that cannot go on as blocked, and add each new reviewer concern."
         check: "no plan was replaced, and earlier decisions are still in it"
         optional: true
         report_skip_reason: false

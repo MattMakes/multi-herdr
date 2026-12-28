@@ -7,7 +7,7 @@ One Python 3.10+ program, standard library only. It works in the current folder,
 | `obtain @digest-notes/request.txt` | Checks the settings, picks the label, retrieves the text, checks it, prints count and mode |
 | `whole <label>` | Prints the full text. Mode 1 only |
 | `part <label> <n>` | Prints part `n`, counted from 1. Modes 2 and 3 |
-| `split <label>` | Saves each part as `digest-notes/<label>-text-<nn>.txt` for helpers. Mode 3, 20 parts or fewer |
+| `split <label>` | Saves each part as `digest-notes/<label>-text-<nn>.txt` for helpers. Mode 3, 40 parts or fewer |
 | `check <label>` | Lists the parts that have no saved notes |
 | `finish <label>` | Confirms that this run wrote `digests/<label>.md` |
 
@@ -45,7 +45,7 @@ DEFAULTS = {
 MAX_REDIRECTS = 5
 MAX_SECONDS = 60
 MAX_BYTES = 25_000_000
-MAX_HELPERS = 20
+MAX_HELPERS = 40
 README_NAMES = ("README.md", "readme.md", "README.rst", "README")
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 TUNNELS = [ipaddress.ip_network(n) for n in ("2002::/16", "2001::/32")]
@@ -621,10 +621,17 @@ class Case(unittest.TestCase):
         text = "b" * 300000
         result = self.obtain_file("book.txt", text)
         self.assertIn(b"parts: 55", result.stdout)
-        self.assertIn(b"--window-size 15475", result.stdout)
+        self.assertIn(b"--window-size 7988", result.stdout)
         self.assertEqual(self.cli("split", "book").returncode, 1)
-        again = self.obtain_file("book.txt", text, "--window-size=15475", "--replace")
-        self.assertIn(b"parts: 20", again.stdout)
+        again = self.obtain_file("book.txt", text, "--window-size=7988", "--replace")
+        self.assertIn(b"parts: 40", again.stdout)
+        self.assertEqual(len(self.cli("split", "book").stdout.splitlines()), 40)
+
+    def test_a_text_of_more_than_20_parts_splits_for_helpers(self):
+        result = self.obtain_file("atlas.txt", "h" * 130000)
+        self.assertIn(b"mode: 3\nparts: 24", result.stdout)
+        self.assertNotIn(b"too many parts", result.stdout)
+        self.assertEqual(len(self.cli("split", "atlas").stdout.splitlines()), 24)
 
     def test_t9_settings_are_checked_before_any_download(self):
         cases = [
