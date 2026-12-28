@@ -1,0 +1,26 @@
+antigravity: a general builder on another vendor, and the orchestrator can choose it with horch ledger fallback
+architect-reviewer: horch picks it as code reviewer when the author runs on Codex or codex-reviewer cannot run
+architect-reviewer-light: horch picks it for review rounds 2 and 3
+codex-luna: mechanical code only, which is the job of sonnet-sweep in wf-refactor
+codex-network: for a task that needs open network access, and each download is an operator decision
+codex-reviewer-light: horch picks it for review rounds 2 and 3
+comment-purger: it cleans all comments of a repository 1 time, and the finish step comment-sweep covers a run
+comment-remover: horch starts it in the finish step comment-sweep, and it is not offered
+intake-analyst: not offered, and skill-importer or app-recreator starts it inside phase 01
+intake-auditor: not offered, and skill-importer or app-recreator starts it inside phase 01
+intake-observer: not offered, and skill-importer or app-recreator starts it inside phase 01
+intake-reviewer: not offered, and skill-importer or app-recreator starts it inside phase 01
+intake-sanitizer: not offered, and skill-importer or app-recreator starts it inside phase 01
+intake-writer: not offered, and skill-importer or app-recreator starts it inside phase 01
+opencode-lightning: it trains on the input, and a workflow can hold private code
+opencode-pickle: it trains on the input, and a workflow can hold private code
+opencode-ultra: it trains on the input, and a workflow can hold private code
+orchestration-orchestrator: part of the fixed 5-pane recipe horch orchestration, which has no ledger
+orchestration-worker: part of the fixed 5-pane recipe horch orchestration, which has no ledger
+orchestrator: it runs every workflow and is never a worker
+orchestrator-codex: the Codex form of orchestrator, which runs every workflow and is never a worker
+pi: a slow local model that needs a running local server, and a phase must run on every host
+prime: long exploratory runs in 1 Python kernel, and no phase has this shape
+smoke: the test-only fake agent of horch smoke fleet, which does no work
+sonnet-sketch: quick drafts, and a phase output must pass a check
+worktree-steward: horch fleet starts it for parked worktrees, which is upkeep between runs

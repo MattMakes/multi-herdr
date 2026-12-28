@@ -178,6 +178,8 @@ mod w4_145_build_script_pins;
 mod w5_status_words_scan;
 #[path = "common/warm.rs"]
 mod warm;
+#[path = "workflow_coverage.rs"]
+mod workflow_coverage;
 #[path = "workflow_gates.rs"]
 mod workflow_gates;
 #[path = "workflow_yaml.rs"]
