@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -14,6 +13,7 @@ use crate::harness::pane_check::CheckCommand;
 use crate::harness::HarnessKind;
 
 const TOOLCHAIN_FILES: [&str; 2] = ["rust-toolchain", "rust-toolchain.toml"];
+const MANIFEST: &str = "Cargo.toml";
 const EDITION_WITHOUT_A_KEY: &str = "2015";
 const NO_INSTALL: (&str, &str) = ("RUSTUP_AUTO_INSTALL", "0");
 const LONGEST_PATH: usize = 4096;
@@ -34,7 +34,7 @@ fn judge(call: &Call<'_>, deadline: Instant) -> Result<Ended> {
     let mut formatter = Formatter {
         call,
         branch: &branch,
-        top: branch.top()?.canonicalize()?,
+        settings: Settings::of(&branch)?,
         deadline,
         pinned: HashMap::new(),
     };
@@ -80,18 +80,18 @@ fn is_judged(call: &Call<'_>, change: &Change) -> bool {
 struct Formatter<'a> {
     call: &'a Call<'a>,
     branch: &'a Branch,
-    top: PathBuf,
+    settings: Settings<'a>,
     deadline: Instant,
     pinned: HashMap<String, PathBuf>,
 }
 
 impl Formatter<'_> {
     fn is_newly_unformatted(&mut self, change: &Change) -> Result<bool> {
-        let folder = change.folder_in(&self.top).canonicalize()?;
+        let folder = Path::new(&change.path).parent().unwrap_or(Path::new(""));
         let command = Rustfmt {
-            program: self.program_for(&folder)?,
-            edition: edition_of(&folder, &self.top)?,
-            folder,
+            program: self.program_for(folder)?,
+            edition: self.settings.edition_of(folder)?,
+            folder: change.folder_in(self.branch.worktree()),
         };
         if self.is_formatted(&command, &change.after)? {
             return Ok(false);
@@ -102,7 +102,7 @@ impl Formatter<'_> {
     }
 
     fn program_for(&mut self, folder: &Path) -> Result<PathBuf> {
-        let Some(toolchain) = toolchain_of(folder)? else {
+        let Some(toolchain) = self.settings.toolchain_of(folder)? else {
             return Ok(self.call.host.rustfmt.clone());
         };
         if let Some(program) = self.pinned.get(&toolchain) {
@@ -120,8 +120,9 @@ impl Formatter<'_> {
         rustup
             .args(["which", "--toolchain", toolchain, "rustfmt"])
             .envs([NO_INSTALL])
-            .current_dir(&self.top);
-        let rustup = self.call.host.sandboxed(&self.top, rustup)?;
+            .current_dir(self.branch.worktree());
+        let worktree = self.branch.worktree();
+        let rustup = self.call.host.sandboxed(worktree, rustup)?;
         let ran = command::feed(rustup.into(), Vec::new(), self.deadline, LONGEST_PATH)?;
         let status = ran.status.context("rustup reached the time limit")?;
         ensure!(status.success(), "{}", ran.errors.trim_end());
@@ -132,7 +133,7 @@ impl Formatter<'_> {
 
     fn is_formatted(&self, rustfmt: &Rustfmt, file: &FileState) -> Result<bool> {
         let content = self.branch.content(file)?;
-        let command = rustfmt.command(self.call)?;
+        let command = rustfmt.command(self.call, self.branch.worktree())?;
         let ran = command::feed(command, content.clone(), self.deadline, usize::MAX)?;
         let status = ran.status.context("rustfmt reached the time limit")?;
         ensure!(status.success(), "rustfmt ended with {status}");
@@ -148,47 +149,104 @@ struct Rustfmt {
 }
 
 impl Rustfmt {
-    fn command(&self, call: &Call<'_>) -> Result<CheckCommand> {
-        let mut words: Vec<OsString> = vec![self.program.clone().into()];
-        words.extend(["--emit", "stdout"].map(OsString::from));
+    fn command(&self, call: &Call<'_>, worktree: &Path) -> Result<CheckCommand> {
+        let mut command = Command::new(&self.program);
+        command
+            .args(["--emit", "stdout"])
+            .envs([NO_INSTALL])
+            .current_dir(&self.folder);
         if let Some(edition) = &self.edition {
-            words.extend(["--edition", edition].map(OsString::from));
+            command.args(["--edition", edition]);
         }
-        let mut command = if call.session.spec.harness == HarnessKind::Codex {
-            in_codex_sandbox(call, &self.folder, &[NO_INSTALL], &words)?
-        } else {
-            let mut command = Command::new(&words[0]);
-            command.args(&words[1..]).envs([NO_INSTALL]);
-            call.host.sandboxed(&self.folder, command)?.into()
-        };
-        command.current_dir(&self.folder);
-        Ok(command)
+        if call.session.spec.harness == HarnessKind::Codex {
+            return in_codex_sandbox(call, worktree, &command);
+        }
+        Ok(call.host.sandboxed(worktree, command)?.into())
     }
 }
 
-fn toolchain_of(folder: &Path) -> Result<Option<String>> {
-    let file = folder
-        .ancestors()
-        .flat_map(|dir| TOOLCHAIN_FILES.map(|name| dir.join(name)))
-        .find(|path| path.is_file());
-    let Some(file) = file else {
-        return Ok(None);
-    };
-    let text = read(&file)?;
-    if toml_value(&text, "toolchain", "path").is_some() {
+struct Settings<'a> {
+    branch: &'a Branch,
+    files: HashMap<PathBuf, FileState>,
+    texts: HashMap<PathBuf, String>,
+}
+
+impl Settings<'_> {
+    fn of(branch: &Branch) -> Result<Settings<'_>> {
+        let [plain, toml] = TOOLCHAIN_FILES;
+        let mut files = branch.committed_files(&[plain, toml, MANIFEST])?;
+        files.retain(|_, file| file.is_regular());
+        Ok(Settings {
+            branch,
+            files,
+            texts: HashMap::new(),
+        })
+    }
+
+    fn text(&mut self, path: &Path) -> Result<Option<String>> {
+        if let Some(text) = self.texts.get(path) {
+            return Ok(Some(text.clone()));
+        }
+        let Some(file) = self.files.get(path) else {
+            return Ok(None);
+        };
+        let text = String::from_utf8(self.branch.content(file)?)
+            .with_context(|| format!("reading {}", quoted(path)))?;
+        self.texts.insert(path.to_path_buf(), text.clone());
+        Ok(Some(text))
+    }
+
+    fn toolchain_of(&mut self, folder: &Path) -> Result<Option<String>> {
+        for dir in folder.ancestors() {
+            for file in TOOLCHAIN_FILES.map(|name| dir.join(name)) {
+                if let Some(text) = self.text(&file)? {
+                    return channel_in(&text, &file).map(Some);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn edition_of(&mut self, folder: &Path) -> Result<Option<String>> {
+        let mut from_workspace = false;
+        for dir in folder.ancestors() {
+            let Some(text) = self.text(&dir.join(MANIFEST))? else {
+                continue;
+            };
+            if !from_workspace {
+                match package_edition(&text) {
+                    Edition::Named(edition) => return Ok(Some(edition)),
+                    Edition::OfTheWorkspace => from_workspace = true,
+                    Edition::NoPackage => return Ok(None),
+                }
+            }
+            if let Some(value) = toml_value(&text, "workspace.package", "edition") {
+                return Ok(unquoted(value).map(str::to_string));
+            }
+        }
+        ensure!(
+            !from_workspace,
+            "no Cargo.toml of a workspace gives the edition"
+        );
+        Ok(None)
+    }
+}
+
+fn channel_in(text: &str, file: &Path) -> Result<String> {
+    if toml_value(text, "toolchain", "path").is_some() {
         bail!(
             "{} names a folder of the project as the toolchain, and horch starts no program from it",
-            quoted(&file)
+            quoted(file)
         );
     }
-    let channel = match toml_value(&text, "toolchain", "channel") {
+    let channel = match toml_value(text, "toolchain", "channel") {
         Some(value) => unquoted(value),
         None => Some(text.trim()),
     };
     let channel = channel
         .filter(|channel| is_channel(channel))
-        .with_context(|| format!("{} has no usable channel", quoted(&file)))?;
-    Ok(Some(channel.to_string()))
+        .with_context(|| format!("{} has no usable channel", quoted(file)))?;
+    Ok(channel.to_string())
 }
 
 fn is_channel(name: &str) -> bool {
@@ -196,32 +254,6 @@ fn is_channel(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-fn edition_of(folder: &Path, top: &Path) -> Result<Option<String>> {
-    let mut from_workspace = false;
-    for dir in folder.ancestors().take_while(|dir| dir.starts_with(top)) {
-        let manifest = dir.join("Cargo.toml");
-        if !manifest.is_file() {
-            continue;
-        }
-        let text = read(&manifest)?;
-        if !from_workspace {
-            match package_edition(&text) {
-                Edition::Named(edition) => return Ok(Some(edition)),
-                Edition::OfTheWorkspace => from_workspace = true,
-                Edition::NoPackage => return Ok(None),
-            }
-        }
-        if let Some(value) = toml_value(&text, "workspace.package", "edition") {
-            return Ok(unquoted(value).map(str::to_string));
-        }
-    }
-    ensure!(
-        !from_workspace,
-        "no Cargo.toml of a workspace gives the edition"
-    );
-    Ok(None)
 }
 
 enum Edition {
@@ -249,10 +281,6 @@ fn package_edition(manifest: &str) -> Edition {
                 .to_string(),
         ),
     }
-}
-
-fn read(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path).with_context(|| format!("reading {}", quoted(path)))
 }
 
 fn section(line: &str) -> Option<&str> {

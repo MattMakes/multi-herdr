@@ -722,6 +722,32 @@ fn rust_format_of_a_codex_worker_starts_in_the_codex_sandbox() {
     let argv = std::fs::read_to_string(seen).unwrap();
     assert!(argv.starts_with("sandbox\n"), "{argv}");
     assert!(argv.contains("\nrustfmt\n--emit\nstdout\n"), "{argv}");
+    let worktree = format!("\n-C\n{}\n--\n", world.repo().display());
+    assert!(argv.contains(&worktree), "{argv}");
+    let folder = format!("\nsh\n{}\nrustfmt\n", world.repo().join("src").display());
+    assert!(argv.contains(&folder), "{argv}");
+}
+
+#[test]
+fn rust_format_reads_the_settings_of_the_commit_and_not_the_files_on_the_disk() {
+    let mut world = cargo_world(&[]);
+    let seen = world.root.join("argv");
+    let script = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"$*\" > ";
+    world.host.rustfmt = world.script("rustfmt", &format!("{script}'{}'\ncat\n", seen.display()));
+    world.commit(&[("src/lib.rs", GOOD)], "work");
+    let elsewhere = world.root.join("elsewhere");
+    std::fs::write(&elsewhere, "of-another-folder\n").unwrap();
+    let on_the_disk = world.repo().join("src/rust-toolchain");
+    std::os::unix::fs::symlink(&elsewhere, &on_the_disk).unwrap();
+    world.write(
+        "Cargo.toml",
+        "[package]\nname = \"p\"\nedition = \"2015\"\n",
+    );
+    let verdict = world.rust_format();
+    assert!(!verdict.messages.concat().contains("of-another-folder"));
+    world.passes(&verdict);
+    let argv = std::fs::read_to_string(seen).unwrap();
+    assert_eq!(argv, "--emit stdout --edition 2021\n");
 }
 
 #[test]
@@ -733,12 +759,14 @@ fn rust_format_in_the_parent_of_a_pane_starts_each_program_in_the_check_of_the_p
     let seen = world.root.join("seen");
     let codex = format!(
         "#!/bin/sh\n[ \"$1\" = sandbox ] || exit 0\n\
-         while [ \"$1\" != -- ]; do shift; done\nshift\necho \"$*\" >> '{}'\nexec \"$@\"\n",
+         while [ \"$1\" != -- ]; do shift; done\nshift\necho \"$PWD $*\" >> '{}'\nexec \"$@\"\n",
         seen.display()
     );
     let codex = world.script("codex", &codex);
     let socket = world.root.join("horch-broker/r1.sock");
-    pane_sandbox::record(&socket, Ok(PaneSandbox::default())).unwrap();
+    let settings = json!({"sandbox": {"enabled": true}});
+    let sandbox = PaneSandbox::of(&settings, world.repo(), None);
+    pane_sandbox::record(&socket, sandbox).unwrap();
     world.host.pane_check = Some(PaneCheck::of(&codex, &socket));
     world.commit(&[("src/lib.rs", GOOD)], "work");
 
@@ -747,6 +775,13 @@ fn rust_format_in_the_parent_of_a_pane_starts_each_program_in_the_check_of_the_p
     let seen = std::fs::read_to_string(seen).unwrap();
     let started: Vec<&str> = seen.lines().collect();
     assert_eq!(started.len(), 2, "{seen}");
+    let worktree = format!("{} /usr/bin/env ", world.repo().display());
+    assert!(
+        started.iter().all(|line| line.starts_with(&worktree)),
+        "{seen}"
+    );
+    let folder = format!(" sh {} ", world.repo().join("src").display());
+    assert!(started[1].contains(&folder), "{seen}");
     let which = "/rustup which --toolchain 1.90 rustfmt";
     assert!(started[0].ends_with(which), "{seen}");
     let format = "/pinned-rustfmt --emit stdout --edition 2021";

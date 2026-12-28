@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
@@ -43,9 +44,29 @@ impl Branch {
         self.text(&["merge-base", one, other])
     }
 
-    pub(super) fn top(&self) -> Result<PathBuf> {
-        self.text(&["rev-parse", "--show-toplevel"])
-            .map(PathBuf::from)
+    pub(super) fn worktree(&self) -> &Path {
+        &self.worktree
+    }
+
+    pub(super) fn committed_files(&self, names: &[&str]) -> Result<HashMap<PathBuf, FileState>> {
+        let list = self.bytes(&["ls-tree", "-r", "-z", "--full-tree", "HEAD"])?;
+        let list = String::from_utf8_lossy(&list);
+        let mut files = HashMap::new();
+        for entry in list.split_terminator('\0') {
+            let (about, path) = entry
+                .split_once('\t')
+                .context("git ls-tree gave an entry with no file name")?;
+            let path = Path::new(path);
+            if !names.iter().any(|name| path.ends_with(name)) {
+                continue;
+            }
+            let words: Vec<&str> = about.split(' ').collect();
+            let [mode, _kind, blob] = words[..] else {
+                bail!("git ls-tree gave the entry {entry:?}");
+            };
+            files.insert(path.to_path_buf(), FileState::new(mode, blob));
+        }
+        Ok(files)
     }
 
     pub(super) fn changes(&self, from: &str, to: &str) -> Result<Vec<Change>> {

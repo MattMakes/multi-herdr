@@ -1,4 +1,3 @@
-use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -13,7 +12,7 @@ use super::spec::RunLimit;
 use super::text::{quoted, LONGEST_TEXT};
 use super::{Call, Ended};
 use crate::harness::codex;
-use crate::harness::pane_check::CheckCommand;
+use crate::harness::pane_check::{self, CheckCommand};
 use crate::messaging::broker;
 use crate::roster::hooks::{HookEntry, HookEvent, HookTool};
 use crate::runtime::process;
@@ -107,33 +106,25 @@ pub(super) fn feed_with_its_env(
 }
 
 fn command_of(call: &Call<'_>, words: &[String]) -> Result<CheckCommand> {
-    let spec = &call.session.spec;
-    if spec.run_limit != RunLimit::CodexSandbox {
-        let mut command = Command::new(&words[0]);
-        command.args(&words[1..]);
+    let mut command = Command::new(&words[0]);
+    command.args(&words[1..]);
+    if call.session.spec.run_limit != RunLimit::CodexSandbox {
         return Ok(command.into());
     }
-    in_codex_sandbox(call, call.session.workdir(), &[], words)
+    in_codex_sandbox(call, call.session.workdir(), &command)
 }
 
 pub(super) fn in_codex_sandbox(
     call: &Call<'_>,
     dir: &Path,
-    env: &[(&str, &str)],
-    words: &[impl AsRef<OsStr>],
+    inner: &Command,
 ) -> Result<CheckCommand> {
     let state_root = &call.host.state_root;
     let tmpdir = codex::pane_tmpdir(state_root, &call.session.spec.role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", quoted(&tmpdir)))?;
-    let mut tmp_pair = OsString::from("TMPDIR=");
-    tmp_pair.push(&tmpdir);
     let mut command = CheckCommand::in_codex(&call.host.codex, state_root, dir)?;
-    command
-        .arg("/usr/bin/env")
-        .arg(tmp_pair)
-        .args(env.iter().map(|(name, value)| format!("{name}={value}")))
-        .args(words)
-        .env_remove("TMPDIR");
+    pane_check::wrap(&mut command, &[("TMPDIR", &tmpdir)], inner);
+    command.current_dir(dir);
     Ok(command)
 }
 
