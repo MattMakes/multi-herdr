@@ -16,9 +16,12 @@ verdict that disagrees with its open findings (lines that start with `- [ ]`).
 The loop stops at the `max` of the field, or when a round does not have fewer
 open findings than the round before it. Then the waiting tasks go on the hold
 `gate: Phase <id> still asks for changes after <n> rounds. Continue?`. This gate
-has no default answer. When no task waits for the review, horch queues the fix
-and the next review, with the fix on that hold. Without it the run would settle
-and its pull request would open on refused work.
+has no default answer. When no task waits for the review, or 1 of the waiting tasks
+cannot take the question, horch queues the fix and the next review, with the fix
+on that hold. A task that is not queued, or that has a hold without a question,
+cannot take it. Without the fix the question would be lost, and refused work
+would go on: the run would settle and open its pull request, or the waiting task
+would start when the operator releases it.
 
 The fix task has the teammate, the skills and the check of the first fix phase
 that has a task in the run, and it owns the files of all fix phases. For a
@@ -30,7 +33,8 @@ fan-out phase these are the files of its expanded tickets.
   comes from the copy of its report in the evidence folder,
   `<task id>/review-report.md`. If that copy is missing, only the round limit
   stops the loop.
-- A task that is already on an operator hold keeps that hold. A task with its
+- A task that is already on an operator hold keeps that hold, and it also waits
+  for the next review. A task with its
   own gate keeps its question in the text of the new gate, and loses its default
   answer.
 - `done --unlanded` does not advance a loop.

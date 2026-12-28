@@ -149,7 +149,7 @@ pub(super) fn advance(conn: &Connection, review: &Task, report: &Report) -> Resu
     let dependents = review.direct_dependents(conn)?;
     let question = (!round.may_continue()?).then(|| round.question());
     match question {
-        Some(question) if !dependents.is_empty() => {
+        Some(question) if can_all_wait_at_a_gate(&dependents)? => {
             for dependent in &dependents {
                 hold_at(conn, dependent, &question)?;
             }
@@ -409,12 +409,18 @@ fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
     .collect()
 }
 
-fn hold_at(conn: &Connection, task: &Task, question: &str) -> Result<()> {
-    let own_gate = task.gate_question();
-    if task.status()? != TaskStatus::Queued || (task.held_reason.is_some() && own_gate.is_none()) {
-        return Ok(());
+fn can_all_wait_at_a_gate(dependents: &[Task]) -> Result<bool> {
+    for task in dependents {
+        let has_another_hold = task.held_reason.is_some() && !task.is_gate_hold();
+        if task.status()? != TaskStatus::Queued || has_another_hold {
+            return Ok(false);
+        }
     }
-    let question = own_gate.map_or(question.to_string(), |own| {
+    Ok(!dependents.is_empty())
+}
+
+fn hold_at(conn: &Connection, task: &Task, question: &str) -> Result<()> {
+    let question = task.gate_question().map_or(question.to_string(), |own| {
         format!("{question} Then the gate of the task: {own}")
     });
     conn.execute(
@@ -872,6 +878,30 @@ mod tests {
             w.task("T-3").held_reason.as_deref(),
             Some("operator: wait for legal")
         );
+    }
+
+    #[test]
+    fn a_dependent_that_the_operator_releases_does_not_start_on_refused_work() {
+        let mut w = World::new(1);
+        let ship = w.add_after("ship");
+        w.add_after("announce");
+        w.store
+            .immediate(|tx| tasks::hold(tx, &ship, "wait for legal"))
+            .unwrap();
+        w.review("T-2", &changes(1)).unwrap();
+        let fix = w.task("T-5");
+        assert_eq!(
+            fix.gate_question(),
+            Some("Phase 09 still asks for changes after 1 round. Continue?")
+        );
+        for dependent in ["T-3", "T-4"] {
+            assert_eq!(w.waits_for(dependent), ["T-2", "T-6"], "{dependent}");
+        }
+        let held = w.task("T-3");
+        w.store
+            .immediate(|tx| tasks::requeue_by_operator(tx, &held, "legal agreed"))
+            .unwrap();
+        assert!(w.startable().is_empty(), "{:?}", w.startable());
     }
 
     #[test]
