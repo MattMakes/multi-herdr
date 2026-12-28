@@ -94,7 +94,7 @@ The root owns what no child doc covers:
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the Herdr docs that `crates/herdr-docs-sync` writes: `tui/` (the `herdr` TUI server), `core/` (`herdr-core`) and `app/` (`herdr-app`). Refresh it with `just herdr-docs`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
-- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
+- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate`, `/validate-skill` and `/before-after` (measure a finished change with rounds of questions and answers against the state before it)
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
 - `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
 - `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
