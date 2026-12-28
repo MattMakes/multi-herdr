@@ -15,15 +15,16 @@ here reviewed, and it runs with the operator's access.
   ([ADR 0200](0200-recreation-builds-its-import-graph-with-its-own-tokenizer.md))
   were written here for this reason.
 - Chrome is an exception. The fleet shares 1 `chrome-headless-shell` that
-  horch installs
+  horch installs with `npx -y @puppeteer/browsers`
   ([ADR 0256](0256-horch-runs-1-shared-chrome-headless-shell-per-fleet-and-never-the-operators-chrome.md)),
   and application recreation drives the Google Chrome that the operator
   installed
   ([ADR 0201](0201-application-recreation-drives-the-installed-google-chrome-with-its-own-cdp-client.md)).
-- `horch browser mcp` starts 2 npm packages with `npx`: the Playwright MCP
-  server and the Chrome DevTools MCP server
-  (`crates/horch-core/src/browser/mcp.rs`). No record makes them an
-  exception.
+- horch itself runs 3 npm packages with `npx`: `@puppeteer/browsers` for
+  that install (`crates/horch-core/src/browser/install.rs`), and the
+  Playwright MCP server and the Chrome DevTools MCP server of
+  `horch browser mcp` (`crates/horch-core/src/browser/mcp.rs`). No record
+  makes them an exception.
 - The agent CLIs of the harnesses are not tools in this sense. They are the
   fleet.
 - The outside app of a recreation run is not a tool. It is the subject of

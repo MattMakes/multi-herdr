@@ -455,7 +455,7 @@ _LAYERS: dict[str, Callable] = {"sparkle": sparkle, "run": run}
 
 
 def render(cfg: dict, gen: np.random.Generator) -> np.ndarray:
-    """One take of the shimmer (section 13.7), float64 stereo at 48 kHz."""
+    """One take of the shimmer, float64 stereo at 48 kHz."""
     qv = {**DEFAULTS, **cfg}
     ns = u.samples(qv["length"])
     sig, env = _LAYERS.get(qv["style"], chimes)(qv, ns, gen)

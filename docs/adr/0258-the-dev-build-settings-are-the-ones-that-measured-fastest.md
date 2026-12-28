@@ -18,6 +18,9 @@ its compile CPU and keeps the line numbers of a panic.
   cannot show local variables.
 - Release `lto = true` with `codegen-units = 1` was rejected: the release
   build took 3 times as long for a binary 6 % smaller.
+- `sccache` was rejected: it cannot cache incremental builds, and the CI
+  cache already covers the dependencies. A faster linker was rejected: the
+  link is a small share of the build, and the default linkers are fast.
 - A test file that changes the process environment stays its own target.
 - Change one of these settings only with a new measurement. The numbers are
   from 2026 on the operator's machine and will move with the code.

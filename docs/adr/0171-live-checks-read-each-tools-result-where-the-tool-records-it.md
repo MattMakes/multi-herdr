@@ -31,3 +31,9 @@ the known differences and do not fail on them.
   JSON order, because an old record of the same role stays in the ledger.
 - Text around a canary is extracted with `perl`, not `grep -o`, which fails
   on the very long JSON lines of transcripts and rollouts.
+- The Godot gameplay check scripts (`check.gd` under
+  `scripts/godot/tests/fixtures/gameplay/`) await 1 `process_frame` at the
+  start of `_initialize`: the root enters the tree only after
+  `_initialize` starts, and the `_ready` code of a skill needs nodes inside
+  the tree. They count signal callbacks in an Array, because a GDScript
+  lambda captures a local int by value and the counter would stay 0.
