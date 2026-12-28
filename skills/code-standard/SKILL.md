@@ -44,6 +44,8 @@ Remove a repeated decision. Two pieces of code that look the same and change for
 
 Handle an error where the code can act on it. Never hide one. Write no handling for a case that cannot occur.
 
+After each write to an outside system, read the status in the answer, not only the exit code, before the next write.
+
 ## 8. Tests
 
 Each test fails on a fault that you can name. It runs real code, checks 1 behavior and reads as a statement of that behavior. No test that repeats the implementation, checks a mock, or exists for coverage.

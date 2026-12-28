@@ -1,6 +1,6 @@
 schema_version: 1
 skill: code-standard
-source_digest: "sha256:b8df522cd92c891985b227cecaae69b99873ed25d59bdb3684b64264b88e1d13"
+source_digest: "sha256:c46180015d8b63db110a2683ea3cb02430eb60bfc66c6996d6857f930759442f"
 kind: reference
 category: general
 intent: >-
@@ -92,8 +92,8 @@ topics:
     source: {file: SKILL.md, section: 6. Duplication}
   - id: errors
     title: Errors
-    triggers: ["error handling", "swallowed error", "impossible case"]
-    summary: "Handle an error where the code can act on it, never hide one, and write no handling for a case that cannot occur."
+    triggers: ["error handling", "swallowed error", "impossible case", "write to an outside system"]
+    summary: "Handle an error where the code can act on it, never hide one, and write no handling for a case that cannot occur. After each write to an outside system, read the status in the answer before the next write."
     source: {file: SKILL.md, section: 7. Errors}
   - id: tests
     title: Tests
