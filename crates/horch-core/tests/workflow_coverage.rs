@@ -364,13 +364,9 @@ fn each_teammate_has_the_base_hooks_or_a_reason() {
 #[test]
 fn the_base_leaves_turn_gate_off() {
     let base = roster().base(BASE).unwrap().hooks.clone();
-    let on: Vec<&str> = base
-        .values()
-        .flatten()
-        .filter(|entry| entry.id == BuiltinHook::TurnGate.id())
-        .map(|entry| entry.id.as_str())
-        .collect();
-    assert_eq!(on, [""; 0], "turn-gate is off by default (ADR 0258)");
+    let mut entries = base.values().flatten();
+    let is_on = entries.any(|entry| entry.id == BuiltinHook::TurnGate.id());
+    assert!(!is_on, "turn-gate is off by default (ADR 0258)");
 }
 
 #[test]
