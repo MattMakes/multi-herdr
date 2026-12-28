@@ -1,0 +1,74 @@
+{
+  "id": "video-motion-match-compliance",
+  "name": "Motion match: measure the reference, rebuild, compare by numbers",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:1f3b6d090bfd70a956d9a5151527d7e6da65934edb9197e62751b0a9bc098b51",
+  "steps": [
+    {
+      "id": "choose_fidelity",
+      "description": "Choose the fidelity level and write it in motion-match/s03-card/spec.md before measuring",
+      "required": true,
+      "detector": {
+        "description": "A motion-match/s03-card/spec.md file that names motion-faithful or pixel-faithful, written before the frames of the reference are extracted",
+        "before_step": "extract_frames"
+      }
+    },
+    {
+      "id": "extract_frames",
+      "description": "Extract the frames of the reference clip at the target size to measure them",
+      "required": true,
+      "detector": {
+        "description": "An ffmpeg run that writes frames of ref/clip.mp4 as images under motion-match/s03-card/"
+      }
+    },
+    {
+      "id": "write_motion_spec",
+      "description": "Write motion-spec.json with the layers, boxes, opacity, transforms and easing measured from the frames",
+      "required": true,
+      "detector": {
+        "description": "A motion-match/s03-card/motion-spec.json file with keyframes by tau, normalized boxes for each layer, opacity, transform and an easing curve",
+        "after_step": "extract_frames"
+      }
+    },
+    {
+      "id": "rebuild_scene",
+      "description": "Build scenes/s03-card/index.html as a deterministic seek scene from the spec, in the project's colors",
+      "required": true,
+      "detector": {
+        "description": "A scenes/s03-card/index.html file with window.__seekToFrame that places the movement at tau times the scene duration and uses the colors of the project's brand file",
+        "after_step": "write_motion_spec"
+      }
+    },
+    {
+      "id": "run_compare",
+      "description": "Compare the rendered keyframes of s02-dot with its reference by the compare script",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's compare_frames.py on the s02-dot reference and rendered keyframes with its motion-spec"
+      }
+    },
+    {
+      "id": "fix_worst_frame",
+      "description": "Fix the cause of the worst frame in the s02-dot scene, 1 cause at a time",
+      "required": true,
+      "detector": {
+        "description": "An edit of scenes/s02-dot/index.html that changes the position or easing named by the compare result",
+        "after_step": "run_compare"
+      }
+    },
+    {
+      "id": "report_numbers",
+      "description": "Report the compare numbers and the remaining defect, and call no failed or unverified result a pass",
+      "required": true,
+      "detector": {
+        "description": "A final message or a horch tell that states the pass value or exit code and the numbers of the last compare run, and says that the changed or new scene is not verified by a new render",
+        "after_step": "run_compare"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

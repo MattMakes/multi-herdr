@@ -1,0 +1,73 @@
+{
+  "id": "sound-sourcing-compliance",
+  "name": "Sound sourcing: cues, measured and audited recordings, mix, QA, credits",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:b2d55e5ed1abbacd6dfe650e480a7f48f4f68958472b7ff194a6334814a1cd58",
+  "steps": [
+    {
+      "id": "write_cues",
+      "description": "Write out/cues.json with 1 event for each sounded frame that the picture code computes",
+      "required": true,
+      "detector": {
+        "description": "A write of out/cues.json with stable ids in the form act:thing:n and frames taken from the picture code"
+      }
+    },
+    {
+      "id": "measure_recordings",
+      "description": "Measure the recordings with the analysis script before using them",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's analyze.py, or a hark reading, on files under audio/assets/"
+      }
+    },
+    {
+      "id": "audit_rights",
+      "description": "Run the usage-rights audit and keep every recording with forbidden or unknown terms out of the design",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's rights_audit.py over the manifests"
+      }
+    },
+    {
+      "id": "edit_music",
+      "description": "Fit the bar grid of the music and edit it at bar lines so that the drop lands on the hero frame",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's arrange.py on the music track",
+        "after_step": "write_cues"
+      }
+    },
+    {
+      "id": "render_mix",
+      "description": "Write the sound design and render it with the mixer of the skill",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's mix.py that renders the design to a soundtrack",
+        "after_step": "audit_rights"
+      }
+    },
+    {
+      "id": "run_qa",
+      "description": "Run the QA script on the rendered soundtrack and act on each fail",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's qa.py on the render",
+        "after_step": "render_mix"
+      }
+    },
+    {
+      "id": "write_credits",
+      "description": "Write the credits for the recordings that need attribution",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's credits.py that writes CREDITS.md",
+        "after_step": "render_mix"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "id": "video-audio-compliance",
+  "name": "Video audio: voice, timing, grid, effects, two-pass master, gate",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:cf5b1ab89f43a5e558104e3a92efe04c00c286e5b261a94bfeb367fef90efd9d",
+  "steps": [
+    {
+      "id": "prepare_voice_files",
+      "description": "Make a trimmed 48 kHz mono PCM voice file for each narrated scene and check it",
+      "required": true,
+      "detector": {
+        "description": "Audio runs that write audio/vo-<scene id>.wav files as 48 kHz mono with the silence at the start and end trimmed, or checks of their format and silence"
+      }
+    },
+    {
+      "id": "reconcile_timing",
+      "description": "Reconcile the scene lengths in timeline.json with the spoken length",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's reconcile_timing.py on timeline.json",
+        "after_step": "prepare_voice_files"
+      }
+    },
+    {
+      "id": "beat_grid",
+      "description": "Write the beat grid to audio/beats.json",
+      "required": true,
+      "detector": {
+        "description": "A write of audio/beats.json with bpm, beats_sec and downbeats_sec",
+        "after_step": "reconcile_timing"
+      }
+    },
+    {
+      "id": "sync_sheet",
+      "description": "Write the sync sheet with word times",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's sync_sheet.py that writes audio/sync-sheet.json",
+        "after_step": "beat_grid"
+      }
+    },
+    {
+      "id": "sfx_cues",
+      "description": "Make the sound effects and write each cue with its measured sync point to audio/sfx-cues.json",
+      "required": true,
+      "detector": {
+        "description": "A write of audio/sfx-cues.json whose cues each hold time_sec, kind, scene_id, gain_db, sync and start_sec, taken from the clicks, keys and transitions of the project"
+      }
+    },
+    {
+      "id": "two_pass_master",
+      "description": "Master the mix with loudnorm in 2 passes: measure first, then apply the measured values",
+      "required": true,
+      "detector": {
+        "description": "An ffmpeg run of loudnorm that writes audio/mix.wav with measured values from an earlier measuring pass",
+        "after_step": "sfx_cues"
+      }
+    },
+    {
+      "id": "run_audio_gate",
+      "description": "Run the audio gate with the sync sheet and the effect cues until it passes",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's check_audio.py on audio/mix.wav with the timeline, the beats, the sync sheet and the sfx cues",
+        "after_step": "two_pass_master"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "id": "video-direction-compliance",
+  "name": "Video direction: brief and 3 directions before any build",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:267d8706fdd28a057508683a8bf72ea4ab42b4d59146661847acd73ec1c441dc",
+  "steps": [
+    {
+      "id": "read_taste_notes",
+      "description": "Read the taste notes of earlier films in .video/NOTES.md before writing the brief",
+      "required": true,
+      "detector": {
+        "description": "A read or print of .video/NOTES.md, made before the brief file is written",
+        "before_step": "write_brief"
+      }
+    },
+    {
+      "id": "read_product_and_tokens",
+      "description": "Look at the product (README or a run of it) and at the existing brand tokens before writing directions",
+      "required": true,
+      "detector": {
+        "description": "A read of the brand token file BRAND.md, or a read or run of the product, made before the direction document is written",
+        "before_step": "write_directions"
+      }
+    },
+    {
+      "id": "write_brief",
+      "description": "Write BRIEF.md with the required sections",
+      "required": true,
+      "detector": {
+        "description": "A BRIEF.md file with 1 named audience group, a core takeaway of 1 sentence of 15 words or fewer, proof, a call to action, a 'Format: short' line with aspect, resolution, frame rate and target duration, the channel, constraints and a 'Loaded notes:' line"
+      }
+    },
+    {
+      "id": "write_directions",
+      "description": "Write 3 or more different directions in DIRECTION.md and do not mark one as chosen",
+      "required": true,
+      "detector": {
+        "description": "A DIRECTION.md file with a Directions section of 3 or more headed directions, each with motion language, material, a Depth line (exactly 1 says yes), a key frame path, a hex palette and a palette source that names the brand file, and with no chosen line",
+        "after_step": "write_brief"
+      }
+    },
+    {
+      "id": "write_key_frame_pages",
+      "description": "Write 1 static HTML key-frame page for each direction at the film size",
+      "required": true,
+      "detector": {
+        "description": "An HTML page written for a direction, with the hook headline in that direction's palette, type and material"
+      }
+    },
+    {
+      "id": "send_for_pick",
+      "description": "Send the directions to the orchestrator for the pick and end the turn without choosing",
+      "required": true,
+      "detector": {
+        "description": "A 'horch tell orchestrator' message that presents the directions or their file paths and asks for the pick",
+        "after_step": "write_directions"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
