@@ -23,6 +23,10 @@ tells the worker to send a `QUESTION`.
 - By default the reporter does not wait. With `--blocks-me` its `land` step
   fails with "waits for a fix" until the fix ends. A cancelled fix no longer
   blocks. The close of a shared worktree waits for the fixes of all members.
+- Only the landing waits. When the task of the reporter goes back to the queue,
+  the next worker starts it while the fix is open or cancelled, and no note says
+  that it waits for a cancelled fix. A task that waited for an error report
+  before its first attempt does not start before the fix is done.
 - `--blocks-me` is refused when the fix itself waits for the reporter, directly
   or through other tasks. Both would wait without an end.
 - A task has at most 3 open error reports. The same title with the same

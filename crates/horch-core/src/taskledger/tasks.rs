@@ -400,13 +400,21 @@ pub fn blockers(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
 
 pub fn dependents(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
     let mut stmt = conn.prepare(&format!(
-        "WITH RECURSIVE down(id) AS (
-            SELECT task_id FROM task_deps WHERE blocked_by = ?1
-            UNION SELECT d.task_id FROM task_deps d JOIN down ON d.blocked_by = down.id)
+        "WITH RECURSIVE waits(task_id, blocked_by) AS (
+            SELECT d.task_id, d.blocked_by FROM task_deps d
+            JOIN tasks waiting ON waiting.task_id = d.task_id
+            JOIN tasks blocker ON blocker.task_id = d.blocked_by
+            WHERE NOT (waiting.attempts > 0 AND blocker.status = {cancelled}
+                AND blocker.kind = {work} AND blocker.parent_task_id IS NOT NULL)),
+         down(id) AS (
+            SELECT task_id FROM waits WHERE blocked_by = ?1
+            UNION SELECT w.task_id FROM waits w JOIN down ON w.blocked_by = down.id)
          SELECT t.* FROM {tasks} t JOIN down ON t.task_id = down.id
          WHERE t.status NOT IN ({ended}) ORDER BY t.seq",
         tasks = task_rows(),
-        ended = sql_words::list(sql_words::TASKS_ENDED)
+        ended = sql_words::list(sql_words::TASKS_ENDED),
+        cancelled = sql_words::word(TaskStatus::Cancelled),
+        work = sql_words::word(TaskKind::Work)
     ))?;
     let rows = stmt
         .query_map([task_id], Task::from_row)?

@@ -897,6 +897,28 @@ fn a_cancelled_blocker_waits_for_the_orchestrator() {
 }
 
 #[test]
+fn a_cancelled_fix_of_a_requeued_reporter_does_not_wait_for_the_orchestrator() {
+    let w = world();
+    w.add("a", |_| {});
+    let reporter = w.task("T-1").task_id;
+    w.add("fix", |t| t.parent_task_id = Some(reporter));
+    w.set("T-1", "attempts = 1");
+    w.set("T-2", "status = 'cancelled'");
+    w.store
+        .conn()
+        .execute(
+            "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
+            [w.task("T-1").task_id, w.task("T-2").task_id],
+        )
+        .unwrap();
+    let refusals = [("T-1", refusal(SpawnRefusalReason::UsageLimit, "claude"))];
+    assert_eq!(
+        w.refused_state(&refusals).state,
+        RunActivityState::WaitingOnCapacity
+    );
+}
+
+#[test]
 fn landed_commits_without_a_passing_gate_wait_for_the_orchestrator() {
     let mut w = world();
     w.add("a", |_| {});

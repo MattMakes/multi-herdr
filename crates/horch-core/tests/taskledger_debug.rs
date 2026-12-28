@@ -1,15 +1,19 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use horch_core::taskledger::debug::{self, Report, Reported, MAX_OPEN};
 use horch_core::taskledger::finish;
-use horch_core::taskledger::model::{Actor, FileMode, TaskKind};
+use horch_core::taskledger::model::{Actor, FileMode, TaskKind, TaskWaitReason, WorkerStatus};
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
+use horch_core::taskledger::wait_reason;
 use horch_core::taskledger::wakes::{self, Cause};
+use horch_core::taskledger::watchdog;
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
 
 const CHECK: &str = "just gate-of-the-run";
+const NOW: &str = "2026-12-28T00:00:00Z";
 
 struct World {
     dir: tempfile::TempDir,
@@ -441,4 +445,78 @@ fn the_orchestrator_gets_1_note_for_a_queued_report() {
         assert!(wake.text.contains(part), "{part}: {}", wake.text);
     }
     assert!(wake.subject.contains(&task.task_id), "{}", wake.subject);
+}
+
+fn requeued_reporter_of_an_open_fix() -> (World, Task, Task) {
+    let mut w = World::new();
+    let (worker, mine) = w.reporter("opus", |_| {});
+    let fix = w
+        .report_with(&worker, "parser panics", &[], true)
+        .unwrap()
+        .task;
+    w.store
+        .immediate(|tx| {
+            workers::end(tx, &worker, WorkerStatus::Incomplete, "crashed", None)?;
+            tasks::requeue(tx, &mine.task_id, "crashed")
+        })
+        .unwrap();
+    (w, mine, fix)
+}
+
+#[test]
+fn a_requeued_reporter_starts_again_while_its_fix_is_open_or_cancelled() {
+    for status in ["queued", "running", "cancelled"] {
+        let (mut w, mine, fix) = requeued_reporter_of_an_open_fix();
+        w.set_status(&fix, status);
+        let next = w.hire("opus");
+        let claimed = w.claim(&next).map(|t| t.task_id);
+        assert_eq!(claimed, Some(mine.task_id), "the fix is {status}");
+    }
+}
+
+#[test]
+fn a_requeued_reporter_is_not_recorded_as_blocked_by_its_fix() {
+    let (w, mine, _) = requeued_reporter_of_an_open_fix();
+    let snapshot = wait_reason::load(w.store.conn(), &w.run.run_id, BTreeMap::new(), NOW).unwrap();
+    let wait = wait_reason::classify_task_waits(&snapshot)
+        .remove(&mine.task_id)
+        .unwrap();
+    assert_eq!(wait.reason, TaskWaitReason::NoWorkerSpawned);
+}
+
+#[test]
+fn a_cancelled_fix_stalls_no_reporter_but_stalls_a_task_that_waits_for_it_from_the_start() {
+    let (mut w, _, fix) = requeued_reporter_of_an_open_fix();
+    w.set_status(&fix, "cancelled");
+    assert_eq!(cancel_note(&mut w, &fix), None);
+    assert!(watchdog::stalled_blockers(w.store.conn(), &w.run)
+        .unwrap()
+        .is_empty());
+
+    let later = w.add("sonnet", |t| t.blocked_by = vec![fix.short()]);
+    let waiting = format!("{} wait for it", later.short());
+    let note = cancel_note(&mut w, &fix).unwrap();
+    assert!(note.contains(&format!("cancelled. {waiting}")), "{note}");
+}
+
+fn cancel_note(w: &mut World, fix: &Task) -> Option<String> {
+    let run = &w.run;
+    let cause = Cause::Dependents {
+        blocker: &fix.task_id,
+    };
+    let wake = w.store.immediate(|tx| wakes::decide(tx, run, &cause));
+    wake.unwrap().map(|wake| wake.text)
+}
+
+#[test]
+fn a_task_that_waits_for_a_reported_error_from_the_start_does_not_start_before_the_fix() {
+    let mut w = World::new();
+    let (worker, _) = w.reporter("opus", |_| {});
+    let fix = w.report(&worker, "parser panics").unwrap().task;
+    let later = w.add("sonnet", |t| t.blocked_by = vec![fix.short()]);
+    let early = w.hire("sonnet");
+    assert!(w.claim(&early).is_none());
+    w.set_status(&fix, "done");
+    let next = w.hire("sonnet");
+    assert_eq!(w.claim(&next).unwrap().task_id, later.task_id);
 }

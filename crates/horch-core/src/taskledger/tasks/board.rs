@@ -69,6 +69,12 @@ fn shared_checkout(t: &Task, work: &[&&Task]) -> Option<Wait> {
         .map(|a| Wait::SharedCheckout { running: a.short() })
 }
 
+impl Task {
+    pub(in crate::taskledger) fn waits_only_to_land_for(&self, blocker: &Task) -> bool {
+        self.attempts > 0 && blocker.is_error_report()
+    }
+}
+
 pub(super) struct Board {
     tasks: Vec<Task>,
     own: BTreeMap<String, Vec<String>>,
@@ -144,6 +150,7 @@ impl Board {
             .into_iter()
             .flatten()
             .filter_map(|b| self.task(b))
+            .filter(|bt| !t.waits_only_to_land_for(bt))
             .find_map(|bt| {
                 if bt.status == TaskStatus::Cancelled.as_str() {
                     Some(Wait::BlockerCancelled { task: bt.short() })

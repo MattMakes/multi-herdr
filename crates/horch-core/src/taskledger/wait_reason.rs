@@ -193,12 +193,18 @@ impl WaitSnapshot {
         blockers
     }
 
+    pub(super) fn start_blockers_of(&self, task: &Task) -> Vec<&Task> {
+        let mut blockers = self.blockers_of(task);
+        blockers.retain(|b| !task.waits_only_to_land_for(b));
+        blockers
+    }
+
     pub(super) fn waits_at_open_gate(&self, task: &Task) -> bool {
         task.is_gate_hold() && self.unfinished_blocker(task).is_none()
     }
 
     fn unfinished_blocker(&self, task: &Task) -> Option<&Task> {
-        self.blockers_of(task)
+        self.start_blockers_of(task)
             .into_iter()
             .find(|b| b.status != TaskStatus::Done.as_str())
     }
