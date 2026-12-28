@@ -26,6 +26,18 @@ each request, and on Linux the sandbox of Codex refuses every Unix socket.
   `Store::read_closed` reads a ledger with no `-wal` file with `immutable=1`,
   because SQLite cannot make its side files in a closed folder. It drops an
   answer when the ledger changed during the read, and reads again.
+- A command that cannot write the ledger prints the plain command to run
+  (`closed_ledger_hint` in `crates/horch/src/main.rs`). `refused_write` in
+  `crates/horch-core/src/taskledger/store.rs` reads the SQLite error code of
+  the failed write. A test of the file permissions is not enough: with a live
+  `-wal` file the open works and only the write fails.
+- A ledger that horch cannot read is an error, and not an empty list, in
+  `horch sessions`, `horch context` and `horch worktree list`. `horch done`
+  prints the error and still queues the report of the worker.
+- A record that only an old `<project>.json` file has is shown, but horch does
+  not update it or resume it, because that file was open to panes before this
+  decision. `horch spawn --resume` says so and names `horch ledger import`,
+  which copies the records into the ledger.
 - A session id and a model that start with `-` are refused (`SessionId` and
   `ModelId` in `crates/horch-core/src/ids.rs`, `model_for` in
   `crates/horch-core/src/harness/launch.rs`), because both are arguments of a

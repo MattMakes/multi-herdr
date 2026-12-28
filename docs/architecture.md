@@ -151,7 +151,7 @@ of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 | what | path | source |
 |---|---|---|
 | state root | `$HORCH_STATE_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/horch` | `runtime/paths.rs` `state_root` |
-| session records | the `session_records` table of the task ledger (`<state root>/ledger.sqlite3` when `HORCH_STATE_DIR` is set); an old `<state root>/<slug of the project path>.json` is read only | `execution/store.rs` `ExecutionStore::for_project` |
+| session records | the `session_records` table of the task ledger (`<state root>/ledger.sqlite3` when `HORCH_STATE_DIR` is set); an old `<state root>/<slug of the project path>.json` is read only, and a record that only it has is not resumed | `execution/store.rs` `ExecutionStore::for_project` |
 | task ledger | `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`, 1 file per machine | `taskledger/store.rs` `default_path` |
 | review drafts, question threads and the sent notes | `<state root>/review/<repo key>/<slug>-<target>/` (`draft.json`, `thread.json`, `sent.json`) | `review/store.rs` `repo_dir` |
 | compaction handoffs | `<state root>/handoffs/<workspace>/<role>-whats-next.md` (`$HORCH_HANDOFF` in the pane) | `compaction/policy.rs` `handoff_path` |

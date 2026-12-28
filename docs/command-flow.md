@@ -46,6 +46,7 @@ flowchart TB
 ```
 
 An old JSON session ledger (`<state dir>/<project>.json`) is read only.
+horch shows a record that only this file has, and does not update or resume it.
 `horch ledger import` copies its records into `session_records` once.
 `<project>` is a slug of the project path. The state dir is
 `$HORCH_STATE_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/horch`.
