@@ -278,9 +278,11 @@ fn a_resume_whose_record_vanished_is_refused() {
 
 #[test]
 fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
+    let ledger_dir = tempfile::tempdir().unwrap();
+    let ledger_db = ledger_dir.path().join("horch.db");
     let w = world_with(&[
         ("HORCH_TEAMMATES_DIR", "/roster"),
-        ("HORCH_LEDGER_DB", "/ledger/horch.db"),
+        ("HORCH_LEDGER_DB", &ledger_db.to_string_lossy()),
         ("HORCH_CLAUDE_BIN", "/bin/claude-x"),
         ("HORCH_CODEX_BIN", "/bin/codex-x"),
         ("HORCH_PI_BIN", "/bin/pi-x"),
@@ -353,7 +355,7 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
         ("worker_id", brief.worker_id.as_deref() == Some("worker-7")),
         (
             "ledger_db",
-            brief.ledger_db.as_deref() == Some("/ledger/horch.db"),
+            brief.ledger_db.as_deref().map(Path::new) == Some(&ledger_db),
         ),
         ("controller", brief.controller.as_deref() == Some("ctl-1")),
         ("backend", brief.backend == Backend::Hc),
