@@ -10,7 +10,6 @@ from unittest import mock
 from skill_scripts import lit_common as lit
 
 class Web:
-    """Canned replies by URL fragment. Time moves only when the tool sleeps."""
 
     def __init__(self, *routes):
         self.routes = [(part, list(replies)) for part, *replies in routes]
