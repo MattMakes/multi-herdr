@@ -100,25 +100,25 @@ checks:
     c="$(git diff --name-only "$r...HEAD" -- . ':!ai_docs/research/{slug}')" && test -n "$r" && test -z "$c"
     || { echo "This phase lands no project file: $c. Save the kept change as experiments/best.patch and put the project files back to the restore point."; false; }
   cited_entries: >-
-    f=ai_docs/research/{slug}/cited.md; test -s $f || f="$(git rev-parse --git-common-dir)/../$f";
+    f=ai_docs/research/{slug}/cited.md; test -s $f || f="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$f";
     awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
   report_entries: >-
-    f=ai_docs/research/{slug}/report.md; test -s $f || f="$(git rev-parse --git-common-dir)/../$f";
+    f=ai_docs/research/{slug}/report.md; test -s $f || f="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$f";
     awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
   plan_sections: >-
-    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d"; grep -qs '^## Question' $d/plan.md "$g/plan.md" && grep -qs '^## Permitted services' $d/plan.md "$g/plan.md"
   cited_sources: >-
-    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Sources' $d/cited.md "$g/cited.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d"; grep -qs '^## Sources' $d/cited.md "$g/cited.md"
   report_sections: >-
-    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d";grep -qs '^## Sources' $d/report.md "$g/report.md" && grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
+    d=ai_docs/research/{slug}; g="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$d"; grep -qs '^## Sources' $d/report.md "$g/report.md" && grep -qs '^## Sources used' $d/provenance.md "$g/provenance.md" && grep -qs '^## Sources rejected' $d/provenance.md "$g/provenance.md" && grep -qs '^## Checks' $d/provenance.md "$g/provenance.md"
 
 phases:
   - id: "01"
