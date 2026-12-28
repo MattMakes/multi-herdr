@@ -751,99 +751,176 @@ const askBoxIn = html => {
   return step ? { id: 'aq', dataset: { ask: step }, value: text } : null;
 };
 
-const pageNode = extra => ({
-  textContent: '', className: '', innerHTML: '', dataset: {}, disabled: false,
-  setAttribute: () => undefined, getAttribute: () => null, focus: () => undefined, scrollIntoView: () => undefined,
-  replaceChildren(child) { this.textContent = child?.textContent ?? ''; },
-  ...extra
-});
+const nothing = () => undefined;
 
-function mainNode(seen) {
-  let html = '';
-  let askBox = null;
-  return Object.defineProperties(pageNode({ focus: () => { seen.moves += 1; } }), {
-    innerHTML: { get: () => html, set: next => { html = next; askBox = askBoxIn(next); } },
-    askBox: { get: () => askBox }
-  });
-}
-
-const noteBox = (seen, main, selector) =>
-  main.innerHTML.includes(selector.slice(1, -1)) ? pageNode({ focus: () => { seen.focused = selector; } }) : null;
-
-function pageDocument(seen) {
-  const main = mainNode(seen);
-  const nodes = new Map([['#main', main]]);
-  const nodeFor = selector => nodes.get(selector) ?? nodes.set(selector, pageNode()).get(selector);
-  const querySelector = selector => {
-    if (selector === '#aq') return main.askBox;
-    return selector.startsWith('[data-lt=') ? noteBox(seen, main, selector) : nodeFor(selector);
-  };
-  return { querySelector, querySelectorAll: () => [], createElement: () => pageNode(), activeElement: null, body: {}, title: '' };
-}
-
-const okResponse = body => ({ ok: true, json: async () => body });
-
-function pageServer() {
-  const held = new Map();
-  const reads = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
-  const drafts = [];
-  const hold = path => new Promise(resolve => held.set(path, resolve));
-  const keepDraft = (path, body) => path === '/api/draft' && drafts.push(JSON.parse(body));
-  const fetch = async (path, init) => {
-    keepDraft(path, init.body);
-    return path in reads ? okResponse(reads[path]) : hold(path);
-  };
-  const answer = (path, body) => held.get(path)(okResponse(body));
-  const refuse = (path, status) => held.get(path)({ ok: false, status });
-  return { fetch, drafts, answer, refuse };
-}
-
-function installGlobals(t, globals) {
-  const restore = name => () => delete globalThis[name];
-  for (const [name, value] of Object.entries(globals)) {
-    globalThis[name] = value;
-    t.after(restore(name));
+class PageNode {
+  textContent = '';
+  className = '';
+  innerHTML = '';
+  dataset = {};
+  setAttribute = nothing;
+  getAttribute = nothing;
+  focus = nothing;
+  scrollIntoView = nothing;
+  replaceChildren(child) {
+    this.textContent = child?.textContent ?? '';
   }
 }
 
-const settleReplies = async () => {
-  for (let turn = 0; turn < 5; turn += 1) await nextTick();
-};
+class MainNode {
+  className = '';
+  askBox = null;
+  #html = '';
+  constructor(seen) {
+    this.seen = seen;
+  }
+  get innerHTML() {
+    return this.#html;
+  }
+  set innerHTML(next) {
+    this.#html = next;
+    this.askBox = askBoxIn(next);
+  }
+  focus() {
+    this.seen.moves += 1;
+  }
+}
+
+class NoteBox {
+  constructor(seen, selector) {
+    this.seen = seen;
+    this.selector = selector;
+  }
+  focus() {
+    this.seen.focused = this.selector;
+  }
+}
+
+class PageDocument {
+  activeElement = null;
+  body = {};
+  title = '';
+  nodes = new Map();
+  constructor(seen) {
+    this.seen = seen;
+    this.main = new MainNode(seen);
+    this.nodes.set('#main', this.main);
+  }
+  querySelector(selector) {
+    if (selector === '#aq') return this.main.askBox;
+    if (selector.startsWith('[data-lt=')) return this.noteBox(selector);
+    return this.node(selector);
+  }
+  node(selector) {
+    return this.nodes.get(selector) ?? this.nodes.set(selector, new PageNode()).get(selector);
+  }
+  noteBox(selector) {
+    return this.main.innerHTML.includes(selector.slice(1, -1)) ? new NoteBox(this.seen, selector) : null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  createElement() {
+    return new PageNode();
+  }
+}
+
+const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
+const READS = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
+
+class PageServer {
+  held = new Map();
+  drafts = [];
+  fetch(path, init) {
+    if (path === '/api/draft') this.drafts.push(JSON.parse(init.body));
+    return path in READS ? Promise.resolve(okResponse(READS[path])) : this.hold(path);
+  }
+  hold(path) {
+    const reply = Promise.withResolvers();
+    this.held.set(path, reply.resolve);
+    return reply.promise;
+  }
+  answer(path, body) {
+    this.held.get(path)(okResponse(body));
+  }
+  refuse(path, status) {
+    this.held.get(path)({ ok: false, status });
+  }
+}
+
+class PageDriver {
+  constructor({ seen, handlers, server, document }) {
+    this.seen = seen;
+    this.handlers = handlers;
+    this.server = server;
+    this.document = document;
+    this.main = document.main;
+    this.drafts = server.drafts;
+  }
+  emit(type, target) {
+    this.handlers.get(type)({ target });
+  }
+  click(dataset, id = '') {
+    const button = { id, dataset };
+    this.emit('click', { closest: () => button });
+  }
+  type(dataset, value, box = { dataset }) {
+    this.emit('input', Object.assign(box, { value }));
+  }
+  askBox() {
+    return this.document.querySelector('#aq');
+  }
+  goStep(index) {
+    this.click({ go: String(index) });
+  }
+  typeQuestion(text) {
+    this.type(this.askBox().dataset, text, this.askBox());
+  }
+  typeComment(step, text) {
+    this.type({ comment: step }, text);
+  }
+  chooseVerdict(value) {
+    this.emit('change', { dataset: { verdict: value }, value });
+  }
+  toast() {
+    return this.document.querySelector('#live').textContent;
+  }
+  async reply(path, body) {
+    this.server.answer(path, body);
+    await nextTick();
+  }
+  async refuse(path, status) {
+    this.server.refuse(path, status);
+    await nextTick();
+  }
+}
+
+const removeGlobal = name => delete globalThis[name];
+const removeGlobals = names => names.forEach(removeGlobal);
+
+function installGlobals(t, globals) {
+  Object.assign(globalThis, globals);
+  t.after(removeGlobals.bind(undefined, Object.keys(globals)));
+}
+
+const memoryStorage = stored => ({ getItem: key => stored.get(key) ?? null, setItem: stored.set.bind(stored) });
+
+const browserGlobals = ({ seen, handlers, server, document }) => ({
+  document, fetch: server.fetch.bind(server), scrollY: 0, scrollTo: nothing, setInterval: nothing, CSS: { escape: String },
+  localStorage: memoryStorage(seen.stored), addEventListener: handlers.set.bind(handlers)
+});
 
 let pageCount = 0;
 
 async function openPage(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const seen = { moves: 0, focused: '', stored: new Map() };
-  const handlers = {};
-  const server = pageServer();
-  const document = pageDocument(seen);
-  installGlobals(t, {
-    document, fetch: server.fetch, scrollY: 0, scrollTo: () => undefined, setInterval: () => 0, CSS: { escape: String },
-    localStorage: { getItem: key => seen.stored.get(key) ?? null, setItem: (key, value) => seen.stored.set(key, value) },
-    addEventListener: (type, handle) => { handlers[type] = handle; }
-  });
+  const page = { seen, handlers: new Map(), server: new PageServer(), document: new PageDocument(seen) };
+  installGlobals(t, browserGlobals(page));
   pageCount += 1;
   await import(`../review-ui/app.js?page=${pageCount}`);
-  await settleReplies();
-  return pageActions({ seen, handlers, server, document });
-}
-
-function pageActions({ seen, handlers, server, document }) {
-  const main = document.querySelector('#main');
-  const click = (dataset, id = '') => handlers.click({ target: { closest: () => ({ id, dataset, disabled: false }) } });
-  const type = (dataset, value, box = { dataset }) => handlers.input({ target: Object.assign(box, { value }) });
-  const askBox = () => document.querySelector('#aq');
-  return {
-    seen, main, click, type, askBox, drafts: server.drafts,
-    goStep: index => click({ go: String(index) }),
-    typeQuestion: text => type(askBox().dataset, text, askBox()),
-    typeComment: (step, text) => type({ comment: step }, text),
-    chooseVerdict: value => handlers.change({ target: { dataset: { verdict: value }, value } }),
-    toast: () => document.querySelector('#live').textContent,
-    reply: async (path, body) => { server.answer(path, body); await settleReplies(); },
-    refuse: async (path, status) => { server.refuse(path, status); await settleReplies(); }
-  };
+  await nextTick();
+  return new PageDriver(page);
 }
 
 async function askOnStepOne(t, question) {

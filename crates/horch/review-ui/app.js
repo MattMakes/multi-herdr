@@ -73,7 +73,7 @@ const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
 function save() {
   writeLocal(draftKey(app.model), app.draft);
   clearTimeout(app.saveTimer);
-  if (!app.sending) app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
+  app.saveTimer = app.sending ? 0 : setTimeout(saveToDisk, SAVE_MS);
 }
 
 const hasData = element => name => element.dataset?.[name] !== undefined;
@@ -164,16 +164,19 @@ const staleNotice = update => (update.stale ? STALE_TEXT : '');
 
 const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
 
-function forgetSentQuestion(stepId, typed) {
+function forgetSentDraft(stepId, typed) {
   if (app.draft.ask[stepId] === typed) app.draft.ask[stepId] = '';
-  const box = $('#aq');
+}
+
+function emptySentBox(box, stepId, typed) {
   if (box?.dataset.ask === stepId && box.value === typed) box.value = '';
 }
 
 async function askAbout(button, step, typed) {
   button.disabled = true;
   const reply = await api.ask(step.id, typed.trim());
-  forgetSentQuestion(step.id, typed);
+  forgetSentDraft(step.id, typed);
+  emptySentBox($('#aq'), step.id, typed);
   save();
   await poll();
   button.disabled = false;
