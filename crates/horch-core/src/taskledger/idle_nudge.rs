@@ -50,10 +50,14 @@ pub(super) fn nudge_due(tx: &Connection, idle: &Idle) -> Result<bool> {
     Ok(true)
 }
 
+pub(super) fn is_idle(o: &Observation) -> bool {
+    o.herdr_status.as_deref() == Some(IDLE)
+}
+
 fn held_back(idle: &Idle) -> bool {
     let is_orchestrator = idle.run.orchestrator_worker_id.as_deref() == Some(&idle.w.worker_id);
     !idle.o.agent_alive
-        || idle.o.herdr_status.as_deref() != Some(IDLE)
+        || !is_idle(idle.o)
         || idle.verdict == Verdict::Dead
         || idle.waiting
         || is_orchestrator
@@ -95,7 +99,7 @@ fn event_text() -> String {
     format!("Idle nudge: {IDLE_NUDGE_TEXT}")
 }
 
-fn nudged_since(tx: &Connection, worker_id: &str, since: &str) -> Result<bool> {
+pub(super) fn nudged_since(tx: &Connection, worker_id: &str, since: &str) -> Result<bool> {
     let n: i64 = tx.query_row(
         "SELECT count(*) FROM events
          WHERE worker_id = ?1 AND actor = ?2 AND kind = ?3 AND text = ?4 AND at >= ?5",

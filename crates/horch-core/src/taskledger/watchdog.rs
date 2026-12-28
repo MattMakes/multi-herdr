@@ -94,6 +94,37 @@ pub enum Notice {
 
 pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
 
+enum Hold {
+    UsageLimit { since: String },
+    NudgeAnswer,
+}
+
+impl Hold {
+    fn judged(&self) -> Judged {
+        let note = match self {
+            Hold::UsageLimit { .. } => "the pane shows a usage limit",
+            Hold::NudgeAnswer => "the worker only answered the idle nudge",
+        };
+        (Verdict::NoProgress, note.to_string(), None)
+    }
+
+    fn round(&self, w: &Worker) -> i64 {
+        match self {
+            Hold::UsageLimit { .. } => 0,
+            Hold::NudgeAnswer => w.stall_rounds,
+        }
+    }
+
+    fn notice(&self) -> Option<Notice> {
+        match self {
+            Hold::UsageLimit { since } => Some(Notice::UsageLimit {
+                since: since.clone(),
+            }),
+            Hold::NudgeAnswer => None,
+        }
+    }
+}
+
 const HERDR_ONLY: &str = "herdr shows working";
 
 fn missing_signals(w: &Worker, o: &Observation, timer_s: Option<i64>) -> String {
@@ -207,7 +238,7 @@ struct Look<'a> {
     elapsed: i64,
     timer_s: Option<i64>,
     timer_delta: Option<i64>,
-    limit_since: Option<&'a str>,
+    hold: Option<Hold>,
 }
 
 fn check_worker(
@@ -254,7 +285,9 @@ pub fn recheck_dead(
             timer_ran: false,
             ..s
         };
-        Ok(proof(look, &too_short_for_the_timer).filter(|(verdict, ..)| *verdict != Verdict::Dead))
+        let judged =
+            proof(look, &too_short_for_the_timer).or_else(|| look.hold.as_ref().map(Hold::judged));
+        Ok(judged.filter(|(verdict, ..)| *verdict != Verdict::Dead))
     })
 }
 
@@ -286,7 +319,12 @@ fn check_interval(
     let o = observer.observe(w);
     let waits = workers::waiting(store.conn(), &w.worker_id)?;
     let timer_s = timer_seconds(w, &o);
-    let s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
+    let mut s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
+    let hold = hold(store.conn(), w, &o, &s, since, now)?;
+    if matches!(hold, Some(Hold::NudgeAnswer)) {
+        s.transcript_moved = false;
+        s.seq_moved = false;
+    }
     let look = Look {
         w,
         run,
@@ -297,19 +335,17 @@ fn check_interval(
         elapsed,
         timer_s,
         timer_delta: s.timer_delta,
-        limit_since: usage_limit_since(w, &o, now),
+        hold,
     };
     let Some((verdict, note, source)) = decide(store.conn(), &look, s)? else {
         return Ok(None);
     };
-    let notice = look
-        .limit_since
-        .filter(|_| verdict == Verdict::NoProgress)
-        .map(|since| Notice::UsageLimit {
-            since: since.to_string(),
-        });
-    let (verdict, note, round) = match notice {
-        Some(_) => (verdict, note, 0),
+    let held = look
+        .hold
+        .as_ref()
+        .filter(|_| verdict == Verdict::NoProgress);
+    let (verdict, note, round) = match held {
+        Some(hold) => (verdict, note, hold.round(w)),
         None => stall_round(store.conn(), verdict, note, w, run)?,
     };
     let task = task_short(store.conn(), w);
@@ -317,8 +353,28 @@ fn check_interval(
     let mut c = checked(w, p, task, verdict, note, round);
     c.nudge = nudge;
     c.permission = o.screen.as_deref().and_then(permission_prompt);
-    c.notice = notice;
+    c.first_stall &= held.is_none();
+    c.notice = held.and_then(Hold::notice);
     Ok(Some(c))
+}
+
+fn hold(
+    conn: &Connection,
+    w: &Worker,
+    o: &Observation,
+    s: &Signals,
+    since: &str,
+    now: &str,
+) -> Result<Option<Hold>> {
+    if let Some(since) = usage_limit_since(w, o, now) {
+        return Ok(Some(Hold::UsageLimit {
+            since: since.to_string(),
+        }));
+    }
+    let answered = (s.transcript_moved || s.seq_moved)
+        && idle_nudge::is_idle(o)
+        && idle_nudge::nudged_since(conn, &w.worker_id, since)?;
+    Ok(answered.then_some(Hold::NudgeAnswer))
 }
 
 fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
@@ -498,12 +554,10 @@ type Judged = (Verdict, String, Option<ProgressSource>);
 fn judge(conn: &Connection, look: &Look, s: &Signals) -> Result<Judged> {
     match proof(look, s) {
         Some(judged) => Ok(judged),
-        None if look.limit_since.is_some() => Ok((
-            Verdict::NoProgress,
-            "the pane shows a usage limit".to_string(),
-            None,
-        )),
-        None => stalled(conn, look, s),
+        None => match &look.hold {
+            Some(hold) => Ok(hold.judged()),
+            None => stalled(conn, look, s),
+        },
     }
 }
 
@@ -2230,6 +2284,65 @@ Would you like to run the following command?
             .map(|o| one_check(&mut s, &run, &w, o).round)
             .collect();
         assert_eq!(rounds, [1, 2, 0, 1]);
+    }
+
+    fn verdict_after_each_10_min(
+        s: &mut Store,
+        run: &Run,
+        looks: Vec<Observation>,
+    ) -> Vec<Checked> {
+        let mut now = crate::clock::now();
+        looks
+            .into_iter()
+            .map(|o| {
+                now += chrono::Duration::seconds(600);
+                let obs = Script(RefCell::new(vec![o]));
+                check_run_at(s, run, &obs, true, crate::clock::stamp(now))
+                    .unwrap()
+                    .remove(0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_that_only_answers_the_idle_nudges_is_dead_in_the_end() {
+        let (_d, mut s, run, w) = setup();
+        let answers_each_nudge = (1..=2).flat_map(|n| {
+            let quiet = Observation {
+                transcript_bytes: Some(100 * n),
+                ..idle(n)
+            };
+            [quiet.clone(), quiet]
+        });
+        let got = verdict_after_each_10_min(&mut s, &run, answers_each_nudge.collect());
+        let verdicts: Vec<_> = got.iter().map(|c| c.verdict.as_str()).collect();
+        assert_eq!(
+            verdicts[..4],
+            ["no_progress", "no_progress", "no_progress", "dead"],
+            "{got:?}"
+        );
+        assert_eq!(got[2].round, 2, "the answer adds no round: {got:?}");
+        assert_eq!(nudge_events(&s, &w).len(), 1);
+    }
+
+    #[test]
+    fn a_worker_that_records_progress_after_a_nudge_starts_at_round_0() {
+        let (_d, mut s, run, w) = setup();
+        verdict_after_each_10_min(&mut s, &run, vec![idle(1), idle(1)]);
+        assert_eq!(nudge_events(&s, &w).len(), 1);
+        s.conn()
+            .execute(
+                "UPDATE workers SET last_progress_at = '2999-01-01T00:00:00Z',
+                    last_progress_source = 'agent' WHERE worker_id = ?1",
+                [&w],
+            )
+            .unwrap();
+        let now = crate::clock::stamp(crate::clock::now() + chrono::Duration::seconds(1800));
+        let obs = Script(RefCell::new(vec![idle(2)]));
+        let c = check_run_at(&mut s, &run, &obs, true, now)
+            .unwrap()
+            .remove(0);
+        assert_eq!((c.verdict.as_str(), c.round), ("progress", 0), "{c:?}");
     }
 
     #[test]
