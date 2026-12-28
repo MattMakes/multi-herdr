@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import accumulate, tee
@@ -268,27 +268,23 @@ def modules_by_name(items: list[Item]) -> dict[str, set[str]]:
     return out
 
 
-def found_in(texts: Iterable[str], pattern: re.Pattern) -> set[str]:
-    return {m.group(m.lastindex) for text in texts for m in pattern.finditer(text)}
+def found_in(sources: dict[str, Source], pattern: re.Pattern) -> set[str]:
+    return {m.group(m.lastindex) for s in sources.values() for m in pattern.finditer(s.blanked)}
 
 
 def sources_of(files: dict[str, str], blanked: dict[str, str]) -> dict[str, Source]:
-    macro_names = found_in(blanked.values(), MACRO_RULES)
+    macro_names = {m.group(1) for text in blanked.values() for m in MACRO_RULES.finditer(text)}
     return {path: Source(path, text, blanked[path], macro_names) for path, text in files.items()}
 
 
 class Uses:
-    def __init__(self, sources: dict[str, Source], items: list[Item], tests: dict[str, bytearray]):
-        for item in items:
-            locate(item, sources[item.path])
+    def __init__(self, sources: dict[str, Source], items: list[Item], mentions: dict[str, list[Mention]]):
         self.sources = sources
-        code = [s.blanked for s in sources.values()]
-        self.aliases = found_in(code, ALIAS)
-        self.globbed = found_in(code, GLOB)
+        self.aliases = found_in(sources, ALIAS)
+        self.globbed = found_in(sources, GLOB)
         self.modules_of = modules_by_name(items)
         self.tested: set[int] = set()
         self.used_by: dict[int, list[Item]] = defaultdict(list)
-        mentions = mentions_of(sources, items, tests)
         for item in items:
             self.link(item, mentions[item.name])
 
@@ -315,16 +311,16 @@ class Uses:
 
     def fits_by_shape(self, item: Item, m: Mention) -> bool:
         if m.in_string_or_comment:
-            return item.kind in VALUE_KINDS and m.source.text[m.at - 1] == "{"
+            return fits_format_string(item, m)
         return self.fits_free_item(item, m) if item.owner is None else self.fits_member(item, m)
 
     def fits_member(self, item: Item, m: Mention) -> bool:
         return self.fits_type(item, m) if m.qualified else fits_receiver(item, m)
 
     def fits_type(self, item: Item, m: Mention) -> bool:
-        if m.qualifier == "Self":
-            return m.owner in (None, item.owner)
-        return m.qualifier in (None, item.owner) or m.qualifier in self.aliases
+        named = m.owner if m.qualifier == "Self" else m.qualifier
+        is_alias = m.qualifier in self.aliases
+        return is_alias or named in (None, item.owner)
 
     def fits_free_item(self, item: Item, m: Mention) -> bool:
         others = self.modules_of[item.name] - {item.module}
@@ -340,6 +336,10 @@ class Uses:
     def in_reach(self, item: Item, m: Mention) -> bool:
         is_near = m.source.path == item.path or m.source.path.startswith(self.sources[item.path].folder)
         return is_near or item.module in self.globbed
+
+
+def fits_format_string(item: Item, m: Mention) -> bool:
+    return item.kind in VALUE_KINDS and m.source.text[m.at - 1] == "{"
 
 
 def fits_receiver(item: Item, m: Mention) -> bool:
@@ -358,31 +358,30 @@ def fits_path(m: Mention, others: set[str]) -> bool:
 class Bodies:
     """The judged items of 1 file, in the order of the file."""
 
-    def __init__(self, items: list[Item]):
-        self.items = sorted(items, key=lambda i: i.start)
+    def __init__(self, source: Source, items: list[Item]):
+        self.source = source
+        self.items = sorted((i for i in items if i.path == source.path), key=lambda i: i.start)
         self.starts = [i.start for i in self.items]
-        self.definitions = {i.name_at for i in items}
+        self.definitions = {i.name_at for i in self.items}
 
     def holding(self, at: int) -> Item | None:
         nearest = bisect_right(self.starts, at) - 1
         is_inside = nearest >= 0 and at < self.items[nearest].end
         return self.items[nearest] if is_inside else None
 
-
-def words_naming(names: set[str], source: Source, bodies: Bodies) -> list[tuple[str, int]]:
-    words = [(m.group(), m.start()) for m in WORD.finditer(source.text)]
-    return [(name, at) for name, at in words if name in names and at not in bodies.definitions]
+    def mentions(self, names: set[str], test: bytearray) -> list[Mention]:
+        words = [(m.group(), m.start()) for m in WORD.finditer(self.source.text)]
+        found = [(name, at) for name, at in words if name in names and at not in self.definitions]
+        return [Mention(self.source, name, at, bool(test[at]), self.holding(at)) for name, at in found]
 
 
 def mentions_of(sources: dict[str, Source], items: list[Item], tests: dict[str, bytearray]) -> dict[str, list[Mention]]:
-    """Collect every mention of an item's name, with the item whose body holds it."""
-    names = {i.name for i in items}
-    by_path: dict[str, list[Item]] = defaultdict(list)
+    """Locate the items, then collect every mention of their names, with the item whose body holds it."""
     for item in items:
-        by_path[item.path].append(item)
+        locate(item, sources[item.path])
+    names = {i.name for i in items}
     out: dict[str, list[Mention]] = defaultdict(list)
-    for path, source in sources.items():
-        bodies = Bodies(by_path[path])
-        for name, at in words_naming(names, source, bodies):
-            out[name].append(Mention(source, name, at, bool(tests[path][at]), bodies.holding(at)))
+    found = [m for path, s in sources.items() for m in Bodies(s, items).mentions(names, tests[path])]
+    for mention in found:
+        out[mention.name].append(mention)
     return out

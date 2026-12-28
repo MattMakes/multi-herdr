@@ -33,7 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from rust_uses import Item, Uses, sources_of
+from rust_uses import Item, Uses, mentions_of, sources_of
 
 ROOT = Path(__file__).resolve().parents[2]
 KEEP = Path(__file__).resolve().parent / "keep.json"
@@ -221,7 +221,8 @@ class RustIndex:
             self.judged += [i for i, public in found.items() if public and not self.tests[path][i.name_at]]
 
     def findings(self, keep: list[dict]) -> list[Finding]:
-        uses = Uses(sources_of(self.files, self.blanked), self.judged, self.tests)
+        sources = sources_of(self.files, self.blanked)
+        uses = Uses(sources, self.judged, mentions_of(sources, self.judged, self.tests))
         live = self.live(uses, keep)
         dead = [i for i in self.judged if id(i) not in live]
         return self.unused_under_allow() + [
@@ -233,12 +234,18 @@ class RustIndex:
 
     def live(self, uses: Uses, keep: list[dict]) -> set[int]:
         """Return the ids of the items that the product or a kept item reaches, and in a test crate also a test."""
-        kept = {(entry.get("path"), entry.get("name")) for entry in keep}
-        roots = [i for i in self.judged if kept & {(i.path, i.name), (i.path, "*")}]
+        roots = self.kept_items(keep)
         kept_and_dead = {id(i) for i in roots} - uses.reached_from([])
-        of_test_crates = [i for i in self.judged if i.path.startswith(TEST_CRATES)]
-        used_by_tests = uses.reached_from([i for i in of_test_crates if id(i) in uses.tested])
-        return uses.reached_from(roots) - kept_and_dead | used_by_tests & {id(i) for i in of_test_crates}
+        return uses.reached_from(roots) - kept_and_dead | self.live_in_test_crates(uses)
+
+    def kept_items(self, keep: list[dict]) -> list[Item]:
+        kept = {(entry.get("path"), entry.get("name")) for entry in keep}
+        return [i for i in self.judged if kept & {(i.path, i.name), (i.path, "*")}]
+
+    def live_in_test_crates(self, uses: Uses) -> set[int]:
+        items = [i for i in self.judged if i.path.startswith(TEST_CRATES)]
+        used_by_tests = uses.reached_from([i for i in items if id(i) in uses.tested])
+        return used_by_tests & {id(i) for i in items}
 
     def suppressions(self) -> list[Finding]:
         out = []
@@ -418,18 +425,25 @@ def show(f: Finding) -> str:
     return f"{f.rule} {where} {f.name}"
 
 
-def cmd_check(args) -> int:
-    keep_path = Path(args.keep)
-    keep = json.loads(keep_path.read_text()) if keep_path.is_file() else []
-    found = all_findings(read_tracked(Path(args.root)), keep)
-    open_findings, problems = judge(found, keep)
-    print(f"dead-lint: {len(found)} findings, {len(found) - len(open_findings)} kept in {keep_path.name}")
-    failures = [*map(show, open_findings), *problems]
-    for failure in failures:
+def read_keep(path: Path) -> list[dict]:
+    return json.loads(path.read_text()) if path.is_file() else []
+
+
+def print_failures(open_findings: list[Finding], problems: list[str]) -> None:
+    for failure in [*map(show, open_findings), *problems]:
         print(f"FAIL dead-lint: {failure}")
     if open_findings:
         print(ADVICE)
-    return int(bool(failures))
+
+
+def cmd_check(args) -> int:
+    keep_path = Path(args.keep)
+    keep = read_keep(keep_path)
+    found = all_findings(read_tracked(Path(args.root)), keep)
+    open_findings, problems = judge(found, keep)
+    print(f"dead-lint: {len(found)} findings, {len(found) - len(open_findings)} kept in {keep_path.name}")
+    print_failures(open_findings, problems)
+    return 1 if open_findings or problems else 0
 
 
 def cmd_list(args) -> int:
