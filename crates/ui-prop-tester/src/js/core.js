@@ -278,12 +278,12 @@ function evaluate(formula, ctx, trail) {
     }
     case "not": {
       const here = trail.push("not");
-      const outcome = evaluate(formula.args[0], ctx, here);
+      const outcome = evaluate(formula.args[0], underNegation(ctx), here);
       return negate(outcome, here, ctx);
     }
     case "implies": {
       const here = trail.push("implies");
-      const antecedent = evaluate(formula.args[0], ctx, here.push("if"));
+      const antecedent = evaluate(formula.args[0], underNegation(ctx), here.push("if"));
       if (antecedent.verdict === false) {
         return holds(trail);
       }
@@ -362,7 +362,7 @@ function stepUntil(decisive, obligations, ctx) {
 }
 
 function keepNewInstance(obligation, outcome, ctx) {
-  const canStillWait = !ctx.walkEnded || obligation.deadline !== null;
+  const canStillWait = !ctx.walkEnded || obligation.awaitsOwnDeadline(ctx);
   if (isPending(outcome) && canStillWait) {
     obligation.instances.push(outcome.residual);
   }
@@ -433,7 +433,11 @@ class AlwaysObligation {
   }
 
   awaitsDeadline(ctx) {
-    return (ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
+    return this.awaitsOwnDeadline(ctx) || anyAwaitsDeadline(this.instances, ctx);
+  }
+
+  awaitsOwnDeadline(ctx) {
+    return ctx.negated && deadlineIsOpen(this, ctx);
   }
 }
 
@@ -493,7 +497,11 @@ class EventuallyObligation {
   }
 
   awaitsDeadline(ctx) {
-    return (!ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
+    return this.awaitsOwnDeadline(ctx) || anyAwaitsDeadline(this.instances, ctx);
+  }
+
+  awaitsOwnDeadline(ctx) {
+    return !ctx.negated && deadlineIsOpen(this, ctx);
   }
 }
 

@@ -154,6 +154,39 @@ fn states_after_the_last_action_start_no_new_wait() {
 }
 
 #[test]
+fn an_invariant_with_a_time_limit_starts_no_new_wait_after_the_last_action() {
+    let turns_off = "implies(() => screen.current === \"on\", eventually(() => screen.current === \"off\").within(1, \"seconds\"))";
+    let turns_on = "implies(() => screen.current === \"off\", eventually(() => screen.current === \"on\").within(1, \"seconds\"))";
+    for (open, close) in [
+        ("always(", ").within(30, \"seconds\")"),
+        ("not(eventually(not(", ")).within(30, \"seconds\"))"),
+    ] {
+        let (outcome, trace) = open_as_last_action(
+            BLINKING_PAGE,
+            &format!(
+                "export const turnsOff = {open}{turns_off}{close};\nexport const turnsOn = {open}{turns_on}{close};"
+            ),
+        );
+        assert_eq!(outcome.code, 0, "{}", outcome.all());
+        assert_eq!(trace.states.len(), 3, "{open}");
+    }
+}
+
+#[test]
+fn a_goal_with_a_time_limit_still_starts_a_wait_after_the_last_action() {
+    let stays_ready = "always(() => screen.current === \"ready\").within(200, \"milliseconds\")";
+    for goal in [
+        format!("eventually({stays_ready}).within(1, \"seconds\")"),
+        format!("not(always(not({stays_ready})).within(1, \"seconds\"))"),
+        format!("eventually(not(always(not({stays_ready})).within(1, \"seconds\"))).within(1, \"seconds\")"),
+    ] {
+        let (outcome, _) =
+            open_as_last_action(LOADING_PAGE, &format!("export const settles = {goal};"));
+        assert_eq!(outcome.code, 0, "{goal}\n{}", outcome.all());
+    }
+}
+
+#[test]
 fn next_does_not_read_a_state_that_no_action_led_to() {
     let (outcome, _) = open_as_last_action(
         LOADING_PAGE,
