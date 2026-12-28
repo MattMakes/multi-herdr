@@ -19,6 +19,7 @@ The contributor handbook and the project's records: where each concern lives, th
 
 - `architecture.md` is checked by tests. Every `pub mod` of `crates/horch-core/src/lib.rs` and every entry of `crates/horch/src/cmd/` needs a row whose first cell is the name in backticks (`crates/horch-core/tests/architecture_doc.rs`)
 - An ADR records 1 decision. Take the next free number, name the file `NNNN-the-decision-in-kebab-case.md`, write a title that states the decision, 1 or 2 paragraphs, then `## Consequences`, and add a line to `adr/README.md`
+- `adr_numbers_are_unique` (`crates/horch-core/tests/architecture_doc.rs`) fails when 2 files in `adr/` have the same number. The 10 numbers that 2 files already share are its only exceptions. Never add one to pass: rename the new file
 - A row `| TEL-05 | ...` in a spec table whose second header cell is `Requirement` or `Check` defines a requirement ID. Each ID needs a test whose name starts with the lowercase ID. `scripts/check-req-coverage.sh` reads every `specs/*.md`
 - A ticket follows `specs/ticket-format.md`: 1 file `tickets/<slug>/<NN>-<name>.md`, numbered from `01` in dependency order. The `trf_02_*` tests pin the format
 - No file may hold the spec-todo marker that gate step 1 searches for, and no Markdown line may start with its pending placeholder. Close the marker before you commit

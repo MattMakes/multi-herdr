@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn repo() -> PathBuf {
@@ -101,4 +102,56 @@ fn no_core_type_is_named_plain_ledger() {
         found.is_empty(),
         "name the store (ExecutionStore, taskledger::store::Store): {found:?}"
     );
+}
+
+const ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE: [u32; 10] =
+    [199, 200, 201, 202, 205, 206, 207, 220, 232, 233];
+
+#[test]
+fn adr_numbers_are_unique() {
+    let files = adr_files_by_number();
+    assert!(files.len() > 200, "docs/adr has {} numbers", files.len());
+    let next_free = files.keys().max().unwrap() + 1;
+    let reused: Vec<String> = files
+        .iter()
+        .filter(|(number, names)| names.len() > allowed_adr_files(**number))
+        .map(|(number, names)| format!("{number:04}: {}", names.join(", ")))
+        .collect();
+    assert!(
+        reused.is_empty(),
+        "a new file in docs/adr/ has a number that is already used, so a reference such as \
+         \"ADR 0042\" does not say which one it means. Give the new file the next free number, \
+         {next_free:04}:\n{}",
+        reused.join("\n")
+    );
+    let no_longer_shared: Vec<u32> = ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE
+        .into_iter()
+        .filter(|number| files.get(number).map_or(0, Vec::len) < 2)
+        .collect();
+    assert!(
+        no_longer_shared.is_empty(),
+        "remove {no_longer_shared:?} from ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE: 2 files no \
+         longer share the number, and the entry would let a new file take it again"
+    );
+}
+
+fn allowed_adr_files(number: u32) -> usize {
+    if ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE.contains(&number) {
+        2
+    } else {
+        1
+    }
+}
+
+fn adr_files_by_number() -> BTreeMap<u32, Vec<String>> {
+    let mut files: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for entry in std::fs::read_dir(repo().join("docs/adr")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let number = name.split_once('-').and_then(|(n, _)| n.parse().ok());
+        if let Some(number) = number {
+            files.entry(number).or_default().push(name);
+        }
+    }
+    files.values_mut().for_each(|names| names.sort());
+    files
 }
