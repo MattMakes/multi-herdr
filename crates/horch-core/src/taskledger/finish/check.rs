@@ -223,25 +223,11 @@ pub(super) fn step_timeout(cx: &Ctx<'_>) -> Duration {
 }
 
 fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<Command> {
-    let codex = &cx.tools.codex;
-    let mut cmd = if sandboxed {
-        let role = cx.worker.role.as_deref().unwrap_or(&cx.worker.worker_id);
-        let tmpdir = crate::harness::codex::pane_tmpdir(&codex.state_root, role);
-        std::fs::create_dir_all(&tmpdir)
-            .with_context(|| format!("creating {}", tmpdir.display()))?;
-        let mut tmp_pair = std::ffi::OsString::from("TMPDIR=");
-        tmp_pair.push(&tmpdir);
-        let mut cmd = Command::new(&codex.bin);
-        cmd.args(crate::harness::codex::sandbox_args(&codex.state_root, dir))
-            .arg("/usr/bin/env")
-            .arg(tmp_pair)
-            .arg(&cx.tools.shell)
-            .env_remove("TMPDIR");
-        cmd
-    } else {
-        Command::new(&cx.tools.shell)
-    };
+    let mut cmd = Command::new(&cx.tools.shell);
     cmd.arg("-c").arg(command);
+    if sandboxed {
+        return cx.tools.codex.command(cx.worker, dir, &cmd);
+    }
     Ok(cmd)
 }
 

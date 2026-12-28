@@ -13,7 +13,9 @@ pub mod locks;
 pub mod pr;
 pub mod prnote;
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
@@ -68,6 +70,47 @@ impl CodexSandbox {
                 .as_ref()
                 .is_some_and(|p| self.personas.contains(p))
     }
+
+    fn command(&self, worker: &Worker, dir: &Path, inner: &Command) -> Result<Command> {
+        let role = worker.role.as_deref().unwrap_or(&worker.worker_id);
+        let tmpdir = crate::harness::codex::pane_tmpdir(&self.state_root, role);
+        std::fs::create_dir_all(&tmpdir)
+            .with_context(|| format!("creating {}", tmpdir.display()))?;
+        let cargo_home = self.state_root.join("cargo");
+        let mut cmd = Command::new(&self.bin);
+        cmd.args(crate::harness::codex::sandbox_args(&self.state_root, dir))
+            .arg("/usr/bin/env")
+            .arg(env_pair("TMPDIR", &tmpdir))
+            .arg(env_pair("UV_CACHE_DIR", tmpdir.join("uv")))
+            .args(
+                cargo_home
+                    .is_dir()
+                    .then(|| env_pair("CARGO_HOME", &cargo_home)),
+            )
+            .current_dir(dir);
+        for (key, value) in inner.get_envs() {
+            match value {
+                Some(value) => cmd.arg(env_pair(key, value)),
+                None => cmd.env_remove(key),
+            };
+        }
+        if let Some(at) = inner.get_current_dir() {
+            cmd.args(["/bin/sh", "-c", RUN_AT, "sh"]).arg(at);
+        }
+        cmd.arg(inner.get_program())
+            .args(inner.get_args())
+            .env_remove("TMPDIR");
+        Ok(cmd)
+    }
+}
+
+const RUN_AT: &str = "cd \"$1\" && shift && exec \"$@\"";
+
+fn env_pair(key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> OsString {
+    let mut pair = key.as_ref().to_os_string();
+    pair.push("=");
+    pair.push(value);
+    pair
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

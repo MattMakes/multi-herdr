@@ -407,7 +407,7 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
         gh: ctx.bins.gh.clone(),
         node: ctx.bins.node.clone(),
         complexity_cli: complexity_cli(ctx, &roots),
-        gdcomplexity_cli: gdcomplexity_cli(ctx, &evidence_root),
+        gdcomplexity_cli: ctx.bins.gdcomplexity_cli.clone(),
         code_sweep_dir: code_sweep_dir(ctx, &roots),
         evidence_root,
         shell: PathBuf::from(if cfg!(unix) { "/bin/sh" } else { "sh" }),
@@ -463,13 +463,6 @@ fn complexity_cli(ctx: &RuntimeContext, roots: &[PathBuf]) -> Option<PathBuf> {
             })
             .map(|d| d.join("code/cli/dist/index.js"))
         })
-}
-
-fn gdcomplexity_cli(ctx: &RuntimeContext, evidence_root: &Path) -> Option<PathBuf> {
-    ctx.bins
-        .gdcomplexity_cli
-        .clone()
-        .or_else(|| finish::complexity::write_gdcomplexity(evidence_root).ok())
 }
 
 pub(in crate::cmd) fn evidence_root(ctx: &RuntimeContext) -> PathBuf {

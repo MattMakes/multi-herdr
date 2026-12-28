@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::warm;
 use horch_core::taskledger::finish::complexity::{
-    gdscript_runner, in_changed_functions, no_gdscript_analyser, write_gdcomplexity, GdRoute,
+    gdscript_runner, in_changed_functions, no_gdscript_analyser, GdRoute, GdRunner, Place,
     GDSCRIPT_INSTALL_HINT, NOT_APPLICABLE,
 };
 
@@ -31,14 +31,13 @@ fn grs_03_gdcomplexity_reports_exact_lines_and_metrics_for_changed_functions() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir_all(&evidence).unwrap();
     std::fs::write(dir.join("player.gd"), source()).unwrap();
-    let cli = write_gdcomplexity(top.path()).unwrap();
-    assert_eq!(cli, top.path().join("bin/gdcomplexity.py"));
-    let runner = gdscript_runner(Path::new("uv"), Path::new("python3"))
+    let place = Place::host(&dir);
+    let runner = gdscript_runner(place, Path::new("uv"), Path::new("python3"))
         .unwrap_or_else(|| panic!("no gdscript analyser: {GDSCRIPT_INSTALL_HINT}"));
     let route = GdRoute {
         runner: &runner,
-        cli: &cli,
-        dir: &dir,
+        cli: None,
+        place,
     };
     let reports = route
         .reports(&["player.gd".to_string()], &evidence, 7)
@@ -82,7 +81,7 @@ fn grs_03_missing_gdscript_analyser_fails_with_install_hint() {
     let warmed = warm::write_warmed(&python, "#!/bin/sh\nexit 1\n", &["warm"]);
     assert_eq!(warmed.status.code(), Some(1));
     assert_eq!(
-        gdscript_runner(&top.path().join("uv"), &python),
+        gdscript_runner(Place::host(top.path()), &top.path().join("uv"), &python),
         None,
         "no uv and a python3 without gdtoolkit"
     );
@@ -105,5 +104,28 @@ fn grs_04_not_applicable_message_names_all_routed_languages_and_tools() {
     assert_eq!(
         NOT_APPLICABLE,
         "no changed file is in a language that the analyser (TypeScript, JavaScript, Python), clippy (Rust) or gdcomplexity (GDScript) reads"
+    );
+}
+
+#[test]
+fn gdcomplexity_loads_no_module_from_the_folder_it_analyses() {
+    let top = tempfile::tempdir().unwrap();
+    let (game, installed) = (top.path().join("game"), top.path().join("installed"));
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::create_dir_all(installed.join("gdtoolkit")).unwrap();
+    std::fs::write(game.join("json.py"), "raise SystemExit('project module')\n").unwrap();
+    std::fs::write(installed.join("gdtoolkit/__init__.py"), "").unwrap();
+    std::fs::write(installed.join("gdtoolkit/parser.py"), "parser = None\n").unwrap();
+    std::fs::write(installed.join("lark.py"), "Token = Tree = None\n").unwrap();
+    let out = GdRunner::Python("python3".into(), "-B")
+        .gdcomplexity_command(None, &[], None, &game)
+        .env("PYTHONPATH", &installed)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        r#"{"files": [], "violations": []}"#,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }
