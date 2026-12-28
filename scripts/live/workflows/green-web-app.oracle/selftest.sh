@@ -49,7 +49,10 @@ bounded_stops_each_process() (
     [ $? -eq "$LIMIT_PASSED" ] || selftest_stop bounded "the limit gives another exit code"
     wait_for_no_process "these processes stay after the limit"
     bash -c "$(declare -f bounded start_a_tree); WORKFLOWS='$WORKFLOWS' WORK='$WORK'; start_a_tree 60; true" >"$WORK/log" &
-    until grep -q started "$WORK/log"; do sleep 0.1; done
+    until grep -q started "$WORK/log"; do
+        kill -0 $! 2>/dev/null || selftest_stop bounded "the tree did not start"
+        sleep 0.1
+    done
     kill -KILL $!
     wait $! 2>/dev/null
     wait_for_no_process "these processes stay after the end of the caller"
