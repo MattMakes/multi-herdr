@@ -46,6 +46,8 @@ mod i308_fleet_steward;
 mod i308_triage;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "long_launch_command.rs"]
+mod long_launch_command;
 #[path = "mail.rs"]
 mod mail;
 #[path = "mail_courier.rs"]

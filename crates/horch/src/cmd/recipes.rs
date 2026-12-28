@@ -13,6 +13,7 @@ use horch_core::execution::records::ORCHESTRATING_TASK;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{ExecutionStatus, LaunchStage};
 use horch_core::ids::SessionId;
+use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, QuotaView, State};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillResolution};
@@ -23,6 +24,7 @@ use horch_core::telemetry::invocations::{
 };
 use horch_core::workspace::model::{Direction, NewWorkspace};
 use horch_core::workspace::paneshell::PaneShell;
+use horch_core::workspace::typed_line;
 use horch_core::workspace::PaneHost;
 
 use super::doctor;
@@ -673,8 +675,10 @@ fn start_orchestrator(
         ),
         None => println!("Launching orchestrator ({})...", flavor.label()),
     }
-    herdr.pane_run(
+    typed_line::run_in_new_pane(
+        herdr,
         &ws.root_pane_id,
+        Mailbox::in_context(ctx, &ws.workspace_id).dir(),
         &pane_command_for(
             ctx,
             "orchestrator",
@@ -902,9 +906,11 @@ fn lay_out_orchestration(ctx: &RuntimeContext, herdr: &PaneHost, ws: &NewWorkspa
         ),
         (&bottom_right, "codex-1", PaneKind::OrchestrationCodex, None),
     ];
+    let mailbox = Mailbox::in_context(ctx, &ws.workspace_id);
     for (pane, role, kind, model) in panes {
         println!("Launching {role}...");
-        herdr.pane_run(pane, &pane_command(ctx, role, kind, model)?)?;
+        let command = pane_command(ctx, role, kind, model)?;
+        typed_line::run_in_new_pane(herdr, pane, mailbox.dir(), &command)?;
     }
     Ok(())
 }

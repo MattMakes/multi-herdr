@@ -19,6 +19,7 @@ use crate::taskledger::workers;
 use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::paneshell::PaneShell;
+use crate::workspace::typed_line;
 
 #[derive(Debug)]
 pub enum SpawnError {
@@ -348,7 +349,7 @@ impl ExecutionService<'_> {
         let brief = brief.to_string();
         let args = ["worker", role, "--brief", &brief];
         let command = PaneShell::host().command_line_with_env(&exe, &env, &args);
-        self.workspace.pane_run(pane, &command)
+        typed_line::run_in_new_pane(self.workspace, pane, self.mailbox.dir(), &command)
     }
 
     fn launch_failed(

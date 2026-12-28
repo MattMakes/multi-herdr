@@ -10,6 +10,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `herdr.rs`, `hc.rs`, `client.rs`: the 2 host clients
 - `exec.rs`: the bounded CLI command runner
 - `paneshell.rs`: the command line a pane runs
+- `typed_line.rs`: how that command line gets into a new pane
 - `place.rs`, `layout.rs`, `tile.rs`, `arrange.rs`, `balance.rs`: placement and layout
 - `app_tree.rs`: the pure planner for the split tree of the Herdr app. `AppFleet` in `arrange.rs` reads and writes that tree through `hc.rs`
 - The spec is `docs/specs/pane-host.md`. The herdr CLI reference is `herdr-docs/cli-reference.md`
@@ -22,6 +23,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - A herdr or hc call runs in a contained process tree, so no descendant outlives the call ([ADR 0110](../../../../docs/adr/0110-herdr-and-hc-calls-run-in-a-contained-process-tree.md))
 - A value reaches a herdr pane explicitly, never through an inherited environment. A pane does not inherit the environment of the `horch` that split it ([ADR 0014](../../../../docs/adr/0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md))
 - A pane command line drops `FORBIDDEN_ENV` before it runs ([ADR 0114](../../../../docs/adr/0114-pane-command-lines-drop-forbidden-env-before-they-run.md))
+- Start a command in a new pane with `typed_line::run_in_new_pane`, never with `pane_run`: a terminal whose shell does not read yet cuts a line of 1024 bytes ([ADR 0272](../../../../docs/adr/0272-a-new-pane-gets-a-command-that-its-terminal-keeps.md))
 - Text reaches a running agent only through `herdr agent prompt` ([ADR 0117](../../../../docs/adr/0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md))
 - The herdr wrapper targets herdr 0.6.1. Worker tabs and tiling need 0.8.2 ([ADR 0118](../../../../docs/adr/0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md))
 - A pane is closed by its public herdr id ([ADR 0045](../../../../docs/adr/0045-panes-are-closed-by-their-public-herdr-id.md))
@@ -30,7 +32,7 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - `PaneHost::agent_focus` focuses a pane that hosts an agent by its id. Only the Jump button of the telemetry page calls it ([ADR 0210](../../../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md))
 - Tiling restores the operator's view ([ADR 0119](../../../../docs/adr/0119-tiling-restores-the-view-by-following-the-focused-pane.md))
 
-The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120, 0245 and 0246).
+The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120, 0245, 0246 and 0272).
 
 ## Work Guidance
 

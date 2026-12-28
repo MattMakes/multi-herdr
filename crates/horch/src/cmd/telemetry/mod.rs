@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use horch_core::clock;
+use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::telemetry::collect::{Collector, Probing};
@@ -16,6 +17,7 @@ use horch_core::telemetry::start;
 use horch_core::usage::Locations;
 use horch_core::workspace::arrange::TELEMETRY_WORKSPACE_LABEL as WORKSPACE_LABEL;
 use horch_core::workspace::model::Workspace;
+use horch_core::workspace::typed_line;
 use horch_core::workspace::PaneHost;
 
 use crate::output;
@@ -863,7 +865,8 @@ fn start_in_old(
     };
     let request = start_request(ctx, herdr, id, ws, &pane);
     start::record(&ctx.paths.state_root, &request)?;
-    if herdr.pane_run(&pane, command).is_err() {
+    let registry = Mailbox::in_context(ctx, ws);
+    if typed_line::run_in_new_pane(herdr, &pane, registry.dir(), command).is_err() {
         eprintln!(
             "horch: the telemetry collector did not start in the old workspace {ws}; starting it in a new one"
         );
@@ -895,8 +898,8 @@ fn start_in_new(
         .context("creating the telemetry workspace")?;
     let request = start_request(ctx, herdr, id, &ws.workspace_id, &ws.root_pane_id);
     start::record(root, &request)?;
-    herdr
-        .pane_run(&ws.root_pane_id, command)
+    let registry = Mailbox::in_context(ctx, &ws.workspace_id);
+    typed_line::run_in_new_pane(herdr, &ws.root_pane_id, registry.dir(), command)
         .inspect_err(|_| start::clear(root))?;
     Ok(request)
 }

@@ -12,6 +12,7 @@ pub mod paneshell;
 pub mod place;
 pub mod testing;
 pub mod tile;
+pub mod typed_line;
 
 pub use hc::HcFailed;
 pub use herdr::HerdrFailed;

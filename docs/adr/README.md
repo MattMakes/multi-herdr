@@ -240,6 +240,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0120](0120-worker-columns-are-equalised-to-absolute-targets.md) Worker columns are equalised to absolute targets
 - [0245](0245-workers-never-share-the-orchestrators-tab.md) Workers never share the orchestrator's tab
 - [0246](0246-worker-tabs-keep-an-even-grid-in-the-herdr-app.md) Worker tabs keep an even grid in the Herdr app
+- [0272](0272-a-new-pane-gets-a-command-that-its-terminal-keeps.md) A new pane gets a command that its terminal keeps
 
 ## Core tests
 

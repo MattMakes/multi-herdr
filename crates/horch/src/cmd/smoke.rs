@@ -11,6 +11,7 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::RuntimeContext;
 use horch_core::workspace::model::{Direction, Layout, NewWorkspace, Rect};
 use horch_core::workspace::paneshell::PaneShell;
+use horch_core::workspace::typed_line;
 use horch_core::workspace::PaneHost;
 
 use super::doctor;
@@ -172,11 +173,15 @@ impl Scratch {
             &self.exe,
             &["register", "orchestrator"],
         );
-        self.herdr.pane_run(&self.ws.root_pane_id, &line)?;
+        self.run_in(&self.ws.root_pane_id, &line)?;
         let registered = poll(20, Duration::from_millis(500), || {
             self.mailbox.pane_for("orchestrator").is_some()
         });
         ensure(registered, never)
+    }
+
+    fn run_in(&self, pane: &str, command: &str) -> Result<()> {
+        typed_line::run_in_new_pane(&self.herdr, pane, self.mailbox.dir(), command)
     }
 
     fn spawn_smoke(&self) -> Result<String> {
@@ -216,10 +221,11 @@ fn messaging_run(ctx: &RuntimeContext) -> Step {
     let ws = herdr.workspace_create("horch smoke test", None, false)?;
     let a = ws.root_pane_id.clone();
     let b = herdr.pane_split(&a, Direction::Right)?;
-    for (pane, role) in [(&a, "a"), (&b, "b")] {
-        herdr.pane_run(pane, &horch_line(ctx, shell, &exe, &["register", role]))?;
-    }
     let mailbox = Mailbox::in_context(ctx, &ws.workspace_id);
+    for (pane, role) in [(&a, "a"), (&b, "b")] {
+        let line = horch_line(ctx, shell, &exe, &["register", role]);
+        typed_line::run_in_new_pane(&herdr, pane, mailbox.dir(), &line)?;
+    }
     await_registered(&mailbox, &ws.workspace_id)?;
     verify_delivery(&herdr, &mailbox, shell, &ws.workspace_id, &b)
 }
@@ -556,7 +562,7 @@ fn silent_workers(workers: &[Worker]) -> Vec<String> {
 
 fn split_worker(sc: &Scratch, below: &str, counter: &Path) -> Result<Worker> {
     let pane = sc.herdr.pane_split(below, Direction::Down)?;
-    sc.herdr.pane_run(&pane, &ticker(sc.shell, counter))?;
+    sc.run_in(&pane, &ticker(sc.shell, counter))?;
     Ok((pane, counter.to_path_buf()))
 }
 
