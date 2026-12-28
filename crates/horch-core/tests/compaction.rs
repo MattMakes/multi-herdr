@@ -540,6 +540,7 @@ struct Fake {
 }
 
 const GONE: &str = "gone";
+const JOB_MUST_END_BY: Duration = Duration::from_secs(6 * 60 * 60);
 
 impl Fake {
     fn new(statuses: &[&'static str], marker_after: Option<usize>) -> Fake {
@@ -657,6 +658,7 @@ impl JobPorts for Fake {
 
     fn sleep(&self, d: Duration) {
         self.clock.set(self.clock.get() + d);
+        assert!(self.clock.get() < JOB_MUST_END_BY, "the job does not end");
     }
 
     fn elapsed(&self) -> Duration {
@@ -896,11 +898,7 @@ fn ctx_13_pane_closed_after_the_busy_turn_counts_as_complete() {
 
 #[test]
 fn ctx_13_pane_with_no_work_after_the_marker_still_fails() {
-    for after in [
-        &[("unknown", 1)][..],
-        &[(GONE, 1)],
-        &[("working", 3), ("unknown", 1)],
-    ] {
+    for after in [&[("unknown", 1)][..], &[(GONE, 1)]] {
         let runs = [&[("idle", 2)][..], after].concat();
         let f = Fake::new(&statuses(&runs), Some(1));
         let err = run(&f, &plan(1)).unwrap_err();
@@ -1020,14 +1018,17 @@ fn a_job_that_fails_before_the_compaction_asks_for_no_resume_line() {
 }
 
 #[test]
-fn a_backend_that_stays_silent_after_a_busy_turn_fails_the_job_and_restores_the_mode() {
-    let runs = [("idle", 2), ("working", 3), (GONE, 1)];
-    let mut f = Fake::new(&statuses(&runs), Some(1));
-    f.plan_pane = true;
-    let err = run(&f, &plan(1)).unwrap_err();
-    assert_eq!(err.step, Step::WaitIdleAfter);
-    assert_eq!(restores(&f), 1);
-    assert_eq!(f.reports.borrow().len(), 1);
+fn a_worker_that_works_after_the_marker_and_shows_no_stop_is_a_complete_compaction() {
+    for (after, ends_by_s) in [("working", 1_810), ("unknown", 620), (GONE, 620)] {
+        let runs = [("idle", 2), ("working", 3), (after, 1)];
+        let mut f = Fake::new(&statuses(&runs), Some(1));
+        f.plan_pane = true;
+        run(&f, &plan(1)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_eq!(*f.sends.borrow(), ["/compact keep X"], "{after}");
+        assert_eq!(restores(&f), 1, "{after}: the plan pane is not forgotten");
+        assert!(f.elapsed() < Duration::from_secs(ends_by_s), "{after}");
+    }
 }
 
 #[test]

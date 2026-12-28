@@ -311,7 +311,7 @@ fn resume(ports: &dyn JobPorts, plan: &JobPlan) -> Result<(), JobFailure> {
     let mut tries = 1;
     loop {
         if !wait_next_stop(ports, plan)? {
-            ports.log(Step::Resume, "the pane closed; no resume line");
+            finish_without_a_stop(ports);
             break Ok(());
         }
         match type_resume_line(ports, plan) {
@@ -323,6 +323,20 @@ fn resume(ports: &dyn JobPorts, plan: &JobPlan) -> Result<(), JobFailure> {
         }
         tries += 1;
         ports.sleep(plan.resend_after);
+    }
+}
+
+fn finish_without_a_stop(ports: &dyn JobPorts) {
+    if ports.pane_ended() {
+        ports.log(Step::Resume, "the pane closed; no resume line");
+        return;
+    }
+    ports.log(
+        Step::Resume,
+        "the worker went on without a stop; no resume line",
+    );
+    if let Some(Err(e)) = ports.restore_mode() {
+        ports.log(Step::RestoreMode, &format!("{e:#}"));
     }
 }
 
@@ -384,7 +398,8 @@ fn no_idle(step: Step, timeout: Duration) -> JobFailure {
 fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailure> {
     let step = Step::WaitIdleAfter;
     ports.log(step, "waiting for idle");
-    let mut quiet_since = ports.elapsed();
+    let begin = ports.elapsed();
+    let mut quiet_since = begin;
     let mut idle = 0u8;
     let mut worked = false;
     loop {
@@ -404,7 +419,12 @@ fn wait_next_stop(ports: &dyn JobPorts, plan: &JobPlan) -> Result<bool, JobFailu
             worked = true;
             quiet_since = ports.elapsed();
         }
-        if ports.elapsed().saturating_sub(quiet_since) >= plan.settle_timeout {
+        let now = ports.elapsed();
+        let quiet_too_long = now.saturating_sub(quiet_since) >= plan.settle_timeout;
+        if worked && (quiet_too_long || now.saturating_sub(begin) >= plan.idle_timeout) {
+            break Ok(false);
+        }
+        if quiet_too_long {
             break Err(no_idle(step, plan.settle_timeout));
         }
         ports.sleep(plan.poll);

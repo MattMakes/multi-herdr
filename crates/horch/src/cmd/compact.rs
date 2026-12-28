@@ -1009,7 +1009,7 @@ fn run_job(
         begin: Instant::now(),
     };
     let result = job::run(&ports, plan);
-    if result.is_err() && !ports.pane_ended() {
+    if !ports.pane_ended() {
         let follow_up =
             plan_mode_at_the_next_stop(&env.src, &env.exe, ports.record, env.workspace(), dir);
         if let Some(text) = follow_up {
