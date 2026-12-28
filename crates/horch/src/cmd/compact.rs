@@ -1061,19 +1061,7 @@ fn worker_is_gone(env: &Env, role: &str) -> bool {
 }
 
 fn report(env: &Env, line: &str) -> Result<()> {
-    let ctx = env
-        .src
-        .ctx
-        .in_workspace(Some(WorkspaceId::new(env.workspace())?));
-    let sent = post::send(
-        &ctx,
-        &Line {
-            from: Sender::Horch,
-            to: "orchestrator",
-            text: line,
-            event: EventBy::Post,
-        },
-    );
+    let sent = mail_from_horch(env, "orchestrator", line);
     let pane = env
         .mailbox
         .pane_for("orchestrator")
@@ -1090,6 +1078,20 @@ fn report(env: &Env, line: &str) -> Result<()> {
         &Readiness::DEFAULT,
         &Timing::DEFAULT,
     )
+}
+
+fn mail_from_horch(env: &Env, role: &str, line: &str) -> Result<()> {
+    let ctx = env
+        .src
+        .ctx
+        .in_workspace(Some(WorkspaceId::new(env.workspace())?));
+    let line = Line {
+        from: Sender::Horch,
+        to: role,
+        text: line,
+        event: EventBy::Post,
+    };
+    post::send(&ctx, &line).map(|_| ())
 }
 
 fn append_log(log: &Path, step: Step, text: &str) {
@@ -1252,6 +1254,10 @@ impl JobPorts for Ports<'_> {
     fn report(&self, line: &str) -> Result<()> {
         append_log(self.log, Step::Report, line);
         report(self.env, line)
+    }
+
+    fn tell_worker(&self, line: &str) -> Result<()> {
+        mail_from_horch(self.env, &self.record.role, line)
     }
 
     fn restore_mode(&self) -> Option<Result<()>> {
