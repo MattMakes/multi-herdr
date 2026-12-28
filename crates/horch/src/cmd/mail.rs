@@ -159,10 +159,15 @@ impl<'a> Courier<'a> {
     }
 
     fn deliver_roles(&mut self, role_mail: &RoleMail) -> bool {
-        let registered = if role_mail.is_empty() {
-            Vec::new()
-        } else {
-            self.mailbox.roles()
+        if role_mail.is_empty() {
+            return false;
+        }
+        let registered = match self.mailbox.registrations() {
+            Ok(registered) => registered,
+            Err(error) => {
+                eprintln!("horch: the mail of the workers waits: {error:#}");
+                return false;
+            }
         };
         let mut reachable = false;
         for (dir_name, role_box, messages) in role_mail {
@@ -173,13 +178,13 @@ impl<'a> Courier<'a> {
 
     fn deliver_role(
         &mut self,
-        registered: &[(String, String)],
+        registered: &[(String, Option<String>)],
         dir_name: &str,
         role_box: &Mail,
         messages: &[Message],
     ) -> bool {
         let state_root = &self.ctx.paths.state_root;
-        let Some((_, id)) = registered.iter().find(|(role, _)| {
+        let Some((_, pane)) = registered.iter().find(|(role, _)| {
             Mail::to_role(state_root, self.workspace, role).dir() == role_box.dir()
         }) else {
             if let Err(error) = role_box.ack_all() {
@@ -187,7 +192,10 @@ impl<'a> Courier<'a> {
             }
             return false;
         };
-        let Ok(state) = self.herdr.pane_get(id) else {
+        let Some((id, state)) = pane
+            .as_ref()
+            .and_then(|id| Some((id, self.herdr.pane_get(id).ok()?)))
+        else {
             return false;
         };
         let idle = state.at_prompt();
@@ -974,6 +982,7 @@ mod tests {
         let ctx = RuntimeContext::from_env(
             &MapEnv::new("/")
                 .with("HORCH_STATE_DIR", tmp.to_str().unwrap())
+                .with("TMPDIR", tmp.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", "/usr/bin/false")
                 .with("HORCH_WORKSPACE_ID", "w1")
                 .with("HORCH_TEST_MAIL_CLOCK_FILE", clock.to_str().unwrap()),
@@ -1083,5 +1092,66 @@ mod tests {
             digests.extend(relay.take_lines().iter().map(|_| seconds));
         }
         assert_eq!(digests, [300, 600, 1500]);
+    }
+
+    fn deliver_worker_mail(ctx: &horch_core::runtime::RuntimeContext, mail: &Mail) -> usize {
+        let lock = mail.lock_courier().unwrap().unwrap();
+        let mut courier = super::Courier::new(ctx, "w1", mail.clone(), lock);
+        let role_mail = super::pending_role_mail(mail);
+        courier.deliver_roles(&role_mail);
+        super::pending_role_mail(mail)
+            .iter()
+            .map(|(_, _, messages)| messages.len())
+            .sum()
+    }
+
+    fn world_with_worker_mail(
+        tmp: &std::path::Path,
+    ) -> (
+        horch_core::runtime::RuntimeContext,
+        Mail,
+        std::path::PathBuf,
+    ) {
+        use horch_core::messaging::mailbox::Mailbox;
+        let (ctx, mail, _) = courier_with_clock(tmp);
+        Mail::to_role(&ctx.paths.state_root, "w1", "sonnet-1")
+            .enqueue("horch", "[horch] NOTE: the reviews are in")
+            .unwrap();
+        let registry = Mailbox::in_context(&ctx, "w1").dir().to_path_buf();
+        std::fs::create_dir_all(&registry).unwrap();
+        (ctx, mail, registry)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_mail_stays_unread_while_the_registry_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, registry) = world_with_worker_mail(tmp.path());
+        std::fs::write(registry.join("sonnet-1.id"), "w1:p2").unwrap();
+        let mode = |mode| {
+            std::fs::set_permissions(&registry, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+
+        mode(0o777);
+        assert_eq!(deliver_worker_mail(&ctx, &mail), 1);
+        mode(0o700);
+        assert_eq!(deliver_worker_mail(&ctx, &mail), 1);
+    }
+
+    #[test]
+    fn worker_mail_stays_unread_while_the_pane_file_of_the_role_cannot_be_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, registry) = world_with_worker_mail(tmp.path());
+        std::fs::write(registry.join("sonnet-1.id"), [0xff, 0xfe]).unwrap();
+        assert_eq!(deliver_worker_mail(&ctx, &mail), 1);
+    }
+
+    #[test]
+    fn mail_of_a_role_that_is_not_registered_is_acknowledged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, registry) = world_with_worker_mail(tmp.path());
+        std::fs::write(registry.join("sonnet-2.id"), [0xff, 0xfe]).unwrap();
+        assert_eq!(deliver_worker_mail(&ctx, &mail), 0);
     }
 }

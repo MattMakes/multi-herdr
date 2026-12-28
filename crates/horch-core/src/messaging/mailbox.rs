@@ -104,21 +104,21 @@ impl Mailbox {
     }
 
     fn settle(&self) {
+        if let Err(e) = self.adopt_legacy() {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| eprintln!("horch: {e:#}"));
+        }
+    }
+
+    fn adopt_legacy(&self) -> Result<()> {
         let Some(legacy) = &self.legacy_dir else {
-            return;
+            return Ok(());
         };
         if self.dir.join(LEGACY_COPIED).exists() || !legacy.exists() {
-            return;
+            return Ok(());
         }
-        if let Err(e) = self.copy_legacy(legacy) {
-            static WARNED: std::sync::Once = std::sync::Once::new();
-            WARNED.call_once(|| {
-                eprintln!(
-                    "horch: the old registry {} is not used: {e:#}",
-                    legacy.display()
-                );
-            });
-        }
+        self.copy_legacy(legacy)
+            .with_context(|| format!("the old registry {} is not used", legacy.display()))
     }
 
     fn copy_legacy(&self, legacy: &Path) -> Result<()> {
@@ -257,27 +257,44 @@ impl Mailbox {
         if !self.trusted() {
             return Vec::new();
         }
-        let mut out = Self::roles_in(&self.dir);
-        out.sort();
-        out
+        Self::registrations_in(&self.dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(role, pane)| Some((role, pane?)))
+            .collect()
     }
 
-    fn roles_in(dir: &Path) -> Vec<(String, String)> {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return Vec::new();
+    pub fn registrations(&self) -> Result<Vec<(String, Option<String>)>> {
+        self.adopt_legacy()
+            .or_else(|e| if self.dir.is_dir() { Ok(()) } else { Err(e) })?;
+        private::check(&self.dir)?;
+        Self::registrations_in(&self.dir)
+            .with_context(|| format!("reading the registry {}", self.dir.display()))
+    }
+
+    fn registrations_in(dir: &Path) -> std::io::Result<Vec<(String, Option<String>)>> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         };
-        entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let path = e.path();
-                if path.extension()? != "id" {
-                    return None;
-                }
-                let role = path.file_stem()?.to_str()?.to_string();
-                let pane = std::fs::read_to_string(&path).ok()?.trim().to_string();
-                (!pane.is_empty()).then_some((role, pane))
-            })
-            .collect()
+        let mut out = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "id") {
+                continue;
+            }
+            let Some(role) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let pane = match std::fs::read_to_string(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                read => read.ok().map(|pane| pane.trim().to_string()),
+            };
+            out.push((role.to_string(), pane.filter(|pane| !pane.is_empty())));
+        }
+        out.sort();
+        Ok(out)
     }
 
     pub fn role_states(&self, ws: &dyn WorkspaceClient) -> Vec<RoleEntry> {
@@ -680,6 +697,29 @@ mod tests {
         assert!(!mb.exists());
         assert!(!mb.dir().exists(), "nothing was copied");
         assert!(mb.read_brief("orchestrator").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registrations_are_unknown_only_while_a_refused_old_registry_is_the_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (mb, legacy) = legacy_mailbox(state.path(), temp.path());
+        std::fs::write(legacy.join("sonnet-1.id"), "w1-2").unwrap();
+        std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(mb.registrations().is_err());
+
+        std::fs::create_dir_all(mb.dir()).unwrap();
+        std::fs::write(mb.dir().join("sonnet-2.id"), "w1-3").unwrap();
+        std::fs::write(mb.dir().join("half.id"), "  ").unwrap();
+        assert_eq!(
+            mb.registrations().unwrap(),
+            [
+                ("half".to_string(), None),
+                ("sonnet-2".to_string(), Some("w1-3".to_string())),
+            ]
+        );
     }
 
     #[cfg(unix)]
