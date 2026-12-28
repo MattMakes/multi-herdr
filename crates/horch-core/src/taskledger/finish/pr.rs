@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -29,9 +30,13 @@ fn advise(fault: Fault, again: &str) -> anyhow::Error {
     anyhow::anyhow!("{fault}{first} run {again} again")
 }
 
+const SAFE_BODY_BYTES: usize = 250_000;
+const OPEN_MARKER: &str = "<!-- horch:task ";
+const REVIEWS: &str = "reviews";
+
 fn markers(short: &str) -> (String, String) {
     (
-        format!("<!-- horch:task {short} -->"),
+        format!("{OPEN_MARKER}{short} -->"),
         format!("<!-- /horch:task {short} -->"),
     )
 }
@@ -39,11 +44,8 @@ fn markers(short: &str) -> (String, String) {
 pub fn with_section(body: &str, short: &str, section: &str) -> String {
     let (open, close) = markers(short);
     let block = format!("{open}\n{}\n{close}", section.trim_end());
-    if let (Some(a), Some(b)) = (body.find(&open), body.find(&close)) {
-        if a < b {
-            let end = b + close.len();
-            return format!("{}{}{}", &body[..a], block, &body[end..]);
-        }
+    if let Some(old) = section_range(body, short) {
+        return format!("{}{}{}", &body[..old.start], block, &body[old.end..]);
     }
     if let Some(end) = end_of_sections(body) {
         return format!("{}\n\n{}{}", &body[..end], block, &body[end..]);
@@ -55,10 +57,87 @@ pub fn with_section(body: &str, short: &str, section: &str) -> String {
     }
 }
 
+fn section_range(body: &str, short: &str) -> Option<Range<usize>> {
+    let (open, close) = markers(short);
+    let (start, end) = (body.find(&open)?, body.find(&close)?);
+    (start < end).then(|| start..end + close.len())
+}
+
 fn end_of_sections(body: &str) -> Option<usize> {
     let last = body.rfind("<!-- /horch:task ")?;
     let close = body[last..].find("-->")?;
     Some(last + close + "-->".len())
+}
+
+fn within_limit(mut body: String, current: &str, siblings: &[String]) -> String {
+    let (siblings, earlier): (Vec<String>, Vec<String>) = section_names(&body)
+        .into_iter()
+        .filter(|name| name != current && name != REVIEWS)
+        .partition(|name| siblings.contains(name));
+    for names in [earlier, siblings] {
+        for shorten in [to_first_paragraph, to_title] {
+            for name in &names {
+                if body.len() <= SAFE_BODY_BYTES {
+                    return body;
+                }
+                if let Some(section) = section_in(&body, name) {
+                    body = with_section(&body, name, &shorten(section));
+                }
+            }
+        }
+    }
+    body
+}
+
+fn section_names(body: &str) -> Vec<String> {
+    body.split(OPEN_MARKER)
+        .skip(1)
+        .filter_map(|rest| Some(rest.split_once(" -->")?.0.to_string()))
+        .collect()
+}
+
+fn section_in<'a>(body: &'a str, short: &str) -> Option<&'a str> {
+    let (open, close) = markers(short);
+    let block = &body[section_range(body, short)?];
+    Some(block[open.len()..block.len() - close.len()].trim())
+}
+
+fn to_first_paragraph(section: &str) -> String {
+    let changes = "#### What changes";
+    let mut after = section.lines().skip_while(|line| line.trim() != changes);
+    match after.next() {
+        Some(_) => {
+            let paragraph = first_paragraph(after);
+            title_and_issue(section, &format!("\n\n{changes}\n\n{paragraph}"))
+        }
+        None => to_title(section),
+    }
+}
+
+fn to_title(section: &str) -> String {
+    title_and_issue(section, "")
+}
+
+fn title_and_issue(section: &str, between: &str) -> String {
+    let title = section.lines().next().unwrap_or_default();
+    let issue = section
+        .lines()
+        .last()
+        .filter(|line| line.starts_with("Closes #"))
+        .map_or_else(String::new, |line| format!("\n\n{line}"));
+    format!("{title}{between}{issue}")
+}
+
+fn first_paragraph<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let mut in_code_block = false;
+    let paragraph: Vec<&str> = lines
+        .skip_while(|line| line.trim().is_empty())
+        .take_while(|line| {
+            in_code_block ^= line.trim_start().starts_with("```");
+            in_code_block || !line.trim().is_empty()
+        })
+        .collect();
+    paragraph.join("\n")
 }
 
 #[derive(Deserialize)]
@@ -90,10 +169,12 @@ impl RunText<'_> {
         let body = self.sections.iter().fold(body.to_string(), |body, s| {
             with_section(&body, &s.task.short(), &section_text(cx, s))
         });
-        match &self.missed_reviews {
-            Some(notice) => with_section(&body, "reviews", notice),
+        let body = match &self.missed_reviews {
+            Some(notice) => with_section(&body, REVIEWS, notice),
             None => body,
-        }
+        };
+        let landed: Vec<String> = self.sections.iter().map(|s| s.task.short()).collect();
+        within_limit(body, &cx.task.short(), &landed)
     }
 }
 
@@ -800,5 +881,206 @@ printf '{"headRefOid":"%s"}' "$h"
         let e = format!("{e:#}");
         assert!(e.contains("gh pr view 7 ran past its limit of 3 s"), "{e}");
         assert!(e.contains("run horch ledger run close again"), "{e}");
+    }
+
+    const SAFE_BYTES: usize = 250_000;
+
+    const RECORDING_GH: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
+d="$(dirname "$0")"
+for last; do :; done
+case "$2" in
+create) cat "$last" > "$d/created"; echo https://github.com/o/r/pull/7;;
+view) cat "$d/view.json";;
+edit) cat "$last" > "$d/edited";;
+esac
+"#;
+
+    struct LongRun {
+        w: land::tests::World,
+        current: Task,
+        sibling: Task,
+        worker: Worker,
+    }
+
+    impl LongRun {
+        fn new() -> LongRun {
+            let mut w = land::tests::World::new("true");
+            let warm = crate::test_support::write_warmed(&w.tools.gh, RECORDING_GH, &["warm"]);
+            assert!(warm.status.success());
+            std::fs::create_dir_all(&w.tools.evidence_root).unwrap();
+            let sibling = tasks::NewTask::work("sibling", "s.md", "opus");
+            let run = &w.run;
+            w.store
+                .immediate(|tx| tasks::add(tx, run, &sibling, Actor::Orchestrator))
+                .unwrap();
+            let all = tasks::of_run(w.store.conn(), &w.run.run_id).unwrap();
+            let titled = |title: &str| all.iter().find(|t| t.title == title).unwrap().clone();
+            let worker = crate::taskledger::workers::get(w.store.conn(), &w.worker).unwrap();
+            LongRun {
+                current: titled("feature"),
+                sibling: titled("sibling"),
+                worker,
+                w,
+            }
+        }
+
+        fn cx(&self) -> Ctx<'_> {
+            Ctx {
+                tools: &self.w.tools,
+                run: &self.w.run,
+                task: &self.current,
+                worker: &self.worker,
+                worktree: None,
+                dir: self.w.wt.clone(),
+                root: self.w.root.clone(),
+                evidence_dir: self.w.tools.evidence_root.clone(),
+                seq: 1,
+                default_check: None,
+                part: Part::Alone,
+            }
+        }
+
+        fn sent(&self, name: &str) -> Option<String> {
+            let file = self.w.tools.gh.with_file_name(name);
+            let text = std::fs::read_to_string(&file).ok()?;
+            std::fs::remove_file(file).unwrap();
+            Some(text)
+        }
+
+        fn synced(&self, body: &str, text: &RunText<'_>) -> Option<String> {
+            runs::set_pr(self.w.store.conn(), &self.w.run.run_id, 7, "u").unwrap();
+            let view = serde_json::json!({"body": body, "headRefOid": "h"}).to_string();
+            std::fs::write(self.w.tools.gh.with_file_name("view.json"), view).unwrap();
+            let branches = Branches::of(&self.w.run).unwrap();
+            sync_pr_body(&self.w.store, &self.cx(), &branches, text).unwrap();
+            self.sent("edited")
+        }
+
+        fn created(&self, text: &RunText<'_>) -> String {
+            let branches = Branches::of(&self.w.run).unwrap();
+            create_pr(&self.w.store, &self.cx(), &self.w.run, &branches, text).unwrap();
+            self.sent("created").unwrap()
+        }
+    }
+
+    fn landed(task: &Task, why_bytes: usize) -> Section<'_> {
+        Section {
+            task,
+            note: PrNote {
+                changes: format!("New {}.\n\nMore of {}.", task.title, task.title),
+                why: "y".repeat(why_bytes),
+                gotchas: "none".into(),
+            },
+        }
+    }
+
+    fn only(section: Section<'_>) -> RunText<'_> {
+        RunText {
+            sections: vec![section],
+            missed_reviews: None,
+        }
+    }
+
+    fn block(n: u32, text: &str) -> String {
+        format!("<!-- horch:task T-{n} -->\n{text}\n<!-- /horch:task T-{n} -->")
+    }
+
+    fn earlier(n: u32, first_paragraph: &str, why_bytes: usize) -> String {
+        let why = "x".repeat(why_bytes);
+        block(n, &format!(
+            "### Task {n}\n\n#### What changes\n\n{first_paragraph}\n\nDetail.\n\n#### Why\n\n{why}\n\n#### Gotchas\n\nnone\n\nCloses #{n}"
+        ))
+    }
+
+    fn first_paragraph_only(n: u32, first_paragraph: &str) -> String {
+        block(
+            n,
+            &format!("### Task {n}\n\n#### What changes\n\n{first_paragraph}\n\nCloses #{n}"),
+        )
+    }
+
+    #[test]
+    fn a_text_over_the_limit_shortens_only_the_oldest_sections_it_must() {
+        let run = LongRun::new();
+        let reviews = "<!-- horch:task reviews -->\n1 task got none.\n<!-- /horch:task reviews -->";
+        let newer = earlier(92, "Second.", 120_000);
+        let body =
+            |oldest: &str| format!("Intro.\n\n{reviews}\n\n{oldest}\n\n{newer}\n\nOperator note.");
+        let before = body(&earlier(91, "First,\nin 2 lines.", 120_000));
+        assert!(before.len() < SAFE_BYTES);
+        let text = only(landed(&run.current, 20_000));
+
+        let sent = run.synced(&before, &text).unwrap();
+
+        let short = run.current.short();
+        let section = section_text(&run.cx(), &text.sections[0]);
+        let shortened = body(&first_paragraph_only(91, "First,\nin 2 lines."));
+        assert_eq!(sent, with_section(&shortened, &short, &section));
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+    }
+
+    #[test]
+    fn sections_keep_only_their_title_when_first_paragraphs_are_too_long() {
+        let run = LongRun::new();
+        let long = "p".repeat(90_000);
+        let sections = [91, 92, 93].map(|n| earlier(n, &long, 10)).join("\n\n");
+        let text = only(landed(&run.current, 10));
+
+        let sent = run.synced(&sections, &text).unwrap();
+
+        let title_only = block(91, "### Task 91\n\nCloses #91");
+        let kept = [92, 93]
+            .map(|n| first_paragraph_only(n, &long))
+            .join("\n\n");
+        assert!(sent.starts_with(&format!("{title_only}\n\n{kept}\n\n")));
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+    }
+
+    #[test]
+    fn a_second_sync_of_a_shortened_text_changes_nothing() {
+        let run = LongRun::new();
+        let long = "p".repeat(130_000);
+        let sections = [91, 92].map(|n| earlier(n, &long, 10)).join("\n\n");
+        let text = RunText {
+            sections: vec![landed(&run.sibling, 100_000), landed(&run.current, 200_000)],
+            missed_reviews: None,
+        };
+
+        let sent = run.synced(&sections, &text).unwrap();
+
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+        assert_eq!(run.synced(&sent, &text), None);
+    }
+
+    #[test]
+    fn a_new_pull_request_shortens_the_other_tasks_and_not_the_current_one() {
+        let run = LongRun::new();
+        let text = RunText {
+            sections: vec![landed(&run.sibling, 80_000), landed(&run.current, 100_000)],
+            missed_reviews: None,
+        };
+
+        let created = run.created(&text);
+
+        let current = section_text(&run.cx(), &text.sections[1]);
+        assert!(created.contains(current.trim_end()));
+        assert!(created.contains(&format!(
+            "{}\n### sibling\n\n#### What changes\n\nNew sibling.\n{}",
+            markers(&run.sibling.short()).0,
+            markers(&run.sibling.short()).1
+        )));
+        assert!(created.len() <= SAFE_BYTES, "{}", created.len());
+    }
+
+    #[test]
+    fn a_shortened_section_keeps_a_code_block_whole() {
+        let run = LongRun::new();
+        let code = "Run:\n```\na\n\nb\n```";
+        let text = only(landed(&run.current, 10));
+
+        let sent = run.synced(&earlier(91, code, SAFE_BYTES), &text).unwrap();
+
+        assert!(sent.starts_with(&first_paragraph_only(91, code)));
     }
 }
