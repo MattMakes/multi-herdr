@@ -16,6 +16,7 @@ use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::runtime::RuntimeContext;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
+use crate::workspace::paneshell::shell_word;
 
 pub(crate) struct Discovery {
     done: Arc<AtomicBool>,
@@ -226,7 +227,8 @@ pub(crate) fn type_resumed_prompt(
     }
     let line = format!(
         "[{role}] BLOCKED: My resumed task did not reach my pane. Reason: {e:#}. \
-         Tell me to claim it again with horch tell {role} \"Run horch ledger claim.\"."
+         Tell me to claim it again with horch tell {} \"Run horch ledger claim.\".",
+        shell_word(role)
     );
     if let Err(e) = tell_orchestrator(&line) {
         eprintln!("horch worker[{role}]: telling the orchestrator failed: {e:#}");

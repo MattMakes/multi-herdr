@@ -28,6 +28,7 @@ use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::taskledger::tasks;
 use crate::vcs::outside_root;
 use crate::workspace::host::PaneHost;
+use crate::workspace::paneshell::shell_word;
 
 pub use done::{done, ClaimLine, DoneRequest, DoneSteps, ReportStatus, ReportTarget};
 use parent_servers::{broker_socket, start_broker, start_report_server};
@@ -216,7 +217,8 @@ impl<'a> PaneWorker<'a> {
         match ended? {
             Ended::Requeued { task, persona } => Some(format!(
                 " The task ledger queued {task} again. Spawn {persona} with: \
-                 horch spawn {persona} --replaces {id}"
+                 horch spawn {} --replaces {id}",
+                shell_word(&persona)
             )),
             Ended::Held { task } => Some(format!(
                 " QUESTION: {task} used up its attempts and is held. Ask the operator: \
@@ -1750,6 +1752,23 @@ mod tests {
                     .get("r1")
                     .unwrap(),
             }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn the_command_to_replace_a_worker_quotes_the_persona() {
+            let pane = WorkerPane::new();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
+            worker.ledger = Some((pane.path("ledger.sqlite3"), "w-1".into()));
+            let requeued = Ended::Requeued {
+                task: "T-1".into(),
+                persona: "a $(b) `c` d'e".into(),
+            };
+            let note = worker.requeue_note(Some(requeued)).unwrap();
+            let command = "horch spawn 'a $(b) `c` d'\\''e' --replaces w-1";
+            assert!(note.ends_with(command), "{note}");
         }
 
         #[test]

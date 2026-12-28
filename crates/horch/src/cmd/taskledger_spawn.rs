@@ -21,6 +21,7 @@ use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::workers::{self, NewWorker, Worker};
 use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::invocations::InvokedBy;
+use horch_core::workspace::paneshell::shell_word;
 use rusqlite::Connection;
 
 use super::spawn::SpawnArgs;
@@ -299,7 +300,7 @@ fn ensure_replaceable(store: &Store, args: &SpawnArgs, run: &Run) -> Result<()> 
         p.label(),
         p.status,
         p.worker_id,
-        run.slug
+        shell_word(&run.slug)
     );
     Ok(())
 }

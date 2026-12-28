@@ -124,6 +124,35 @@ fn an_undelivered_resume_prompt_is_recorded_and_reported() {
         .any(|c| c.method == "agent_prompt" && c.args == [worker.clone(), "TASK".to_string()]));
 }
 
+#[cfg(unix)]
+#[test]
+fn the_command_to_claim_a_resumed_task_again_quotes_the_role() {
+    let told = std::cell::RefCell::new(String::new());
+    let tell = |line: &str| -> Result<()> {
+        told.replace(line.to_string());
+        Ok(())
+    };
+    let ws = crate::workspace::testing::FakeWorkspace::new();
+    let wait = crate::messaging::delivery::Readiness {
+        timeout: Duration::from_millis(1),
+        poll: Duration::from_millis(1),
+    };
+    let role = "a $(b) `c` d'e";
+    assert!(!type_resumed_prompt(
+        &ws,
+        None,
+        "TASK",
+        role,
+        None,
+        &tell,
+        &wait,
+        &fast_timing()
+    ));
+    let told = told.take();
+    let command = "horch tell 'a $(b) `c` d'\\''e' \"Run horch ledger claim.\".";
+    assert!(told.ends_with(command), "{told}");
+}
+
 #[test]
 fn launch_marker_carries_the_sessions_dir() {
     let tmp = tempfile::tempdir().unwrap();

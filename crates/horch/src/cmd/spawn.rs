@@ -26,6 +26,7 @@ use horch_core::telemetry::invocations::{
 };
 use horch_core::workspace::arrange;
 use horch_core::workspace::model::Direction;
+use horch_core::workspace::paneshell::shell_word;
 use horch_core::workspace::PaneHost;
 
 pub const SPAWN_WAIT: Duration = Duration::from_secs(15);
@@ -106,13 +107,9 @@ fn refuse_task_text(teammate: Option<&str>, task: &str) -> String {
         "horch spawn takes no task text: a worker claims its task from the task ledger. \
          Queue the task with:\n  horch ledger task {} --persona {}\n\
          It prints the horch spawn command that starts a worker for it.",
-        shell_quote(task),
-        teammate.unwrap_or("<persona>")
+        shell_word(task),
+        teammate.map_or("<persona>".into(), shell_word)
     )
-}
-
-pub(super) fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 #[derive(Debug)]
@@ -855,10 +852,11 @@ fn spawn_only_check(
         if c.worker_id.is_some() {
             bail!(SpawnRefused::task_text(refusal));
         }
+        let persona = shell_word(&c.teammate.name);
         bail!(SpawnRefused::task_text(format!(
             "{refusal}\n{} is in no ledger run, so it sends no brief. Queue its work with \
-             horch ledger task \"<title>\" --persona {}, then spawn {}.",
-            c.role, c.teammate.name, c.teammate.name
+             horch ledger task \"<title>\" --persona {persona}, then spawn {persona}.",
+            c.role
         )));
     }
     Ok(Some(c.role.clone()))
@@ -2031,6 +2029,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(got.as_deref(), Some("skill-importer-1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_queue_the_work_of_a_controller_quotes_the_teammate() {
+        let mut caller = importer(&["intake-*"]);
+        caller.teammate.name = "a $(b) `c` d'e".into();
+        let mut a = args(Some("intake-writer"), None);
+        a.task = "Read the brief.".into();
+        let err = spawn_only_check(Some(&caller), &a, Some("/repo/teammates"), &in_tree())
+            .unwrap_err()
+            .to_string();
+        let word = "'a $(b) `c` d'\\''e'";
+        let command = format!("--persona {word}, then spawn {word}.");
+        assert!(err.ends_with(&command), "{err}");
     }
 
     #[test]

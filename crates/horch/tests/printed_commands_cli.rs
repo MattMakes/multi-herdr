@@ -243,3 +243,24 @@ fn the_command_to_evaluate_the_rules_quotes_the_run() {
         &["rules", "evaluate", "--run", REF, "--apply"],
     );
 }
+
+#[test]
+fn the_command_to_queue_a_refused_task_text_quotes_the_text_and_the_persona() {
+    let w = World::new();
+    let printed = w.horch(&["spawn", NAME, CHECK]);
+    let command = after(&printed, "Queue the task with:\n");
+    let command = command.split_once("\nIt prints").unwrap().0.trim_start();
+    w.assert_pasted(command, &["ledger", "task", CHECK, "--persona", NAME]);
+}
+
+#[test]
+fn the_command_to_stop_a_live_worker_quotes_the_run() {
+    let w = World::new();
+    w.horch(&["ledger", "run", "new", REF]);
+    let new = ["ledger", "worker", "new", "--persona", "dev", "--run", REF];
+    let id = w.horch(&new).trim().to_string();
+    let printed = w.horch(&["spawn", "sonnet", "--replaces", &id, "--run", REF]);
+    let command = after(&printed, ". Run ");
+    let command = command.split_once(", then spawn again").unwrap().0;
+    w.assert_pasted(command, &["ledger", "stop", &id, "<reason>", "--run", REF]);
+}
