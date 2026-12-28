@@ -2082,7 +2082,7 @@ mod tests {
         );
         let dir = f.env().job_dir("sonnet-1");
         assert_eq!(
-            jobfile::liveness(&dir, Utc::now()),
+            jobfile::liveness(&dir, "r-1", Utc::now()),
             JobLiveness::None,
             "the dir does not block a retry"
         );

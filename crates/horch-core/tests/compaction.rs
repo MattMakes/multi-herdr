@@ -1173,7 +1173,7 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     std::fs::create_dir_all(&dir).unwrap();
     let now = Utc::now();
 
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::None);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::None);
 
     write_json(
         &dir,
@@ -1183,7 +1183,7 @@ fn ctx_15_lost_job_classifies_compact_lost() {
             at: horch_core::clock::stamp(now),
         },
     );
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::Live);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::Live);
     std::fs::remove_file(dir.join(SPAWNED_FILE)).unwrap();
 
     create_job(&dir, &job("wait-idle")).unwrap();
@@ -1191,12 +1191,12 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
 
     write_json(&dir, HEARTBEAT_FILE, &own_heartbeat());
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::Live);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::Live);
 
     jobfile::write_step(&dir, &job("wait-marker")).unwrap();
     write_json(&dir, HEARTBEAT_FILE, &dead_heartbeat());
     assert_eq!(
-        jobfile::liveness(&dir, now),
+        jobfile::liveness(&dir, "rec-1", now),
         JobLiveness::Lost {
             step: "wait-marker".into()
         }
@@ -1245,7 +1245,10 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     assert!(dir.join(JOB_FILE).exists());
 
     jobfile::clear_on_exit(&dir);
-    assert_eq!(jobfile::liveness(&dir, Utc::now()), JobLiveness::None);
+    assert_eq!(
+        jobfile::liveness(&dir, "rec-1", Utc::now()),
+        JobLiveness::None
+    );
     assert!(dir.join(LOG_FILE).exists());
 
     let now = at("2026-10-02T12:00:30Z");
