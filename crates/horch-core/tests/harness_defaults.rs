@@ -605,7 +605,10 @@ fn own_args_outside_the_operator_folder_fail_the_check_and_leave_the_builtin_def
         builtin.require("codex-sol").unwrap().harness_defaults
     );
     for (file, args) in [
-        ("_base/harness-defaults.md", r#"["-c", "tui.auto_recap=true"]"#),
+        (
+            "_base/harness-defaults.md",
+            r#"["-c", "tui.auto_recap=true"]"#,
+        ),
         ("t-args.md", r#"["-c", "a=b"]"#),
     ] {
         let file = dir.path().join(file).display().to_string();
