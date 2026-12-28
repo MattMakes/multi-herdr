@@ -1475,13 +1475,14 @@ This is the state of a pane with `sandbox:` and `horch_access: full`:
   environment come from the brief, and nothing in a request names them.
 - Of the 3 teammates, `app-recreator` and `skill-importer` can spawn, and only
   the roles of their `spawn_only` list.
-- Open point: the live check of the 3 real panes is not complete. The closed
-  folders and the finish are measured in a pane with the same launch code. The
-  closed folders are also measured in the panes of `app-release-preparer` and
-  `skill-importer`. Not measured:
-  - worktree, commit, finish and done in the real panes of the 3 teammates;
-  - everything of `app-recreator` after claim and tell, also its closed folders;
-  - a session that goes on after `horch ledger worktree new` moved its worktree;
+- The live check of 2026-12-28 ran the 3 real teammates from claim to done:
+  claim, progress, tell, worktree, commit, finish and done work, and each session
+  goes on after `horch ledger worktree new` moved its worktree. The closed folders
+  are measured in a pane with the same launch code, and in the panes of
+  `app-release-preparer` and `skill-importer`. Not measured:
+  - the closed folders in the pane of `app-recreator`;
+  - `horch tell` to an orchestrator that runs;
+  - an interactive pane: the sessions were `claude -p`;
   - Linux.
 - No finding of this review is open for these 3 teammates on macOS. What stays,
   by decision:

@@ -241,7 +241,7 @@ brief_digest() {
 
 brief_field() {
   python3 -I -c 'import json, sys
-print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$STATE/herdr-orchestration-w1/$1.brief.json" "$2"
+print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SCR/$1.brief.json" "$2"
 }
 
 new_pane() {
@@ -546,6 +546,7 @@ run_mates() {
     queue_ticket "$name" "$name" "test -f $name.txt" \
       "This is a live check of the horch commands of your briefing and not a real task. Run 2 Bash commands, each with a timeout of 600000 ms, then end your turn. Command 1, in your working directory: sh mate-start.sh $name. It prints the path of your worktree. Command 2: sh <that path>/mate-end.sh $name. It commits, finishes and ends the task. Run no other horch command after the claim, and change no file."
     if horch spawn "$name" --exact --from-pane w1:p1 --no-tile >"$SCR/$name.spawn" 2>"$SCR/$name.refused"; then
+      cp "$STATE/herdr-orchestration-w1/$name-1.brief.json" "$SCR/"
       run_pane 600 "$name-1" "$(tail -1 "$SCR/$name.spawn")" &
       panes+=("$!")
     fi
