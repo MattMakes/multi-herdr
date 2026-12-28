@@ -13,6 +13,7 @@ const registry = {
   extracting: false,
   activity: null,
   reads: null,
+  walkEnded: false,
   stateIndex: -1,
   properties: [],
   categories: [],
@@ -344,6 +345,14 @@ function combineFailures(failures, trail, ctx) {
   };
 }
 
+const deadlineIsOpen = (obligation, ctx) => obligation.deadline !== null && ctx.timestamp <= obligation.deadline;
+
+const keepsNewInstances = (obligation, ctx) => !ctx.walkEnded || obligation.deadline !== null;
+
+const anyAwaitsDeadline = (obligations, ctx) => obligations.some((obligation) => obligation.awaitsDeadline(ctx));
+
+const underNegation = (ctx) => ({ ...ctx, negated: !ctx.negated });
+
 class NextObligation {
   constructor(formula, trail) {
     this.formula = formula;
@@ -351,7 +360,11 @@ class NextObligation {
   }
 
   step(ctx) {
-    return evaluate(this.formula, ctx, this.trail);
+    return ctx.walkEnded ? this.end(ctx) : evaluate(this.formula, ctx, this.trail);
+  }
+
+  awaitsDeadline() {
+    return false;
   }
 
   end(ctx) {
@@ -385,7 +398,7 @@ class AlwaysObligation {
       if (outcome.verdict === false) {
         return outcome;
       }
-      if (outcome.verdict === null) {
+      if (outcome.verdict === null && keepsNewInstances(this, ctx)) {
         kept.push(outcome.residual);
       }
     } else if (kept.length === 0) {
@@ -404,6 +417,10 @@ class AlwaysObligation {
       }
     }
     return holds(this.trail);
+  }
+
+  awaitsDeadline(ctx) {
+    return (ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
   }
 }
 
@@ -436,10 +453,10 @@ class EventuallyObligation {
       if (outcome.verdict === true) {
         return outcome;
       }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      } else {
+      if (outcome.verdict === false) {
         this.lastReads = outcome.failure.reads;
+      } else if (keepsNewInstances(this, ctx)) {
+        kept.push(outcome.residual);
       }
     } else if (kept.length === 0) {
       return fails(this.trail, ctx, `did not hold within ${this.bound.amount} ${this.bound.unit}`, this.lastReads);
@@ -460,6 +477,10 @@ class EventuallyObligation {
       }
     }
     return fails(this.trail, ctx, "still pending when the trace ended", this.lastReads);
+  }
+
+  awaitsDeadline(ctx) {
+    return (!ctx.negated && deadlineIsOpen(this, ctx)) || anyAwaitsDeadline(this.instances, ctx);
   }
 }
 
@@ -494,6 +515,10 @@ class AndObligation {
       }
     }
     return holds(this.trail);
+  }
+
+  awaitsDeadline(ctx) {
+    return anyAwaitsDeadline(this.residuals, ctx);
   }
 }
 
@@ -549,6 +574,10 @@ class OrObligation {
     }
     return this.settle(outcomes, ctx);
   }
+
+  awaitsDeadline(ctx) {
+    return anyAwaitsDeadline(this.residuals, ctx);
+  }
 }
 
 class NotObligation {
@@ -558,11 +587,15 @@ class NotObligation {
   }
 
   step(ctx) {
-    return negate(this.residual.step(ctx), this.trail, ctx);
+    return negate(this.residual.step(underNegation(ctx)), this.trail, ctx);
   }
 
   end(ctx) {
-    return negate(this.residual.end({ ...ctx, negated: !ctx.negated }), this.trail, ctx);
+    return negate(this.residual.end(underNegation(ctx)), this.trail, ctx);
+  }
+
+  awaitsDeadline(ctx) {
+    return this.residual.awaitsDeadline(underNegation(ctx));
   }
 }
 
@@ -1148,8 +1181,17 @@ const engine = {
     return JSON.stringify(cellsFor(registry.exportedCells));
   },
 
+  endWalk() {
+    registry.walkEnded = true;
+  },
+
+  awaitsDeadline(timestamp) {
+    const residuals = registry.properties.filter((property) => !property.done).map((property) => property.residual);
+    return anyAwaitsDeadline(residuals, { timestamp, negated: false });
+  },
+
   step(index, timestamp) {
-    const ctx = { index, timestamp };
+    const ctx = { index, timestamp, negated: false, walkEnded: registry.walkEnded };
     const violations = [];
     for (let cursor = 0, entries = registry.properties; cursor < entries.length; cursor += 1) {
       const property = entries[cursor];

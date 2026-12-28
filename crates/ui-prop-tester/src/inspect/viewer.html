@@ -514,8 +514,12 @@ function describeTarget(target) {
   return parts.join(" ") || compact(target);
 }
 
+function originParts(state) {
+  if (isObject(state.action)) return actionParts(state.action);
+  return state.index === 0 ? { kind: "start", detail: "initial page load" } : { kind: "waited", detail: "no action" };
+}
+
 function actionParts(action) {
-  if (!isObject(action)) return { kind: "start", detail: "initial page load" };
   const kind = typeof action.kind === "string" ? action.kind : "?";
   let detail = "";
   switch (kind) {
@@ -585,7 +589,7 @@ function buildLayout() {
     if (item) select(Number(item.dataset.index));
   } });
   view.listItems = view.states.map((state, index) => {
-    const parts = actionParts(state.action);
+    const parts = originParts(state);
     const item = el("li", {
       "data-index": index,
       class: state.violations && state.violations.length ? "violation" : null,
@@ -597,7 +601,7 @@ function buildLayout() {
   list.append(...view.listItems);
   const nav = el("nav", { class: "actions", "aria-label": "Actions" },
     el("div", { class: "pane-title" }, el("span", { text: "Actions" }),
-      el("span", { text: Math.max(0, view.states.length - 1) + " actions · " + view.states.length + " states" })),
+      el("span", { text: view.states.filter((state) => isObject(state.action)).length + " actions · " + view.states.length + " states" })),
     list);
   const refs = view.refs;
   refs.beforeCaption = el("span", { class: "where" });
@@ -774,13 +778,13 @@ function valueCell(value) {
 function renderAction(state, previous) {
   const body = view.refs.actionBody;
   const action = state.action;
-  const parts = actionParts(action);
+  const parts = originParts(state);
   const headline = el("div", { class: "headline" }, kindChip(parts.kind));
   if (isObject(action) && action.category) headline.append(el("span", { class: "chip", text: action.category }));
   headline.append(el("span", { class: "status-line", text: formatElapsed(state.timestamp_ms) + (previous ? " (" + (state.timestamp_ms - previous.timestamp_ms) + " ms after state " + previous.index + ")" : "") }));
   const nodes = [headline];
   if (!isObject(action)) {
-    nodes.push(el("div", { class: "none", text: "The run started here; no action came before this state." }));
+    nodes.push(el("div", { class: "none", text: previous ? "The run waited here; no action came before this state." : "The run started here; no action came before this state." }));
     body.replaceChildren(...nodes);
     return;
   }
@@ -1012,7 +1016,7 @@ function wireControls() {
   timeline.addEventListener("pointermove", (event) => {
     const index = indexAt(event.clientX);
     const state = view.states[index];
-    if (state) timeline.title = "State " + state.index + " · " + actionParts(state.action).kind + (state.violations && state.violations.length ? " · violation" : "");
+    if (state) timeline.title = "State " + state.index + " · " + originParts(state).kind + (state.violations && state.violations.length ? " · violation" : "");
     if (dragging && index !== view.index) select(index);
   });
   const release = () => { dragging = false; };
