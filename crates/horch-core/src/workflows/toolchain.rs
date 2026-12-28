@@ -5,6 +5,7 @@ use super::schema::Phase;
 use crate::runtime::process::scrub_child_env;
 use crate::workspace::exec::output_within;
 
+const NO_PROJECT: &str = "/";
 const PROBE_LIMIT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -119,7 +120,7 @@ pub fn absent(names: &[String]) -> Vec<&str> {
         let probes: Vec<_> = names
             .iter()
             .filter_map(|name| Some((name.as_str(), find(name)?.probe)))
-            .map(|(name, probe)| (name, scope.spawn(move || succeeds(probe))))
+            .map(|(name, probe)| (name, scope.spawn(move || succeeds(name, probe))))
             .collect();
         probes
             .into_iter()
@@ -128,13 +129,17 @@ pub fn absent(names: &[String]) -> Vec<&str> {
     })
 }
 
-fn succeeds(probe: &str) -> bool {
-    output_within(probe_command(probe), PROBE_LIMIT, None).is_ok_and(|out| out.status.success())
+fn succeeds(tool: &str, probe: &str) -> bool {
+    output_within(probe_command(tool, probe), PROBE_LIMIT, None)
+        .is_ok_and(|out| out.status.success())
 }
 
-fn probe_command(probe: &str) -> Command {
+fn probe_command(tool: &str, probe: &str) -> Command {
     let mut command = Command::new("sh");
     command.args(["-c", probe]);
+    if tool != UI_PROP_TESTER {
+        command.current_dir(NO_PROJECT);
+    }
     scrub_child_env(&mut command);
     command
 }
@@ -152,7 +157,7 @@ mod tests {
 
     #[test]
     fn mut_09_a_toolchain_probe_removes_the_forbidden_keys() {
-        let command = probe_command("true");
+        let command = probe_command("any", "true");
         let envs: Vec<_> = command.get_envs().collect();
         for key in FORBIDDEN_ENV {
             let is_removed = envs
@@ -162,10 +167,32 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn no_probe_starts_a_program_of_a_tool_in_the_current_folder() {
+        let here = std::env::current_dir().unwrap();
+        for tool in &TOOLS {
+            let host = tempfile::tempdir().unwrap();
+            let log = host.path().join("log");
+            let programs = tool.programs.iter().chain(&["cargo", "chromium-browser"]);
+            for program in programs {
+                let path = host.path().join(program);
+                std::fs::write(&path, format!("#!/bin/sh\npwd >>'{}'\n", log.display())).unwrap();
+                make_executable(&path).unwrap();
+            }
+            let mut command = probe_command(tool.name, tool.probe);
+            let path = format!("{}:/usr/bin:/bin", host.path().display());
+            command.env("PATH", path).output().unwrap();
+            let started_in = std::fs::read_to_string(&log).unwrap_or_default();
+            let here = here.to_str().unwrap();
+            assert!(!started_in.contains(here), "{}: {started_in}", tool.name);
+        }
+    }
+
     #[test]
     fn a_probe_passes_only_when_its_command_passes() {
-        assert!(succeeds("true"));
-        assert!(!succeeds("no-such-program-of-horch --version"));
+        assert!(succeeds("any", "true"));
+        assert!(!succeeds("any", "no-such-program-of-horch --version"));
     }
 
     struct Host {
@@ -233,7 +260,7 @@ mod tests {
 
         fn probe_and_launcher(&self) -> (bool, bool) {
             let probe = find(UI_PROP_TESTER).unwrap().probe;
-            let is_found = self.passes(probe_command(probe));
+            let is_found = self.passes(probe_command(UI_PROP_TESTER, probe));
             let launcher = Command::new(self.path("skill/scripts/ui-prop-tester"));
             (is_found, self.passes(launcher))
         }
