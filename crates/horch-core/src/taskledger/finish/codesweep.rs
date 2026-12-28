@@ -770,7 +770,7 @@ struct RoundPlan<'a> {
 fn earlier_text(e: &Earlier) -> String {
     format!(
         "## Earlier rounds\n\n\
-         This round reviews only the change since round {r}. The report of round {r}: {report}. \
+         This round reviews only the change in the diff, not the rest of the branch. The report of round {r}: {report}. \
          The author's answers: {answers}.\n\n\
          - A finding of an earlier round that is still not fixed: write it again with its id first, \
          as `- F<n> <file>:<line> <issue>. Fix: <fix>`.\n\
@@ -999,12 +999,23 @@ fn add_round(
     })
 }
 
-fn next_round(old: Option<&State>) -> (u32, Option<String>) {
+fn next_round(old: Option<&State>, was_reviewed: bool) -> (u32, Option<String>) {
     match old {
         None => (1, None),
         Some(o) if o.redo => (o.round, o.since_tree.clone()),
+        Some(o) if !was_reviewed => (o.round + 1, o.since_tree.clone()),
         Some(o) => (o.round + 1, Some(o.tree.clone()).filter(|t| !t.is_empty())),
     }
+}
+
+fn is_reviewed(conn: &rusqlite::Connection, state: &State) -> Result<bool> {
+    for review in &state.reviews {
+        let task = tasks::get(conn, &review.task_id)?;
+        if task.status != "done" || !has_readable_report(review) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn carried_answers(dir: &Path, round: u32) -> Vec<(String, String)> {
@@ -1062,7 +1073,8 @@ fn queue_round(
     tree: &str,
     old: Option<&State>,
 ) -> Result<Outcome> {
-    let (round, since_tree) = next_round(old);
+    let was_reviewed = old.map_or(Ok(false), |o| is_reviewed(store.conn(), o))?;
+    let (round, since_tree) = next_round(old, was_reviewed);
     let diff = round_diff(cx, base, since_tree.as_deref(), round)?;
     let mut before = old.cloned().unwrap_or_default();
     let open_critical = open_criticals(cx, &mut before);
@@ -2003,15 +2015,15 @@ mod tests {
             tree: "t1".into(),
             ..Default::default()
         };
-        assert_eq!(next_round(None), (1, None));
-        assert_eq!(next_round(Some(&old)), (2, Some("t1".into())));
+        assert_eq!(next_round(None, false), (1, None));
+        assert_eq!(next_round(Some(&old), true), (2, Some("t1".into())));
         let redo = State {
             round: 2,
             since_tree: Some("t1".into()),
             redo: true,
             ..Default::default()
         };
-        assert_eq!(next_round(Some(&redo)), (2, Some("t1".into())));
+        assert_eq!(next_round(Some(&redo), false), (2, Some("t1".into())));
     }
 
     #[test]
@@ -2251,7 +2263,7 @@ mod tests {
         let earlier = format!(
             "except your findings file.\n\n\
              ## Earlier rounds\n\n\
-             This round reviews only the change since round 1. The report of round 1: {report}. \
+             This round reviews only the change in the diff, not the rest of the branch. The report of round 1: {report}. \
              The author's answers: {answers}.\n\n\
              - A finding of an earlier round that is still not fixed: write it again with its id first, \
              as `- F<n> <file>:<line> <issue>. Fix: <fix>`.\n\
@@ -2788,6 +2800,46 @@ mod tests {
         w.finish();
         let diff = std::fs::read_to_string(round_folder(&w, 2).join("diff.patch")).unwrap();
         assert!(diff.contains("feature.txt") && diff.contains("second.txt"));
+    }
+
+    fn round_patch(w: &World, round: u32) -> String {
+        std::fs::read_to_string(round_folder(w, round).join("diff.patch")).unwrap()
+    }
+
+    #[test]
+    fn a_round_with_an_open_review_leaves_its_change_to_the_next_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        let first = &reviews(&w)[0];
+        std::fs::write(&first.findings, CLEAN).unwrap();
+        set_status(&w, &first.id, "done");
+        next_round_in(&mut w, "second.txt", &[]);
+        let patch = round_patch(&w, 2);
+        assert!(
+            patch.contains("feature.txt") && patch.contains("second.txt"),
+            "{patch}"
+        );
+    }
+
+    #[test]
+    fn a_round_with_a_lost_or_unreadable_report_leaves_its_change_to_the_next_round() {
+        for lost in ["", "All good.\n"] {
+            let mut w = sweep_world(ReviewMode::Full);
+            w.finish();
+            round_in(&w, &[]);
+            assert!(w.finish().complete);
+            commit(&w, "second.txt");
+            w.finish();
+            round_in(&w, &[CLEAN, lost]);
+            assert_eq!(verdict(&w.finish()), "FAIL");
+            next_round_in(&mut w, "third.txt", &[]);
+            let patch = round_patch(&w, 3);
+            assert!(
+                patch.contains("second.txt") && patch.contains("third.txt"),
+                "{lost}: {patch}"
+            );
+            assert!(!patch.contains("feature.txt"), "{lost}: {patch}");
+        }
     }
 
     #[test]
