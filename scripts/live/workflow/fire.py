@@ -223,16 +223,24 @@ def fire_workflow(job: Job) -> int:
         return fired(job, stage)
 
 
-def verify_workflow(job: Job) -> int:
+def held_answer(job: Job) -> int:
+    print(f"HELD {job.args.workflow}: the newest fire of {evidence_file(job)} was held by quota; run it again")
+    return EXIT_HELD
+
+
+def checked_answer(job: Job) -> int:
     target = evidence_file(job)
-    if verdict_of(newest_section(target)) == HELD_BY_QUOTA:
-        print(f"HELD {job.args.workflow}: the newest fire of {target} was held by quota; run it again")
-        return EXIT_HELD
     oracle = job.places.oracle
     found = verify_section(target, lambda fixture: oracle(fixture) / "verify.sh", job.args.trial)
     lines = [f"FAIL {job.args.workflow}: {fault}" for fault in found]
     print("\n".join(lines or [f"PASS {job.args.workflow}: the newest section of {target} is true"]))
     return 1 if found else 0
+
+
+def verify_workflow(job: Job) -> int:
+    held = verdict_of(newest_section(evidence_file(job))) == HELD_BY_QUOTA
+    answer = held_answer if held else checked_answer
+    return answer(job)
 
 
 def self_test() -> int:

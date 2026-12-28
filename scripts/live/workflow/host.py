@@ -207,7 +207,10 @@ class Host:
     def stop_workers(self, ledger: Ledger) -> None:
         self.horch("fleet", "stop")
         for worker in ledger.live_workers():
-            self.horch("ledger", "stop", worker["worker_id"], "--run", worker["run_id"], "--reason", "the fire ended")
+            self.stop_worker(worker)
+
+    def stop_worker(self, worker: dict) -> None:
+        self.horch("ledger", "stop", worker["worker_id"], "--run", worker["run_id"], "--reason", "the fire ended")
 
     def stop_server(self) -> None:
         self.answers("session", "stop", self.run.session)

@@ -77,7 +77,8 @@ scripts/live/workflow.sh --self-test
 ```
 
 - A fire appends 1 dated section of tables to its result file, and the last
-  line is `Verdict: pass` or `Verdict: fail`. It never changes an older one.
+  line is `Verdict: pass`, `Verdict: fail` or `Verdict: held by quota`. It
+  never changes an older one.
 - `--verify` exits 0 only when the newest section is equal to a new read of
   the scratch ledger and of the files, and the oracle passes again. A typed
   verdict fails.
