@@ -31,7 +31,7 @@ left, the update installs. To update while the fleets run, use the order below.
 | S3 | Let each sandboxed Claude worker finish. Its commits go through a process of the old horch, which cannot write to the new schema | `horch ledger status` names none of them |
 | S4 | Copy `~/.local/bin/horch` to `~/.local/bin/horch-0.7.16`. Write down the commit of the main checkout | `shasum -a 256` of both files is equal |
 | S5 | Bring the main checkout to the new commit, then run `HORCH_ALLOW_LEDGER_MIGRATE=1 just install`. The variable allows the install while the fleets run, and the install upgrades the ledger | `shasum -a 256 ~/.local/bin/horch` differs from S4 |
-| S6 | Run `horch ledger status` in 1 project | `sqlite3 -readonly ~/.horch/ledger.sqlite3 'PRAGMA user_version'` prints 16, and 1 new `ledger.v15-backup-*` file exists |
+| S6 | Run `horch ledger status` in 1 project | `sqlite3 ~/.horch/ledger.sqlite3 'PRAGMA user_version'` prints 16, and 1 new `ledger.v15-backup-*` file exists |
 | S7 | At once, move each `~/.horch/ledger.v*-backup-*.sqlite3` to another folder. Each command of an old process checks the newest backup there while it holds the write lock | `ls ~/.horch/ledger.v*-backup-*` finds nothing |
 | S8 | In each project, run `horch ledger status`, then `horch inbox` in the orchestrator pane. Then run `horch telemetry ensure` 1 time | The board names a watchdog and does not say `OLD BINARY` |
 | S9 | Run `horch ledger auto-spawn resume` in both projects. Replace each old worker pane when its task is done | In the end, `horch ledger status` shows only workers that started after S5 |
@@ -66,13 +66,18 @@ Its agent runs on, and each `horch` command that it types uses the new binary.
 stays, also each record that was written after the upgrade. The new tables stay
 in the file, and a later upgrade uses their rows again.
 
+The command looks for the installed horch in `PATH` and in `~/.local/bin`. It
+refuses when it finds none, when 1 of them is the new horch, or when the 2 are
+different files. The message names the paths. When horch is installed in another
+folder, put that folder on `PATH` for B2 to B5.
+
 | Step | Do | Check |
 |---|---|---|
 | B1 | In both projects, run `horch ledger auto-spawn pause` | `horch ledger auto-spawn status` says paused |
-| B2 | Copy `~/.local/bin/horch` to `~/.local/bin/horch-new`, and run `~/.local/bin/horch-new ledger step-back` from a terminal outside every fleet | It refuses, because the new horch is still installed. It prints the tasks of the section below |
+| B2 | Copy `~/.local/bin/horch` to `~/.local/bin/horch-new`, and run `~/.local/bin/horch-new ledger step-back` from a terminal outside every fleet | It refuses, because the new horch is still installed, and it names the path. It prints the tasks of the section below |
 | B3 | Put the old binary back with a rename: `cp ~/.local/bin/horch-0.7.16 ~/.local/bin/horch.tmp && mv ~/.local/bin/horch.tmp ~/.local/bin/horch`. Put the main checkout back to the old commit | `shasum -a 256` of the 2 old files is equal |
 | B4 | Run `~/.local/bin/horch-new ledger step-back` again | It prints each worker, finish run, watchdog and telemetry collector of the new horch that still runs, with the command that stops it |
-| B5 | Run these commands in the printed order, then run B4 again until it says that the ledger went to schema version 15. A stopped worker puts its task back in the queue | `sqlite3 -readonly ~/.horch/ledger.sqlite3 'PRAGMA user_version'` prints 15, and again after 1 minute |
+| B5 | Run these commands in the printed order, then run B4 again until it says that the ledger went to schema version 15. A stopped worker puts its task back in the queue | `sqlite3 ~/.horch/ledger.sqlite3 'PRAGMA user_version'` prints 15, and again after 1 minute |
 | B6 | With the old horch, run the command that B2 printed for each open gate and each review loop | `horch ledger status` shows the holds |
 | B7 | Run `horch ledger auto-spawn resume` in both projects | The board names a watchdog |
 
