@@ -126,21 +126,18 @@ function repaint(store, ctx, root) {
   rewrite(store, box, body(store, store.data, ctx, Date.now()));
 }
 
-function show(store, seq, ctx, root, data) {
-  if (seq !== store.seq) return;
-  keepRead(store, data);
-  repaint(store, ctx, root);
-}
+const markStale = store => Object.assign(store, { stale: true });
 
-function showFailed(store, seq, ctx, root) {
+function show(store, seq, ctx, root, change, answer) {
   if (seq !== store.seq) return;
-  store.stale = true;
+  change(store, answer);
   repaint(store, ctx, root);
 }
 
 function live(store, ctx, root) {
   store.seq += 1;
-  return ctx.api.agents().then(show.bind(null, store, store.seq, ctx, root), showFailed.bind(null, store, store.seq, ctx, root));
+  const shown = show.bind(null, store, store.seq, ctx, root);
+  return ctx.api.agents().then(shown.bind(null, keepRead), shown.bind(null, markStale));
 }
 
 const jumped = (ctx, answer) => ctx.toast(`Herdr focused pane ${answer.pane_id}. Switch to your terminal window.`);

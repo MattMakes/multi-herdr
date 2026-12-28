@@ -305,8 +305,10 @@ async function liveMarkup(agents) {
   return view.render(await view.load(ctx), ctx);
 }
 
+const panesDown = () => Promise.reject(new Error('the collector did not answer'));
+
 test('a failed request for the live panes says not known, never that a worker has no pane', async () => {
-  const markup = await liveMarkup(() => Promise.reject(new Error('the collector did not answer')));
+  const markup = await liveMarkup(panesDown);
   assert.match(markup, /data-tip="The request for the live panes failed" tabindex="0">not known</);
   assert.doesNotMatch(markup, /No live pane/);
 });
