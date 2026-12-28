@@ -139,7 +139,6 @@ class Orchestrator:
         self.plan = plan()
         self.pane = os.environ["HERDR_PANE_ID"]
         self.typed = 0
-        self.spawned = set()
         self.late_due = 0.0
         self.heard = 0
 
@@ -192,9 +191,8 @@ class Orchestrator:
             report("late file written")
 
     def spawn_ready(self, ledger: Ledger) -> None:
-        fresh = [task for task in ready_tasks(ledger) if task not in self.spawned]
-        self.spawned.update(fresh)
-        for _ in fresh:
+        unclaimed = [worker for worker in ledger.live_workers() if not worker["claimed_at"]]
+        for _ in ready_tasks(ledger)[len(unclaimed) :]:
             horch("spawn", "sonnet", "--exact", "--force")
 
     def show(self, text: str) -> None:
@@ -227,6 +225,7 @@ class Orchestrator:
         time.sleep(0.3)
 
     def run(self) -> None:
+        report(f"launch arguments: {sum(len(part.encode()) for part in sys.argv[1:])} bytes")
         deadline = time.monotonic() + LIFE_SECS
         self.wait_for_confirmation(deadline)
         self.session.user("briefing")

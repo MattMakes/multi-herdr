@@ -36,8 +36,10 @@ script, on 2026-12-27.
 `horch fleet` and `horch spawn` type the launch command into a new pane and do
 not wait for its shell (for a worker, `crates/horch-core/src/execution/service.rs`). macOS
 keeps 1024 bytes of a line that no program reads yet, so the line is cut and
-Enter is lost. `stty -icanon` in the pane shell does not prevent it. The fire
-types a long command as `. <file>`. Ticket 127 is for `horch`.
+Enter is lost. `stty -icanon` in the pane shell does not prevent it. `horch`
+now types a long command as a short line that reads a file
+([ADR 0272](../../adr/0272-a-new-pane-gets-a-command-that-its-terminal-keeps.md)),
+so a fire does nothing of its own about it. Trials 1 to 4 ran before that.
 
 These commands reproduce it on a real herdr. They use a private session and an
 empty environment, so they cannot reach the server of a fleet.

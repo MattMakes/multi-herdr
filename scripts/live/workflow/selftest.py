@@ -25,6 +25,7 @@ FIRE_LIMIT = "6"
 QUOTA_LIMIT = "2"
 PROMPT_LIMIT = "30"
 LONG_PROMPT_SECS = 35
+TERMINAL_LINE_BYTES = 1024
 GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
 SEED = """#!/bin/sh
 set -eu
@@ -231,6 +232,15 @@ def typed_lines(case: Case) -> list:
     return [call["argv"][3] for call in calls if call.get("argv", [])[:2] == ["pane", "run"]]
 
 
+def check_long_launch(case: Case) -> None:
+    typed = [len(line.encode()) for line in typed_lines(case)]
+    launched = re.search(r"launch arguments: (\d+) bytes", case.log("stub.log"))
+    long = bool(launched) and int(launched[1]) > TERMINAL_LINE_BYTES
+    short = bool(typed) and max(typed) <= TERMINAL_LINE_BYTES
+    detail = f"{launched and launched[0]}, typed lines of {typed} bytes"
+    check("a launch command above 1024 bytes starts from a line that a new pane keeps", long and short, detail)
+
+
 def check_limits(case: Case) -> None:
     state = Path(json.loads((case.base / "fire.json").read_text())["state"])
     policy = json.loads((state / "policy.json").read_text())
@@ -238,12 +248,6 @@ def check_limits(case: Case) -> None:
     text = case.evidence.read_text()
     said = policy == {"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 3} and all(row in text for row in rows)
     check("the fire sets its spawn limits in its own state root and says them", said, report_of(case))
-
-
-def check_typed_lines(case: Case) -> None:
-    lines = typed_lines(case)
-    short = max(map(len, lines), default=0) <= 900 and any(line.startswith(". '") for line in lines)
-    check("a long launch command is typed as a short line that reads a file", short, str(list(map(len, lines))))
 
 
 def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
@@ -256,7 +260,7 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_processes(case, foreign)
     check_limits(case)
     check_prompt_listed(case)
-    check_typed_lines(case)
+    check_long_launch(case)
 
 
 def verify_fails(case: Case, name: str, text: str, says: str) -> None:
