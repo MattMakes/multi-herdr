@@ -558,3 +558,32 @@ fn a_cleanup_keeps_the_output_of_an_earlier_attempt() {
     let kept = std::fs::read(w.tools.evidence_root.join(&earlier)).unwrap();
     assert_eq!(kept, b"of attempt 1");
 }
+
+#[test]
+fn a_cleanup_whose_repository_is_gone_is_recorded_and_does_not_stop_the_others() {
+    let (w, row) = landed_world();
+    let failed = WorktreeStatus::CleanupFailed.as_str();
+    let conn = w.store.conn();
+    conn.execute(
+        "UPDATE worktrees SET status = ?1 WHERE worktree_id = ?2",
+        [failed, &row.worktree_id],
+    )
+    .unwrap();
+    let gone = w._tmp.path().join("gone");
+    conn.execute(
+        "INSERT INTO worktrees (worktree_id, task_id, repo_root, path, branch, base, status, origin, created_at)
+         SELECT 'gone', task_id, ?1, ?1 || '/.worktrees/a', branch, base, status, origin, '2000-01-01T00:00:00Z'
+         FROM worktrees WHERE worktree_id = ?2",
+        [&*gone.to_string_lossy(), &row.worktree_id],
+    )
+    .unwrap();
+
+    let verdicts = retry_at(&w, clock::now());
+
+    assert_eq!(verdicts, [StepStatus::Failed, StepStatus::Passed]);
+    assert!(!w.wt.exists());
+    let events = failure_events(&w);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let recorded = finish::worktree(conn, "gone").unwrap();
+    assert_eq!(recorded.reason.as_deref(), Some(events[0].as_str()));
+}

@@ -121,9 +121,10 @@ pub fn remove(
     }
     let dir = PathBuf::from(&wt.path);
     let bytes = dir_bytes(&dir) as i64;
-    match delete_worktree(git, &root, wt, &dir, run_branch)? {
-        Deleted::Gone { leftover } => removed(store, wt, bytes, leftover),
-        Deleted::Failed(why) => cleanup_failed(store, wt, &why),
+    match delete_worktree(git, &root, wt, &dir, run_branch) {
+        Ok(Deleted::Gone { leftover }) => removed(store, wt, bytes, leftover),
+        Ok(Deleted::Failed(why)) => cleanup_failed(store, wt, &why),
+        Err(e) => cleanup_failed(store, wt, &format!("{e:#}")),
     }
 }
 

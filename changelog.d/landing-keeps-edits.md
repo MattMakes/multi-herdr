@@ -10,3 +10,5 @@
   copy gets a number, for example `report-2.md`.
 - A finish step no longer judges the main checkout when the worktree folder of
   the task is gone. The step fails and names the folder.
+- A worktree whose repository is gone no longer stops the other work of a
+  watchdog pass. `horch ledger` records the reason on that worktree.
