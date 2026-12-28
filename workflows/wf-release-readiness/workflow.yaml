@@ -13,6 +13,11 @@ not_for:
   - { case: the code needs repair before a release makes sense, use: wf-improve-code-quality }
 toolchain: []
 web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
 
 questions:
   - id: release
@@ -24,7 +29,7 @@ questions:
     ask: Where is the spec, the issue list or the list of promised changes for this release?
     type: text
     required: true
-    informs: ["01", "04"]
+    informs: ["01", "04", "05"]
   - id: test_command
     ask: What is the test command, and does it pass on the candidate ref?
     type: text
@@ -66,7 +71,14 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: "Check each promised change of the release against the candidate: is it built, is it tested, and does a test fail when it is broken."
-    rule: Start each item at "needs work". Mark it done only with a test that checks it or a command whose output shows it. Run the repository check that Done when names on the candidate ref; a failure is a `blocker` finding, not a reason to stop the phase. Change no production file.
+    rule: >-
+      Change no production file. First compare the candidate ref with your branch. When a product file differs, send a QUESTION: to the orchestrator and wait for the reply,
+      because the later phases judge this branch.
+      Start each item at "needs work". Mark it done only with a test that checks it or a command whose output shows it.
+      Run the repository check that Done when names on the candidate ref; a failure is a `blocker` finding, not a reason to stop the phase.
+      When it fails, tell the orchestrator at once: phase 04 cannot land on a red check, so the operator leaves phase 04 out or stops the run.
+      Rate each finding `blocker` (stops the release), `major` (needs a fix, or a named owner and a date) or `minor` (can ship).
+      A promised change that is partial or missing is a `blocker`, unless the operator takes the promise back.
     done_when: "`docs/release/01-spec-audit.md` names the audited ref, the result of `{repo_check}` on that ref, and each promised change with its status (done, partial, missing), its evidence and its severity."
   - id: "02"
     title: Security and threat review
@@ -78,7 +90,13 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Map each trust boundary that the release adds or changes, name the threats to it, and review the code at each boundary.
-    rule: Report a finding only with the file, the input that reaches it and the effect. Verify each finding before it is reported. Change no production file.
+    rule: >-
+      Change no production file. Compare the base ref with the candidate ref yourself: the operator can have forgotten a boundary.
+      Report a finding only with the file, the input that reaches it and the effect. Verify each finding before it is reported.
+      Rate each finding `blocker` (stops the release), `major` (needs a fix, or a named owner and a date) or `minor` (can ship).
+      Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
+      horch pushes this report when the task lands. When a finding is open and horch ledger status names a remote, send a QUESTION: that asks if other people can read the remote,
+      and do not commit the finding before the reply.
     done_when: "`docs/release/02-security.md` lists the changed boundaries, the threats, and each finding with its severity and evidence, or states 0 findings with the scope that was reviewed."
   - id: "03"
     title: Architecture, migrations, and rollback review
@@ -90,8 +108,11 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Review the structural changes, the data migrations, the config changes and the feature flags of the release, and write the rollout and rollback plan.
-    rule: Each migration states if it can run backward, how long it runs and what it locks. Each rollback step states what data it cannot restore. Each outbound call that the release adds has a timeout.
-    done_when: "`docs/release/03-rollout.md` holds the rollout steps, the signals to watch with their thresholds, and the rollback steps with their limits."
+    rule: >-
+      Change no production file. Each migration states if it can run backward, how long it runs and what it locks.
+      Each rollback step states what data it cannot restore. Each outbound call that the release adds has a timeout; one without it is a finding.
+      Rate each finding `blocker` (stops the release), `major` (needs a fix, or a named owner and a date) or `minor` (can ship).
+    done_when: "`docs/release/03-rollout.md` holds each finding with its severity and evidence, the rollout steps, the signals to watch with their thresholds, and the rollback steps with their limits."
   - id: "04"
     title: Docs, changelog, and migration guide
     category: general
@@ -101,37 +122,56 @@ phases:
     inputs: [docs/release/01-spec-audit.md, docs/release/02-security.md, docs/release/03-rollout.md]
     artifact: docs/release/04-docs-check.md
     edits: scope
-    review: none
+    review: full
     checks: [repo, artifacts]
     goal: Bring the user docs, the changelog and the migration guide in line with the candidate and with the findings of phases 01, 02 and 03.
-    rule: Edit only docs, the changelog and the migration guide. Run each documented command that is safe to run. A doc does not describe a change that phase 01 marked missing.
-    done_when: "`docs/release/04-docs-check.md` lists each changed doc, each command that was run with its result, each command that did not run with its reason, and the commit of the doc edits."
+    rule: >-
+      Edit only docs, the changelog and the migration guide. Run each documented command that is safe to run.
+      A doc does not describe a change that phase 01 marked missing, and does not name an open security finding of phase 02.
+      When the repository check fails before your first edit, change no code and no test: send a QUESTION: to the orchestrator, because this phase then cannot land.
+      Rate each doc fault that you cannot correct `blocker`, `major` or `minor`.
+    done_when: "`docs/release/04-docs-check.md` lists each changed doc, each command that was run with its result, each command that did not run with its reason, the commit of the doc edits, and each doc fault that stays open with its severity."
   - id: "05"
     title: Pre-flight and release go/no-go verdict
     category: general
     teammate: { primary: staff-engineer, fallback: opus }
-    skills: [pre-flight, ship-run]
+    skills: [pre-flight, check]
     after: ["04"]
     inputs: [docs/release/01-spec-audit.md, docs/release/02-security.md, docs/release/03-rollout.md, docs/release/04-docs-check.md]
     artifact: docs/release/05-verdict.md
     edits: artifact
     checks: [verdict_form, verdict]
     goal: Run the pre-flight checks on the candidate and write 1 verdict from the findings of phases 01 to 04.
-    rule: Fix the candidate as 1 commit SHA, the final ref. If it differs from the ref that phases 01 to 03 audited, list the changed files and rerun the evidence that those files affect. Run the repository check that Done when names and each mandatory pre-flight check on the final ref. The verdict is no-go while a `blocker` finding is open, while a mandatory check failed or did not finish, or while a `major` finding lacks a named owner and a date. A go verdict goes to the orchestrator with the SHA for the operator answer; a rejected go becomes no-go. Do not merge, tag or publish.
-    done_when: "`docs/release/05-verdict.md` holds the line `Verdict: go` or `Verdict: no-go`, the line `Candidate ref: <SHA>`, 1 line `Check: <check>: pass`, `fail` or `did not finish` for each check run on that SHA, `{repo_check}` among them, the open findings by severity, and the rollout plan. A go holds only `pass` lines and the line `Operator answer: approve <SHA>`. A no-go records the operator answer when one exists. A new commit voids the approval."
+    rule: >-
+      Fix the candidate as 1 commit SHA, the final ref: the commit that your branch starts from, with the doc edits of phase 04.
+      List the files that differ from the ref that phases 01 to 03 audited, and rerun the evidence that those files affect.
+      Run the repository check that Done when names and each mandatory pre-flight check on the final ref.
+      The verdict is no-go while a `blocker` finding is open, while a mandatory check failed or did not finish, while the report of phase 04 is absent,
+      or while a `major` finding lacks a named owner and a date.
+      Before you finish a go verdict, send it to the orchestrator as a QUESTION: with the SHA and the rollout plan, and wait for the operator answer. A rejected go becomes no-go.
+      A later commit that changes a file outside docs/release/ voids the approval.
+      Write each reason for a no-go as 1 line that starts with "- [ ]", the reason of a rejected go included. A go has no such line: list its open findings, with their owners and dates, as plain list items.
+      Do not merge, tag or publish.
+    done_when: >-
+      `docs/release/05-verdict.md` holds the line `Candidate ref: <SHA>`, 1 line `Check: <check>: pass`, `fail` or `did not finish` for each check run on that SHA, `{repo_check}` among them,
+      each promised change with its status, the open findings by severity, and the rollout plan.
+      A go holds only `pass` lines and the line `Operator answer: approve <SHA>`. A no-go records the operator answer when one exists.
+      The last line is `Verdict: go` with no open line, or `Verdict: no-go` with 1 or more.
 
 final_review: "05"
 deliverables: [docs/release/05-verdict.md]
-final: []
+final: [run-gate, run-pr]
 
 fire:
   fixture: tiny-notes
-  request: Give a go or no-go verdict for the newest tag of tiny-notes against the tag before it.
+  request: >-
+    Give a go or no-go verdict for the newest tag of tiny-notes against the tag before it.
+    README.md names the check command.
   answers:
-    release: "The newest tag is the candidate. The tag before it is the base."
-    promised_changes: "The list of 4 promised changes in this repository."
-    test_command: "The command in README.md. It passes on the candidate."
-    trust_boundaries: "None that the operator knows of."
-    data_and_config: "None."
-    rollout: "1 host: stop, replace, start. Rollback is the earlier tag."
-    documents: "README.md."
+    release: "Version 1.1. The base ref is the tag v1.0.0. The candidate ref is the tag v1.1.0."
+    promised_changes: "The 4 promised changes in docs/release-1.1.md."
+    test_command: "node --test. It passes on the candidate."
+    trust_boundaries: "The text filter of the list and GET /health are new. No secret, permission or dependency changed."
+    data_and_config: "None. The release adds no variable and changes no table."
+    rollout: "1 host: stop the program, replace it, start it again. The rollback is the tag v1.0.0."
+    documents: "README.md has the user docs. No changelog and no migration guide exist."
