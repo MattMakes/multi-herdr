@@ -116,6 +116,7 @@ class Source:
     path: str
     text: str
     blanked: str
+    in_test: bytearray
     macro_names: set[str]
 
     @cached_property
@@ -260,11 +261,6 @@ def locate(item: Item, source: Source) -> None:
         item.parameters = parameters_of(source.blanked, item.name_at)
 
 
-def locate_all(sources: dict[str, Source], items: list[Item]) -> None:
-    for item in items:
-        locate(item, sources[item.path])
-
-
 def modules_by_name(items: list[Item]) -> dict[str, set[str]]:
     """Return the modules that hold a free item of each name."""
     out: dict[str, set[str]] = defaultdict(set)
@@ -277,9 +273,9 @@ def found_in(sources: dict[str, Source], pattern: re.Pattern) -> set[str]:
     return {m.group(m.lastindex) for s in sources.values() for m in pattern.finditer(s.blanked)}
 
 
-def sources_of(files: dict[str, str], blanked: dict[str, str]) -> dict[str, Source]:
+def sources_of(files: dict[str, str], blanked: dict[str, str], tests: dict[str, bytearray]) -> dict[str, Source]:
     macro_names = {m.group(1) for text in blanked.values() for m in MACRO_RULES.finditer(text)}
-    return {path: Source(path, text, blanked[path], macro_names) for path, text in files.items()}
+    return {path: Source(path, text, blanked[path], tests[path], macro_names) for path, text in files.items()}
 
 
 class Uses:
@@ -373,10 +369,10 @@ class Bodies:
         is_inside = nearest >= 0 and at < self.items[nearest].end
         return self.items[nearest] if is_inside else None
 
-    def mentions(self, names: set[str], test: bytearray) -> list[Mention]:
+    def mentions(self, names: set[str]) -> list[Mention]:
         words = [(m.group(), m.start()) for m in WORD.finditer(self.source.text)]
         found = [(name, at) for name, at in words if name in names and at not in self.definitions]
-        return [Mention(self.source, name, at, bool(test[at]), self.holding(at)) for name, at in found]
+        return [Mention(self.source, name, at, bool(self.source.in_test[at]), self.holding(at)) for name, at in found]
 
 
 def by_name(mentions: list[Mention]) -> dict[str, list[Mention]]:
@@ -386,7 +382,9 @@ def by_name(mentions: list[Mention]) -> dict[str, list[Mention]]:
     return out
 
 
-def mentions_of(sources: dict[str, Source], items: list[Item], tests: dict[str, bytearray]) -> dict[str, list[Mention]]:
-    """Collect every mention of the name of an item, with the item whose body holds it."""
+def mentions_of(sources: dict[str, Source], items: list[Item]) -> dict[str, list[Mention]]:
+    """Locate the items, then collect every mention of their names, with the item whose body holds it."""
+    for item in items:
+        locate(item, sources[item.path])
     names = {i.name for i in items}
-    return by_name([m for path, s in sources.items() for m in Bodies(s, items).mentions(names, tests[path])])
+    return by_name([m for source in sources.values() for m in Bodies(source, items).mentions(names)])

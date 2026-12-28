@@ -33,7 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from rust_uses import Item, Uses, locate_all, mentions_of, sources_of
+from rust_uses import Item, Uses, mentions_of, sources_of
 
 ROOT = Path(__file__).resolve().parents[2]
 KEEP = Path(__file__).resolve().parent / "keep.json"
@@ -221,9 +221,8 @@ class RustIndex:
             self.judged += [i for i, public in found.items() if public and not self.tests[path][i.name_at]]
 
     def findings(self, keep: list[dict]) -> list[Finding]:
-        sources = sources_of(self.files, self.blanked)
-        locate_all(sources, self.judged)
-        uses = Uses(sources, self.judged, mentions_of(sources, self.judged, self.tests))
+        sources = sources_of(self.files, self.blanked, self.tests)
+        uses = Uses(sources, self.judged, mentions_of(sources, self.judged))
         live = self.live(uses, keep)
         dead = [i for i in self.judged if id(i) not in live]
         return self.unused_under_allow() + [
