@@ -515,7 +515,8 @@ def check_layout(name: str, root: Path, main: Path) -> None:
 
 
 def check_places(base: Path) -> None:
-    for layout in layouts(base.resolve() / "places"):
+    repositories = base.resolve() / "places"
+    for layout in layouts(repositories):
         check_layout(*layout)
 
 
