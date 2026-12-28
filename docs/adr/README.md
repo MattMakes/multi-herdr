@@ -122,6 +122,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0048](0048-session-records-stay-byte-compatible-with-older-horch-versions.md) Session records stay byte-compatible with older horch versions
 - [0049](0049-workers-reach-horch-by-bare-name-on-path.md) Workers reach horch by bare name on PATH
 - [0268](0268-a-worker-starts-only-with-the-brief-of-its-spawn.md) A worker starts only with the brief of its spawn
+- [0273](0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md) A record about a pane is checked before horch uses it
 
 ## Messaging, roster and process identity
 

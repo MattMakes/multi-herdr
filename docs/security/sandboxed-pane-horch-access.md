@@ -329,6 +329,8 @@ T-28 (`d22e110d`): a sandboxed `full` pane gets `<state>/skill-bundles` in `deny
 
 T-35 (`0b69bb56`): a sandboxed `full` pane reads the roster folders `horch spawn` loads (`$HORCH_TEAMMATES_DIR`, `~/.config/horch/teammates`) through `allowRead` and `additionalDirectories`, and cannot write them (`denyWrite`, `Edit` deny).
 
+T-991 (run `ecc-adoption`): a sandboxed `full` pane gets each folder in `READ_ONLY_STATE_DIRS` in `denyWrite` and `Edit`/`Write` deny rules, and horch makes these folders before the pane starts. horch checks a brief that it reads again, and the pane of a role, against the session record ([ADR 0273](../adr/0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)). The session record is in the task ledger, so this check is complete for a pane only when the ledger is closed to it (see "The task ledger is closed to a Codex pane").
+
 **Proposed change (C3).** For `horch_access: report`, do not add the state
 root to `allowRead` or `allowWrite`. With C1 the pane writes nothing there.
 
@@ -596,7 +598,7 @@ Claude, `horch_access: full` (`overlay_horch_paths`, `harness/claude.rs`):
 | path | access | why |
 |---|---|---|
 | the persona's own `sandbox.filesystem.allowWrite` entries | write | the persona's work folder |
-| state root (`~/.local/state/horch`), except `skill-bundles/` | write | mail, briefs, run files of `horch` commands |
+| state root (`~/.local/state/horch`), except the folders in `READ_ONLY_STATE_DIRS` of `harness/codex.rs` | write | mail, briefs, run files of `horch` commands |
 | ledger folder (`~/.horch`) | write | `horch ledger progress`, `claim`, `finish` write the ledger |
 | git common directory (`git rev-parse --git-common-dir` in the project) | write; denied for a pane with a broker | objects and refs of a commit |
 | `<repository root>/.worktrees` | write, and `permissions.additionalDirectories`; denied for a pane with a broker | the files of the ledger worktrees |
