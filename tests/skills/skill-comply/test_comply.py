@@ -11,7 +11,7 @@ from unittest import mock
 
 from support import DEMO_SKILL, FIXTURES, GOOD_LABELS, SKILL, FakeClaudeCase, init, obeying_stream, result, said, tool_result, tool_use
 import comply
-from comply_lib import containment, report
+from comply_lib import containment, report, text
 from comply_lib.model import Claude
 from comply_lib.target import content_digest
 from comply_lib.text import ComplyError
@@ -829,6 +829,28 @@ class SummaryTest(ComplyCase):
         self.run_comply()
         self.assertRegex(self.stdout, r"\[1/4\] Spec: .*\n +5 steps")
         self.assertRegex(self.stdout, r"\[2/4\] Scenarios: .*\n +3 scenarios")
+
+
+class PrivateDataTest(ComplyCase):
+    def test_no_part_of_a_record_holds_a_name_of_the_operator(self):
+        listed = tool_use("9", "Bash", {"command": "ls -l; hostname # zoe"}), tool_result("9", "-rw-r--r-- 1 zoe wheel 1 a.md\nzoes-mac\nZoe Example <zoe@mail.example.co>")
+        rows = json.loads(SCENARIOS)
+        rows["task"] += " For zoe."
+        self.plan_run(subject=[init(), *listed, *obeying_stream()[1:]])
+        plan = json.loads((self.bin / "plan.json").read_text())
+        plan[1]["replies"] = [{"text": json.dumps(rows)}]
+        (self.bin / "plan.json").write_text(json.dumps(plan))
+        with mock.patch.object(text, "own_names", return_value=text.Names(("zoe",), ("Zoe Example",), ("zoes-mac",))):
+            self.assertEqual(self.run_comply("--changes", "Asked by Zoe Example"), 0, self.stderr)
+        shown = self.record() + self.stdout + "".join(path.read_text(encoding="utf-8") for path in (self.tmp / "state").rglob("*.jsonl"))
+        self.assertIn("1 [user] wheel", shown)
+        self.assertNotRegex(shown, r"(?i)\bzoe|mail\.example\.co")
+
+    def test_the_cut_end_of_a_failed_run_holds_no_part_of_a_name(self):
+        self.plan_run(neutral=[{"stream": ["zoe-the-operator " + "x" * 490], "exit": 3}])
+        with mock.patch.object(text, "own_names", return_value=text.Names(("zoe-the-operator",))):
+            self.assertEqual(self.run_comply(), 1)
+        self.assertNotIn("operator", next((self.tmp / "state/skill-comply").iterdir()).joinpath("incomplete.md").read_text(encoding="utf-8"))
 
 
 class ContainedRunTest(ComplyCase):

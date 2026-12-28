@@ -12,8 +12,8 @@
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | cause_known=no, data_damage=no, web_ui=yes, production=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/ledger/ledger.sqlite3 |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
 | end of the run | settled |
@@ -147,8 +147,8 @@
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s01-delete-note.mp4 | 14.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s02-second-tab.mp4 | 17.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s01-delete-note.mp4 | 14.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T104510Z-11edcf/project/.worktrees/_gate-note-count-after-delete/docs/demo/captures/s02-second-tab.mp4 | 17.0 s |
 
 ### 11. Pass rules
 
@@ -182,8 +182,8 @@ Verdict: fail
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | cause_known=no, data_damage=no, web_ui=yes, production=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T124724Z-81ae8d/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/bug/05-data-repair.md, docs/bug/07-postmortem.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -304,8 +304,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | cause_known=no, data_damage=no, web_ui=yes, production=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/bug/05-data-repair.md, docs/bug/07-postmortem.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -459,8 +459,8 @@ The request named the workflow: yes
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/project/ai_docs/plans/fix-note-count/demo/captures/s01-delete-note.mp4 | 16.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/project/ai_docs/plans/fix-note-count/demo/captures/s02-delete-twice.mp4 | 17.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/project/ai_docs/plans/fix-note-count/demo/captures/s01-delete-note.mp4 | 16.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-bug-fix/20261228T143438Z-09a5d6/project/ai_docs/plans/fix-note-count/demo/captures/s02-delete-twice.mp4 | 17.0 s |
 
 ### 11. Pass rules
 

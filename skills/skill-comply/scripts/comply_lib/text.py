@@ -1,6 +1,11 @@
 import json
+import os
+import pwd
 import re
+import socket
 from contextlib import ContextDecorator
+from dataclasses import dataclass
+from functools import reduce
 from itertools import chain, count
 from operator import attrgetter
 from pathlib import Path
@@ -8,6 +13,12 @@ from pathlib import Path
 FENCED = re.compile(r"\s*(?:```[^\n]*\n)?(.*?)(?:\n```)?\s*", re.S)
 JSON_STRING = r'"(?:[^"\\]|\\.)*"'
 JSON_TOKEN = re.compile(rf"(?P<open_object>\{{)|(?P<close_object>\}})|(?P<read_key>{JSON_STRING})(?=\s*:)|{JSON_STRING}", re.S)
+EMAIL = re.compile(
+    r"(?<![\w.+-])(?!git@)[\w.+-]+@(?!(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|example|invalid|test|localhost)(?![\w-]|\.\w))(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\w-])", re.I)
+NAMES_OF_NOBODY = {
+    "root", "system administrator", "admin", "administrator", "user", "users", "runner", "ubuntu", "debian", "test", "dev", "build", "ci", "codespace", "vscode", "nobody",
+    "localhost", "mac", "macbook",
+}
 
 system_reason = attrgetter("strerror")
 
@@ -136,34 +147,67 @@ def head_tail(text, head, tail):
     return text if left_out <= 0 else text[:head] + ending
 
 
-def redact(value, home=None):
+@dataclass(frozen=True)
+class Names:
+    logins: tuple = ()
+    people: tuple = ()
+    hosts: tuple = ()
+
+
+def own_names():
+    account = catching(KeyError)(pwd.getpwuid)(os.getuid())
+    logins = [account.pw_name if account else "", *(os.environ.get(name, "") for name in ("LOGNAME", "USER"))]
+    host = socket.gethostname()
+    return Names(told(logins), told([account.pw_gecos.split(",")[0] if account else ""]), told([host, host.partition(".")[0]]))
+
+
+def told(names):
+    return tuple(dict.fromkeys(name for name in map(str.strip, names) if name and name.lower() not in NAMES_OF_NOBODY))
+
+
+def redact(value, home=None, names=None):
     home = str(Path.home()) if home is None else home
-    if len(home.strip("/")) == 0:
-        return value
-    return replace_home(value, re.compile(r"(?<![\w.~-])" + re.escape(home) + r"(?![\w-]|\.\w)"))
+    return replace_in(value, [*home_rules(home), (EMAIL, "[email]"), *name_rules(names or own_names())])
 
 
-def replace_home(value, pattern):
-    change = HOME_CHANGES.get(type(value))
-    return change(value, pattern) if change else value
+def home_rules(home):
+    return [(re.compile(r"(?<![\w.~-])" + re.escape(home) + r"(?![\w-]|\.\w)"), "~")] if home.strip("/") else []
 
 
-def replace_home_in_text(value, pattern):
-    return pattern.sub("~", value)
+def name_rules(names):
+    return [
+        *((whole_name(host, re.I), "[host]") for host in names.hosts),
+        *((whole_name(person, re.I), "[name]") for person in names.people),
+        *((whole_name(login), "[user]") for login in names.logins),
+    ]
 
 
-def replace_home_in_list(value, pattern):
-    return [replace_home(item, pattern) for item in value]
+def whole_name(name, flags=0):
+    words = r"\s+".join(map(re.escape, name.split()))
+    return re.compile(rf"(?<![^\W_]){words}(?![^\W_])", flags)
 
 
-def replace_home_in_map(value, pattern):
+def replace_in(value, rules):
+    change = CHANGES.get(type(value))
+    return change(value, rules) if change else value
+
+
+def replace_in_text(value, rules):
+    return reduce(lambda text, rule: rule[0].sub(rule[1], text), rules, value)
+
+
+def replace_in_list(value, rules):
+    return [replace_in(item, rules) for item in value]
+
+
+def replace_in_map(value, rules):
     clean = {}
     for key, item in value.items():
-        clean[free_key(replace_home(key, pattern), clean)] = replace_home(item, pattern)
+        clean[free_key(replace_in(key, rules), clean)] = replace_in(item, rules)
     return clean
 
 
-HOME_CHANGES = {str: replace_home_in_text, list: replace_home_in_list, dict: replace_home_in_map}
+CHANGES = {str: replace_in_text, list: replace_in_list, dict: replace_in_map}
 
 
 def free_key(key, taken):

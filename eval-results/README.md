@@ -15,6 +15,12 @@ Run the evaluation each time a skill is added or its content changes. Then write
   later edit needs another record.
 - Never edit or delete an older record, also when it is wrong. Write a new one,
   and state the error in its `## Context`.
+- 1 exception: private data, such as a login name, a full name, a host name or an
+  email address. This repository is public, so replace it in the old record, for
+  example with `[user]`. Change nothing else: never a score, a label or a
+  finding. The first line of `## Context` then says that the record was edited,
+  when and why. `evals.py check` cannot tell this edit from another one. It fails
+  when the record is already in the base commit, and the operator then decides.
 
 `python3 scripts/skill-evals/evals.py check` runs in the gate and in CI. It fails
 on a new or changed skill that has no record for its current content, on a record

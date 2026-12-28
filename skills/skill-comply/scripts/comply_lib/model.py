@@ -176,4 +176,4 @@ def end_state(done, session, timeout):
 
 
 def both_ends(done):
-    return redact(f"stderr: {head_tail(done.stderr.strip(), 500, 0)} | stdout: {done.stdout.strip()[-500:]}")
+    return f"stderr: {head_tail(redact(done.stderr.strip()), 500, 0)} | stdout: {redact(done.stdout.strip())[-500:]}"

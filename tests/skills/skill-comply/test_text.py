@@ -2,9 +2,11 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from support import SKILL, TempCase
-from comply_lib.text import ComplyError, head_tail, parse_json, read_text, redact, strip_fence
+from comply_lib import text as text_module
+from comply_lib.text import ComplyError, Names, head_tail, own_names, parse_json, read_text, redact, strip_fence
 
 
 class RedactTest(unittest.TestCase):
@@ -32,6 +34,52 @@ class RedactTest(unittest.TestCase):
         cut = head_tail(redact(text, self.HOME), 5000, 0)
         self.assertEqual(cut[4977:4988], " ~/secret/y")
         self.assertNotIn("/home", cut)
+
+
+class PrivateNameTest(unittest.TestCase):
+    NAMES = Names(("alice",), ("Alice Example",), ("alices-mac.local", "alices-mac"))
+
+    def clean(self, value):
+        return redact(value, "/home/alice", self.NAMES)
+
+    def test_replaces_the_login_name_in_the_owner_column_of_a_list(self):
+        self.assertEqual(self.clean("-rw-r--r--@ 1 alice wheel 14 a.md"), "-rw-r--r--@ 1 [user] wheel 14 a.md")
+
+    def test_replaces_each_name_in_each_place_of_a_nested_value(self):
+        value = {"alice": ["by alice  example", {"at": "alice@Alices-Mac ~ %"}], "dir": "-home-alice-repo", "log": "run_alice.log"}
+        self.assertEqual(self.clean(value), {"[user]": ["by [name]", {"at": "[user]@[host] ~ %"}], "dir": "-home-[user]-repo", "log": "run_[user].log"})
+
+    def test_replaces_an_email_address_and_keeps_an_address_of_nobody(self):
+        self.assertEqual(self.clean("Alice Example <alice.x+y@mail.example.co>"), "[name] <[email]>")
+        for kept in ("sandbox@example.invalid", "a@example.com", "git@github.com:o/r.git", "react@18.2.0", "actions/checkout@v4", "@media print"):
+            with self.subTest(kept):
+                self.assertEqual(self.clean(kept), kept)
+
+    def test_a_longer_word_that_holds_the_login_name_stays(self):
+        for kept in ("malice", "alices", "Alice in the task text"):
+            with self.subTest(kept):
+                self.assertEqual(self.clean(kept), kept)
+
+    def test_a_root_home_still_hides_the_names(self):
+        self.assertEqual(redact("/etc/hosts of alice", "/", self.NAMES), "/etc/hosts of [user]")
+
+    def test_the_names_come_from_the_account_and_the_computer(self):
+        account = mock.Mock(pw_name="bob", pw_gecos="Bob Example,Room 1,,")
+        with mock.patch.object(text_module.pwd, "getpwuid", return_value=account), mock.patch.object(text_module.socket, "gethostname", return_value="bobs-mac.lan"), \
+                mock.patch.dict(os.environ, {"LOGNAME": "bobby", "USER": "bobby"}):
+            self.assertEqual(own_names(), Names(("bob", "bobby"), ("Bob Example",), ("bobs-mac.lan", "bobs-mac")))
+            self.assertEqual(redact("bob, bobby, Bob Example, bobs-mac"), "[user], [user], [name], [host]")
+
+    def test_a_name_that_says_nothing_about_a_person_stays(self):
+        account = mock.Mock(pw_name="root", pw_gecos="System Administrator")
+        with mock.patch.object(text_module.pwd, "getpwuid", return_value=account), mock.patch.object(text_module.socket, "gethostname", return_value="localhost"), \
+                mock.patch.dict(os.environ, {"LOGNAME": "runner", "USER": "runner"}):
+            self.assertEqual(own_names(), Names())
+            self.assertEqual(redact("the root cause on localhost"), "the root cause on localhost")
+
+    def test_an_account_with_no_entry_still_gives_the_other_names(self):
+        with mock.patch.object(text_module.pwd, "getpwuid", side_effect=KeyError("uid not found")), mock.patch.dict(os.environ, {"LOGNAME": "bobby", "USER": "bobby"}):
+            self.assertEqual(own_names().logins, ("bobby",))
 
 
 class HeadTailTest(unittest.TestCase):

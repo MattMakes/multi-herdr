@@ -91,8 +91,8 @@ sourced:     2000
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | test_command=cargo test. It passes., modules=The whole crate. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T030938Z-4d4717/ledger/ledger.sqlite3 |
 | auto_spawn_max_load_factor of the fire | 4 |
 | launch lines typed from a file, to stay below 1024 bytes | 1 |
 | end of the run | settled |
@@ -197,8 +197,8 @@ Verdict: fail
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | test_command=cargo test. It passes., modules=Both crates of the workspace, tiny-csv and tiny-csv-cli. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T092916Z-ffd178 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T092916Z-ffd178/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T092916Z-ffd178 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T092916Z-ffd178/ledger/ledger.sqlite3 |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
 | end of the run | settled |

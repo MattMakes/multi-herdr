@@ -175,7 +175,7 @@ def run_setup(argv, box, shown=None):
     shown = shown or shlex.join(argv)
     run = explaining((OSError, subprocess.TimeoutExpired), f"setup command failed: {shown}", error=SetupError)(subprocess.run)
     done = run(argv, cwd=box.work, env=box.env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=SETUP_SECONDS)
-    require(done.returncode == 0, f"setup command failed with exit code {done.returncode}: {shown}: {head_tail(done.stderr.strip(), 500, 0)}", SetupError)
+    require(done.returncode == 0, f"setup command failed with exit code {done.returncode}: {shown}: {head_tail(redact(done.stderr.strip()), 500, 0)}", SetupError)
     return done.stdout
 
 

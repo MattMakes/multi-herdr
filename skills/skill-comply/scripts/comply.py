@@ -304,7 +304,7 @@ class Evaluation:
         result = self.compare(records, measured, summary)
         summary["decision"] = f"Verdict: {result.label}. {result.note}"
         summary["changes"] = changes_text(summary["changes"], result.kind, self.options.changes)
-        path = record.write_record(self.options.out, record_fields(records, measured, result), report.render_body(summary))
+        path = record.write_record(self.options.out, record_fields(records, measured, result), redact(report.render_body(summary)))
         print("\n".join([scores_text(summary), *report.notes_on_the_score(summary)]))
         print(f"Record: {redact(str(path))}\nOverall score: {report.overall_text(summary)}. Verdict: {result.label}")
         return 0
@@ -327,7 +327,7 @@ class Evaluation:
         summary["decision"] = "No decision. A level has no valid run, so this evaluation has no overall score and no ER number."
         path = self.folder / "incomplete.md"
         archive(path)
-        write_new(path, f"# Incomplete evaluation of {self.target.name}\n\n" + report.render_body(summary))
+        write_new(path, f"# Incomplete evaluation of {self.target.name}\n\n" + redact(report.render_body(summary)))
         print(scores_text(summary))
         print(f"INCOMPLETE: a level has no valid run, so no record was written. Partial report: {redact(str(path))}")
         print(f"Repeat the same command with --resume {shlex.quote(str(self.folder))} to run only what failed.")
