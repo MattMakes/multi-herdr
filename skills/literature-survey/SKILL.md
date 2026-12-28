@@ -1,6 +1,6 @@
 ---
 name: literature-survey
-description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
+description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published", "do a scoping or systematic review" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, OpenAlex, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
 ---
 
 # Literature survey
@@ -52,6 +52,9 @@ Do this before you choose a slug, write a file or send a query.
 4. **Any health subject.** Read `references/health.md` now. It applies even
    when the requester does not mention medical limits.
 5. **A person or a group.** Read `references/people-and-groups.md` now.
+6. **A scoping or systematic review, a meta-analysis, or a review that others
+   must be able to repeat.** Read `references/formal-review.md` now. Every other
+   survey is a narrative survey. Never call it systematic.
 
 A request can match both 2 and 3. Then do both in one reply.
 
@@ -67,6 +70,7 @@ slug and tell the requester. Do not edit or replace the files of another run.
 | Plan | `plan.md` |
 | Working notes, one section per question | `evidence-<n>.md`, one file per researcher |
 | Catalogue (person or group only) | `catalogue.md` |
+| Records and their screening (formal review only) | `screening.md` |
 | Draft | `draft.md` |
 | Survey | `report.md` |
 | Provenance record | `provenance.md` |
@@ -83,7 +87,8 @@ Save the plan before the first search. It states:
 - a task list and a check list, each item with a state
 
 For health subjects, the plan also fixes the study question and the selection
-rules, as `references/health.md` explains.
+rules, as `references/health.md` explains. For a technical question, it names the
+system, the method, the baseline and the metric.
 
 **Small or broad?** Treat a subject as small when three questions or fewer
 cover it and you expect to read about 15 sources or fewer. Treat it as broad
@@ -128,6 +133,17 @@ sites and links that expire.
 
 Look for papers that disagree, not only for papers that support the first
 answer you find.
+
+**Where to search.** Send index queries through the skill `scholarly-search`, and
+use the web tools of the host for other pages. Add trial registers, patent
+databases or standards bodies when the question needs them. A finding from 1
+index holds for that index only: write "in PubMed", not "in the literature".
+
+**Follow the main papers, then stop.** Look 1 time through the works that they
+cite and the works that cite them (`openalex_references:` and
+`openalex_citations:`). A question has enough evidence when 2 independent sources
+agree and a search for the opposite finds nothing, or when 2 new wordings bring
+no new source.
 
 **Keep the plan current.** When you stop work on a question, set its state in
 the plan, or in your evidence file when you work in a phase of `wf-research`:
@@ -193,7 +209,9 @@ cannot fix goes into the unanswered questions.
 ## What this skill touches
 
 **Hosts.** Each one receives search terms or page requests, and never patient
-details, and only when the plan permits it. Queries go through the web search and page reading tools of the host.
+details, and only when the plan permits it. Index queries go through
+`scholarly-search`, which lists its own hosts. The other pages open with the web
+tools of the host.
 
 | Host | Why |
 | --- | --- |
@@ -202,7 +220,7 @@ details, and only when the plan permits it. Queries go through the web search an
 | `semanticscholar.org` | Finding papers, authors and citation links |
 | `pubmed.ncbi.nlm.nih.gov` | First search for every health subject |
 | `europepmc.org` | Health articles with open full text |
-| Public sites of publishers, universities and research groups | Opening a source under review |
+| Public sites of publishers, universities, research groups, trial registers, patent offices and standards bodies | Opening a source under review |
 
 **Reads.** The documents of this run, and the names in `ai_docs/research/` so
 that no older file is overwritten.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:428c6e2d638ee9de1197a2a92270ebd68e07eaa290ea129755e824d4efddaceb"
+source_digest: "sha256:82f479e91818fbb079e49be4a356dacbc3c80420df2403333040bb10463a0607"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,8 @@ intent: >-
   has published, as a cited Markdown survey with a provenance record. In
   wf-research it only gathers the evidence of 1 researcher. It screens the request first: no subject, details of a real patient,
   a decision on 1 person's care, a health subject (PICO, evidence classes,
-  notice) and a person or group (identity, catalogue, research lines).
+  notice), a person or group (identity, catalogue, research lines), and a
+  scoping or systematic review (protocol, screening, counts, extraction table).
 triggers:
   - phrase: "review the literature on this topic"
     when: "the request asks where a field agrees, argues and has open questions"
@@ -22,6 +23,14 @@ triggers:
     when: "the survey is about a health subject"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "systematic review with a protocol and screening"
+    when: "the review must be repeatable: scoping, systematic, or a meta-analysis"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "PRISMA flow counts, duplicates and exclusion reasons"
+    when: "the records of a formal review are screened"
+    depth: 1
+    source: {file: references/formal-review.md, section: [4. Remove duplicates, 5. Screen]}
   - phrase: "PICO question and selection rules"
     when: "a survey of a treatment, an exposure or a diagnosis starts"
     depth: 1
@@ -39,6 +48,13 @@ skill_links:
     target: research-ground-rules
     reason: "research-ground-rules holds the plan gate, the permitted services, the severity levels and the folder."
   - type: composes_with
+    target: wf-research
+    class: informational
+    reason: "wf-research uses steps 1 and 4 of this skill to gather evidence, and gives the draft and the checks to other teammates."
+  - type: composes_with
+    target: scholarly-search
+    reason: "scholarly-search sends the index queries of the survey and follows citations."
+  - type: composes_with
     target: source-matrix
     reason: "source-matrix goes deeper on the few papers that a survey shows to disagree."
 scenes:
@@ -50,12 +66,12 @@ scenes:
     steps:
       - id: screen-request
         when: "the request arrives and nothing is written or searched"
-        do: "Go through the 5 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health or the people reference when it applies."
+        do: "Go through the 6 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health, the people or the formal review reference when it applies."
         check: "no patient detail is in a query, a file, a slug or a reply"
         source: {file: SKILL.md, section: 1. Screen the request}
       - id: save-plan
         when: "the request passes the screen"
-        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules."
+        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules. For a formal review, add the protocol."
         check: "the plan exists before the first search"
         needs: [screen-request]
         source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
@@ -83,10 +99,18 @@ scenes:
         source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue, 3. Interpret]}
       - id: search-and-note
         when: "the plan is saved"
-        do: "Take each question in turn, open the sources, note finding, method and weak points, and look for papers that disagree. For health, search PubMed first."
+        do: "Take each question in turn, open the sources, note finding with its status label, method and weak points, and look for papers that disagree. Follow the main papers 1 time through references and citations. For health, search PubMed first."
         check: "each question has a state and each cited source was opened"
         needs: [save-plan]
         source: {file: SKILL.md, section: 4. Search and take notes}
+      - id: screen-records
+        when: "the survey is a scoping or a systematic review"
+        do: "Save every record, remove duplicates, join a preprint to its published version, screen by title, abstract and full text with 1 reason for each exclusion, and fill the flow and the extraction table."
+        check: "the counts add up, and the extraction table has 1 row for each included study"
+        needs: [search-and-note]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/formal-review.md, section: [3. Search and keep the records, 4. Remove duplicates, 5. Screen, 6. Extract]}
   - id: draft
     type: ACT
     goal: "Write the draft."

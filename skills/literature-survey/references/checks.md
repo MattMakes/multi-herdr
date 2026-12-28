@@ -45,6 +45,8 @@ Read the draft as a hostile reviewer would. Look for:
   second source. If there is none, say so beside the finding.
 - **Health rules**, when they apply: every item of the reporting list in
   `health.md`, the notice, and the order of the last sections.
+- **Formal review**, when it is one: every item of part 8 of `formal-review.md`,
+  and a flow table whose numbers add up.
 
 Grade each problem with the severity levels of `research-ground-rules`. For a
 survey they mean:

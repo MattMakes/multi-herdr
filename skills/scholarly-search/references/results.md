@@ -9,7 +9,7 @@
 | `total`, `returned` | Matches at the index, and records in this result |
 | `notes` | Facts you must pass on: another index, another order, a filter in place of a search |
 | `fallback` | Only after a failure with `--fallback`: `failed` lists each index with its `reason`, and `answered_by` is the index that supplied the records, or null |
-| `provenance` | A documentation link and each request with its number of attempts. Keys and contact addresses are left out. |
+| `provenance` | A documentation link and each request with its number of attempts. Keys and contact addresses are left out. An OpenAlex request also has `budget_left_usd` and `budget_resets_in_seconds`, with or without a key. |
 | `untrusted` | A notice, and the names of the fields that hold outside text |
 | `records` | The records. Each paper, author and venue starts with `stable_id`, such as `doi:10.5555/toy` or `arXiv:2301.00099v2`, and with `link`. |
 
@@ -31,6 +31,7 @@ A failure prints `error` with `type`, `message` and, for a service, `kind`, `sta
 | | `checked`, `answered_by` | In each record: the places that were asked, and the one that answered |
 | `references` | `referenced_ids`, `no_record` | Every cited work, and those that OpenAlex did not return |
 | `work-search`, `citations` | `sort` | The order: `relevance`, `citations` or `date` |
+| | `next_page` | The value for `page=` in the next run. Null when there is no more, or when OpenAlex gives no more: `notes` then says so. |
 | `work`, `citations`, `references` | `other_works_with_this_doi` | Only when more than 1 OpenAlex work has the DOI, 20 at most: identifier, title, year, citations and retraction state of each work that was not used |
 | `usage` | `daily_remaining_usd`, `resets_at`, ... | What is left of the OpenAlex budget of your key |
 | `venue` | `name`, `issn`, ... | The profile, a second time beside `records` |

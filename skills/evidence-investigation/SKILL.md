@@ -1,6 +1,6 @@
 ---
 name: evidence-investigation
-description: Investigate a broad or hard question across many opened sources and save a cited Markdown report with a provenance record. Use for deep research, a long referenced report, a broad review of an industry or discipline, or a comparison of several independent sources on one question. Also plans the research and gathers the evidence of a phase of wf-research. Not for simple facts that need no research run, and not for funding applications, sales or administration.
+description: Investigate a broad or hard question across many opened sources and save a cited Markdown report with a provenance record. Use for deep research, a long referenced report, or a broad review of an industry or discipline. Also plans the research and gathers the evidence of a phase of wf-research. Not for simple facts that need no research run, and not for funding applications, sales or administration.
 ---
 
 # Evidence investigation
@@ -39,7 +39,9 @@ review the text. Do not do their part.
    does not tell you what a source says.
 3. **Keep 3 kinds of statement apart.** A sourced fact carries a citation. Your
    own conclusion starts with `Deduction:`. A point the evidence does not settle
-   starts with `Unresolved:`.
+   starts with `Unresolved:`. A sourced statement that is not a measured or
+   recorded fact starts with `Estimate:`, `Projection:` or `Opinion:`, and names
+   who made it.
 
 ## Files
 
@@ -86,7 +88,8 @@ first note.
 
 - Make at least 3 distinct searches from different angles, for example history,
   mechanism and current use. Save every query exactly as typed.
-- Research only the subquestions that the plan gives to you.
+- Research only the subquestions that the plan gives to you. Stop each one by the
+  rule in `searching.md`, not at a number of sources.
 - If you have helpers, look for the file of each one when it ends, read it, and
   record success or failure in the plan. A missing file is a failed task, not a
   finished one.
@@ -154,4 +157,6 @@ one.
   They are the evidence and the working state.
 - **Writes:** files in `ai_docs/research/<slug>/`. They hold the report and its
   audit trail.
-- **Programs:** none. The skill ships no script and no launcher for helpers.
+- **Programs:** `git check-ignore` and `git rev-parse`, to find the folder, and
+  `date` when the host states no date, as `research-ground-rules` says. The skill
+  ships no script and no launcher for helpers.

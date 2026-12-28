@@ -22,8 +22,9 @@ Tell each helper to load `research-ground-rules` first.
 > - Query only the services listed here. If one fails, record it. Move its queries
 >   to a substitute only if this assignment permits one. Keep going with searches
 >   already meant for the other services.
-> - Write the notes in the format below, with 5 or more numbered sources whose
->   numbers never change.
+> - Write the notes in the format below, with numbered sources whose numbers never
+>   change. Stop a question when 2 independent origins agree and a search for the
+>   opposite finds nothing, or when 2 new wordings bring no new origin.
 > - Give each question a state: answered, stuck or needs more work.
 > - Finish with a 1-line reply: the path and the question states.
 

@@ -1,8 +1,20 @@
 # Assessment areas
 
-Go through all 9 areas. For each, end with a finding, a question, a strength,
-"no problem found" or `BLOCKED`. Skip a question only when it cannot apply to this
-kind of work, for example baselines in a pure theory paper.
+Name the kind of work first. It decides what an area means:
+
+| Kind | Read the areas like this |
+|---|---|
+| Empirical paper | As written |
+| Theory paper | Areas 2, 3 and 7 ask about assumptions, proofs and the closest known bound |
+| Technical report | As written. Area 1 can be small, because a report need not be new |
+| Literature review | Areas 2 to 4 ask about the search, the selection, the studies left out, and if another person can repeat it |
+| Proposal | There are no results. Areas 2 to 5 ask if the plan can answer the question with its time and means |
+| Thesis or chapter | As written. Ask also what the chapter adds to the thesis |
+| Short conference text | A missing detail is a question before it is a finding |
+
+Go through all 11 areas. For each, end with a finding, a question, a strength,
+"no problem found", "does not apply" with the reason, or `BLOCKED`. An area that
+does not apply never counts against the work.
 
 ## 1. Novelty
 
@@ -68,6 +80,22 @@ kind of work, for example baselines in a pure theory paper.
   text uses, a result without a described method?
 - Can the reader follow the argument in the given order?
 
+## 10. Limits and validity
+
+- Are the stated limits specific, and do they say what they do to the result?
+- Test 4 risks. Internal: could something else cause the effect? External: does it
+  hold for other people, data or settings? Construct: does the measure stand for
+  the concept? Conclusion: do the statistics support the statement?
+- Does the text keep speculation apart from what it shows?
+
+## 11. Ethics and interests
+
+- Did the work need consent, an ethics review or a licence for its data, and does
+  it say so?
+- Who paid for the work, and which conflicts of interest are stated? Write "not
+  stated" when the text is silent. A sponsor with an interest is a reason to look
+  harder, and no fault by itself.
+
 # Choosing the level
 
 Ask what remains if the fault is real:
@@ -81,3 +109,16 @@ Judge the effect and not the type of fault. An overstated sentence is Critical i
 it is the main claim and a table contradicts it, and Important if it is a secondary
 claim that needs a new argument. A symbol clash is usually Minor, but it is higher
 if a proof fails because of it.
+
+# Weight as evidence
+
+| Weight | Use it when |
+|---|---|
+| Can support a claim alone | You read the full text, and no Critical or Important finding is open |
+| Needs support from another study | An Important finding is open, you read only a part, or a party with an interest in the result paid for it or wrote it |
+| Do not use | The work is retracted, or a Critical finding touches the claim |
+
+Give the reason. Weigh the claim that a reader wants to use, not only the whole
+work. Look for a retraction in Crossref or OpenAlex when the plan permits the
+service. If not, write "retraction not checked". "Alone" describes the quality of the
+study: 1 study is still 1 origin.

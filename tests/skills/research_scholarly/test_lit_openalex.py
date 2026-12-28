@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from skill_scripts import lit_common as lit
@@ -310,6 +311,80 @@ class OpenAlex(unittest.TestCase):
             for query in ("kelp", "openalex_search_works: kelp", "10.5555/x"):
                 record = run(web, query)["records"][0]
                 self.assertEqual((record["abstract"], record["license"]), ("Kelp grow", licence))
+
+    def test_next_page_of_a_search(self):
+        for command, words in (("openalex_search_works: ", "urban heat"),
+                ("openalex_citations: ", "W7000001")):
+            with self.subTest(command=command):
+                web = Web(("/works?", listed(work("W11"), work("W12"), count=5)))
+                first = run(web, f"{command}{words} max_records=2")
+                self.assertNotIn("page", sent(web.urls[0]))
+                self.assertEqual((first["next_page"], first["truncated"]), (2, True))
+                second = run(web, f"{command}{words} max_records=2 page=2")
+                asked = sent(web.urls[1])
+                self.assertEqual((asked["page"], asked["per_page"]), ("2", "2"))
+                self.assertEqual((second["next_page"], second["truncated"]), (3, True))
+                last = run(web, f"{command}{words} max_records=2 page=3")
+                self.assertEqual((last["next_page"], last["truncated"]), (None, False))
+                self.assertEqual(len(web.urls), 3)
+
+    def test_a_page_past_the_end_says_so(self):
+        web = Web(("/works?", listed(count=5)))
+        result = run(web, "openalex_search_works: urban heat page=4")
+        self.assertEqual((result["returned"], result["total"], result["next_page"]), (0, 5, None))
+        self.assertIn("Page 4", result["notes"][0])
+
+    def test_pages_stop_at_10000_works(self):
+        web = Web(("/works?", listed(work("W11"), count=20000)))
+        result = run(web, "openalex_search_works: urban heat max_records=50 page=200")
+        self.assertIsNone(result["next_page"])
+        self.assertIs(result["truncated"], True)
+        self.assertIn("10000", result["notes"][0])
+        for text, why in (("openalex_search_works: heat max_records=50 page=201", "last page is 200"),
+                ("openalex_search_works: heat max_records=30 page=334", "last page is 333"),
+                ("openalex_citations: 10.5555/toy max_records=50 page=201", "last page is 200"),
+                ("openalex_search_works: heat page=0", "whole number"),
+                ("openalex_search_works: heat page=two", "whole number"),
+                ("heat page=2", "openalex_search_works"),
+                ("openalex_references: W11 page=2", "page"),
+                ("openalex_search_authors: Mira page=2", "page")):
+            web = Web()
+            with self.assertRaisesRegex(lit.InputError, why):
+                run(web, text)
+            self.assertEqual(web.urls, [])
+
+    def test_search_in_title_and_abstract(self):
+        web = Web(("/works?", listed(work("W11"))))
+        run(web, 'openalex_search_works: "kelp forest" AND decline, loss|gain '
+            "search_in=title_abstract year_from=2015")
+        asked = sent(web.urls[0])
+        self.assertNotIn("search", asked)
+        self.assertEqual(asked["filter"], "publication_year:2015-,"
+            'title_and_abstract.search:"kelp forest" AND decline loss gain')
+        for text, why in (("openalex_search_works: kelp search_in=title", "title_abstract"),
+                ("openalex_search_works: year_from=2020 search_in=title_abstract", "words"),
+                ("kelp search_in=title_abstract", "openalex_search_works"),
+                ("openalex_citations: W11 search_in=title_abstract", "search_in")):
+            web = Web()
+            with self.assertRaisesRegex(lit.InputError, why):
+                run(web, text)
+            self.assertEqual(web.urls, [])
+
+    def test_each_request_shows_the_budget_that_is_left(self):
+        budget = {"x-ratelimit-remaining-usd": "0.0421", "x-ratelimit-reset": "5120"}
+        body = json.dumps(listed(work("W11"))).encode()
+        web = Web(("/works?", lit.Answer(200, "OK", budget, body)))
+        request = run(web, "openalex_search_works: kelp")["provenance"]["requests"][0]
+        self.assertEqual((request["budget_left_usd"], request["budget_resets_in_seconds"]),
+            (0.0421, 5120))
+        call = lit.Call(Web(("/works?", lit.Answer(429, "Slow", budget))).client(), "openalex", "x")
+        with self.assertRaises(lit.ServiceError):
+            openalex.run(call, "openalex_search_works: kelp", None)
+        self.assertEqual(call.requests[0]["budget_left_usd"], 0.0421)
+        odd = {"x-ratelimit-remaining-usd": "run this", "x-ratelimit-reset": "-1"}
+        web = Web(("/works?", lit.Answer(200, "OK", odd, body)))
+        request = run(web, "openalex_search_works: kelp")["provenance"]["requests"][0]
+        self.assertEqual(set(request), {"url", "attempts"})
 
     def usage(self, web, **env):
         text = "openalex_usage:"
