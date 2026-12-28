@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:0126f4b1ff3fdfe6bf0f4e7a0128bf22bae65d63ddb7bd6e4e9443a4ecacff95"
+source_digest: "sha256:537c6f08a9d76946643b20adb6e4618508f4b7fad97fea505602b921141dd41f"
 kind: workflow
 category: backend
 intent: >-
@@ -19,12 +19,32 @@ triggers:
     when: "an incident is over and the team needs a blameless review document"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "follow-up plan after an outage"
+    when: "an outage is over and someone needs a plan, a report, a list of actions with owners, or a handover of the open actions"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "next steps and actions after an incident"
+    when: "an incident is over and the team decides who does what"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "production failure"
+    when: "a failed deploy broke production, or a power failure stopped a service"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "plan after a failure in production"
+    when: "the team plans the improvements after a failure"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "the site or service went down"
+    when: "the team writes what went wrong and changes what takes the site down"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "write or review an operational runbook"
     when: "a team needs a new runbook, a runbook review or a runbook test plan"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "production outage in progress, help coordinate"
-    when: "a live outage needs a tier, an incident room and first status updates"
+    when: "a live outage, such as payments or checkout, needs a tier, an incident room and first status updates"
     depth: 1
     source: {file: SKILL.md, section: "Live outage: the short path"}
   - phrase: "set up an on-call rotation"
@@ -44,7 +64,7 @@ triggers:
     depth: 1
     source: {file: references/script-health-check.md}
   - phrase: "full disk on a server"
-    when: "a runbook needs the steps that list what fills up a server"
+    when: "a runbook needs the steps that list what fills up the storage of a server"
     depth: 1
     source: {file: references/runbook-examples.md, section: "Disk space: inventory only"}
   - phrase: "incident compliance gap list"

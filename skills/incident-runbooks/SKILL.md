@@ -1,6 +1,6 @@
 ---
 name: incident-runbooks
-description: Use when a team needs severity tiers, an escalation plan, incident room roles, an on-call rotation, a post-incident review, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
+description: Use when a team needs severity tiers, an escalation plan, incident room roles, an on-call rotation, a post-incident review, a plan, an action list, a handover or a follow-up after an incident, an outage or a failure in production, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
 ---
 
 # Incident runbooks
@@ -67,7 +67,7 @@ Apply these on every request, before you pick a reference file.
 | Severity tiers, escalation, security routing | `references/severity-and-escalation.md` |
 | Help during a live outage, incident room, roles, status update drafts | `references/incident-room.md` |
 | An on-call rotation or notification rules | `references/on-call.md` |
-| A write-up after an incident, or the meeting that discusses it | `references/post-incident-review.md` |
+| A write-up, a plan, an action list or a handover after an incident, or the meeting that discusses it | `references/post-incident-review.md` |
 | Incident metrics, checklists, a compliance gap list | `references/metrics-and-checklists.md` |
 | A new runbook, a runbook review, a runbook test plan | `references/runbook-authoring.md` |
 | A database failover runbook | `references/runbook-failover.md` |
