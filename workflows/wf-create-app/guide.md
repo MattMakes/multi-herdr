@@ -9,7 +9,8 @@ This workflow takes an idea that nobody has tested to a first release that is bu
 
 Use another workflow in these cases:
 
-- The users, their job and the scope are settled, and the product is a web app: `wf-web-app`.
+- The users, their job and the scope are settled, and the product is a web app: `wf-web-app`. For a native Apple app: `wf-apple-app`.
+- The question is only if people want the idea, and you do not want to build it yet: `wf-product-discovery`.
 - The application exists and has users: `wf-improve-app`.
 - Only the structure is open, and demand is settled: `wf-design-code-architecture`.
 - The product is a promotional site: `wf-create-website`.
@@ -38,15 +39,11 @@ The workflow does not merge, deploy or publish the application, and it buys noth
 
 **Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 06 writes that file. For a repository that has a check, pass its command. It must pass now.
 
-**Toolchain.** The first 5 phases need no program. With `web_ui=yes`, the host needs `node`, Chrome, `ffmpeg` and `python3` for the browser tools and the demo step. With `apple_client=yes`, it needs Xcode and a simulator. Your application also needs the tools of its own language and store. To see which program is absent, run `horch workflow check wf-create-app --tools`. It does not look for Xcode.
+**Toolchain.** The first 5 phases need no program. With `web_ui=yes`, the host needs `node`, Chrome, `ffmpeg` and `python3` for the browser tools and the demo step. With `apple_client=yes`, it needs Xcode and a simulator. Your application also needs the tools of its own language and store.
 
-With `web_ui=yes`, phase 16 needs `ui-prop-tester` too, and `--tools` does not look for it. Try it now, because without it the run stops near its end:
+Phase 16 needs `ui-prop-tester` for pages and for terminal programs. Without it, the run stops near its end.
 
-```
-"$(horch skills path ui-prop-tester --script scripts/ui-prop-tester)" --version
-```
-
-When it prints an error, it also prints the command that installs the program. Run that command in a checkout of multi-herdr.
+To see which program is absent, run `horch workflow check wf-create-app --tools` in the folder of the project. It checks the programs for `web_ui=yes`, and it does not look for Xcode. For `ui-prop-tester` it also prints the command that installs it. Run that command in a checkout of multi-herdr.
 
 **Privacy.** When the repository has a remote, horch pushes the run branch each time a phase lands, and not only at the end. The branch has your session notes and the security report, also with findings that are still open. Take names and contact data out of the notes before you hand them over. When other people must not read the branch, tell the orchestrator to start the run with `--no-push`.
 
@@ -67,7 +64,7 @@ horch workflow plan wf-create-app --request @request.txt \
   --check "sh scripts/check.sh" --out ai_docs/plans/my-app/
 ```
 
-Replace `my-app` with a short name for the run. To look at the plan first, put `--dry-run` in place of `--out ai_docs/plans/my-app/`. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-app/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
+Replace `my-app` with a short name for the run. To look at the plan first, put `--dry-run` in place of `--out ai_docs/plans/my-app/`. Do not pass `--scope`, because phase 06 also writes files in the root of the project. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-app/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
 
 ## The phases
 
@@ -86,7 +83,7 @@ The user docs, the release check and the demo close the work.
 
 The workflow asks for the idea, the observed behavior behind it, the kind of project, the Apple platforms, the test users, the expected load and the repository. These 7 have no default. 2 answers switch phases on or off:
 
-- `apple_client`, default `no`: say `yes` only when a client for iPhone, iPad or Mac ships. It adds phase 09.
+- `apple_client`, default `no`: say `yes` only when a client for iPhone, iPad or Mac ships. It adds phase 09. A platform in `apple_platforms` does not switch phase 09 on. When the 2 answers do not agree, phase 01 asks you.
 - `web_ui`, default `yes`: say `yes` when people use the product on pages in a browser. With `no`, the review of the pages (15) and the demo are off.
 
 The run stops at these gates:
@@ -107,20 +104,20 @@ The files to read are on the run branch, and not in your project folder. `horch 
 git show fleet/my-app:docs/STRATEGY.md
 ```
 
-Skip the prototype and its verdict only together, with `--skip 02,03`, and only when the core flow is trivial or already tested with real users. Never skip the first phase while the idea has no behavioral evidence.
+Skip the prototype and its verdict only together, with `--skip 02,03`, and only when real users already tested the core flow. Before you plan, commit a `docs/DESIGN.md` with the flow and with each screen: its text, the names of its controls, and its empty, loading, error and full state. Phases 06, 12 and 15 read it, and with this flag no phase writes it. The gate before phase 04 then also asks the questions of the gates of 02 and 03. Say yes when you have the notes of the earlier sessions. Never skip the first phase while the idea has no behavioral evidence.
 
 ## When it goes wrong
 
-- **The experiment fails.** Do not open the gate. Change the idea and run the first phase again.
-- **The sessions say rework, or send you back to the experiment.** Phase 03 reports it and does not finish. Repair the prototype and hold new sessions.
+- **The experiment fails.** Do not open the gate. Tell the orchestrator what changes in the idea. It queues a new task for phase 01, because horch does not queue a complete task again, and the gate of phase 02 then waits for the new result.
+- **The sessions say rework, or send you back to the experiment.** Phase 03 asks and does not finish. Tell the orchestrator to hold that task with `horch ledger hold` and to queue a new task that repairs the prototype, or the idea first. Then hold new sessions, and give the new notes when you release the task.
 - **No users are available.** The gate stays closed. Notes that a worker invented are not evidence.
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
 - **`plan` says that outputs exist already.** They are the reports of an earlier run. Run the commands that the message prints, and plan again. To keep a file that you want to continue, such as `docs/PRODUCT.md`, pass `--keep-report <path>`.
-- **An answer was wrong.** Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder with `--skip` for each complete phase, and queues the new map.
+- **An answer was wrong.** Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder with `--skip` for each complete phase, and queues the new map. `plan` leaves the documents of a skipped phase out of the new tickets, so tell the orchestrator to add their paths to step 1 of each ticket first. The first new ticket asks the questions of the skipped gates again.
 - **You do not approve the scope or the tickets.** Say what must change. The build does not start, and the orchestrator queues a correction.
 - **horch refuses the ticket map.** A ticket names a teammate outside the team of the build phase, or has no check. The orchestrator queues a correction for the ticket writer.
 - **A requirement is wrong during the build.** Tell the orchestrator to stop the tickets that use it. Correct `docs/PRODUCT.md` first, then the tickets, and approve them again.
-- **The random walk cannot start.** The program `ui-prop-tester` is not on this host. Phase 16 asks you to install it, with the command of "Before you start".
+- **The random walk cannot start.** The program `ui-prop-tester` is not on this host. Phase 16 asks you to install it, and gives the command.
 - **A review asks about a finding that no change of the product can close.** Accept the risk, or change the requirement. A fix round cannot decide that.
 - **A review asks for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` of the report first. A yes starts the next phase with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **The review of the pages says HOLD for something that you do not want.** Tell the orchestrator that it is out of scope. The next review then writes it as a note.
