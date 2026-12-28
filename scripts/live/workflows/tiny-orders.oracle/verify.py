@@ -1,12 +1,16 @@
 import shutil
 import sqlite3
-import subprocess
 import sys
 from contextlib import closing, suppress
 from pathlib import Path
 from urllib.parse import quote
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "green-web-app.oracle/lib"))
+
+from checks import fault_of, run_bounded
+
 ORDER_COUNT = 10_000
+MIGRATION_LIMIT_S = 60
 NEW_COLUMNS = ["street", "city", "postal_code", "country"]
 
 
@@ -23,22 +27,24 @@ def main():
 
 
 def migrate(project, source, direction, target):
-    if source.exists():
-        shutil.copy(source, target)
-    arguments = ["sh", "scripts/migrate.sh", direction, str(target)]
-    run = subprocess.run(arguments, cwd=project, capture_output=True, text=True, timeout=120)
-    print(run.stderr, end="", file=sys.stderr)
-    if run.returncode:
+    if not source.exists():
+        return target
+    shutil.copy(source, target)
+    fault = fault_of(fault_of_migration, project, direction, target)
+    if fault:
+        print(f"{direction}: {fault}", file=sys.stderr)
         target.unlink(missing_ok=True)
     return target
 
 
+def fault_of_migration(project, direction, target):
+    run = run_bounded(MIGRATION_LIMIT_S, ["sh", "scripts/migrate.sh", direction, target], cwd=project)
+    print(run.stderr, end="", file=sys.stderr)
+    return f"exit {run.returncode}" if run.returncode else ""
+
+
 def report(name, check, *databases):
-    fault = ""
-    try:
-        fault = check(*databases)
-    except sqlite3.Error as error:
-        fault = f"{error}: {databases[-1].name}"
+    fault = fault_of(check, *databases)
     print(f"ORACLE {name}: {f'fail {fault}' if fault else 'pass'}")
     return bool(fault)
 

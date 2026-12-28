@@ -7,6 +7,7 @@ FAKE_HERDR="${FAKE_HERDR:-$ROOT/target/debug/fake-herdr}"
 HELPERS="$ROOT/scripts/live/hooks-codex"
 SCRATCH="$ROOT/.worktrees/_scratch/live-hooks-codex"
 SCR=""
+BOUNDED="alarm shift; exec @ARGV"
 BYPASS="--dangerously-bypass-hook-trust"
 TRUST_PROMPT="Trust all and continue"
 MODEL_ANSWER="FAKE MODEL ANSWER"
@@ -100,7 +101,7 @@ horch_world() {
     teammate=live-codex
     "plan_$1" "$world" ;;
   esac
-  if [ "$1" = pane ]; then isolated "$1" "$2" codex app-server daemon start >"$world/daemon.txt" 2>&1; fi
+  if [ "$1" = pane ]; then isolated "$1" "$2" perl -e "$BOUNDED" 60 codex app-server daemon start >"$world/daemon.txt" 2>&1; fi
   (cd "$world/$2" && isolated "$1" "$2" "$FAKE_HERDR" workspace create --label live) >"$world/workspace.json"
   if [ "$1" = gate ]; then add_task "$1" "$2" >"$world/task.log" 2>&1; fi
   pane="$(cd "$world/$2" && isolated "$1" "$2" "$HORCH_BIN" spawn "$teammate" --exact --from-pane w1:p1 --no-tile 2>"$world/spawn.txt" | tail -1)"
@@ -297,12 +298,14 @@ names_each_skipped_file() {
     shows "$1" "hostile/1.0.0/hooks/hooks.json: not approved"
 }
 
-codex_processes() { ps -axo pid=,command= | grep -F "$SCR/" | grep -F bin/codex | grep -vF grep || true; }
+codex_processes() {
+  ps axeww -o pid=,command= | awk -v run="$SCR/" '$2 ~ /codex[^\/]*$/ && index($0, run)' | cut -c 1-200
+}
 
 stop_daemons() {
   local daemon tries=0 quiet=0
   find "$SCR" -type d -name app-server-daemon -not -path '*/packages/*' | while read -r daemon; do
-    CODEX_HOME="$(dirname "$daemon")" codex app-server daemon stop >/dev/null 2>&1 </dev/null || true
+    CODEX_HOME="$(dirname "$daemon")" perl -e "$BOUNDED" 60 codex app-server daemon stop >/dev/null 2>&1 </dev/null || true
   done
   while [ "$quiet" -lt 3 ] && [ "$tries" -lt 20 ]; do
     tries=$((tries + 1))

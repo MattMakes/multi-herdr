@@ -31,8 +31,22 @@ selftest() {
     grep -q "^ORACLE $fault: fail " "$report" || { fail "$id" "the oracle does not name $fault on the seed" "$report"; return; }
   done
   cp -R "$ORACLE/solution/$id/." "$dir/"
+  if [ "$id" = wf-rust-feature ]; then no_end "$id" "$dir" "$report" || return 0; fi
   "$ORACLE/verify.sh" "$id" "$dir" >"$report" || { fail "$id" "the oracle fails on the solution" "$report"; return; }
   echo "SELFTEST $id: pass"
+}
+
+no_end() {
+  local id="$1" dir="$WORK/$1-no-end" report="$3" name code=0
+  cp -R "$2" "$dir"
+  echo "fn main() { loop { std::thread::park() } }" >"$dir/crates/tiny-csv-cli/src/main.rs"
+  "$ORACLE/verify.sh" "$id" "$dir" >"$report" || code=$?
+  for name in quoted-cases no-panic; do
+    [ "$code" -eq 1 ] && grep -q "^ORACLE $name: fail .*timed out" "$report" && continue
+    fail "$id" "the oracle does not name $name of a program with no end" "$report"
+    return 1
+  done
+  echo "SELFTEST $id with a program with no end: pass"
 }
 
 fail() {

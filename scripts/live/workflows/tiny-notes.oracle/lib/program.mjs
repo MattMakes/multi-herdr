@@ -8,6 +8,7 @@ import { text } from "node:stream/consumers";
 import { poll, stopChild } from "../../green-web-app.oracle/lib/chrome.mjs";
 
 const START_LIMIT_MS = 60_000;
+const REQUEST_LIMIT_MS = 30_000;
 const NODE = [process.execPath, "server.mjs"];
 
 export async function startProgram(folder, work, { command = NODE, env = {} } = {}) {
@@ -48,7 +49,8 @@ class Program {
   }
 
   async send(method, path, { body, headers = {} } = {}) {
-    const target = { host: "127.0.0.1", port: this.port, method, path, headers, agent: false };
+    const signal = AbortSignal.timeout(REQUEST_LIMIT_MS);
+    const target = { host: "127.0.0.1", port: this.port, method, path, headers, agent: false, signal };
     const call = request(target).end(body && JSON.stringify(body));
     const [response] = await once(call, "response");
     return { status: response.statusCode, text: await text(response) };

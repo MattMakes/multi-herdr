@@ -1,11 +1,13 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { runBounded } from "./bounded.mjs";
 import { poll, stopChild } from "./chrome.mjs";
 
-const CHECK_LIMIT_MS = 600_000;
+const CHECK_LIMIT_S = 600;
+const REQUEST_LIMIT_MS = 30_000;
 
 async function freePort() {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -17,7 +19,7 @@ async function freePort() {
 }
 
 async function answers(url) {
-  const [{ value }] = await Promise.allSettled([fetch(url)]);
+  const [{ value }] = await Promise.allSettled([fetch(url, { signal: AbortSignal.timeout(REQUEST_LIMIT_MS) })]);
   return value?.ok;
 }
 
@@ -61,10 +63,6 @@ export async function startApp(project, dataDir) {
 
 export function runCheckScript(project) {
   if (!existsSync(join(project, "scripts/check.sh"))) return "no scripts/check.sh";
-  const { status, signal, stdout } = spawnSync("sh", ["scripts/check.sh"], {
-    cwd: project,
-    encoding: "utf8",
-    timeout: CHECK_LIMIT_MS,
-  });
-  return status === 0 ? "" : `exit ${status ?? signal}: ${stdout.trim().split("\n").at(-1)}`;
+  const { status, stdout } = runBounded(CHECK_LIMIT_S, ["sh", "scripts/check.sh"], { cwd: project });
+  return status === 0 ? "" : `exit ${status}: ${stdout.trim().split("\n").at(-1)}`;
 }

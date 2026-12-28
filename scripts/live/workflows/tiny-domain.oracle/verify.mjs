@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { runBounded } from "../green-web-app.oracle/lib/bounded.mjs";
 import { check, finish } from "../green-web-app.oracle/lib/report.mjs";
 
+const LIMIT_S = 60;
 const [design, ddd] = process.argv.slice(2);
 
 function textOf(path) {
@@ -10,7 +11,7 @@ function textOf(path) {
 }
 
 function faultOfCommand(...args) {
-  const { status, stdout, stderr } = spawnSync("node", [ddd, ...args, design], { encoding: "utf8" });
+  const { status, stdout, stderr } = runBounded(LIMIT_S, ["node", ddd, ...args, design]);
   const lines = `${stdout}\n${stderr}`.split("\n");
   const fault = lines.find((line) => /^\s+\[/.test(line)) ?? lines.find((line) => /error/i.test(line));
   return status === 0 ? "" : `ddd ${args.join(" ")} exits ${status}: ${fault?.trim()}`;

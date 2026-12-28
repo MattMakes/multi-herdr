@@ -2,4 +2,4 @@
 source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 
 make_work
-node "$WORKFLOWS/made-website.oracle/verify.mjs" "$2" "$WORK"
+bounded "$ORACLE_LIMIT" node "$WORKFLOWS/made-website.oracle/verify.mjs" "$2" "$WORK"

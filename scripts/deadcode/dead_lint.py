@@ -37,7 +37,8 @@ KEEP = Path(__file__).resolve().parent / "keep.json"
 RUNNER = "scripts/script-tests.sh"
 RUNNER_FIND = re.compile(r"\bfind ([\w./\-]+) -name '([^']+)'")
 RUNNER_PATH = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+(?![\w.\-]|/\$)")
-UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json", "scripts/live/workflows/")
+UNREAD = ("scripts/deadcode/tests/", "scripts/deadcode/keep.json")
+SEED_PROJECT = re.compile(r"scripts/live/workflows/[^/.]+/")
 
 TEST_CRATES = ("crates/horch-e2e/",)
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -359,7 +360,7 @@ def read_tracked(root: Path) -> dict[str, str]:
     ).stdout.split("\0")
     files = {}
     for rel in listed:
-        if not rel or rel.startswith(UNREAD) or PurePosixPath(rel).suffix not in TEXT_SUFFIXES:
+        if not rel or rel.startswith(UNREAD) or SEED_PROJECT.match(rel) or PurePosixPath(rel).suffix not in TEXT_SUFFIXES:
             continue
         path = root / rel
         if not path.is_file() or path.stat().st_size > 3_000_000:

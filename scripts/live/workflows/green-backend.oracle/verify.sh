@@ -3,4 +3,4 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 
 make_work
 copy_tree "$2" "$WORK/project"
-node "$WORKFLOWS/green-backend.oracle/verify.mjs" "$WORK/project" "$WORK"
+bounded "$ORACLE_LIMIT" node "$WORKFLOWS/green-backend.oracle/verify.mjs" "$WORK/project" "$WORK"

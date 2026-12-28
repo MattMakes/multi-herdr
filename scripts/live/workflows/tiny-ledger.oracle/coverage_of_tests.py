@@ -1,13 +1,14 @@
 import json
-import subprocess
 import sys
 from pathlib import Path
 
+from program import run_bounded
+
+TESTS_LIMIT_S = 240
+
 
 def covered_percent(project):
-    run = subprocess.run(
-        [sys.executable, __file__, str(project)], cwd=project, capture_output=True, text=True, timeout=240
-    )
+    run = run_bounded(TESTS_LIMIT_S, [sys.executable, __file__, project], cwd=project)
     if run.returncode:
         return 0, f"the tests fail: {(run.stderr.strip().splitlines() or ['no output'])[-1]}"
     hit = {(name, line) for name, line in json.loads(run.stdout.splitlines()[-1])}

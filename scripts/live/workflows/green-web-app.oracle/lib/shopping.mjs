@@ -33,8 +33,7 @@ export class Shopping {
   }
 
   async close() {
-    await this.browser?.close();
-    await this.app?.stop();
+    await Promise.allSettled([this.browser?.close(), this.app?.stop()]);
   }
 }
 

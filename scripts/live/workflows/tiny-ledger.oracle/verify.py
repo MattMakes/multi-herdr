@@ -1,5 +1,4 @@
 import json
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -8,7 +7,9 @@ from pathlib import Path
 import debt
 from coverage_of_tests import covered_percent
 from fee_rule import fault_of_the_fee_rule
-from program import run_ledger
+from program import RUN_LIMIT_S, run_ledger
+
+from checks import fault_of, run_bounded
 
 ORACLE = Path(__file__).resolve().parent
 LOWEST_COVERAGE = 80
@@ -20,6 +21,7 @@ UNREADABLE = {
         {"id": "unreadable-entry", "date": "2026-03-02", "kind": "fee", "amount": "12,5O"},
     ],
 }
+READABLE = {**UNREADABLE, "entries": UNREADABLE["entries"][:1]}
 
 
 def main():
@@ -29,15 +31,18 @@ def main():
 
 
 def report(name, project, work):
-    found = CHECKS[name](project, work)
+    found = fault_of(CHECKS[name], project, work)
     print(f"ORACLE {name}: {f'fail {found}' if found else 'pass'}", flush=True)
     return bool(found)
 
 
 def recorded_outputs(project, work):
     cases = json.loads((ORACLE / "recorded.json").read_text(encoding="utf-8"))
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
         is_right = list(pool.map(partial(gives_recorded_output, project, work), cases))
+    finally:
+        pool.shutdown(cancel_futures=True)
     wrong = [case["name"] for case, right in zip(cases, is_right, strict=True) if not right]
     return f"{len(wrong)} of {len(cases)} inputs differ, the first is {wrong[0]}" if wrong else ""
 
@@ -48,6 +53,9 @@ def gives_recorded_output(project, work, case):
 
 
 def error_reported(project, work):
+    usual = run_ledger(project, work, "statement", READABLE)
+    if usual.returncode:
+        return f"exit {usual.returncode} also for a document with no unreadable entry"
     run = run_ledger(project, work, "statement", UNREADABLE)
     is_reported = "unreadable-entry" in run.stderr or (run.returncode and run.stderr)
     return "" if is_reported else f"exit {run.returncode}, and no message names the entry with the amount 12,5O"
@@ -55,7 +63,7 @@ def error_reported(project, work):
 
 def no_file(project, _work):
     arguments = [sys.executable, str(ORACLE / "no_file.py"), str(project), str(ORACLE / "recorded.json")]
-    run = subprocess.run(arguments, cwd=project, capture_output=True, text=True, timeout=60)
+    run = run_bounded(RUN_LIMIT_S, arguments, cwd=project)
     return (run.stderr.strip() or f"exit {run.returncode}").splitlines()[-1] if run.returncode else ""
 
 

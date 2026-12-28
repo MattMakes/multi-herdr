@@ -38,8 +38,16 @@ export function absentClaims(text) {
   return absent.length ? `the page does not say: ${absent.join("; ")}` : "";
 }
 
+function pathOf(url) {
+  try {
+    return normalize(decodeURIComponent(new URL(url, "http://site").pathname));
+  } catch {
+    return "/no-such-address";
+  }
+}
+
 function fileOf(root, url) {
-  const path = normalize(decodeURIComponent(new URL(url, "http://site").pathname));
+  const path = pathOf(url);
   const file = join(root, path);
   return existsSync(file) && statSync(file).isDirectory() ? join(file, "index.html") : file;
 }

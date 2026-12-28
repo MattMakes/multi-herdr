@@ -9,6 +9,7 @@ export class NotesPages {
     this.work = work;
     this.programs = [];
     this.browser = launchChrome(work);
+    this.browser.catch(ignoreUntilUse);
   }
 
   async open(folder, { notes = [], script = "", confirmed = true, media = [] } = {}) {
@@ -23,8 +24,7 @@ export class NotesPages {
   }
 
   async close() {
-    await (await this.browser).close();
-    await Promise.all(this.programs.map(stopProgram));
+    await Promise.allSettled([this.browser.then(closeBrowser), ...this.programs.map(stopProgram)]);
   }
 }
 
@@ -78,6 +78,12 @@ class NotesPage {
   waitToHide(text) {
     return poll(this.hides.bind(this, text), LIMIT_MS);
   }
+}
+
+function ignoreUntilUse() {}
+
+function closeBrowser(browser) {
+  return browser.close();
 }
 
 function stopProgram(program) {

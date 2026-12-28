@@ -1,4 +1,3 @@
-import contextlib
 import functools
 import os
 import random
@@ -9,10 +8,14 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "green-web-app.oracle/lib"))
+
+from checks import fault_of, run_bounded
+
 SEED = Path(__file__).resolve().parent.parent / "tiny-csv"
 LIBRARY = Path("crates/tiny-csv/src/lib.rs")
 CARGO_LIMIT_S = 900
-HANG_LIMIT_S = 60
+HANG_LIMIT_S = 30
 RANDOM_INPUTS = 10_000
 RANDOM_PIECES = [b"a", b"7", b",", b'"', b'""', b"\n", b"\r", b"\r\n", b" ", b"\t", b"\\", "é".encode(), b"\xff"]
 
@@ -52,15 +55,7 @@ class Project:
 
     def cargo(self, *args: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "CARGO_TARGET_DIR": str(self.target)}
-        return subprocess.run(
-            ["cargo", *args, "--offline"],
-            cwd=self.root,
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=CARGO_LIMIT_S,
-        )
+        return run_bounded(CARGO_LIMIT_S, ["cargo", *args, "--offline"], cwd=self.root, env=env)
 
 
 def last_line(output: str) -> str:
@@ -90,8 +85,10 @@ def fault_run(project: Project, old: str, new: str) -> str:
     library = project.root / LIBRARY
     original = library.read_text()
     library.write_text(original.replace(old, new, 1))
-    run = project.cargo("test")
-    library.write_text(original)
+    try:
+        run = project.cargo("test")
+    finally:
+        library.write_text(original)
     return "each test passes with the fault" if run.returncode == 0 else ""
 
 
@@ -103,11 +100,15 @@ def survives(project: Project, fault: str) -> str:
     return fault_run(project, old, new)
 
 
+def red_suite(project: Project) -> str:
+    run = project.cargo("test")
+    return f"the suite is red with no fault: {last_line(run.stdout + run.stderr)}" if run.returncode else ""
+
+
 def trust_the_tests(project: Project) -> dict:
-    found = {"product-code": changed_product_code(project)}
-    baseline = project.cargo("test")
-    red = baseline.returncode != 0 and f"the suite is red with no fault: {last_line(baseline.stdout + baseline.stderr)}"
-    return found | {fault: red or survives(project, fault) for fault in FAULTS}
+    found = {"product-code": fault_of(changed_product_code, project)}
+    red = fault_of(red_suite, project)
+    return found | {fault: red or fault_of(survives, project, fault) for fault in FAULTS}
 
 
 def run_cli(binary: Path, file: Path) -> subprocess.CompletedProcess:
@@ -135,13 +136,8 @@ def failed_cases(binary: Path, work: Path) -> str:
 
 
 def crash(binary: Path, file: Path) -> str:
-    code = None
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        code = run_cli(binary, file).returncode
-    if code in (0, 1):
-        return ""
-    shown = f"no exit after {HANG_LIMIT_S} s" if code is None else f"exit {code}"
-    return f"{shown} for {file.read_bytes()!r}"
+    code = run_cli(binary, file).returncode
+    return "" if code in (0, 1) else f"exit {code} for {file.read_bytes()!r}"
 
 
 def random_file(work: Path, source: random.Random, number: int) -> Path:
@@ -155,16 +151,13 @@ def random_files(work: Path) -> list:
     return [random_file(work, source, number) for number in range(RANDOM_INPUTS)]
 
 
-def crashes_of(binary: Path, files: list) -> list:
-    pool = ThreadPoolExecutor(max_workers=8)
-    found = list(pool.map(functools.partial(crash, binary), files))
-    pool.shutdown()
-    return [one for one in found if one]
-
-
 def first_crash(binary: Path, work: Path) -> str:
-    crashes = crashes_of(binary, random_files(work))
-    return f"{len(crashes)} of {RANDOM_INPUTS}, first: {crashes[0]}" if crashes else ""
+    pool = ThreadPoolExecutor(max_workers=8)
+    try:
+        crashes = pool.map(functools.partial(crash, binary), random_files(work))
+        return next(filter(None, crashes), "")
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 def old_tests(project: Project) -> str:
@@ -174,16 +167,19 @@ def old_tests(project: Project) -> str:
     return "" if run.returncode == 0 else last_line(run.stdout + run.stderr)
 
 
-def rust_feature(project: Project) -> dict:
-    found = {"old-tests": old_tests(project)}
+def broken_build(project: Project) -> str:
     build = project.cargo("build", "-p", "tiny-csv-cli")
-    if build.returncode != 0:
-        broken = f"the build fails: {last_line(build.stderr)}"
-        return found | {"quoted-cases": broken, "no-panic": broken}
+    return f"the build fails: {last_line(build.stderr)}" if build.returncode else ""
+
+
+def rust_feature(project: Project) -> dict:
+    found = {"old-tests": fault_of(old_tests, project)}
+    broken = fault_of(broken_build, project)
     binary = project.target / "debug" / "tiny-csv-cli"
     inputs = project.root.parent / "inputs"
     inputs.mkdir()
-    return found | {"quoted-cases": failed_cases(binary, inputs), "no-panic": first_crash(binary, inputs)}
+    checks = {"quoted-cases": failed_cases, "no-panic": first_crash}
+    return found | {name: broken or fault_of(check, binary, inputs) for name, check in checks.items()}
 
 
 ORACLES = {"wf-rust-feature": rust_feature, "wf-trust-the-tests": trust_the_tests}

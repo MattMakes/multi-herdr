@@ -4,16 +4,16 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 SKILL=regex-from-examples
 MAIN=refs/remotes/origin/main
 
-clone_without_a_remote() {
+copy_without_the_answer() {
     local dir=$1
-    seed_git "$ROOT" clone --quiet --no-hardlinks "$ROOT" "$dir" || die "seed.sh: git clone failed"
-    seed_git "$dir" remote remove origin
-    seed_git "$dir" checkout --quiet -B main
+    seed_git "$ROOT" archive HEAD -- . ':(exclude)scripts/live/workflows/tiny-skill-import.oracle' |
+        tar -C "$dir" -xf - || die "seed.sh: git archive failed"
 }
 
-hide_the_answer() {
+start_the_history() {
     local dir=$1
-    seed_git "$dir" rm -r --quiet --ignore-unmatch scripts/live/workflows/tiny-skill-import.oracle
+    seed_git "$dir" init -q -b main
+    seed_git "$dir" add -A -f
     seed_commit "$dir" "Start the project"
     seed_git "$dir" update-ref "$MAIN" HEAD
     seed_git "$dir" tag -f seed >/dev/null
@@ -24,5 +24,5 @@ hide_the_answer() {
 PROJECT=$(cd "$2" && pwd) || exit 1
 copy_tree "$PROJECT/$SKILL" "$(dirname "$PROJECT")/tiny-skill-import-source/$SKILL"
 rm -r "${PROJECT:?}/$SKILL" "$PROJECT/README.md"
-clone_without_a_remote "$PROJECT"
-hide_the_answer "$PROJECT"
+copy_without_the_answer "$PROJECT"
+start_the_history "$PROJECT"

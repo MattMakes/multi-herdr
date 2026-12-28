@@ -22,6 +22,7 @@ const FLAGS = [
   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
 ];
 const LIMIT_MS = 30_000;
+const STOP_MS = 10_000;
 const CONTROL_MS = 10_000;
 const SPACE = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
 
@@ -46,6 +47,8 @@ function within(work, name) {
   return Promise.race([work, late]);
 }
 
+function ignoreLate() {}
+
 function rejectClosed(waiter) {
   waiter.reject(new Error("Chrome closed the connection"));
 }
@@ -61,7 +64,7 @@ class Connection {
 
   static async open(url) {
     const socket = new WebSocket(url);
-    await Promise.race([once(socket, "open"), once(socket, "error")]);
+    await within(Promise.race([once(socket, "open"), once(socket, "error")]), "the connection");
     if (socket.readyState !== WebSocket.OPEN) throw new Error("Chrome refused the connection");
     return new Connection(socket);
   }
@@ -109,11 +112,9 @@ class Page {
 
   async goto(url) {
     const loaded = this.connection.event("Page.loadEventFired", this.sessionId);
+    loaded.catch(ignoreLate);
     const { errorText } = await this.send("Page.navigate", { url });
-    if (errorText) {
-      loaded.catch(() => {});
-      throw new Error(`${url} gives ${errorText}`);
-    }
+    if (errorText) throw new Error(`${url} gives ${errorText}`);
     await loaded;
   }
 
@@ -186,11 +187,12 @@ class Browser {
   }
 
   async connect() {
+    await once(this.child, "spawn");
     this.connection = await Connection.open(await endpointOf(this.profile, this.child));
   }
 
-  abort(error) {
-    this.child.kill("SIGKILL");
+  async abort(error) {
+    await this.close();
     throw error;
   }
 
@@ -216,17 +218,20 @@ class Browser {
   }
 
   async close() {
-    this.connection.socket.close();
+    this.connection?.socket.close();
     await stopChild(this.child, this.child.kill.bind(this.child, "SIGKILL"));
     await rm(this.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }
 
 export async function stopChild(child, kill) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  const isAbsent = child.pid === undefined || child.exitCode !== null || child.signalCode !== null;
+  if (isAbsent) return;
   const gone = once(child, "exit");
+  const late = setTimeout(child.kill.bind(child, "SIGKILL"), STOP_MS);
   await kill();
   await gone;
+  clearTimeout(late);
 }
 
 async function endpointNow(file, child) {

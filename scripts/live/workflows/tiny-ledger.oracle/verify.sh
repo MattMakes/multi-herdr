@@ -4,7 +4,7 @@ source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 make_work
 copy_tree "$2" "$WORK/project"
 export PYTHONDONTWRITEBYTECODE=1
-exec_checks() { bounded 300 python3 "$WORKFLOWS/tiny-ledger.oracle/verify.py" "$WORK/project" "$WORK" "$@"; }
+exec_checks() { bounded "$ORACLE_LIMIT" python3 "$WORKFLOWS/tiny-ledger.oracle/verify.py" "$WORK/project" "$WORK" "$@"; }
 
 case "$1" in
     wf-refactor) exec_checks recorded-outputs no-file one-rule coverage ;;

@@ -18,6 +18,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `skill-intake/run_recreate_tests.py`: the parallel runner of every Python suite in `tests/skills/` and of `skill-intake/tests`, 1 process per test file. `script-tests.sh` calls it. Its tests are in `skill-intake/tests/`
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
+- `live/workflows/`: the fixtures of the live workflow runs. `<name>/` is a seed project, the product that a workflow works on. `<name>.oracle/` is its checker: `seed.sh` prepares the project, `verify.sh` prints 1 `ORACLE <condition>: pass` or `ORACLE <condition>: fail <reason>` line per condition, and `selftest.sh` proves the checker with the seed, with `solution/` and with broken products. The parts that oracles share are in `green-web-app.oracle/lib/`
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release. `release-prepare.sh` validates the `changelog.d/` fragments, joins them under the new version in `CHANGELOG.md` and deletes them
 - `build-analyser.sh <out-dir>`: builds the complexity analyser of a release from the pinned commit of `MattMakes/skill-marketplace` and writes `complexity-sweep.tar.gz` and `complexity-sweep.zip`. `release.yml` runs it once and packs the result into every archive. It needs `git`, `node`, `npm` and `zip`
 - `herdr-fleet`, `herdr-run`, `remove-zsh-fleet-function`: the launchers that `horch install` places, and the cleanup of the old zsh function
@@ -37,7 +38,11 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - A step of `script-tests.sh` writes no file under `skills/`: the build bundles every file there. A suite that starts child processes runs from a temporary copy, as the hark step does
 - A release archive stays flat: the analyser goes in as the 1 file `complexity-sweep.tar.gz` (`.zip` on Windows), never as a folder ([ADR 0219](../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md)). To ship a newer analyser, change `COMMIT` in `build-analyser.sh`
 - The gate never runs a live check. A live check prints `PASS`, `FAIL` or `SKIP` per step, and a missing tool is `SKIP`
-- A live check writes only under `.worktrees/_scratch/live-<family>/`, never `/tmp`
+- A live check writes only under `.worktrees/_scratch/live-<family>/`, never `/tmp`. A check that runs `horch` with its own `HORCH_STATE_DIR` sets `HORCH_DATA_DIR` too, or `horch` writes into the operator's data root
+- An oracle ends, prints a line for every condition and leaves no process, also when the product never answers, does not start or has a syntax error. Run a product through `bounded` (`common.sh`), `runBounded` (`bounded.mjs`) or `run_bounded` (`checks.py`): at the limit they stop the whole process tree. Give each HTTP request a limit. Turn each error into a `fail` line
+- An oracle passes a condition only on proof. A failed command, an absent `seed` tag or an error with no text is a `fail`
+- The seed project of an oracle holds no part of `solution/`, in its files or in its git history
+- `dead_lint.py` reads the oracles and skips the seed projects: a seed project is a product with its own tests and unused code, and no suite of this repository runs them
 - A harness live check sends only dummy prompts on the operator's logins ([ADR 0177](../docs/adr/0177-harness-live-checks-send-only-dummy-prompts-on-the-operators-logins.md)). It never uses `ANTHROPIC_API_KEY`
 - `skill-intake/tests/fixtures.f_repo` copies the repository files from `HEAD`, never from the working tree: commit a change of one of them first, then run the suite
 
@@ -49,6 +54,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 ## Verification
 
 - `scripts/check-changelog-fragments.sh`
+- `scripts/live/workflows/<name>.oracle/selftest.sh` for a change to that oracle, and every self-test for a change to `green-web-app.oracle/lib/`. A missing program is `SKIP`
 - `python3 scripts/comments/comment_lint.py check`, `python3 scripts/deadcode/dead_lint.py check` and `python3 scripts/skill-evals/evals.py check`
 - `scripts/script-tests.sh` runs every suite, and a slow one only when its files change: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`) and the telemetry page tests. For 1 suite, run its line from that file
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`

@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
 import { cpSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runBounded } from "../../green-web-app.oracle/lib/bounded.mjs";
 
 const REPORTER = fileURLToPath(new URL("./reporter.mjs", import.meta.url));
-const LIMIT_MS = 120_000;
+const LIMIT_S = 120;
 const OLD_TESTS = "test/notes.test.mjs";
 const OLD_TEST_COUNT = 6;
 const NOT_PRODUCT = new Set([".git", ".worktrees", "node_modules"]);
@@ -28,8 +28,8 @@ export function testFiles(folder) {
 
 export function runTests(folder, files) {
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const options = { cwd: folder, env, encoding: "utf8", timeout: LIMIT_MS };
-  const { stdout } = spawnSync(process.execPath, ["--test", `--test-reporter=${REPORTER}`, ...files], options);
+  const command = [process.execPath, "--test", `--test-reporter=${REPORTER}`, ...files];
+  const { stdout } = runBounded(LIMIT_S, command, { cwd: folder, env });
   return JSON.parse(`[${stdout.trim().split("\n").join()}]`);
 }
 

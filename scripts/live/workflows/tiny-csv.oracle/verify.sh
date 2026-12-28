@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+source "$(dirname "$0")/../green-web-app.oracle/lib/common.sh"
 
-exec python3 -B "$(cd "$(dirname "$0")" && pwd)/oracle.py" "$@"
+WHOLE_LIMIT=14400
+bounded "$WHOLE_LIMIT" python3 -B "$WORKFLOWS/tiny-csv.oracle/oracle.py" "$@"

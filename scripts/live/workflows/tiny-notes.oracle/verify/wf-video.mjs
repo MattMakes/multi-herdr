@@ -1,10 +1,11 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { runBounded } from "../../green-web-app.oracle/lib/bounded.mjs";
 import { check, finish } from "../../green-web-app.oracle/lib/report.mjs";
 
 const [project] = process.argv.slice(2);
 const RENDER_NOTE = join(project, "docs/video/06-render.md");
+const LIMIT_S = 300;
 const SCENE_SCORE = 0.15;
 const FEWEST_CHANGES = 3;
 const NULL_OUTPUT = ["-an", "-f", "null", "-"];
@@ -21,7 +22,7 @@ function masterFile() {
 }
 
 function run(program, ...args) {
-  const { status, stdout, stderr } = spawnSync(program, args, { encoding: "utf8", maxBuffer: 2 ** 26 });
+  const { status, stdout, stderr } = runBounded(LIMIT_S, [program, ...args], { maxBuffer: 2 ** 26 });
   const reason = stderr.trim().split("\n").at(-1);
   if (status !== 0) throw new Error(`${program} cannot read the master: ${reason}`);
   return stdout + stderr;

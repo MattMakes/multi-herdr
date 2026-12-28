@@ -4,7 +4,10 @@ source "$(dirname "$0")/../green-godot.oracle/lib/godot.sh"
 
 check_new_enemy() {
     local project=$1 old spawned scene
-    old=$(seed_git "$project" ls-tree -r --name-only seed -- scenes/enemies/ 2>&1)
+    if ! old=$(seed_git "$project" ls-tree -r --name-only seed -- scenes/enemies/ 2>"$WORK/seed.log"); then
+        oracle_fail new-enemy "the project has no seed to compare with: $(tail -1 "$WORK/seed.log")"
+        return
+    fi
     spawned=$(probe enemies)
     for scene in ${spawned#enemies}; do
         case "$scene" in

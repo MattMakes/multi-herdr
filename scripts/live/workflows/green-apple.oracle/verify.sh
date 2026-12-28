@@ -10,8 +10,8 @@ DEVICE=""
 
 remove_device() {
     if [ -n "$DEVICE" ]; then
-        xcrun simctl shutdown "$DEVICE" 2>/dev/null
-        xcrun simctl delete "$DEVICE"
+        bounded "$LIMIT" xcrun simctl shutdown "$DEVICE" 2>/dev/null
+        bounded "$LIMIT" xcrun simctl delete "$DEVICE"
     fi
     remove_work
 }
@@ -45,7 +45,7 @@ run_tests() {
 passed_tests() {
     local result
     for result in "$WORK/results/TinyTimer"*.xcresult; do
-        xcrun xcresulttool get test-results summary --compact --path "$result" 2>/dev/null
+        bounded "$LIMIT" xcrun xcresulttool get test-results summary --compact --path "$result" 2>/dev/null
         echo
     done | python3 -c 'import json, sys; print(sum(json.loads(line)["passedTests"] for line in sys.stdin if line.strip()))'
 }
@@ -79,8 +79,8 @@ check_tests() {
 }
 
 check_restart() {
-    xcrun simctl uninstall "$DEVICE" "$BUNDLE"
-    if ! xcrun simctl install "$DEVICE" "$APP" 2>"$WORK/install.log"; then
+    bounded "$LIMIT" xcrun simctl uninstall "$DEVICE" "$BUNDLE"
+    if ! bounded "$LIMIT" xcrun simctl install "$DEVICE" "$APP" 2>"$WORK/install.log"; then
         oracle_fail restart "the app does not install: $(tail -1 "$WORK/install.log")"
     elif run_tests TimerProbe; then
         oracle_pass restart
@@ -108,14 +108,14 @@ fi
 trap remove_device EXIT
 mkdir -p "$WORK/results"
 copy_tree "$2" "$PROJECT"
-DEVICE=$(xcrun simctl create fixture-oracle "iPhone 17 Pro" 2>/dev/null) || die "verify.sh: no iPhone 17 Pro simulator"
-xcrun simctl boot "$DEVICE"
+DEVICE=$(bounded "$LIMIT" xcrun simctl create fixture-oracle "iPhone 17 Pro" 2>/dev/null) || die "verify.sh: no iPhone 17 Pro simulator"
+bounded "$LIMIT" xcrun simctl boot "$DEVICE"
 build "$WORKFLOWS/green-apple.oracle/probe" TimerProbe &
 PROBE_BUILD=$!
 build "$PROJECT" TinyTimer
 check_build
 wait "$PROBE_BUILD" || die "verify.sh: the probe does not build: $(first_error "$WORK/TimerProbe-build.log")"
-xcrun simctl bootstatus "$DEVICE" >/dev/null
+bounded "$LIMIT" xcrun simctl bootstatus "$DEVICE" >/dev/null
 check_tests
 check_restart
 exit "$FAILED"

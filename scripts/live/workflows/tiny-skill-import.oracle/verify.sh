@@ -9,6 +9,9 @@ fail_each() {
     exit 1
 }
 
+BUILD_LIMIT=3600
+HORCH_LIMIT=300
+
 make_work
 PROJECT=$(cd "$2" && pwd)
 NEW=$(cd "$PROJECT" && for skill in skills/*/SKILL.md; do
@@ -18,12 +21,12 @@ done)
 [ "$(wc -l <<<"$NEW")" -eq 1 ] || fail_each "skills/ has more than 1 new skill: $(tr '\n' ' ' <<<"$NEW")"
 
 cd "$PROJECT" || exit 1
-env -u CARGO_TARGET_DIR cargo build --quiet --offline --locked -p horch 2>"$WORK/build.log" ||
+bounded "$BUILD_LIMIT" env -u CARGO_TARGET_DIR cargo build --quiet --offline --locked -p horch 2>"$WORK/build.log" ||
     fail_each "horch does not build: $(grep -m 1 '^error' "$WORK/build.log")"
 
 horch_of_the_clone() {
-    env HORCH_TEAMMATES_DIR="$PROJECT/teammates" HORCH_PROJECT_DIR="$PROJECT" \
-        HORCH_LEDGER_DB="$WORK/ledger.sqlite3" HORCH_STATE_DIR="$WORK/state" \
+    bounded "$HORCH_LIMIT" env HORCH_TEAMMATES_DIR="$PROJECT/teammates" HORCH_PROJECT_DIR="$PROJECT" \
+        HORCH_LEDGER_DB="$WORK/ledger.sqlite3" HORCH_STATE_DIR="$WORK/state" HORCH_DATA_DIR="$WORK/data" \
         "$PROJECT/target/debug/horch" "$@"
 }
 
@@ -49,9 +52,10 @@ else
     oracle_fail evaluation-record "$RECORDS records in eval-results/$NEW have the digest '$DIGEST'"
 fi
 
-COPIED=$(python3 "$WORKFLOWS/tiny-skill-import.oracle/verify.py" copied-lines \
-    "$WORKFLOWS/tiny-skill-import/regex-from-examples" "skills/$NEW") || exit 1
-if [ -z "$COPIED" ]; then
+if ! COPIED=$(python3 "$WORKFLOWS/tiny-skill-import.oracle/verify.py" copied-lines \
+    "$WORKFLOWS/tiny-skill-import/regex-from-examples" "skills/$NEW" 2>"$WORK/copied.log"); then
+    oracle_fail no-copied-line "$(tail -1 "$WORK/copied.log")"
+elif [ -z "$COPIED" ]; then
     oracle_pass no-copied-line
 else
     oracle_fail no-copied-line "$COPIED"
