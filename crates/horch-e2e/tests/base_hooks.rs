@@ -117,7 +117,7 @@ fn launch_of(teammate: &str, fake: &str, only_in_a_launch: &str) -> Launch {
         "w1:p1",
         "--no-tile",
     ]));
-    let mut worker = h.horch(&["worker", &format!("{teammate}-1")]);
+    let mut worker = h.spawned_worker(&format!("{teammate}-1"));
     accepted(worker.env("HERDR_PANE_ID", pane.trim()).output().unwrap());
     let is_launch = |call: &Value| {
         let argv = call["argv"].as_array().unwrap();
