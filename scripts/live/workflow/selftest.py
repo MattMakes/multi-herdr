@@ -418,11 +418,19 @@ def unnamed_of(case: Case) -> list:
 def check_stopped_waiting(case: Case, name: str) -> None:
     started = time.monotonic()
     code = case.fire(limit=WAITING_FIRE_LIMIT)
-    spent = time.monotonic() - started
+    check_ended_early(case, name, code, time.monotonic() - started)
+    check_waited_question(case, name)
+
+
+def check_ended_early(case: Case, name: str, code: int, spent: float) -> None:
     text = case.evidence.read_text() if case.evidence.is_file() else ""
     ended = code == 1 and "| end of the run | unanswered question |" in text
     early = spent < float(WAITING_FIRE_LIMIT) * 60
     check(f"{name}: the fire stops long before its time limit", ended and early, f"{spent:.0f} s {report_of(case)}")
+
+
+def check_waited_question(case: Case, name: str) -> None:
+    text = case.evidence.read_text() if case.evidence.is_file() else ""
     held = f"the fire waited for an answer to: {EXTRA_QUESTION}" in text
     failed = "| 5 no other operator action | fail |" in text and text.rstrip().endswith("Verdict: fail")
     check(f"{name}: the question is in the record and the verdict is fail", held and failed, report_of(case))
@@ -447,9 +455,13 @@ def check_faults(case: Case) -> None:
     slow = "a prompt of T-2 was not closed by itself in 30 s" in text
     check("a prompt that stays open longer than the limit is a fault", failed and slow, shown)
     check("more than 3 prompts in 1 phase are a fault", failed and "4 prompts in phase 01, more than 3" in text, shown)
-    runs = "| end of the run | settled |" in text
-    check("an unnamed question does not stop a fire while a task runs", runs, shown)
+    check_waits_out_the_task(text, shown)
     check_extra_question(case, text, shown)
+
+
+def check_waits_out_the_task(text: str, shown: str) -> None:
+    settled = "| end of the run | settled |" in text
+    check("an unnamed question does not stop a fire while a task runs", settled, shown)
 
 
 def check_extra_question(case: Case, text: str, shown: str) -> None:
@@ -670,9 +682,13 @@ def named_row(table: str, row) -> dict:
 
 
 def insert_rows(ledger: sqlite3.Connection, table: str, rows: list) -> None:
-    for row in (named_row(table, found) for found in rows):
-        marks = ", ".join("?" * len(row))
-        ledger.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({marks})", tuple(row.values()))
+    for row in rows:
+        insert_row(ledger, table, named_row(table, row))
+
+
+def insert_row(ledger: sqlite3.Connection, table: str, row: dict) -> None:
+    marks = ", ".join("?" * len(row))
+    ledger.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({marks})", tuple(row.values()))
 
 
 def ledger_of(path: Path, tables: dict) -> None:
@@ -774,12 +790,20 @@ def extra_rows(facts: Facts) -> str:
     return " ".join(f"{key} {value}" for key, value in run_rows(facts) if str(key).startswith("extra task"))
 
 
-def check_rule_workflow(folder: Path, case: str, expected: str, tasks: tuple, events: tuple, listed: str) -> None:
+def judged_workflow(folder: Path, tasks: tuple, events: tuple) -> tuple:
     facts = judged_run(folder, tasks=list(tasks), events=list(events))
-    result, detail = rule_workflow(facts)
-    rows = extra_rows(facts)
+    return (*rule_workflow(facts), extra_rows(facts))
+
+
+def meets(found: tuple, expected: str, listed: str) -> bool:
+    result, _, rows = found
     said = listed in rows if listed else not rows or expected == "fail"
-    check(case, result == expected and said, f"{result}: {detail}; rows {rows!r}")
+    return result == expected and said
+
+
+def check_rule_workflow(folder: Path, case: str, expected: str, tasks: tuple, events: tuple, listed: str) -> None:
+    found = judged_workflow(folder, tasks, events)
+    check(case, meets(found, expected, listed), repr(found))
 
 
 def check_extra_task_is_no_phase(folder: Path) -> None:
@@ -841,14 +865,22 @@ def check_claude_hold(folder: Path, case: str, persona: str, quota: dict, said: 
     check(case, ok, repr(found))
 
 
-def check_rules(base: Path) -> None:
-    check_written_named()
-    check_intake_names()
+def check_quota_rules(base: Path) -> None:
     for number, case in enumerate(QUOTA_CASES):
         check_claude_hold(base / f"quota-{number}", *case)
+
+
+def check_workflow_rules(base: Path) -> None:
     for number, case in enumerate(WORKFLOW_CASES):
         check_rule_workflow(base / f"workflow-{number}", *case)
     check_extra_task_is_no_phase(base / "no-phase")
+
+
+def check_rules(base: Path) -> None:
+    check_written_named()
+    check_intake_names()
+    check_quota_rules(base)
+    check_workflow_rules(base)
     check_rule_outputs(base / "outputs")
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)

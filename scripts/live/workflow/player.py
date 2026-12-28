@@ -145,16 +145,15 @@ class Player:
         return bool(self.memory.ending)
 
     def ending_now(self) -> str:
-        if self.is_settled():
-            return SETTLED
-        return UNANSWERED if self.waited_too_long() else ""
+        found = {SETTLED: self.is_settled(), UNANSWERED: self.waited_too_long()}
+        return next((ending for ending, holds in found.items() if holds), "")
 
-    def outcome_of(self) -> str:
+    def outcome_of(self, ending: str) -> str:
         self.log_prompts(self.prompts.close_all())
-        return SETTLED if self.memory.ending == SETTLED else self.unsettled_outcome()
+        return SETTLED if ending == SETTLED else self.unsettled_outcome(ending)
 
-    def unsettled_outcome(self) -> str:
-        waited = self.memory.ending == UNANSWERED
+    def unsettled_outcome(self, ending: str) -> str:
+        waited = ending == UNANSWERED
         asked = {"question": self.memory.awaited} if waited else {}
         self.log("waited" if waited else "stuck", screen=self.host.screen(self.host.pane), **asked)
         if self.ledger.held_by_quota():
@@ -163,10 +162,11 @@ class Player:
 
     def play(self, limit_secs: float) -> str:
         deadline = time.monotonic() + limit_secs
-        if self.until(deadline, self.is_ready):
+        ready = self.until(deadline, self.is_ready)
+        if ready:
             self.say("request", self.script.spec["request"])
-            self.until(deadline, self.step)
-        return self.outcome_of()
+        ended = ready and self.until(deadline, self.step)
+        return self.outcome_of(self.memory.ending if ended else "")
 
     def tick(self) -> None:
         self.watch_workers()

@@ -9,9 +9,13 @@ POOL = "claude"
 
 def claude_hold(cli: Cli, spec: dict, limit: float) -> str:
     routes = claude_routes(cli, spec)
-    now = datetime.now(timezone.utc)
-    windows = claude_windows(cli, routes) if routes else []
     moved = [f"{persona}: {route['line']}" for persona, route in routes.items() if leaves_the_pool(route)]
+    windows = claude_windows(cli, routes) if routes else []
+    return held_text(windows, moved, limit)
+
+
+def held_text(windows: list, moved: list, limit: float) -> str:
+    now = datetime.now(timezone.utc)
     if not moved and all(pace_of(window, now) <= limit for window in windows):
         return ""
     numbers = "; ".join(shown(window, now) for window in windows) or "no reading"
@@ -38,9 +42,8 @@ def answer(cli: Cli, *args: str) -> dict:
 
 
 def leaves_the_pool(route: dict) -> bool:
-    if route["decision"] == "substitute":
-        return not route["model"].startswith(f"{POOL} ")
-    return route["decision"] == "refuse"
+    elsewhere = route["decision"] == "substitute" and not route["model"].startswith(f"{POOL} ")
+    return elsewhere or route["decision"] == "refuse"
 
 
 def pace_of(window: dict, now: datetime) -> float:

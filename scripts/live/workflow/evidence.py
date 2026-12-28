@@ -223,6 +223,11 @@ def reason_of(facts: Facts, task: dict) -> str:
     return next((reason.strip() for reason in cancels + sections if reason.strip()), "")
 
 
+def unexplained_faults(facts: Facts) -> list:
+    unexplained = [task["name"] for task in extra_tasks(facts) if not reason_of(facts, task)]
+    return [f"{name} is beside the phases with no reason in the ledger" for name in unexplained]
+
+
 def extra_rows(facts: Facts) -> list:
     return [
         (f"extra task {task['name']}", reason_of(facts, task)[:REASON_SHOWN] or "no reason in the ledger")
@@ -428,10 +433,7 @@ def rule_workflow(facts: Facts) -> tuple:
     phases = [task["phase"] for task in facts.tasks if task["phase"]]
     listed = f"task phases: {', '.join(phases) or 'none'}"
     own = bool(phases) and all(phase.startswith(f"{facts.spec['id']}/") for phase in phases)
-    unexplained = [task["name"] for task in extra_tasks(facts) if not reason_of(facts, task)]
-    faults = [] if own else [listed]
-    faults += [f"{name} is beside the phases with no reason in the ledger" for name in unexplained]
-    return judged(faults, listed)
+    return judged(([] if own else [listed]) + unexplained_faults(facts), listed)
 
 
 def state_fault(facts: Facts, phase: dict, task: dict) -> list:
