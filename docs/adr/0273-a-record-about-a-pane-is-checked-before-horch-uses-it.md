@@ -13,6 +13,12 @@ field (`Mailbox::recorded_brief`).
 A file outside the state root was not enough. A sandboxed worker could then not
 remove its registration, and each older pane would lose its pane file.
 
+The state root also holds folders that horch or a harness loads code and
+settings from. A check at launch does not cover a change after it, so these
+folders are closed to the pane and not only checked. A sandboxed Claude pane
+with `horch_access: full` gets the same list as a Codex pane
+(`READ_ONLY_STATE_DIRS`).
+
 ## Consequences
 
 - `horch spawn` finds the worker of its pane in the session records first, and
@@ -27,6 +33,8 @@ remove its registration, and each older pane would lose its pane file.
   without a record, as after `horch register <name>`. The registration of the
   orchestrator also writes its pane to its live session record.
 - A pane that herdr restored gets its identity from the session record.
+- horch makes the closed folders before a pane starts, because the pane cannot
+  make them. It refuses a folder of the state root that is a link.
 - The field is optional. An older horch reads a record with it, and this horch
   reads a record without it. A worker that an older horch started has no
   digest: its `horch spawn` is refused, and its `horch done` reports to the

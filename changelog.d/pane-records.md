@@ -10,3 +10,6 @@
   opencode, pi or prime now needs `inherit_plugins: false`. The warning names
   the file and the field. To keep other values, move the file to
   `~/.config/horch/teammates`.
+- A sandboxed Claude pane with `horch_access: full` can no longer write the
+  folders of the state root that horch and the harnesses load files from. horch
+  refuses to start a pane when 1 of these folders is a link.
