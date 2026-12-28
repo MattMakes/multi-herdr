@@ -160,3 +160,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   shell read a part of that text as its own syntax. The commands now have
   single quotes, and `command_templates.rs` checks them. A worker also writes
   commands that no file has, so the rule is in the 3 base files.
+- `claude -p` as a measured subject (worker briefing): the skill
+  `skill-comply` measures if an agent follows a skill, and its script starts
+  `claude -p` for that. The briefing forbids subagents, so a worker with such
+  a ticket had 2 rules that disagree. The exception covers only the script. A
+  worker still never starts `claude -p` itself.
