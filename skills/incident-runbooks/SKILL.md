@@ -51,9 +51,16 @@ Apply these on every request, before you pick a reference file.
    answer is available, use a clear placeholder such as `<SERVICE>` and
    carry on.
 3. Build the draft from the layout in the reference. Keep the section order.
-4. Check the draft against the ground rules above and the checklist at the
+4. When the draft lists actions against a repeat, as a review does, write in
+   sentences under the list when each action closes. An action that is in
+   place stays open. It closes only when its check passed and a later proof
+   shows that it works: the condition that triggered the failure occurred
+   again, over a named period or a named count of runs, and the failure did
+   not return. Write also what happens when the failure returns: the same
+   action opens again, and its owner finds out why it did not hold.
+5. Check the draft against the ground rules above and the checklist at the
    end of the reference.
-5. Report the draft. Name each action that a human owner must take.
+6. Report the draft. Name each action that a human owner must take.
 
 | The user wants | Read |
 |---|---|

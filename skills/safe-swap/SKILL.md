@@ -62,9 +62,15 @@ Do not use it:
 
 7. **Equivalence (Addition).** Before the switch goes on, run a differential run of old against new on recorded, test and generated inputs (`references/differential-runs.md`). Compare return values, errors, side effects and their order, and output that a user or a parser reads. Check speed, memory and resources when the swap can change them. Check: each difference is triaged as a new bug, an old bug a caller depends on, an old bug to decide, or noise.
 
-8. **Done rule.** Run the characterization tests. Run `git diff <start commit> -- '<characterization test file>'...`. If the tests sit in the same file as the code (a Rust `#[cfg(test)]` module), confirm that no hunk of `git diff <start commit> -- '<file>'` falls inside the test module. Check: the tests pass and the test diff is empty. A test edit that only follows a rename or a new signature, with each assertion and expected value the same, is allowed: list it in the swap log. A changed assertion or expected value means the behavior changed: stop, revert that change, and ask for a decision. Then delete the old path, the switch, sensing variables, prefixed names and temporary tests, and prove no caller is left (`references/cutover-and-cleanup.md`).
+8. **Done rule.** Run the characterization tests. Run `git diff <start commit> -- '<characterization test file>'...`. If the tests sit in the same file as the code (a Rust `#[cfg(test)]` module), confirm that no hunk of `git diff <start commit> -- '<file>'` falls inside the test module. Check: the tests pass and the test diff is empty. A test edit that only follows a rename or a new signature, with each assertion and expected value the same, is allowed: list it in the swap log. A changed assertion or expected value means the behavior changed: stop, revert that change, and ask for a decision.
 
 9. **Stored data and public API (Addition).** If the swap changes a stored format or a wire format, use expand, migrate, contract. If external callers depend on the API, add the new form, deprecate the old one, and remove it only in a major version. See `references/replace-implementation.md`.
+
+10. **Remove code.** Delete the old path, the switch, sensing variables, prefixed names and temporary tests, or the dead code that the task names. First prove that no caller is left (`references/cutover-and-cleanup.md`). Code with a caller outside the repository is not dead. In 2 cases, decide yourself and do not leave the item for somebody else:
+   - **Only tests call it.** It is dead. Delete it together with each test that tests nothing else, and list those tests in the swap log: this is not a changed assertion of step 8. Keep it only when the project documents it as a test seam, or it is in the public interface of a library.
+   - **A suppression hides it** (`allow(dead_code)`, an ignore entry of a linter). Delete the suppression together with the dead code. This applies the lint policy and does not change it. An item that only some builds use (a platform, a feature) gets its real condition instead. An item with a user that the tool cannot see keeps a suppression on that item only, with the reason.
+
+   Check: each deleted item has its no-caller proof, and the build and all remaining tests pass. If you still doubt that an item is dead, keep it and name it in the swap log with the reason.
 
 ## Output
 

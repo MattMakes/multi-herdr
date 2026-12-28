@@ -49,7 +49,7 @@ Keep these sections in this order. Use placeholders for facts you do not have.
 ## Follow-up actions
 | Ref | What to do | Owner | Priority | Due date | Progress | Proof |
 |---|---|---|---|---|---|---|
-| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; no repeat by <YYYY-MM-DD> |
+| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; no repeat by <YYYY-MM-DD> or in <count> runs |
 
 ## What we learned
 - <item>
@@ -105,8 +105,4 @@ Action items:
 
 - Log every item in the issue tracker of the team. Give it an owner, a
   priority level and a deadline.
-- Close an item only when its check passed and the failure did not return by
-  the date in its proof. Pick a date after the triggering condition has
-  occurred again. If the failure returns later, open the same item again and
-  find out why the action did not hold.
 - Review all open items once a month until they are closed.

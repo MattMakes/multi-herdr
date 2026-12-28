@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:58e38a57ec8eafa3b5e0d700bea4b6d6c7c9200097d93a0e85ae5c542939817e"
+source_digest: "sha256:0126f4b1ff3fdfe6bf0f4e7a0128bf22bae65d63ddb7bd6e4e9443a4ecacff95"
 kind: workflow
 category: backend
 intent: >-
@@ -107,6 +107,13 @@ scenes:
         do: "Write the draft from the reference layout, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
         check: "the section order matches the layout and every number from this skill has the example label"
         needs: [pick-reference]
+        source: {file: SKILL.md, section: Workflow}
+      - id: close-actions
+        when: "the draft lists actions against a repeat"
+        do: "Write in sentences under the list when each action closes: its check passed, and the triggering condition occurred again over a named period or count of runs without the failure; also write that the same action opens again when the failure returns, and that its owner finds out why it did not hold."
+        check: "each action against a repeat has a period or a count of runs, and the text says what happens when the failure returns"
+        needs: [build-draft]
+        optional: true
         source: {file: SKILL.md, section: Workflow}
   - id: check
     type: VERIFY

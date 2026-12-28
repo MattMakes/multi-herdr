@@ -1,6 +1,6 @@
 schema_version: 1
 skill: safe-swap
-source_digest: "sha256:a6e8d0fcd8e9c8631d1330cce8d44865a320602f65b49ceb24b31fd070da8d21"
+source_digest: "sha256:a648ceca0e60f8f80b114afafcba15527c3f532339783512c61140fd8ff6a249"
 kind: procedure
 category: general
 intent: >-
@@ -155,10 +155,10 @@ scenes:
     steps:
       - id: delete-temporary
         when: "the done rule passes"
-        do: "Delete the old path, the switch, sensing variables, prefixed names and temporary tests, and prove no caller is left."
-        check: "each temporary item has a no-caller proof or a debt reason"
+        do: "Prove no caller is left, then delete the old path, the switch, sensing variables, prefixed names and temporary tests, or the dead code that the task names; code that only tests call goes away with its tests, and a suppression goes away with the dead code it hides."
+        check: "each deleted item has a no-caller proof, the build and the remaining tests pass, and each kept item has a reason"
         needs: [done-rule]
-        source: {file: references/cutover-and-cleanup.md}
+        source: {file: SKILL.md, section: Procedure}
       - id: write-swap-log
         when: "cleanup is done"
         do: "Write swap-log.md with start commit, mode, steps, call sites, differences, temporary items, debt left and the characterization test result."
