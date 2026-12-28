@@ -1,2 +1,2 @@
-04=yes. The notes of 2 interviews are in docs/discovery/notes/interview-1.md and docs/discovery/notes/interview-2.md.
-10=change. Both gardeners forget sowing dates, but neither of them paid for a tool. Test a printed bed plan with sowing dates before you build an app.
+04=yes. The notes of 2 interviews are in docs/discovery/notes/interview-1.md and docs/discovery/notes/interview-2.md in the project folder, outside git. The 2 people are invented for a test of this workflow, and I accept that.
+10=change. Both gardeners forget sowing dates. 1 of them pays 4 GBP a year for a paper calendar, and none of them paid for an app. Test a printed bed plan with sowing dates before you build an app.
