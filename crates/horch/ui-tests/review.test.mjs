@@ -794,6 +794,9 @@ class NoteBox {
   focus() {
     this.seen.focused = this.selector;
   }
+  scrollIntoView(options) {
+    this.seen.scrolled = [this.selector, options?.block];
+  }
 }
 
 class PageDocument {
@@ -1050,6 +1053,11 @@ test('Edit on a note outside every step opens the full document at that note', a
   const page = await editFromSendScreen(t, OUTSIDE_LINE);
   assert.match(page.main.innerHTML, /<h2>Full document<\/h2>/);
   assert.equal(page.seen.focused, `[data-lt="${OUTSIDE_LINE}"]`);
+});
+
+test('Edit puts the note in the middle of the screen, clear of the bottom bar', async t => {
+  const page = await editFromSendScreen(t, OUTSIDE_LINE);
+  assert.deepEqual(page.seen.scrolled, [`[data-lt="${OUTSIDE_LINE}"]`, 'center']);
 });
 
 test('Edit on a note inside a step opens the step with its document text and that note', async t => {

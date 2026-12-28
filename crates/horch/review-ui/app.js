@@ -254,7 +254,9 @@ function editLine(target, data) {
   goToLine(app.model, app.draft, line);
   save();
   drawTop();
-  $(`[data-lt="${line}"]`).focus();
+  const note = $(`[data-lt="${line}"]`);
+  note.focus({ preventScroll: true });
+  note.scrollIntoView({ block: 'center' });
 }
 
 function next() {
