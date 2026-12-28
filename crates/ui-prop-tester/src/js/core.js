@@ -345,9 +345,31 @@ function combineFailures(failures, trail, ctx) {
   };
 }
 
-const deadlineIsOpen = (obligation, ctx) => obligation.deadline !== null && ctx.timestamp <= obligation.deadline;
+const isOpen = (obligation, ctx) => obligation.deadline === null || ctx.timestamp <= obligation.deadline;
 
-const keepsNewInstances = (obligation, ctx) => !ctx.walkEnded || obligation.deadline !== null;
+const deadlineIsOpen = (obligation, ctx) => obligation.deadline !== null && isOpen(obligation, ctx);
+
+const isPending = (outcome) => outcome.verdict === null;
+
+const residualsOf = (outcomes) => outcomes.filter(isPending).map((outcome) => outcome.residual);
+
+function stepUntil(decisive, obligations, ctx) {
+  const outcomes = [];
+  let decided = null;
+  for (let cursor = 0; decided === null && cursor < obligations.length; cursor += 1) {
+    const outcome = obligations[cursor].step(ctx);
+    outcomes.push(outcome);
+    decided = outcome.verdict === decisive ? outcome : null;
+  }
+  return { decided, outcomes };
+}
+
+function keepNewInstance(obligation, outcome, ctx) {
+  const canStillWait = !ctx.walkEnded || obligation.deadline !== null;
+  if (isPending(outcome) && canStillWait) {
+    obligation.instances.push(outcome.residual);
+  }
+}
 
 const anyAwaitsDeadline = (obligations, ctx) => obligations.some((obligation) => obligation.awaitsDeadline(ctx));
 
@@ -382,29 +404,23 @@ class AlwaysObligation {
   }
 
   step(ctx) {
-    const kept = [];
-    for (let cursor = 0, entries = this.instances; cursor < entries.length; cursor += 1) {
-      const instance = entries[cursor];
-      const outcome = instance.step(ctx);
-      if (outcome.verdict === false) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      }
+    const { decided, outcomes } = stepUntil(false, this.instances, ctx);
+    if (decided !== null) {
+      return decided;
     }
-    if (this.deadline === null || ctx.timestamp <= this.deadline) {
-      const outcome = evaluate(this.formula, ctx, this.trail);
-      if (outcome.verdict === false) {
-        return outcome;
-      }
-      if (outcome.verdict === null && keepsNewInstances(this, ctx)) {
-        kept.push(outcome.residual);
-      }
-    } else if (kept.length === 0) {
-      return holds(this.trail);
+    this.instances = residualsOf(outcomes);
+    if (isOpen(this, ctx)) {
+      return this.checkState(ctx);
     }
-    this.instances = kept;
+    return this.instances.length === 0 ? holds(this.trail) : pending(this);
+  }
+
+  checkState(ctx) {
+    const outcome = evaluate(this.formula, ctx, this.trail);
+    if (outcome.verdict === false) {
+      return outcome;
+    }
+    keepNewInstance(this, outcome, ctx);
     return pending(this);
   }
 
@@ -435,34 +451,34 @@ class EventuallyObligation {
   }
 
   step(ctx) {
-    const kept = [];
-    for (let cursor = 0, entries = this.instances; cursor < entries.length; cursor += 1) {
-      const instance = entries[cursor];
-      const outcome = instance.step(ctx);
-      if (outcome.verdict === true) {
-        return outcome;
-      }
-      if (outcome.verdict === null) {
-        kept.push(outcome.residual);
-      } else {
-        this.lastReads = outcome.failure.reads;
-      }
+    const { decided, outcomes } = stepUntil(true, this.instances, ctx);
+    if (decided !== null) {
+      return decided;
     }
-    if (this.deadline === null || ctx.timestamp <= this.deadline) {
-      const outcome = evaluate(this.formula, ctx, this.trail);
-      if (outcome.verdict === true) {
-        return outcome;
-      }
-      if (outcome.verdict === false) {
-        this.lastReads = outcome.failure.reads;
-      } else if (keepsNewInstances(this, ctx)) {
-        kept.push(outcome.residual);
-      }
-    } else if (kept.length === 0) {
-      return fails(this.trail, ctx, `did not hold within ${this.bound.amount} ${this.bound.unit}`, this.lastReads);
+    this.instances = residualsOf(outcomes);
+    outcomes.forEach(this.rememberFailure, this);
+    if (isOpen(this, ctx)) {
+      return this.checkState(ctx);
     }
-    this.instances = kept;
+    return this.instances.length === 0 ? this.missedDeadline(ctx) : pending(this);
+  }
+
+  checkState(ctx) {
+    const outcome = evaluate(this.formula, ctx, this.trail);
+    if (outcome.verdict === true) {
+      return outcome;
+    }
+    this.rememberFailure(outcome);
+    keepNewInstance(this, outcome, ctx);
     return pending(this);
+  }
+
+  rememberFailure(outcome) {
+    this.lastReads = outcome.verdict === false ? outcome.failure.reads : this.lastReads;
+  }
+
+  missedDeadline(ctx) {
+    return fails(this.trail, ctx, `did not hold within ${this.bound.amount} ${this.bound.unit}`, this.lastReads);
   }
 
   end(ctx) {
@@ -1186,22 +1202,15 @@ const engine = {
   },
 
   awaitsDeadline(timestamp) {
-    const residuals = registry.properties.filter((property) => !property.done).map((property) => property.residual);
-    return anyAwaitsDeadline(residuals, { timestamp, negated: false });
+    return anyAwaitsDeadline(openResiduals(registry.properties), { timestamp, negated: false });
   },
 
   step(index, timestamp) {
     const ctx = { index, timestamp, negated: false, walkEnded: registry.walkEnded };
     const violations = [];
-    for (let cursor = 0, entries = registry.properties; cursor < entries.length; cursor += 1) {
-      const property = entries[cursor];
-      if (property.done) {
-        continue;
-      }
-      registry.activity = `the property ${property.name}`;
-      const outcome = property.started ? property.residual.step(ctx) : evaluate(property.formula, ctx, ROOT);
-      property.started = true;
-      settle(property, outcome, violations);
+    const open = registry.properties.filter(isUnsettled);
+    for (let cursor = 0; cursor < open.length; cursor += 1) {
+      stepProperty(open[cursor], ctx, violations);
     }
     registry.activity = null;
     return JSON.stringify(violations);
@@ -1258,6 +1267,17 @@ const engine = {
     return JSON.stringify(out);
   },
 };
+
+const isUnsettled = (property) => !property.done;
+
+const openResiduals = (properties) => properties.filter(isUnsettled).map((property) => property.residual);
+
+function stepProperty(property, ctx, violations) {
+  registry.activity = `the property ${property.name}`;
+  const outcome = property.started ? property.residual.step(ctx) : evaluate(property.formula, ctx, ROOT);
+  property.started = true;
+  settle(property, outcome, violations);
+}
 
 function settle(property, outcome, violations) {
   if (outcome.verdict === null) {
