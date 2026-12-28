@@ -8,8 +8,8 @@ use horch_core::ids::WorkspaceId;
 use horch_core::messaging::channel;
 use horch_core::messaging::delivery;
 use horch_core::messaging::mail::{
-    self, digest_line, is_note, redelivery_due, Id, Mail, Message, DIGEST_FIRST, DIGEST_GAP,
-    REDELIVERY_LIMIT,
+    self, digest_line, is_note, redelivery_due, Id, Mail, Message, UnreadMail, DIGEST_FIRST,
+    DIGEST_GAP, REDELIVERY_LIMIT,
 };
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, check_login, CourierFailure, EventBy, Line, Sender};
@@ -38,7 +38,7 @@ struct Courier<'a> {
     socket: PathBuf,
     poll: Duration,
     attempts: Attempts,
-    given_up: HashSet<Id>,
+    told: HashSet<String>,
     orchestrator: OrchestratorPush,
 }
 
@@ -88,32 +88,65 @@ impl<'a> Courier<'a> {
             socket: channel::socket_path(&ctx.paths.state_root, workspace),
             poll: test_duration("HORCH_TEST_MAIL_POLL_MS", POLL),
             attempts: HashMap::new(),
-            given_up: HashSet::new(),
+            told: HashSet::new(),
             orchestrator: OrchestratorPush::default(),
         }
     }
 
     fn run(&mut self) -> Result<()> {
         loop {
-            let busy = super::taskledger_wake::drain_workspace(self.ctx, self.workspace);
-            let pending = self.mail.pending()?;
-            let role_mail = pending_role_mail(&self.mail);
-            let empty = pending.is_empty() && role_mail.is_empty();
-            let step = if busy && empty {
-                Step::Wait
-            } else {
-                self.next_step(&pending, &role_mail)?
-            };
-            match step {
+            match self.pass()? {
                 Step::Stop => return Ok(()),
                 Step::Retry => {}
-                Step::Wait => std::thread::sleep(self.poll),
-                Step::Deliver { pane, relay_live } => {
-                    self.deliver_due(&pending, pane, relay_live);
-                    std::thread::sleep(self.poll);
-                }
+                Step::Wait | Step::Deliver { .. } => std::thread::sleep(self.poll),
             }
         }
+    }
+
+    fn pass(&mut self) -> Result<Step> {
+        let busy = super::taskledger_wake::drain_workspace(self.ctx, self.workspace);
+        let (pending, role_mail) = self.read_mail()?;
+        if busy && pending.is_empty() && role_mail.is_empty() {
+            return Ok(Step::Wait);
+        }
+        let step = self.next_step(&pending, &role_mail)?;
+        if let Step::Deliver { pane, relay_live } = &step {
+            self.deliver_due(&pending, pane.as_ref(), *relay_live);
+        }
+        Ok(step)
+    }
+
+    fn read_mail(&mut self) -> Result<(Vec<Message>, RoleMail)> {
+        let (pending, mut unread) = self.mail.readable_pending()?;
+        let mut role_mail = Vec::new();
+        let roles = self.mail.roles().unwrap_or_else(|error| {
+            eprintln!("horch: {error:#}");
+            Vec::new()
+        });
+        for (role, role_box) in roles {
+            match role_box.readable_pending() {
+                Ok((messages, faults)) => {
+                    unread.extend(faults);
+                    if !messages.is_empty() {
+                        role_mail.push((role, role_box, messages));
+                    }
+                }
+                Err(error) => eprintln!("horch: the mail of {role} is not read: {error:#}"),
+            }
+        }
+        for mail in &unread {
+            self.tell_unread(mail);
+        }
+        Ok((pending, role_mail))
+    }
+
+    fn tell_unread(&mut self, mail: &UnreadMail) {
+        let path = mail.path.display();
+        let text = format!(
+            "NOTE: horch cannot read a mail file, so it cannot deliver this mail. The file is {path}. Cause: {}.",
+            mail.cause.root_cause()
+        );
+        self.tell_orchestrator_once(&format!("unread-mail:{path}"), &text);
     }
 
     fn next_step(&mut self, pending: &[Message], role_mail: &RoleMail) -> Result<Step> {
@@ -151,12 +184,12 @@ impl<'a> Courier<'a> {
         (pane, false)
     }
 
-    fn settle_empty(&self) -> Result<Step> {
+    fn settle_empty(&mut self) -> Result<Step> {
         let _ = self.lock.unlock();
-        let still = super::taskledger_wake::drain_workspace(self.ctx, self.workspace)
-            || !self.mail.pending()?.is_empty()
-            || !pending_role_mail(&self.mail).is_empty();
-        if !still || self.lock.try_lock().is_err() {
+        let is_busy = super::taskledger_wake::drain_workspace(self.ctx, self.workspace);
+        let (pending, role_mail) = self.read_mail()?;
+        let is_empty = !is_busy && pending.is_empty() && role_mail.is_empty();
+        if is_empty || self.lock.try_lock().is_err() {
             return Ok(Step::Stop);
         }
         Ok(Step::Retry)
@@ -213,27 +246,30 @@ impl<'a> Courier<'a> {
     }
 
     fn give_up(&mut self, role: &str, message: &Message) {
-        if self.given_up.contains(&message.id) {
-            return;
-        }
         let text = format!(
             "NOTE: {role} did not acknowledge mail #{} after {REDELIVERY_LIMIT} redeliveries, so horch types it no more. \
              The mail stays unread, and {role} gets it with horch inbox.",
             message.id.short()
         );
         let key = format!("redelivery-limit:{}", message.id.as_str());
-        match self.tell_orchestrator(&key, &text) {
+        self.tell_orchestrator_once(&key, &text);
+    }
+
+    fn tell_orchestrator_once(&mut self, key: &str, text: &str) {
+        if self.told.contains(key) {
+            return;
+        }
+        match self.tell_orchestrator(key, text) {
             Ok(()) => {
-                self.given_up.insert(message.id.clone());
+                self.told.insert(key.to_string());
             }
-            Err(error) => eprintln!("horch: the redelivery limit was not reported: {error:#}"),
+            Err(error) => eprintln!("horch: the orchestrator was not told: {error:#}"),
         }
     }
 
     fn tell_orchestrator(&self, key: &str, text: &str) -> Result<()> {
-        let ctx = self
-            .ctx
-            .in_workspace(Some(WorkspaceId::new(self.workspace)?));
+        let workspace = WorkspaceId::new(self.workspace)?;
+        let ctx = self.ctx.in_workspace(Some(workspace));
         let line = Line {
             from: Sender::Horch,
             to: "orchestrator",
@@ -245,10 +281,15 @@ impl<'a> Courier<'a> {
         Ok(())
     }
 
-    fn deliver_due(&mut self, pending: &[Message], pane: Option<(String, bool)>, relay_live: bool) {
+    fn deliver_due(
+        &mut self,
+        pending: &[Message],
+        pane: Option<&(String, bool)>,
+        relay_live: bool,
+    ) {
         let now = mail_now(self.ctx);
         self.orchestrator
-            .push(pending, now, |from, line| match &pane {
+            .push(pending, now, |from, line| match pane {
                 Some((id, idle)) => send_if_idle(&self.herdr, id, *idle, line),
                 None if relay_live => Push::of(channel::send(
                     &self.socket,
@@ -259,25 +300,6 @@ impl<'a> Courier<'a> {
                 None => Push::Held,
             });
     }
-}
-
-fn pending_role_mail(mail: &Mail) -> Vec<(String, Mail, Vec<Message>)> {
-    let roles = match mail.roles() {
-        Ok(roles) => roles,
-        Err(error) => {
-            eprintln!("horch: {error:#}");
-            return Vec::new();
-        }
-    };
-    let mut out = Vec::new();
-    for (role, role_mail) in roles {
-        match role_mail.pending() {
-            Ok(pending) if pending.is_empty() => {}
-            Ok(pending) => out.push((role, role_mail, pending)),
-            Err(error) => eprintln!("horch: the mail of {role} is not read: {error:#}"),
-        }
-    }
-    out
 }
 
 type Attempts = HashMap<Id, Redelivery>;
@@ -678,7 +700,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (ctx, mail) = courier_for(tmp.path());
         let lock = mail.lock_courier().unwrap().unwrap();
-        let courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
+        let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
         assert!(matches!(courier.settle_empty().unwrap(), super::Step::Stop));
 
         mail.enqueue("worker", "late").unwrap();
@@ -891,36 +913,46 @@ mod tests {
     const IDLE_PANE_HERDR: &str = r#"#!/bin/sh
 case "$1 $2" in
 'pane get') echo '{"result":{"pane":{"pane_id":"w1:p2","workspace_id":"w1","agent":"claude","agent_status":"idle"}}}' ;;
-'agent prompt') echo "$4" >> "${0%/*}/typed" ;;
+'agent prompt') printf '%s\n' "$4" >> "${0%/*}/typed" ;;
 esac
 "#;
 
     #[cfg(unix)]
-    #[test]
-    fn worker_mail_is_typed_6_times_and_then_the_orchestrator_hears_of_it_once() {
+    fn world_with_an_idle_worker(
+        tmp: &std::path::Path,
+    ) -> (
+        horch_core::runtime::RuntimeContext,
+        Mail,
+        std::path::PathBuf,
+    ) {
         use horch_core::runtime::{MapEnv, RuntimeContext};
-        let tmp = tempfile::tempdir().unwrap();
-        let (_, mail, registry) = world_with_worker_mail(tmp.path());
+        let (_, mail, registry) = world_with_worker_mail(tmp);
         std::fs::write(registry.join("sonnet-1.id"), "w1:p2").unwrap();
-        let herdr = tmp.path().join("herdr");
+        let herdr = tmp.join("herdr");
         crate::test_support::write_warmed(&herdr, IDLE_PANE_HERDR, &["warm"]);
-        let clock = tmp.path().join("clock");
+        let clock = tmp.join("clock");
         let ctx = RuntimeContext::from_env(
             &MapEnv::new("/")
-                .with("HORCH_STATE_DIR", tmp.path().to_str().unwrap())
-                .with("TMPDIR", tmp.path().to_str().unwrap())
-                .with(
-                    "HORCH_LEDGER_DB",
-                    tmp.path().join("ledger").to_str().unwrap(),
-                )
+                .with("HORCH_STATE_DIR", tmp.to_str().unwrap())
+                .with("TMPDIR", tmp.to_str().unwrap())
+                .with("HORCH_LEDGER_DB", tmp.join("ledger").to_str().unwrap())
                 .with("HORCH_HERDR_BIN", herdr.to_str().unwrap())
                 .with("HORCH_TEST_MAIL_CLOCK_FILE", clock.to_str().unwrap()),
         )
         .unwrap();
+        (ctx, mail, clock)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_mail_is_typed_6_times_and_then_the_orchestrator_hears_of_it_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, clock) = world_with_an_idle_worker(tmp.path());
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
-        let mut role_mail = super::pending_role_mail(&mail);
-        role_mail[0].2[0].created_at = start;
-        let id = role_mail[0].2[0].id.short();
+        let worker_box = Mail::to_role(&ctx.paths.state_root, "w1", "sonnet-1");
+        let pending = pending_since(&worker_box, start);
+        let id = pending[0].id.short();
+        let role_mail = vec![("sonnet-1".to_string(), worker_box.clone(), pending)];
         let lock = mail.lock_courier().unwrap().unwrap();
         let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
 
@@ -938,7 +970,7 @@ esac
             })
             .collect();
         assert_eq!(typed.lines().collect::<Vec<_>>(), expected);
-        assert_eq!(super::pending_role_mail(&mail).len(), 1, "it stays unread");
+        assert_eq!(worker_box.pending().unwrap().len(), 1, "it stays unread");
         let told: Vec<String> = mail
             .pending()
             .unwrap()
@@ -1154,7 +1186,7 @@ esac
         let mut courier = courier_over(&ctx, &mail, &relay, &pending);
 
         set_clock(&clock, start, 31);
-        courier.deliver_due(&pending, Some(("w1:p1".into(), true)), false);
+        courier.deliver_due(&pending, Some(&("w1:p1".into(), true)), false);
         set_clock(&clock, start, 301);
         courier.deliver_due(&pending, None, true);
 
@@ -1189,12 +1221,10 @@ esac
     fn deliver_worker_mail(ctx: &horch_core::runtime::RuntimeContext, mail: &Mail) -> usize {
         let lock = mail.lock_courier().unwrap().unwrap();
         let mut courier = super::Courier::new(ctx, "w1", mail.clone(), lock);
-        let role_mail = super::pending_role_mail(mail);
+        let (_, role_mail) = courier.read_mail().unwrap();
         courier.deliver_roles(&role_mail);
-        super::pending_role_mail(mail)
-            .iter()
-            .map(|(_, _, messages)| messages.len())
-            .sum()
+        let worker_box = Mail::to_role(&ctx.paths.state_root, "w1", "sonnet-1");
+        worker_box.pending().unwrap().len()
     }
 
     fn world_with_worker_mail(
@@ -1245,5 +1275,37 @@ esac
         let (ctx, mail, registry) = world_with_worker_mail(tmp.path());
         std::fs::write(registry.join("sonnet-2.id"), [0xff, 0xfe]).unwrap();
         assert_eq!(deliver_worker_mail(&ctx, &mail), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_damaged_mail_file_does_not_stop_the_courier_and_is_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, mail, clock) = world_with_an_idle_worker(tmp.path());
+        let workers = Mail::to_role(&ctx.paths.state_root, "w1", "sonnet-1");
+        let created = workers.pending().unwrap()[0].created_at;
+        for damaged in [&mail, &workers] {
+            let pending = damaged.dir().join("pending");
+            std::fs::create_dir_all(&pending).unwrap();
+            std::fs::write(pending.join("0-damaged.json"), "{").unwrap();
+        }
+        set_clock(&clock, created, 0);
+
+        let lock = mail.lock_courier().unwrap().unwrap();
+        let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
+        courier.pass().unwrap();
+        set_clock(&clock, created, 31);
+        courier.pass().unwrap();
+
+        let typed = std::fs::read_to_string(tmp.path().join("typed")).unwrap();
+        assert!(typed.contains("the reviews are in"), "{typed}");
+        let told = mail.pending().unwrap();
+        assert_eq!(told.len(), 2, "{told:?}");
+        for (told, damaged) in told.iter().zip([&mail, &workers]) {
+            let kept = damaged.dir().join("damaged").join("0-damaged.json");
+            assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{");
+            assert!(told.text.starts_with("[horch] NOTE: "), "{}", told.text);
+            assert!(told.text.contains(kept.to_str().unwrap()), "{}", told.text);
+        }
     }
 }

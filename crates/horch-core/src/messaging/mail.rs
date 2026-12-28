@@ -431,10 +431,44 @@ impl Mail {
     pub fn pending(&self) -> Result<Vec<Message>> {
         private::check(&self.dir)?;
         let mut messages = read_pending(&self.pending_paths()?)?;
-        for message in &mut messages {
+        self.note_first_pushes(&mut messages);
+        Ok(messages)
+    }
+
+    pub fn readable_pending(&self) -> Result<(Vec<Message>, Vec<UnreadMail>)> {
+        private::check(&self.dir)?;
+        let mut messages = Vec::new();
+        let mut unread = Vec::new();
+        for path in self.pending_paths()? {
+            match read_message(&path) {
+                Ok(message) => messages.extend(message),
+                Err(cause) => unread.push(self.set_aside_if_damaged(path, cause)),
+            }
+        }
+        self.note_first_pushes(&mut messages);
+        Ok((messages, unread))
+    }
+
+    fn set_aside_if_damaged(&self, path: PathBuf, cause: anyhow::Error) -> UnreadMail {
+        let is_damaged = !cause.chain().any(|e| e.is::<std::io::Error>());
+        let kept = path
+            .file_name()
+            .filter(|_| is_damaged)
+            .map(|name| self.dir.join("damaged").join(name));
+        let was_moved = kept.as_ref().is_some_and(|kept| {
+            private::ensure_dir(&self.dir.join("damaged")).is_ok()
+                && std::fs::rename(&path, kept).is_ok()
+        });
+        UnreadMail {
+            path: kept.filter(|_| was_moved).unwrap_or(path),
+            cause,
+        }
+    }
+
+    fn note_first_pushes(&self, messages: &mut [Message]) {
+        for message in messages {
             message.first_push = self.pushed_marker(&message.id).exists();
         }
-        Ok(messages)
     }
 
     pub fn mark_pushed(&self, id: &Id) -> Result<()> {
@@ -511,6 +545,12 @@ impl Mail {
         }
         Ok(())
     }
+}
+
+#[derive(Debug)]
+pub struct UnreadMail {
+    pub path: PathBuf,
+    pub cause: anyhow::Error,
 }
 
 enum Claim {
@@ -740,13 +780,13 @@ fn read_pending(paths: &[PathBuf]) -> Result<Vec<Message>> {
 }
 
 fn read_message(path: &Path) -> Result<Option<Message>> {
-    let Some(file) =
-        if_exists(File::open(path)).with_context(|| format!("opening {}", path.display()))?
+    let Some(json) =
+        if_exists(std::fs::read(path)).with_context(|| format!("reading {}", path.display()))?
     else {
         return Ok(None);
     };
     let message: Message =
-        serde_json::from_reader(file).with_context(|| format!("parsing {}", path.display()))?;
+        serde_json::from_slice(&json).with_context(|| format!("parsing {}", path.display()))?;
     let file_id = path.file_stem().and_then(|stem| stem.to_str());
     if file_id != Some(message.id.0.as_str()) {
         bail!("mail id does not match {}", path.display());
@@ -1500,6 +1540,25 @@ mod tests {
         let err = format!("{:#}", mail.pending().unwrap_err());
         assert!(err.contains("parsing"), "{err}");
         assert!(err.contains("bad.json"), "{err}");
+    }
+
+    #[test]
+    fn readable_pending_moves_only_a_damaged_file() {
+        let root = tempfile::tempdir().unwrap();
+        let mail = Mail::under(root.path(), "w1");
+        let good = mail.enqueue("worker", "hello").unwrap();
+        let pending = mail.dir.join("pending");
+        std::fs::write(pending.join("bad.json"), "{").unwrap();
+        std::fs::create_dir(pending.join("folder.json")).unwrap();
+
+        let (messages, unread) = mail.readable_pending().unwrap();
+        assert_eq!(messages.iter().map(|m| &m.id).collect::<Vec<_>>(), [&good]);
+        let paths: Vec<&Path> = unread.iter().map(|u| u.path.as_path()).collect();
+        let kept = mail.dir.join("damaged").join("bad.json");
+        assert_eq!(paths, [kept.as_path(), &pending.join("folder.json")]);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "{");
+        assert!(!pending.join("bad.json").exists());
+        assert!(pending.join("folder.json").exists());
     }
 
     #[test]
