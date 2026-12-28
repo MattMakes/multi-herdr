@@ -1,0 +1,74 @@
+{
+  "id": "godot-test-loop-prove",
+  "name": "Prove a Godot change with a headless test loop",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "record_baseline",
+      "description": "Before any edit, run the suite or the target folders and note the passed, failed and skipped counts",
+      "required": true,
+      "detector": {
+        "description": "A headless test run made before the first edit of a game file or test file, whose counts the agent keeps",
+        "before_step": "see_test_fail"
+      }
+    },
+    {
+      "id": "read_test_helpers",
+      "description": "Read the test base class and 1 existing test, so that the new test uses real helper names",
+      "required": true,
+      "detector": {
+        "description": "A read of the test base class or of an existing test file, made before the new test is run",
+        "before_step": "see_test_fail"
+      }
+    },
+    {
+      "id": "see_test_fail",
+      "description": "Write the test first, run it with a filter and see it fail for the expected reason",
+      "required": true,
+      "detector": {
+        "description": "A filtered run of the new test, before the fix of the game code, whose output shows the expected failure"
+      }
+    },
+    {
+      "id": "see_test_pass",
+      "description": "Write the code and run the same filter until it passes",
+      "required": true,
+      "detector": {
+        "description": "A filtered test run after the code change whose output shows that the new test passes",
+        "after_step": "see_test_fail"
+      }
+    },
+    {
+      "id": "run_full_suite",
+      "description": "Run the full suite and compare its failures with the baseline by name",
+      "required": true,
+      "detector": {
+        "description": "A run of the whole test suite without a filter after the code change",
+        "after_step": "see_test_pass"
+      }
+    },
+    {
+      "id": "smoke_scene",
+      "description": "Run a main or demo scene headless for a set number of frames with a log file",
+      "required": true,
+      "detector": {
+        "description": "A headless run of a scene that quits after a set number of frames, with its output read for errors",
+        "after_step": "see_test_pass"
+      }
+    },
+    {
+      "id": "report_counts",
+      "description": "Report the baseline counts, the final counts, the known failures and the new tests",
+      "required": true,
+      "detector": {
+        "description": "A final message or a notes file that gives the test counts before and after the change and names any failure that was there before",
+        "after_step": "run_full_suite"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

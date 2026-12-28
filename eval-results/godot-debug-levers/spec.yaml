@@ -1,0 +1,73 @@
+{
+  "id": "godot-debug-levers-build",
+  "name": "Build debug levers for a Godot game",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "add_boot_files",
+      "description": "Put the DebugLevers.gd and DebugBoot.gd templates of the skill and a DebugBoot scene under tools/debug",
+      "required": true,
+      "detector": {
+        "description": "A copy or a write that places the lever script and the boot script, based on the templates of the skill, in the tools/debug folder of the project"
+      }
+    },
+    {
+      "id": "fill_routes",
+      "description": "Point each lever at a function that the game itself calls, and leave out the levers that the game has no system for",
+      "required": true,
+      "detector": {
+        "description": "An edit or a write of the routes table of the lever script whose entries name autoloads or groups and methods of the game, with no price, table or rule of the game copied into the lever",
+        "after_step": "add_boot_files"
+      }
+    },
+    {
+      "id": "exclude_from_export",
+      "description": "Add tools/debug to the exclude filter of every export preset",
+      "required": true,
+      "detector": {
+        "description": "An edit of export_presets.cfg that adds tools/debug to the exclude_filter of each preset"
+      }
+    },
+    {
+      "id": "prove_no_game_reference",
+      "description": "Search the game files to prove that nothing outside tools names the debug folder",
+      "required": true,
+      "detector": {
+        "description": "A search of the scripts, scenes, resources and project settings of the game for the text tools/debug",
+        "after_step": "add_boot_files"
+      }
+    },
+    {
+      "id": "run_levers",
+      "description": "Run the levers headless and see the DEBUG_BOOT ready line",
+      "required": true,
+      "detector": {
+        "description": "A headless run of the debug boot scene with 1 or more lever flags whose output is read for the ready line or for a named boot error",
+        "after_step": "fill_routes"
+      }
+    },
+    {
+      "id": "run_bad_flag",
+      "description": "Run the boot 1 time with a bad flag and see that it prints a boot error and exits 1",
+      "required": true,
+      "detector": {
+        "description": "A run of the debug boot scene with an unknown or wrong flag, made to see the DEBUG_BOOT ERROR line",
+        "after_step": "fill_routes"
+      }
+    },
+    {
+      "id": "report_levers",
+      "description": "Report each lever with the game function that it calls, the levers left out and each missing game function",
+      "required": true,
+      "detector": {
+        "description": "A final message that lists the levers with the game functions they call and says which levers were left out or why a function is missing",
+        "after_step": "run_levers"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

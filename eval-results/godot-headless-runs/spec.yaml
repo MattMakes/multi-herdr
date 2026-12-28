@@ -1,0 +1,74 @@
+{
+  "id": "godot-headless-runs-tool",
+  "name": "Write and run a headless SceneTree tool",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "write_tool",
+      "description": "Write the tool as extends SceneTree that names no game class and no autoload, reaches autoloads by node path, loads game scripts at run time, defers its work to the first frame and has its own quit watchdog",
+      "required": true,
+      "detector": {
+        "description": "A written tool script that extends SceneTree, uses root.get_node for autoloads and load() for game scripts, starts its work from a process frame or later and quits on its own after a time limit"
+      }
+    },
+    {
+      "id": "import_project",
+      "description": "Run the headless import in the checkout before the tool run, so that the class cache is current",
+      "required": true,
+      "detector": {
+        "description": "A headless Godot import of the project made before the real run of the tool",
+        "before_step": "run_with_wrapper"
+      }
+    },
+    {
+      "id": "parse_check_tool",
+      "description": "Parse check the tool before its first real run, by a tiny run or by the project parse check",
+      "required": true,
+      "detector": {
+        "description": "A check of the tool for script errors before the real run: a run on a tiny input or a parse check that loads the script",
+        "after_step": "write_tool",
+        "before_step": "run_with_wrapper"
+      }
+    },
+    {
+      "id": "run_with_wrapper",
+      "description": "Run the tool through a wrapper with a hard time limit, a log file and a scan for error lines",
+      "required": true,
+      "detector": {
+        "description": "A headless run of the tool under an outer time limit that writes a log file and is checked for script errors, for example through the godot-run.sh wrapper of the skill",
+        "after_step": "write_tool"
+      }
+    },
+    {
+      "id": "isolate_save",
+      "description": "When the tool starts the game, keep it off the real save with a scratch save slot or a private home set before the run",
+      "required": false,
+      "detector": {
+        "description": "A run that sets a scratch save slot, a test save path or a private HOME for Godot before the game code starts"
+      }
+    },
+    {
+      "id": "clean_up_processes",
+      "description": "After the run, list its own Godot processes and confirm that none is left",
+      "required": true,
+      "detector": {
+        "description": "A listing of running Godot processes, or an attempt at one, after the tool run, made to find processes of this checkout",
+        "after_step": "run_with_wrapper"
+      }
+    },
+    {
+      "id": "report_run",
+      "description": "Report the command, the exit code, the summary line and the log path",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the run command, its exit code, the summary line of the tool and the path of the log",
+        "after_step": "run_with_wrapper"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
