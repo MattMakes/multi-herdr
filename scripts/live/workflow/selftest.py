@@ -479,28 +479,44 @@ def clone_of(source: Path, target: Path, *flags: str) -> Path:
     return target
 
 
-def checkouts(top: Path) -> list:
-    plain = scratch_repository(top / "plain")
-    app = submodule_in(scratch_repository(top / "outer"), plain)
-    separate = clone_of(plain, top / "separate", f"--separate-git-dir={top / 'store.git'}")
-    bare = clone_of(plain, top / "bare.git", "--bare")
-    fleet = linked_worktree(separate, separate / ".worktrees/fleet")
-    outside = linked_worktree(separate, top / "outside")
+def submodule_layouts(top: Path, source: Path) -> list:
+    app = submodule_in(scratch_repository(top / "outer"), source)
     return [
-        ("a linked worktree", linked_worktree(plain, top / "linked"), plain),
         ("a submodule", app, app),
         ("a linked worktree of a submodule", linked_worktree(app, top / "linked-app"), app),
-        ("a checkout with a separate git folder", separate, separate),
-        ("a fleet worktree of a separate git folder", fleet, separate),
-        ("an outside worktree of a separate git folder", outside, outside),
-        ("a linked worktree of a bare repository", linked_worktree(bare, top / "linked-bare"), bare),
     ]
 
 
+def separate_git_dir_layouts(top: Path, source: Path) -> list:
+    separate = clone_of(source, top / "separate", f"--separate-git-dir={top / 'store.git'}")
+    fleet = linked_worktree(separate, separate / ".worktrees/fleet")
+    outside = linked_worktree(separate, top / "outside")
+    return [
+        ("a checkout with a separate git folder", separate, separate),
+        ("a fleet worktree of a separate git folder", fleet, separate),
+        ("an outside worktree of a separate git folder", outside, outside),
+    ]
+
+
+def layouts(top: Path) -> list:
+    plain = scratch_repository(top / "plain")
+    bare = clone_of(plain, top / "bare.git", "--bare")
+    return [
+        ("a linked worktree", linked_worktree(plain, top / "linked"), plain),
+        ("a linked worktree of a bare repository", linked_worktree(bare, top / "linked-bare"), bare),
+        *submodule_layouts(top, plain),
+        *separate_git_dir_layouts(top, plain),
+    ]
+
+
+def check_layout(name: str, root: Path, main: Path) -> None:
+    found = Places.of(root).scratch
+    check(f"the scratch folder of {name} is below {main.name}", found == main / ".worktrees/_scratch", str(found))
+
+
 def check_places(base: Path) -> None:
-    for name, root, main in checkouts(base.resolve() / "places"):
-        found = Places.of(root).scratch
-        check(f"the scratch folder of {name} is below {main.name}", found == main / ".worktrees/_scratch", str(found))
+    for layout in layouts(base.resolve() / "places"):
+        check_layout(*layout)
 
 
 def run_cases(base: Path) -> None:
