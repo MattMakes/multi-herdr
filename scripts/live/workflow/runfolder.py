@@ -243,8 +243,8 @@ def load_average(places: Places) -> float:
 def wait_for_load(places: Places, workflow: str, pause: float) -> None:
     load = load_average(places)
     said = f"the 1-minute load average is {load:.0f}, above {LOAD_LIMIT}; the fire starts when it is not"
-    if load > LOAD_LIMIT:
-        print(f"WAIT {workflow}: {said}", flush=True)
+    note = f"WAIT {workflow}: {said}\n" if load > LOAD_LIMIT else ""
+    print(note, end="", flush=True)
     while load_average(places) > LOAD_LIMIT:
         time.sleep(pause)
 
