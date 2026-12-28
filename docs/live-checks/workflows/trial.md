@@ -3,9 +3,10 @@
 The text above the first dated section is written by hand. `--verify` reads only
 the last section.
 
-### Trials that wrote no section
+### Trials 1 to 4
 
-I stopped each of these by the process id of the script, on 2026-12-27.
+Trials 1 to 3 wrote no section. I stopped each of them by the process id of the
+script, on 2026-12-27.
 
 - Trial 1: the orchestrator pane waited at the "Loading development channels"
   dialog. The script now answers it.
@@ -13,6 +14,11 @@ I stopped each of these by the process id of the script, on 2026-12-27.
   limit is 32. A fire now sets `auto_spawn_max_load_factor` 4 for itself.
 - Trial 3: the orchestrator never started. Its launch line was cut at 1024
   bytes (the next part).
+- Trial 4 (run folder `20261228T030938Z-4d4717`): tasks 1 and 2 were done and
+  landed. At 03:40:47Z auto-spawn refused task 3 with
+  `pool_pace: claude at limit 1.5x: pace 1.5x`. If its section says
+  `Verdict: fail` with the outcome `time limit`, the cause is this hold. The
+  script of trial 4 had no `held by quota` result.
 
 ### The 1024 byte line limit of a new pane
 
