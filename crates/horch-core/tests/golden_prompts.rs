@@ -121,6 +121,7 @@ fn execpolicy_blocks_are_unchanged() {
     const SKILLS_READ: &str = "read a catalog skill that the bundle does not hold";
     const SKILLS_SEARCH: &str = "find the skills and teammates that match a task text";
     const SKILLS_PATH: &str = "print a stable path to a bundled skill or its script";
+    const CONTEXT: &str = "report the context size of the fleet's sessions";
     let r = roster();
     let ledger: Vec<(String, &str)> = r
         .exec_rules()
@@ -137,6 +138,7 @@ fn execpolicy_blocks_are_unchanged() {
         ("show", "allow"),
         ("steps", "allow"),
         ("debug", "allow"),
+        ("pr-note", "allow"),
         ("finish", "allow"),
         ("done", "allow"),
         ("handoff", "allow"),
@@ -179,6 +181,15 @@ fn execpolicy_blocks_are_unchanged() {
             );
             continue;
         }
+        if rule.justification == CONTEXT {
+            assert_eq!(
+                prompts::codex_rule_block(rule),
+                "prefix_rule(\n    pattern = [\"horch\", \"context\"],\n    \
+                 decision = \"allow\",\n    justification = \"herdr-fleet: {CONTEXT}\",\n)\n"
+                    .replace("{CONTEXT}", CONTEXT)
+            );
+            continue;
+        }
         let name = format!("execpolicy-{}", rule.justification.replace(' ', "-"));
         assert_eq!(
             prompts::codex_rule_block(rule),
@@ -186,7 +197,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 6 + want.len());
+    assert_eq!(r.exec_rules().len(), 7 + want.len());
 }
 
 #[test]
