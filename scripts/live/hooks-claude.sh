@@ -197,7 +197,7 @@ run_claude_pane() {
 run_late_pane() {
   local dir="$RUN/$1" tries=0
   run_claude_pane "$1" &
-  while [ ! -e "$dir/marks/settings-PreToolUse" ] && [ "$tries" -lt 600 ]; do
+  while [ ! -e "$dir/marks/settings-PostToolUse" ] && [ "$tries" -lt 600 ]; do
     tries=$((tries + 1))
     sleep 0.1
   done
