@@ -68,6 +68,12 @@ impl Ledger {
         work
     }
 
+    fn refresh_before_the_next_full_read(&mut self) -> (bool, u64, u64) {
+        let work = self.refresh_after(1);
+        self.assert_same_as_a_full_read();
+        work
+    }
+
     fn refresh_after(&mut self, seconds: i64) -> (bool, u64, u64) {
         let (rows, parsed) = (self.cache.rows_read, self.cache.records_parsed);
         self.seconds += seconds;
@@ -204,13 +210,16 @@ fn a_write_to_a_large_ledger_reads_only_the_sessions_that_can_change() {
     let mut ledger = busy_ledger();
     let warm = WARM_SESSIONS as u64;
     ledger.write(|records| records[COLD_SESSIONS].task = "changed".into());
-    assert_eq!(ledger.refresh(), (true, warm, 1));
+    assert_eq!(ledger.refresh_before_the_next_full_read(), (true, warm, 1));
 
     ledger.write(|records| records.push(session("new")));
-    assert_eq!(ledger.refresh(), (true, warm + 1, 1));
+    assert_eq!(
+        ledger.refresh_before_the_next_full_read(),
+        (true, warm + 1, 1)
+    );
 
     delete_session(&ledger, "warm1");
-    assert_eq!(ledger.refresh(), (true, warm, 0));
+    assert_eq!(ledger.refresh_before_the_next_full_read(), (true, warm, 0));
 }
 
 #[test]

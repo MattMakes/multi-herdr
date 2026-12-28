@@ -23,7 +23,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - Events are synced before cursors are saved ([ADR 0104](../../../../docs/adr/0104-telemetry-events-are-synced-before-cursors-are-saved.md))
 - An event carries an id that is stable across re-reads ([ADR 0105](../../../../docs/adr/0105-telemetry-events-carry-ids-stable-across-re-reads.md))
 - The collector reads only inputs whose stamp changed, and reads a cold corpus in batches ([ADR 0106](../../../../docs/adr/0106-the-collector-reads-only-inputs-whose-stamp-changed.md), [ADR 0128](../../../../docs/adr/0128-the-telemetry-collector-reads-a-cold-corpus-in-batches.md))
-- A tick with no new input reads no session row, no transcript and no settled record. The connection of `LedgerWatch` never writes ([ADR 0263](../../../../docs/adr/0263-an-idle-collector-tick-checks-no-settled-session.md))
+- A tick with no new input reads no session row, no transcript and no settled record. A tick after a ledger write reads only the rows that can still change, and it reads all rows again after 30 s at most. The connection of `LedgerWatch` never writes ([ADR 0263](../../../../docs/adr/0263-an-idle-collector-tick-checks-no-settled-session.md))
 - Snapshot costs match the store to the last bit ([ADR 0103](../../../../docs/adr/0103-snapshot-costs-match-the-store-to-the-last-bit.md))
 - Token classes are priced without double counting or guessing ([ADR 0107](../../../../docs/adr/0107-token-classes-are-priced-without-double-counting-or-guessing.md))
 - Current context is read from the transcript tail ([ADR 0098](../../../../docs/adr/0098-current-context-is-read-from-the-transcript-tail.md))
