@@ -360,11 +360,14 @@ def is_read(rel: str) -> bool:
     return bool(rel) and not is_left_out and PurePosixPath(rel).suffix in TEXT_SUFFIXES
 
 
+def is_small_file(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size <= 3_000_000
+
+
 def text_of(path: Path) -> str | None:
     text = None
-    if path.is_file() and path.stat().st_size <= 3_000_000:
-        with contextlib.suppress(UnicodeDecodeError):
-            text = path.read_text(encoding="utf-8")
+    with contextlib.suppress(UnicodeDecodeError):
+        text = path.read_text(encoding="utf-8")
     return text
 
 
@@ -372,7 +375,7 @@ def read_tracked(root: Path) -> dict[str, str]:
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, check=True, capture_output=True, text=True
     ).stdout.split("\0")
-    texts = {rel: text_of(root / rel) for rel in filter(is_read, listed)}
+    texts = {rel: text_of(root / rel) for rel in filter(is_read, listed) if is_small_file(root / rel)}
     return {rel: text for rel, text in texts.items() if text is not None}
 
 

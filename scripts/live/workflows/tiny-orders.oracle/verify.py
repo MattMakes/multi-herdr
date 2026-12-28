@@ -28,8 +28,8 @@ def main():
 
 def migrate(project, source, direction, target):
     fault = fault_of(fault_of_migration, project, source, direction, target)
+    print(f"{direction}: {fault or 'done'}", file=sys.stderr)
     if fault:
-        print(f"{direction}: {fault}", file=sys.stderr)
         target.unlink(missing_ok=True)
     return target
 

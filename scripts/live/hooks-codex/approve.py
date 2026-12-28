@@ -24,9 +24,13 @@ def ask(server, folder):
     return next((answer["result"]["data"] for answer in answers if answer.get("id") == 2), None)
 
 
-def listed_hooks(folder):
+def start_server(folder):
     command = ["codex", "app-server"]
-    server = subprocess.Popen(command, cwd=folder, stdin=-1, stdout=-1, text=True, start_new_session=True)
+    return subprocess.Popen(command, cwd=folder, stdin=-1, stdout=-1, text=True, start_new_session=True)
+
+
+def listed_hooks(folder):
+    server = start_server(folder)
     limit = threading.Timer(LIMIT_SECS, os.killpg, [server.pid, signal.SIGKILL])
     limit.daemon = True
     limit.start()
