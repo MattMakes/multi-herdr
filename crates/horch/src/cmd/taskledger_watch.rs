@@ -589,6 +589,14 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
 
 fn reap_dead(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Checked) {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    match watchdog::recheck_dead(store, run, &Live::Context(ctx), &c.worker_id) {
+        Ok(None) => {}
+        Ok(Some(alive)) => return act_on(ctx, store, run, &alive),
+        Err(e) => {
+            eprintln!("horch ledger watch: {who} is not reaped, the second look failed: {e:#}");
+            return;
+        }
+    }
     let panes = HerdrPanes::new(ctx);
     let reaped = stop::reap(
         store,
@@ -1119,7 +1127,7 @@ mod reconcile_tests {
     use std::path::Path;
 
     use horch_core::runtime::MapEnv;
-    use horch_core::taskledger::model::Actor;
+    use horch_core::taskledger::model::{Actor, EventKind, ProgressSource};
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::{self, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
@@ -1389,6 +1397,87 @@ mod reconcile_tests {
         assert_eq!(rows(&store, &run, "startable").len(), 1, "under 2 min");
         reconcile_at(&ctx, &store, &run, &at(&t0, 750), &mut seen);
         assert_eq!(rows(&store, &run, "startable").len(), 2);
+    }
+
+    struct Sleeper(std::process::Child);
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn working_worker(store: &mut Store, run: &Run) -> (Sleeper, String) {
+        let agent = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let started = horch_core::procid::start_time(agent.id());
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            role: Some("dev-1".into()),
+            ..Default::default()
+        };
+        let worker = store
+            .immediate(|tx| {
+                let worker = workers::insert(tx, &new)?;
+                workers::agent_started(tx, &worker, agent.id(), started)?;
+                tasks::claim(tx, &worker)?;
+                Ok(worker)
+            })
+            .unwrap();
+        (Sleeper(agent), worker)
+    }
+
+    fn judged_dead(store: &mut Store, run: &Run, worker: &str) -> watchdog::Checked {
+        let one_round = Run {
+            stall_rounds: 1,
+            ..run.clone()
+        };
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET claimed_at = ?2, last_progress_at = ?2 WHERE worker_id = ?1",
+                [worker, "2026-01-01T00:00:00Z"],
+            )
+            .unwrap();
+        let no_panes = PaneHost::herdr_bin("/no/herdr");
+        let checked = watchdog::check_run(store, &one_round, &Live::Fixed(no_panes), false)
+            .unwrap()
+            .remove(0);
+        assert_eq!(checked.verdict, "dead", "{checked:?}");
+        checked
+    }
+
+    fn status_of(store: &Store, worker: &str) -> String {
+        workers::get(store.conn(), worker).unwrap().status
+    }
+
+    #[test]
+    fn a_worker_that_recovers_after_its_dead_verdict_is_not_reaped() {
+        let (_dir, ctx, mut store, run) = world();
+        let (_agent, worker) = working_worker(&mut store, &run);
+        let checked = judged_dead(&mut store, &run, &worker);
+        store
+            .immediate(|tx| {
+                let source = ProgressSource::Agent;
+                workers::progress(tx, &worker, source, EventKind::Progress, "tests pass")
+            })
+            .unwrap();
+        act_on(&ctx, &mut store, &run, &checked);
+        assert_eq!(status_of(&store, &worker), "working");
+        assert_eq!(rows(&store, &run, "reaped"), [""; 0]);
+    }
+
+    #[test]
+    fn a_worker_that_stays_silent_after_its_dead_verdict_is_reaped() {
+        let (_dir, ctx, mut store, run) = world();
+        let (_agent, worker) = working_worker(&mut store, &run);
+        let checked = judged_dead(&mut store, &run, &worker);
+        act_on(&ctx, &mut store, &run, &checked);
+        assert_eq!(status_of(&store, &worker), "incomplete");
     }
 
     #[test]

@@ -214,34 +214,87 @@ fn check_worker(
     if !force && elapsed < run.check_every_s {
         return Ok(None);
     }
+    let interval = Interval {
+        p: p.as_ref(),
+        since: &since,
+        now,
+    };
+    check_interval(store, run, observer, w, &interval, &|conn, look, s| {
+        judge(conn, look, &s).map(Some)
+    })
+}
+
+pub fn recheck_dead(
+    store: &mut Store,
+    run: &Run,
+    observer: &dyn Observer,
+    worker_id: &str,
+) -> Result<Option<Checked>> {
+    let w = workers::get(store.conn(), worker_id)?;
+    let p = prev(store.conn(), worker_id)?;
+    let now = util::now();
+    let since = just_before(&since(&w, p.as_ref(), &now));
+    let interval = Interval {
+        p: p.as_ref(),
+        since: &since,
+        now: &now,
+    };
+    check_interval(store, run, observer, &w, &interval, &|_, look, s| {
+        let too_short_for_the_timer = Signals {
+            timer_ran: false,
+            ..s
+        };
+        Ok(proof(look, &too_short_for_the_timer).filter(|(verdict, ..)| *verdict != Verdict::Dead))
+    })
+}
+
+fn just_before(stamp: &str) -> String {
+    crate::clock::parse(stamp).map_or_else(
+        || stamp.to_string(),
+        |at| crate::clock::stamp(at - chrono::Duration::seconds(1)),
+    )
+}
+
+struct Interval<'a> {
+    p: Option<&'a Prev>,
+    since: &'a str,
+    now: &'a str,
+}
+
+type Decide<'a> = &'a dyn Fn(&Connection, &Look, Signals) -> Result<Option<Judged>>;
+
+fn check_interval(
+    store: &mut Store,
+    run: &Run,
+    observer: &dyn Observer,
+    w: &Worker,
+    interval: &Interval,
+    decide: Decide,
+) -> Result<Option<Checked>> {
+    let Interval { p, since, now } = *interval;
+    let elapsed = util::seconds_between(since, now).unwrap_or(0);
     let o = observer.observe(w);
     let waits = workers::waiting(store.conn(), &w.worker_id)?;
     let timer_s = timer_seconds(w, &o);
-    let s = signals(
-        w,
-        &o,
-        p.as_ref(),
-        &since,
-        elapsed,
-        run.timer_tolerance_s,
-        timer_s,
-    );
+    let s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
     let look = Look {
         w,
         run,
         o: &o,
         now,
-        prev_verdict: p.as_ref().map(|p| p.verdict.as_str()),
+        prev_verdict: p.map(|p| p.verdict.as_str()),
         waits: &waits,
         elapsed,
         timer_s,
         timer_delta: s.timer_delta,
     };
-    let (verdict, note, source) = judge(store.conn(), &look, &s)?;
+    let Some((verdict, note, source)) = decide(store.conn(), &look, s)? else {
+        return Ok(None);
+    };
     let (verdict, note, round) = stall_round(store.conn(), verdict, note, w, run)?;
     let task = task_short(store.conn(), w);
     let nudge = record_check(store, &look, verdict, &note, source, round)?;
-    let mut c = checked(w, p.as_ref(), task, verdict, note, round);
+    let mut c = checked(w, p, task, verdict, note, round);
     c.nudge = nudge;
     c.permission = o.screen.as_deref().and_then(permission_prompt);
     Ok(Some(c))
