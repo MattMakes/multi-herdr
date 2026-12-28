@@ -1,0 +1,180 @@
+version: 1
+id: wf-import-skill
+title: Import an outside skill
+category: fleet
+intent: Bring a skill from outside into horch. It is checked for risks, written again in our own words, and measured before you keep it.
+triggers:
+  - import this skill into horch
+  - bring in a skill from another repository
+  - adopt this outside skill
+  - check this third-party skill and add it to the fleet
+not_for:
+  - { case: the outside source is an application and not a skill, use: wf-recreate-app }
+  - { case: the skill is your own new idea and has no outside source, use: wf-new-feature }
+toolchain: [python3, cargo]
+web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+    - {use: rust-format}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: source
+    ask: Where is the skill? Give a GitHub address, a local folder, or a .zip or .skill archive.
+    type: text
+    required: true
+    informs: ["01"]
+  - id: attach_to
+    ask: Which teammates get the skill? Give the names of files in teammates/, with a comma between them, or none. With none, no teammate loads the skill at the start, and the 1 teammate that fits best has it as available, because the tests of horch refuse a skill that no teammate links.
+    type: text
+    required: true
+    informs: ["01", "02"]
+
+phases:
+  - id: "01"
+    title: Sweep, clean-room rewrite and verify
+    category: fleet
+    teammate: { primary: skill-importer, fallback: opus }
+    skills: [skill-intake]
+    inputs: []
+    artifact: docs/skill-imports/01-report.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Take the source through the sweep, the clean-room rewrite and the 2 gates of skill-intake, and install the result in your worktree.
+    rule: >-
+      Follow skill-intake from intake run to intake report, with the target repo. Open no file of the source and run nothing from it.
+      Take the source from the answer source. A relative path starts at the main checkout, so give intake the absolute path.
+      Your sandbox closes most of the home folder and reaches only GitHub. When it stops intake acquire, send the orchestrator a BLOCKED line with the full intake acquire command, to run outside the sandbox.
+      Go on with intake discover, scan and triage on the task folder that the command prints. Do not look for a way around the sandbox.
+      Record the task folder with horch ledger progress. When horch ledger show has such a folder from an earlier attempt, go on with it and do not acquire again.
+      The answer attach_to is the mapping answer, so ask no mapping question. Use option 3 with the named teammates in existing and with the field available_skills.
+      With none, put the 1 existing teammate that fits best into existing. Take it from intake candidates, and say in the report why it fits. When a name has no file in teammates/, send a QUESTION.
+      Do the house pass of your role before you commit. Each new skill needs its graph/logic.yaml and 1 or more teammate links now, because the check of this ticket fails without them.
+      python3 scripts/skill-evals/evals.py check prints the content digest that the graph needs. Its line about a missing record is correct until phase 04.
+      Your sandbox cannot run cargo. Commit the skill first and its registration second.
+      Then send the orchestrator a BLOCKED line with the path of your worktree. It asks for these commands there, outside the sandbox: cargo build --workspace --bins,
+      then with HORCH_BLESS=1 the tests cargo test -p horch-core --test baseline_oracles and cargo test -p horch-core --test all skills_catalog::.
+      Read git diff after that. Commit only the oracle files that the new skill or its teammates explain, and send a QUESTION about each other one.
+      When the check needs cargo too, ask in the same way for HORCH_WORKER_ID=<the value of that variable in your pane> horch ledger finish --wait.
+      When a gate of skill-intake aborts, or the source has no skill, install nothing and commit nothing. Send a BLOCKED line with the reason and the path of the intake report, and do not finish, because phase 02 starts when this phase ends.
+      Send a QUESTION before you install a skill with a copyleft licence or no licence.
+      The report goes into git. Name the folder in docs/cleanroom/ that records the source, and put no text, code or private path of the source into the report.
+    done_when: >-
+      The report gives each new skill its id, its folder and its teammates, the folder in docs/cleanroom/, the licence class, the results of GATE 1 and GATE 2,
+      the number of findings of each severity with each open finding, each removed feature, each accepted capability, and each place that no later phase opens: the source and ~/.local/state/skill-intake.
+      The check of the repository passes.
+  - id: "02"
+    title: Skill graph, triggers and teammate links
+    category: fleet
+    teammate: { primary: opus, fallback: sonnet }
+    skills: [skill-creator, dev-docs-style]
+    after: ["01"]
+    inputs: [docs/skill-imports/01-report.md]
+    artifact: docs/skill-imports/02-graph.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Make each new skill load for the requests that need it, and only for those.
+    rule: >-
+      Do not open the places that 01-report.md closes. Work from the installed skill and its specs in docs/cleanroom/.
+      Take only the text guidance about descriptions from skill-creator. Start none of its test runs, because they start other agents.
+      Complete graph/logic.yaml as docs/recipes/add-skill-graph.md says: each branch of the skill has a trigger, and each step has a check.
+      Write 3 or more requests that need the skill and 3 or more near requests that do not, in the words of a user and without the name of the skill. Run horch skills search with each one before and after your change.
+      In SKILL.md, change only the description, and only when a search shows the need. The reviewer of phase 01 judged the body, so send a QUESTION when the body is wrong.
+      Set source_digest again after each change of the description.
+      Give each teammate of 01-report.md an informational link with a condition that names the situation. Keep the skill in available_skills, unless the operator asked for skills. Add no other teammate, also when attach_to is none.
+      Build horch in your worktree. Run that binary with HORCH_TEAMMATES_DIR and HORCH_PROJECT_DIR set to the worktree and HORCH_LEDGER_DB set to a scratch file, else it reads the main checkout.
+      A changed description or link changes oracle files. Bless only those that your change explains.
+    done_when: >-
+      horch skills graph check --skill <id> and horch teammates --check exit 0 with the horch of this worktree.
+      The report has 1 row for each request with its result before and after, and it names each link with its condition, each oracle file that changed, and each fault that you left open.
+  - id: "03"
+    title: Catalog, search and prompt oracles
+    category: rust
+    teammate: { primary: rust-qa-engineer, fallback: rust-developer }
+    skills: [rust-testing, check]
+    after: ["02"]
+    inputs: [docs/skill-imports/01-report.md, docs/skill-imports/02-graph.md]
+    artifact: docs/skill-imports/03-catalog.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Prove that horch ships the new skill, finds it and gives it to the right teammates, and that nothing else changed.
+    rule: >-
+      Do not open the places that 01-report.md closes. Change tests and oracle files only. You can also correct a trigger in graph/logic.yaml or the description when a test proves it wrong. Change no other line of the skill, because phase 04 measures it.
+      Run these without HORCH_BLESS: cargo test -p horch-core --test baseline_oracles, cargo test -p horch-core --test all with skills_catalog::, with skill_search_rank:: and with skill_graph::, and cargo test -p horch --test all with baseline_cli:: and with skills_cli::.
+      Read the diff of each oracle file and each changed count since the commit before phase 01. Give the line of the skill or the link that explains it. A change with no such line is a fault, also when the test passes.
+      Bless a file only after you have its explanation, then run its test again without HORCH_BLESS. Never lower a limit, skip a test or add an exception to make a test pass. Send a QUESTION instead.
+      When the skill ships a script, run its tests from the repository.
+      Break 1 thing on purpose, for example the teammate link, see a test fail, and take the fault out again.
+    done_when: The report has each command with its result, 1 row for each changed oracle file and count with its explanation, and the deliberate break with the test that failed.
+  - id: "04"
+    title: Compliance baseline as an ER record
+    category: fleet
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [skill-comply, agent-evaluation]
+    after: ["03"]
+    inputs: [docs/skill-imports/01-report.md, docs/skill-imports/02-graph.md, docs/skill-imports/03-catalog.md]
+    artifact: docs/skill-imports/04-evaluation.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Measure if agents follow each new skill and if it helps them, and write the numbers that the operator needs for the decision.
+    rule: >-
+      This ticket permits the model runs of scripts/comply.py of skill-comply, with 2 at the same time at most. Start each command with env -u ANTHROPIC_API_KEY. Start no agent in another way.
+      Do not open the places that 01-report.md closes. Change no file in skills/ and no teammate, because the record holds the digest of the skill. Write a fault of the skill into the report.
+      When a step of the skill changes a real service, do not measure it. Send a QUESTION.
+      Do a --dry-run first, and compare spec.yaml and scenarios.yaml with the skill as skill-comply says. Then measure skills/<id> of this worktree with --out eval-results/<id> and --repeats 3.
+      The record says if agents follow the skill, and not if the skill helps. So measure a control too: a folder with the same name in a temporary folder, whose SKILL.md has the same name and description and a body of 1 sentence with no step.
+      Copy spec.yaml and scenarios.yaml of the skill into a temporary --out folder first, and use the same options. Never put a record of the control into eval-results/.
+      Compare the 2 results step by step and level by level, with target loaded. A failed run is a failed run and not a low score.
+      Give the cost too: the bytes of the description and of SKILL.md, the number of teammates that have the skill, and the tokens of the runs with and without its steps.
+      End with 1 line for each skill: "Benefit: yes", "Benefit: no" or "Benefit: not shown", with the reason. Write yes only when the difference is larger than the noise that skill-comply gives.
+    done_when: >-
+      eval-results/<id>/ has spec.yaml and a record with the present digest for each new skill, and python3 scripts/skill-evals/evals.py check exits 0. Use --base with the main branch when the repository has no origin/main.
+      The report has the path of each record, the scores of the skill and of its control for the 3 levels, the cost, the number of failed runs and the Benefit line.
+  - id: "05"
+    title: Keep, change or drop
+    category: fleet
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [decision-options]
+    after: ["04"]
+    inputs:
+      - docs/skill-imports/01-report.md
+      - docs/skill-imports/02-graph.md
+      - docs/skill-imports/03-catalog.md
+      - docs/skill-imports/04-evaluation.md
+    artifact: docs/skill-imports/05-decision.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    gate: { ask: "Does the ER record show a benefit that is worth the cost of the skill?" }
+    goal: Judge the complete import, and decide with the operator to keep, change or drop each new skill.
+    rule: >-
+      Change no file except your report. Do not open the places that 01-report.md closes.
+      First read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
+      Check the reports and do not trust them: compare the digest of each record with the present skill, read the skill once as the worker that loads it, search the catalog for a skill that does the same, and look at each open finding of phase 01.
+      Write the 3 options keep, change and drop with their evidence, and pick 1 for each skill.
+      When your pick is keep, the yes at the gate is the choice of the operator. Ask nothing more.
+      When your pick is change or drop, commit the file, send the options to the orchestrator as a QUESTION for the operator, and do not finish before the reply, because the docs step starts when this phase ends.
+      After the reply keep, write the choice and its reason into the file, and finish.
+      After the reply change, wait. The orchestrator queues the change and a new evaluation record, and tells you when both are on the run branch. Then rebase, and judge again.
+      After the reply drop, do not finish. Tell the orchestrator to run horch ledger run close --abandon "<reason>", so that nothing of the run is merged.
+      When the run brings several skills and only some of them stay, the others leave the run branch in 1 more ticket first. Treat that as change.
+    done_when: "The file has the evidence, the 3 options, the pick and the choice of the operator for each skill, and each reason to change or drop is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when each skill on the run branch stays and no line is open, else `Verdict: changes`."
+
+final_review: "05"
+deliverables: [docs/skill-imports/05-decision.md]
+final:
+  - docs
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-skill-import
+  request: >-
+    Import the skill in the folder ../tiny-skill-import-source/regex-from-examples into horch.
+    It is from outside, so check it first and write it again in our own words. Attach it to no teammate.
+  answers: { source: ../tiny-skill-import-source/regex-from-examples, attach_to: none }
