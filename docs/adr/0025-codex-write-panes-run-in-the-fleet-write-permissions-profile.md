@@ -8,8 +8,12 @@ throughout, `.git`, `.codex`, `.agents` and `.aws` too, which `:workspace`
 keeps read-only, so a codex worker can commit and make worktrees.
 Everything else stays read-only, `/tmp` and the system temp dir as well.
 `state_root` is the 1 extra writable root: `horch note` and `horch done`
-write the ledger in it, and the pane's `TMPDIR` lives under it. The network
-is on. The sandbox itself keeps processes apart: a sandboxed command can
+write the ledger in it, and the pane's `TMPDIR` lives under it. Its folder
+`tmp` is also a root of its own, so that no command can move or replace it.
+The network is on through the proxy of Codex, and the only Unix sockets that
+the profile opens are those below `tmp`
+([ADR 0142](0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)).
+The sandbox itself keeps processes apart: a sandboxed command can
 signal only processes in its own sandbox (Seatbelt `signal (target
 same-sandbox)`, a PID namespace on Linux). The folders of the state root in
 `READ_ONLY_STATE_DIRS` stay read-only in the profile
@@ -38,7 +42,7 @@ same-sandbox)`, a PID namespace on Linux). The folders of the state root in
 - Every mode gets `--search`, codex's live web search tool.
 - `sandbox_args` runs a command in the sandbox of a codex write pane (#181)
   through `codex sandbox`, with the profile, `dir` as its project root and
-  `state_root` as its 1 extra writable root. The command follows the last
+  the same extra roots as the pane. The command follows the last
   arg, `--`. `codex sandbox` keeps the command in its own process group, so
   killing the group of `codex` kills the command too.
 - `status_permissions` reads the newest `Permissions:` line of a `/status`

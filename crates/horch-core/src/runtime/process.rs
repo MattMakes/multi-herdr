@@ -212,11 +212,7 @@ fn scrub_pane_identity(cmd: &mut Command, inherited: &dyn super::context::EnvSou
             cmd.env_remove(key);
         }
     }
-    for key in codex_proxy_env(inherited) {
-        if !is_taken(key) {
-            cmd.env_remove(key);
-        }
-    }
+    remove_codex_proxy(cmd, inherited);
     if is_taken("TMPDIR") {
         return;
     }
@@ -271,6 +267,18 @@ const CODEX_PROXY_ENV: &[&str] = &[
     "NODE_USE_ENV_PROXY",
     "ELECTRON_GET_USE_PROXY",
 ];
+
+pub fn scrub_codex_proxy(cmd: &mut Command) {
+    remove_codex_proxy(cmd, &super::context::ProcessEnv);
+}
+
+fn remove_codex_proxy(cmd: &mut Command, inherited: &dyn super::context::EnvSource) {
+    for key in codex_proxy_env(inherited) {
+        if !cmd.get_envs().any(|(taken, _)| taken == key) {
+            cmd.env_remove(key);
+        }
+    }
+}
 
 fn codex_proxy_env(inherited: &dyn super::context::EnvSource) -> Vec<&'static str> {
     let outside_the_sandbox = inherited.var_os("CODEX_SANDBOX").is_none();

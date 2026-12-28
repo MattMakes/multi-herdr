@@ -182,6 +182,7 @@ fn spawn_run_steps(run: &Path, rereview: bool) -> Result<std::process::Child> {
     cmd.stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
+    horch_core::runtime::process::scrub_codex_proxy(&mut cmd);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     cmd.spawn().context("starting the detached finish")

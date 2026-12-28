@@ -25,6 +25,12 @@ its host already allows it.
   its `TMPDIR`, a `uv` cache in it, `CARGO_HOME` when the state dir has the
   `cargo` folder of the Codex panes, and its own current folder. Without that
   folder, cargo reads the crates that `~/.cargo` already has.
+- The check and the sweep have the network of the pane: only through the proxy
+  of Codex, with no Unix socket of the host
+  ([ADR 0142](0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)).
+  On Linux this also stops a test that opens its own Unix socket. When the
+  log of a failed check has a refused operation there, the message of the
+  check names this cause.
 - A sweep tool that the sandbox stops fails the step. The note names the
   sandbox and gives the error of the tool.
 - `horch ledger complexity` adds no sandbox: it runs inside the one of the

@@ -30,7 +30,19 @@ fleet variables inline lost its report (W2 C1).
   command move or replace a root. `channels` and `report`, the folders of
   the state root with the sockets of horch, are in `READ_ONLY_STATE_DIRS`.
 - On Linux Codex refuses every Unix socket when the proxy is on, also one
-  below `TMPDIR`. A test that opens its own socket fails there.
+  below `TMPDIR`. A test that opens its own socket fails there, and
+  `refused_socket_note` in
+  `crates/horch-core/src/taskledger/finish/check.rs` names this cause when a
+  check fails with a refused operation.
+- `git` over ssh works in a pane on macOS, because Codex sets a
+  `GIT_SSH_COMMAND` that uses the proxy. On Linux Codex sets none, so `git`
+  over ssh fails in the pane. `git` over https works on both.
+  `horch ledger finish` pushes outside the sandbox.
+- Codex gives the proxy variables also to a command that a rule lets out of
+  the sandbox, and the proxy ends with the pane. So a detached child of horch
+  drops them: `spawn_detached` and the detached finish call
+  `remove_codex_proxy` in `crates/horch-core/src/runtime/process.rs`. A proxy
+  that the operator set stays.
 - A teammate whose own args choose `workspace-write` gets the same proxy and
   no Unix socket. A teammate that chooses `danger-full-access`, or a
   permissions profile of the operator, keeps the network of that choice.

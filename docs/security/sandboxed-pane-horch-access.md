@@ -1410,6 +1410,29 @@ Threat model:
   operator), and sending long tells over a socket to the unsandboxed parent
   (it works only in a pane with a broker).
 
+## Codex panes: the network goes through the proxy (T-857, run `ecc-adoption`)
+
+The risks above are about a sandboxed Claude pane. A Codex pane has the
+sandbox of Codex, and horch gives it no socket of a pane host.
+
+| part of horch | network | Unix sockets on macOS | Unix sockets on Linux |
+|---|---|---|---|
+| a write pane | through the proxy of Codex, every domain | below `<state root>/tmp` only | none |
+| its check, its sweep and its `run` hooks | the same | the same | none |
+| a teammate with its own `workspace-write` args | the same | none | none |
+| a teammate with `danger-full-access` or a profile of the operator | as that choice says | as that choice says | as that choice says |
+
+- `<state root>/channels` and `<state root>/report` are read-only in the
+  profile, and `<state root>/tmp` cannot be moved or replaced.
+- A command that an execpolicy rule allows, for example `horch tell`, runs
+  outside the sandbox and reaches the pane host as before.
+- The decision and its limits are in
+  [ADR 0142](../adr/0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md).
+  The live results are in
+  [hooks-codex.md](../live-checks/hooks-codex.md).
+- Not closed here: R6 for a Codex pane. The state root stays writable, except
+  the folders in `READ_ONLY_STATE_DIRS`.
+
 ## Limits of this review
 
 - No exploit ran against a live pane, the live ledger or the live state
