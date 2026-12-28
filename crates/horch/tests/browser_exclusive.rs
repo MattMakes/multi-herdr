@@ -1,13 +1,15 @@
 #![cfg(unix)]
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
+const FREE_BEFORE_A_PASS: Duration = Duration::from_secs(5);
 const LIMIT: Duration = Duration::from_secs(120);
 const LIMIT_REACHED: i32 = 124;
 
@@ -247,15 +249,39 @@ fn waiting_commands_run_in_the_order_they_came() {
     let w = World::new();
     let mut holder = w.hold();
     let mut waiting: Vec<Running> = (0..6)
-        .map(|n| w.start_in_line(&format!("echo {n} >> order")))
+        .map(|n| w.start_in_line(&format!("echo {n} $(date +%s) >> order")))
         .collect();
 
+    let released = unix_seconds();
     holder.close_stdin();
     for run in &mut waiting {
         run.assert_exits(0);
     }
 
-    assert_eq!(w.read("order"), "0\n1\n2\n3\n4\n5\n");
+    assert_order_of_the_line(&w.read("order"), released, 6);
+}
+
+fn unix_seconds() -> u64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+    since_epoch.unwrap().as_secs()
+}
+
+fn assert_order_of_the_line(order: &str, released: u64, waiters: u32) {
+    let mut waiting: BTreeSet<u32> = (0..waiters).collect();
+    let mut free_since = released;
+    for run in order.lines() {
+        let (number, at) = run.split_once(' ').expect("a number and a time");
+        let (number, at): (u32, u64) = (number.parse().unwrap(), at.parse().unwrap());
+        let passed_an_earlier_one = waiting.first() != Some(&number);
+        assert!(
+            !passed_an_earlier_one || at >= free_since + FREE_BEFORE_A_PASS.as_secs(),
+            "command {number} passed an earlier one {} s after the lock was free:\n{order}",
+            at.saturating_sub(free_since)
+        );
+        assert!(waiting.remove(&number), "command {number} ran 2 times");
+        free_since = at;
+    }
+    assert!(waiting.is_empty(), "did not run: {waiting:?}\n{order}");
 }
 
 #[test]

@@ -24,6 +24,12 @@ for 20 minutes, so it has no limit by default.
 - A process that is suspended, or whose pid cannot be checked, keeps its place
   and does not try the lock. Each process behind it tries when the lock was free
   for 5 s for each process ahead. The line then goes on, 5 s later.
+- A waiting process sees the lock only when it runs, and a busy machine can stop
+  it for seconds. So its count of free time starts again when the number of
+  processes ahead changes: that change shows that the lock was taken between 2
+  of its looks.
+- A process that the machine does not run for 5 s is the same as a suspended
+  one. The order holds between processes that run.
 - An older `horch` takes the lock without a place in line. The order holds only
   between processes that run this version or a later one.
 - The lock folder names the running command. When its `horch` is killed, the

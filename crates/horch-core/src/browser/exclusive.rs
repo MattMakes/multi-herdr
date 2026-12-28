@@ -113,7 +113,7 @@ fn record_command(lock: &DirLockGuard, child: &Child) -> Result<()> {
 struct Wait {
     start: Instant,
     reported: Option<Instant>,
-    free_since: Option<Instant>,
+    free_since: Option<(Instant, usize)>,
 }
 
 impl Wait {
@@ -126,13 +126,16 @@ impl Wait {
     }
 
     fn may_try(&mut self, standing: Standing, holder: Option<u32>, now: Instant) -> bool {
+        let ahead = standing.ahead;
+        let line_stood_still = self.free_since.filter(|(_, then)| *then == ahead);
         self.free_since = match holder {
             Some(_) => None,
-            None => self.free_since.or(Some(now)),
+            None => line_stood_still.or(Some((now, ahead))),
         };
-        let places = u32::try_from(standing.ahead).unwrap_or(u32::MAX);
+        let places = u32::try_from(ahead).unwrap_or(u32::MAX);
         let grace = GRACE_PER_PLACE.saturating_mul(places);
-        self.free_since.is_some_and(|since| now - since >= grace)
+        self.free_since
+            .is_some_and(|(since, _)| now - since >= grace)
     }
 
     fn must_report(&mut self, holder: Option<u32>, now: Instant) -> bool {
@@ -299,5 +302,20 @@ mod tests {
         assert!(!may_try(None, 5));
         assert!(!may_try(None, 9));
         assert!(may_try(None, 10));
+    }
+
+    #[test]
+    fn a_line_that_moved_starts_the_wait_for_a_free_lock_again() {
+        let start = Instant::now();
+        let mut wait = Wait::from(start);
+        let mut may_try = |ahead, secs| {
+            let standing = Standing { ahead, waiting: 4 };
+            let now = start + Duration::from_secs(secs);
+            wait.may_try(standing, None, now)
+        };
+        assert!(!may_try(3, 0));
+        assert!(!may_try(1, 16));
+        assert!(!may_try(1, 20));
+        assert!(may_try(1, 21));
     }
 }
