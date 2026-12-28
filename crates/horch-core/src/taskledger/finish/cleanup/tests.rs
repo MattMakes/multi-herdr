@@ -3,7 +3,9 @@ use chrono::TimeDelta;
 use super::*;
 use crate::taskledger::finish;
 use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
-use crate::taskledger::model::{StepName, StepStatus, WorkKind};
+use crate::taskledger::model::{StepName, StepStatus, WorkKind, WorkerStatus};
+use crate::taskledger::tasks;
+use crate::taskledger::workers::{self, NewWorker};
 
 fn stale_world() -> (World, WorktreeRow, PathBuf) {
     let w = World::shaped(|_| {});
@@ -390,6 +392,58 @@ fn a_2nd_finish_lands_again_when_the_run_branch_lost_the_landed_commit() {
 
     assert_eq!(r.stopped_at.as_deref(), Some("land"), "{r:?}");
     assert_eq!(rounds(&r, "land"), 2);
+}
+
+fn landed_and_cleaned_task_of_a_new_worker() -> (World, String) {
+    let mut w = World::new("true");
+    let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+    w.set_steps(&[StepName::Check, StepName::Land, StepName::Cleanup]);
+    let r = w.finish();
+    assert!(r.complete, "{r:?}");
+    assert!(!w.wt.exists());
+    let (task, ended) = (w.task_id(), w.worker.clone());
+    let next = NewWorker {
+        run_id: w.run.run_id.clone(),
+        persona: "opus".into(),
+        ..Default::default()
+    };
+    let claimed = w.store.immediate(|tx| {
+        workers::end(tx, &ended, WorkerStatus::Incomplete, "agent exited", None)?;
+        tasks::requeue(tx, &task, "agent exited")?;
+        let worker = workers::insert(tx, &next)?;
+        tasks::claim(tx, &worker)?;
+        Ok(worker)
+    });
+    w.worker = claimed.unwrap();
+    assert_eq!(w.task_id(), task);
+    (w, before)
+}
+
+#[test]
+fn a_new_worker_finishes_a_landed_task_whose_worktree_is_gone() {
+    let (mut w, _) = landed_and_cleaned_task_of_a_new_worker();
+    let landed = git(&w.root, &["rev-parse", RUN_BRANCH]);
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(r.steps[0].status, StepStatus::NotApplicable.as_str());
+    assert_eq!(r.steps[1].verdict.as_deref(), Some(landed.as_str()));
+    assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), landed);
+}
+
+#[test]
+fn a_new_worker_gets_no_pass_when_the_run_branch_lost_the_landed_commit() {
+    let (mut w, before) = landed_and_cleaned_task_of_a_new_worker();
+    git(
+        &w.root,
+        &["update-ref", &format!("refs/heads/{RUN_BRANCH}"), &before],
+    );
+
+    let r = w.finish();
+
+    assert_eq!(r.stopped_at.as_deref(), Some("check"), "{r:?}");
+    assert!(r.message.contains("is gone"), "{r:?}");
 }
 
 #[test]

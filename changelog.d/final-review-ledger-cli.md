@@ -14,3 +14,5 @@
 - `horch ledger add`, `task`, `add-map` and `refresh` refuse a ticket whose
   `Reviewers` names a teammate that runs in a sandbox and cannot write a file.
   Such a reviewer had no way to deliver its findings.
+- `horch ledger finish` of a new worker no longer fails with `worktree gone`
+  when an earlier worker landed the task and the run branch holds its commit.

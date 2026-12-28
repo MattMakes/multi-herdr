@@ -811,6 +811,28 @@ impl<'a> Attempt<'a> {
         }
     }
 
+    fn landed_work_of(&self, gone: &WorktreeRow) -> Option<String> {
+        let ended = land::is_landed(gone) || gone.status == WorktreeStatus::Cleaned.as_str();
+        let landed = gone.landed_commit.clone().filter(|_| ended)?;
+        let run_branch = self.run.run_branch.as_deref()?;
+        let holds = self.tools.git.is_ancestor(&self.root, &landed, run_branch);
+        holds.then_some(landed)
+    }
+
+    fn without_the_folder(&self, gone: &WorktreeRow, name: StepName) -> Option<Outcome> {
+        let is_cleaned = gone.status == WorktreeStatus::Cleaned.as_str();
+        match self.landed_work_of(gone) {
+            Some(landed) if judges_the_work_folder(name) => Some(Outcome::not_applicable(
+                &format!("the work landed as {landed}, and its worktree is gone"),
+            )),
+            Some(landed) if name == StepName::Land && is_cleaned => {
+                Some(Outcome::pass(&landed, None, "already landed"))
+            }
+            None if judges_the_work_folder(name) => Some(folder_is_gone(gone, name)),
+            _ => None,
+        }
+    }
+
     fn run_and_record(&self, store: &mut Store, seq: i64, name: StepName) -> Result<Outcome> {
         let cx = Ctx {
             tools: self.tools,
@@ -837,9 +859,10 @@ impl<'a> Attempt<'a> {
             )?;
             Ok(())
         })?;
-        let outcome = match self.gone_worktree(store.conn())? {
-            Some(gone) if judges_the_work_folder(name) => folder_is_gone(&gone, name),
-            _ => run_step(store, &cx, name)
+        let gone = self.gone_worktree(store.conn())?;
+        let outcome = match gone.and_then(|gone| self.without_the_folder(&gone, name)) {
+            Some(outcome) => outcome,
+            None => run_step(store, &cx, name)
                 .unwrap_or_else(|e| Outcome::fail("error", None, &format!("{e:#}"))),
         };
         record(store, &self.task, &self.w, seq, name, &outcome)?;
