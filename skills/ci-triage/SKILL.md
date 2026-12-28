@@ -72,7 +72,7 @@ env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo clippy --workspace --bins --release --locked -- -D warnings
 ```
 
-Start from the commit that the job built, not from your head commit. The checkout step of the log prints the ref and the SHA it checked out. For a default `pull_request` checkout it prints `Merge <head-sha> into <base-sha>`: fetch `refs/pull/<number>/merge` when its SHA still matches the log, else merge `<base-sha>` into a scratch copy of `<head-sha>`. Then run the command there.
+Start from the commit that the job built, not from your head commit. The checkout step of the log prints the ref and the SHA it checked out. For a default `pull_request` checkout it prints `Merge <head-sha> into <base-sha>`: fetch `refs/pull/<number>/merge` when its SHA still matches the log, else merge `<base-sha>` into a `git clone` with `<head-sha>` checked out. Then run the command there.
 
 Then make your host more like the runner, 1 difference at a time:
 

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: change-impact-map
-source_digest: "sha256:4d605dbe9306698428539806f8bea9988bf5fa9e5197f936880a6fa41ffd9224"
+source_digest: "sha256:5cfa71e63eca21e718e6d832ec1d347a35568bb45b4c1b78d44dd12f712f8430"
 kind: procedure
 category: general
 intent: >-

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ci-triage
-source_digest: "sha256:0eb08e0238c3269cc7c3f303a4e23826528422b9f40bf5673864951a08727e4a"
+source_digest: "sha256:c2d194ba6e3a0157b93434c9e5d6952f1bf51275e72245527cf88ab60b34fe7e"
 kind: procedure
 category: general
 intent: >-

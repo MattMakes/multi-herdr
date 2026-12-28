@@ -1,13 +1,13 @@
 schema_version: 1
 skill: tdd
-source_digest: "sha256:67534457cb277ab711f39f55bec86dee384a4d4a83bf14f86942d9e4106ef29e"
+source_digest: "sha256:7a5c7c08dfa2060b0400a8b53de281e33b186e82e523618ca2bad1b1f9dcac62"
 kind: procedure
 category: general
 intent: >-
   Prove a test detects 1 required behavior (red), then implement the smallest
   change that turns it green and refactor without changing behavior. It also
   covers work that already has an implementation: add a regression test, show
-  in an isolated copy that it catches the old behavior, and report the real
+  in a git clone in a temporary folder that it catches the old behavior, and report the real
   order of events.
 triggers:
   - phrase: "adding or changing behavior that needs a regression test"
@@ -111,7 +111,7 @@ scenes:
     steps:
       - id: regression-after-fact
         when: "the implementation already exists"
-        do: "Keep other workers' changes, add a regression test, and where safe show in an isolated copy that it fails on the pre-fix code."
+        do: "Keep other workers' changes, add a regression test, and where safe show in a git clone in a temporary folder that it fails on the pre-fix code."
         check: "the test fails on the pre-fix copy and passes on the current code, or the report says why this was not safe"
         optional: true
         report_skip_reason: true

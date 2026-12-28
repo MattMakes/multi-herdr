@@ -208,7 +208,7 @@ phases:
     goal: Set the merge checks and the policy for hacks, and audit that each test fails on a fault you can name.
     rule: >-
       Every habit rule is backed by a lint, a test or a CI check that runs. Add an absent one to the check of the repository, with no package that `docs/ARCHITECTURE.md` does not name.
-      Plant each fault in a temporary copy, and never commit one. Correct a test that stays green on its fault.
+      Plant each fault in a `git clone` in a temporary folder, and never commit one. Correct a test that stays green on its fault.
     done_when: "`docs/app/07-habits.md` holds the merge checks, the hack policy and the audit result, and `{repo_check}` passes."
   - id: "08"
     title: Scale and data-layer design
@@ -400,7 +400,7 @@ phases:
       With web_ui = yes, use a real browser, and walk the pages at random with ui-prop-tester, for 3 seeds or more and 2 minutes for each seed, with rules that come from the requirements. Shrink each failure and give its seed and its steps.
       When the launcher of ui-prop-tester exits 3, send a QUESTION with the install command that it prints. Do not report a walk that did not run.
       With web_ui = no, prove each requirement with the client or the interface that people use, and walk it with ui-prop-tester when it is a terminal program. With apple_client = yes, run each flow of the native client on a simulator, or on this Mac with its own bundle id and data.
-      Rehearse the rollback on a local copy with made data. The version before is the core slice, or the first later commit that uses the storage of docs/app/08-scale.md when the slice uses another one. Write data with version 1, go back to that commit with the steps of docs/app/08-scale.md, look at the data, and go forward again. Write the commands as a runbook with the sign that tells a person to go back. Mark each step that you could not run. Deploy nothing.
+      Rehearse the rollback in a `git clone` in a temporary folder, with made data. The version before is the core slice, or the first later commit that uses the storage of docs/app/08-scale.md when the slice uses another one. Write data with version 1, go back to that commit with the steps of docs/app/08-scale.md, look at the data, and go forward again. Write the commands as a runbook with the sign that tells a person to go back. Mark each step that you could not run. Deploy nothing.
       Put the browser and simulator tests into the separate command of docs/TESTING.md. Keep the random walk and each test with a time limit out of the check of the repository.
       Commit only tests that pass, because the check must pass, and put the text of a test that fails in the report.
       A fix can change the code after a report was written. Use git log to find these files, and do the attacks of 14-security.md, the checks of 15-ui-review.md and the checks of 09-apple-hig.md again for them, when the report is in step 1 of this ticket.

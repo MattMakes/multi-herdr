@@ -15,7 +15,7 @@ A **use case** is 1 path from an entry point to the area. An **entry point** is 
 1. Start a list with each change point. Check: each change point is a row.
 2. For each item on the list, find its direct callers. Use the strongest tool you have, in this order:
    1. The language server: "find references" and "call hierarchy, incoming calls".
-   2. The compiler: rename the item to a new name in a scratch copy, build, and read each error. Each error is a caller. Revert the rename.
+   2. The compiler: rename the item to a new name in a `git clone`, build, and read each error. Each error is a caller. Revert the rename.
    3. A text search for the name, the name in a string, and the name split by a separator (`snake_case`, `camelCase`, `kebab-case`).
    Check: you ran at least tools 1 or 2, and tool 3. Each search and its count of hits is in "Searches run".
    - Use the visibility of the item to bound the search. A private item in Rust has callers in its module and child modules only. A TypeScript name that is not exported has callers in its file only. Write the bound in "Searches run".
@@ -28,7 +28,7 @@ A **use case** is 1 path from an entry point to the area. An **entry point** is 
 7. Write 1 use case per path in the map: the entry point, the chain of calls, and the change point it reaches. Group paths that differ only in a helper call.
 8. For 1 path that is deep or unclear, hand off to `trace`. It documents 1 path from end to end. Copy only its result (the path and its effects) into the map.
 
-**Why it is safe.** It reads. The rename probe in step 2 runs in a scratch copy and is reverted. Check: the working tree diff is empty after the probe.
+**Why it is safe.** It reads. The rename probe in step 2 runs in a `git clone` and is reverted. Check: the working tree diff is empty after the probe.
 
 **Limits.** No search proves that a dynamic caller does not exist. The list of searches in the map shows a reviewer what was covered. Each kind you could not search goes in "Open risks".
 

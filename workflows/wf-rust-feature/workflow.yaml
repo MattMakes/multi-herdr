@@ -155,7 +155,7 @@ phases:
       Change no product code. Use a fixed seed, and generate raw input as well as valid input. Use the tools that the repository has, and install nothing.
       Put each fault into a unit test with its smallest input, mark that test with #[ignore = "phase 08: <fault>"], and list it in the report as a line that starts with "- [ ]".
       Keep a property that finds a fault, and give it the same mark.
-      Run each fault on the commit before the feature too. When that commit has the same fault, commit nothing about it and send it to the orchestrator as a QUESTION, because horch pushes each landing and the fault can be in released code.
+      Run each fault on the commit before the feature too. Build that commit in a `git clone` in a temporary folder. When that commit has the same fault, commit nothing about it and send it to the orchestrator as a QUESTION, because horch pushes each landing and the fault can be in released code.
     done_when: Each entry point for outside input has a property that ran on 1,000 or more inputs and that fails on a deliberate break, and the report gives each property, its command, its seed, its number of inputs and each fault of the feature.
   - id: "07"
     title: Benchmark before and after
@@ -172,7 +172,7 @@ phases:
     checks: [artifacts, repo]
     goal: Measure the hot path on the commit before the feature and on the present code, and correct a loss that is above the noise.
     rule: >-
-      Take the commit before the feature from docs/rust/01-design.md. Use a release build, the same machine and the same input for both numbers. Measure an operation that the old code does not have against the target of the design.
+      Take the commit before the feature from docs/rust/01-design.md. Build that commit in a `git clone` in a temporary folder. Use a release build, the same machine and the same input for both numbers. Measure an operation that the old code does not have against the target of the design.
       Change 1 thing at a time, and keep a change only when the number moves by more than the noise. Add no unsafe code for speed.
       Keep each time limit out of the repository check, because a busy host makes it fail. Use a benchmark, or a test with #[ignore = "timing: <operation>"].
       Write a target that the code still misses as a line that starts with "- [ ]". Do not correct a fault of phase 06 here.

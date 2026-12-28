@@ -225,11 +225,12 @@ phases:
     loop: { fix: ["06", "07"], max_rounds: 3 }
     goal: Try to break each new input, permission, secret and outside call of the feature.
     rule: >-
-      Change no code and commit no script. Attack only a local copy.
+      Change no code and commit no script. Attack only a local copy that you make with `git clone` in a temporary folder.
       Take the changed files from the diff between the commit before the feature, which docs/feature/01-research.md or docs/feature/07-change.md names, and HEAD.
       Try to refute each finding before you list it.
       Give each attack with its exact input or command and its result, so that another session can run it again. Write no value of a secret.
-      When the commit before the feature has the same hole, do not write it in the report. Send it to the orchestrator as a QUESTION, because horch pushes each landing and the hole can be in released code.
+      Look for the same hole in the commit before the feature. Build that commit in a `git clone` in a temporary folder.
+      When that commit has the same hole, do not write it in the report. Send it to the orchestrator as a QUESTION, because horch pushes each landing and the hole can be in released code.
     done_when: "Each new input, permission, secret and outside call has 1 or more attacks with a result. Each open finding is 1 line that starts with `- [ ]` and has a path, the attack, its effect, a severity and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
   - id: "09"
     title: Accessibility and visual review
