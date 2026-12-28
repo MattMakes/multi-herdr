@@ -1,13 +1,12 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use horch_e2e::harness::{wait_for, Harness};
 use serde_json::Value;
 
 use super::support::*;
 
-#[test]
-fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
-    let h = finish_world("tl-critical");
+fn claimed_with_a_commit(name: &str) -> (Harness, String, PathBuf) {
+    let h = finish_world(name);
     ok(
         &h,
         &["ledger", "run", "new", "alpha", "--steps", "code-sweep"],
@@ -28,51 +27,52 @@ fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
     ok_as(&h, &w, &["ledger", "claim"]);
     let wt = ok_as(&h, &w, &["ledger", "worktree", "new", "f"]);
     let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
-    std::fs::write(path.join("a.txt"), "1\n").unwrap();
-    git_in(&h, &path, &["add", "a.txt"]);
-    git_in(
-        &h,
-        &path,
-        &["commit", "--quiet", "--no-gpg-sign", "-m", "a"],
-    );
+    commit_text(&h, &path, "1\n");
+    (h, w, path)
+}
 
-    let review_round = |persona: &str, critical: &str, important: &str| {
-        let (_, r) = finish_json(&h, &w);
-        let n = r["queued_reviews"].as_array().unwrap().len();
-        for i in 0..n {
-            let rw = worker_new(&h, persona);
-            let c: Value =
-                serde_json::from_str(&ok_as(&h, &rw, &["ledger", "claim", "--json"])).unwrap();
-            let f = c["task"]["spec_ref"].as_str().unwrap().to_string();
-            let (crit, imp) = if i == 0 {
-                (critical, important)
-            } else {
-                ("- none", "- none")
-            };
-            std::fs::write(
-                &f,
-                format!("## Critical\n{crit}\n## Important\n{imp}\n## Minor\n- none\n"),
-            )
-            .unwrap();
-            ok_as(&h, &rw, &["ledger", "done", "reviewed"]);
-        }
-    };
-    review_round("codex-reviewer", "- a.txt:1 data loss. Fix: x", "- none");
-    let (code, r) = finish_json(&h, &w);
+fn commit_text(h: &Harness, path: &Path, text: &str) {
+    std::fs::write(path.join("a.txt"), text).unwrap();
+    git_in(h, path, &["add", "a.txt"]);
+    git_in(h, path, &["commit", "--quiet", "--no-gpg-sign", "-m", "a"]);
+}
+
+fn review_round(h: &Harness, w: &str, persona: &str, first: &str) {
+    let (_, r) = finish_json(h, w);
+    let n = r["queued_reviews"].as_array().unwrap().len();
+    assert!(n > 0, "{r}");
+    for i in 0..n {
+        let rw = worker_new(h, persona);
+        let c: Value =
+            serde_json::from_str(&ok_as(h, &rw, &["ledger", "claim", "--json"])).unwrap();
+        let findings = c["task"]["spec_ref"].as_str().unwrap();
+        std::fs::write(findings, if i == 0 { first } else { CLEAN }).unwrap();
+        ok_as(h, &rw, &["ledger", "done", "reviewed"]);
+    }
+}
+
+fn assert_critical_blocks(h: &Harness, w: &str) {
+    let (code, r) = finish_json(h, w);
     assert_eq!(code, Some(1));
     assert!(r["message"].as_str().unwrap().contains("Critical"), "{r}");
+}
 
-    std::fs::write(path.join("a.txt"), "2\n").unwrap();
-    git_in(
-        &h,
-        &path,
-        &["commit", "--quiet", "--no-gpg-sign", "-am", "fix"],
-    );
-    review_round(
-        "codex-reviewer-light",
-        "- none",
-        "- a.txt:1 slow. Fix: cache",
-    );
+const DATA_LOSS: &str =
+    "## Critical\n- a.txt:1 data loss. Fix: x\n## Important\n- none\n## Minor\n- none\n";
+const FIXED_BUT_SLOW: &str = "## Critical\n- none\n## Important\n- a.txt:1 slow. Fix: cache\n## Minor\n- none\n## Answers\n- F1 fixed\n";
+
+#[test]
+fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
+    let (h, w, path) = claimed_with_a_commit("tl-critical");
+    review_round(&h, &w, "codex-reviewer", DATA_LOSS);
+    assert_critical_blocks(&h, &w);
+
+    commit_text(&h, &path, "2\n");
+    review_round(&h, &w, "codex-reviewer-light", CLEAN);
+    assert_critical_blocks(&h, &w);
+
+    commit_text(&h, &path, "3\n");
+    review_round(&h, &w, "codex-reviewer-light", FIXED_BUT_SLOW);
     let (code, r) = finish_json(&h, &w);
     assert_eq!(code, Some(1), "an unanswered Important finding fails");
     let msg = r["message"].as_str().unwrap().to_string();
