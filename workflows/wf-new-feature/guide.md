@@ -35,7 +35,7 @@ The workflow does not merge, deploy or release the feature, and it does not run 
 
 **A PRD that you already have.** Name its path in the request, or put it as `prd.md` into the folder of the plan. The skill `grill` writes `prd.md` and `brief.md`. When they are in another folder, name the absolute path of each one. The workflow does not write a second PRD and does not change yours. The spec keeps its statements, and adds only what is absent, for example the acceptance criteria.
 
-**Repository.** The project is a git repository with 1 or more commits. When `docs/feature/` has the records of an earlier feature, delete the folder and commit that before you start. The git history keeps the records.
+**Repository.** The project is a git repository with 1 or more commits. When it has the records of an earlier feature, `plan` with `--out` stops and prints the commands that move them away. Run these commands, commit the result, and plan again.
 
 **Check command.** horch finds the check of a Rust, Godot or Swift repository. For another repository, pass the command that runs all its tests with `--check`. It must pass now.
 
@@ -77,12 +77,12 @@ Answer 4 questions before the run starts:
 
 - `size`: say `small` when the change is in 1 file area and adds no interface. Say `large` when it adds a component, a store or a contract that other code depends on. Otherwise keep `standard`.
 - `web_ui`: say `yes` when a page in a browser changes. The page review and the demo step then run.
-- `data_change`: say `yes` when the change needs a migration, for example a new table or column, or a new format of data that is already stored. Say `no` when old data stays valid with no migration.
-- `trust_boundary`: say `yes` when the change adds an entry point for outside input, a permission, a secret or a call to an outside service. Say `no` for a new field or filter of an entry point that exists, but only when the checks of that entry point also cover it, because a filter can carry an injection. When you are not sure, keep the default `yes`. With `no`, there is no security review. The code review and the last proof then check each new input.
+- `data_change`: say `yes` when the change alters data that is already stored: a new or changed column in a table that exists, or a new format of the stored records. Say `no` when each table and record that exists stays as it is, for example when the program only adds a new, empty table. A due date for each note is a new column, so the answer is `yes`. A list of tags for each note can go into a new table, so the answer is `no`.
+- `trust_boundary`: say `yes` when the change adds an entry point for outside input, a permission, a secret or a call to an outside service. Say `no` for a new field or filter of an entry point that exists, when the same callers use it and no caller sees data that was hidden before. When you are not sure, keep the default `yes`. With `no`, there is no security review, but a filter can still carry an injection. So the builder writes a test with an injection for each new input, and the last proof attacks each new input again. The code review has no order to look for an injection.
 
 The run stops at these gates:
 
-- **Before the build**, you approve the spec and the tickets. Read `docs/feature/02-spec.md` and `docs/feature/tickets/MAP.md`. The question does not name 2 other files, so read them too when they exist: `docs/feature/03-design.md` and `docs/feature/04-data.md`. This is the last cheap moment to change a criterion. The gate has no default answer. A small change does not have this gate.
+- **Before the build**, you approve the spec and the tickets. Read `docs/feature/02-spec.md` and `docs/feature/tickets/MAP.md`. The question does not name 2 other files, so read them too when they exist: `docs/feature/03-design.md` and `docs/feature/04-data.md`. The files are on the run branch and not in your folder. `horch ledger status` prints the name of the branch, for example `fleet/my-feature`. This command prints a file: `git show fleet/my-feature:docs/feature/02-spec.md`. This is the last cheap moment to change a criterion. The gate has no default answer. A small change does not have this gate.
 - **Before the demo**, horch asks "Create a demo video of the changes?". With no answer in 30 seconds, the answer is yes.
 
 ## When it goes wrong
