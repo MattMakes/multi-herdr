@@ -126,6 +126,11 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   the turn, so the orchestrator reads no mail, and the tool still waits after
   the default applied
   ([ADR 0260](0260-operator-gate-with-default-answer-and-timeout.md)).
+- No early question about such a gate, and no advice against its default
+  (orchestrator briefing): in the first live run of `wf-bug-fix`
+  (2026-12-28), the orchestrator asked "Do you want me to skip the demo
+  video?" 2 times before the gate opened, and recommended no each time. The
+  workflow already sets the default, and the gate asks the question 1 time.
 - Request in a workflow plan (orchestrator briefing): ticket 01 of a
   `wf-refactor` plan said "the area of the request" and nothing named the
   area. `horch workflow plan --out` now refuses without `--request`.

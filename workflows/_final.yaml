@@ -32,8 +32,8 @@ demo:
   checks: [artifacts]
   gate: { ask: "Create a demo video of the changes?", default: yes, timeout_s: 30 }
   goal: Record each changed flow as a person uses it, as 1 video plate for each flow, and check each plate.
-  rule: Make docs/demo/ the video project, with a timeline.json that has 1 capture scene for each changed flow. Use seeded data only. Show no secret and no personal data. Upload nothing. Put each caption in the page as text, and keep it on screen long enough to read, at most 17 characters for each second.
-  done_when: The plate gate of each scene passed, each changed flow shows in a plate, and the README gives the path and length of each plate.
+  rule: "Make ai_docs/plans/<slug>/demo/ in the main checkout the video project, not a folder of your worktree. <slug> is the name of the folder that has the request file of step 1. First write a .gitignore file with the 1 line `*` in the video project, so that git ignores each file in it. Give it a timeline.json that has 1 capture scene for each changed flow. Commit only docs/demo/README.md, and never a video or a capture. Use seeded data only. Show no secret and no personal data. Upload nothing. Put each caption in the page as text, and keep it on screen long enough to read, at most 17 characters for each second."
+  done_when: The plate gate of each scene passed, each changed flow shows in a plate, git check-ignore exits 0 for each plate, and the README gives the flow, the absolute path and the length of each plate.
 
 run-gate:
   title: Run the gate of the run
