@@ -1,1 +1,0 @@
-Import the skill in the folder ../tiny-skill-import-source/regex-from-examples into horch. It is from outside, so check it first and write it again in our own words. Attach it to no teammate.

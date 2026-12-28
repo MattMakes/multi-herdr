@@ -512,7 +512,7 @@ pub fn parked_worktrees(conn: &Connection, run_id: &str) -> Result<Vec<String>> 
 
 pub fn parked_message(run: &Run, parked: &[String]) -> String {
     format!(
-        "run {} has {} parked worktrees with no decision: {}. Run horch worktree triage, fill in its reply table, then run horch worktree triage apply <reply>",
+        "run {} has {} parked worktrees with no decision: {}. The run stays open until you decide about each worktree, also about an empty one, because run close does not check a worktree for work that would be lost. Run horch worktree triage, fill in its reply table, then run horch worktree triage apply <reply>",
         run.slug,
         parked.len(),
         parked.join(", ")
@@ -612,7 +612,8 @@ fn close_inner(
             }
             notes
         }
-        _ => Vec::new(),
+        (_, Some(_)) => open_pr_note(run).into_iter().collect(),
+        (None, None) => Vec::new(),
     };
     let status = if abandon.is_some() {
         RunStatus::Abandoned
@@ -973,6 +974,18 @@ fn pr_note(run: &Run, g: &CloseGuards) -> Result<Option<String>> {
         (Some(_), Some(reason)) => Ok(Some(format!("NOTE: the PR is declined: {reason}."))),
         (None, _) => Ok(note),
     }
+}
+
+fn open_pr_note(run: &Run) -> Option<String> {
+    let (Some(number), Some(branch), None) = (run.pr_number, &run.run_branch, &run.pr_merged_at)
+    else {
+        return None;
+    };
+    let url = run.pr_url.as_deref().unwrap_or("no recorded URL");
+    Some(format!(
+        "NOTE: horch does not close PR #{number} ({url}) or delete its remote branch {branch}: they stay open. To close the PR and delete the remote and the local branch, run gh pr close {} --delete-branch",
+        shell_word(branch)
+    ))
 }
 
 pub fn close_run_with(
@@ -1460,6 +1473,68 @@ mod tests {
         )
         .unwrap();
         assert_eq!(closed.status, "abandoned");
+    }
+
+    fn abandon(store: &mut Store, run: &Run) -> Closed {
+        store
+            .immediate(|tx| close_run(tx, run, Some("stop")))
+            .unwrap()
+    }
+
+    #[test]
+    fn an_abandoned_run_names_its_pull_request_only_while_it_is_open() {
+        let (_dir, mut store, run) = world();
+        let url = "https://github.com/o/r/pull/7";
+        set_pr(store.conn(), &run.run_id, 7, url).unwrap();
+        let run = get(store.conn(), &run.run_id).unwrap();
+        let closed = abandon(&mut store, &run);
+        assert_eq!(closed.status, "abandoned");
+        assert_eq!(
+            closed.notes,
+            [format!("NOTE: horch does not close PR #7 ({url}) or delete its remote branch fleet/r1: they stay open. To close the PR and delete the remote and the local branch, run gh pr close fleet/r1 --delete-branch")]
+        );
+
+        let (_dir, mut store, without_pr) = world();
+        assert!(abandon(&mut store, &without_pr).notes.is_empty());
+
+        let (_dir, mut store, mut merged) = world();
+        merged.pr_number = Some(7);
+        merged.pr_merged_at = Some("2030-01-01T00:00:00Z".into());
+        assert!(abandon(&mut store, &merged).notes.is_empty());
+    }
+
+    #[test]
+    fn the_refusal_for_an_empty_worktree_says_why_the_run_stays_open() {
+        let (dir, mut store, run) = world();
+        let path = dir.path().join("empty");
+        let path = path.to_str().unwrap();
+        git(
+            Path::new(&run.project_root),
+            &["worktree", "add", "-q", "-b", "empty", path, "fleet/r1"],
+        );
+        store
+            .conn()
+            .execute(
+                "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at)
+                 VALUES ('w', ?1, ?2, 'empty', 'fleet/r1', ?3, '2030-01-01T00:00:00Z')",
+                params![run.project_root, path, WorktreeStatus::Abandoned.as_str()],
+            )
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO worktree_modes (worktree_id, run_id, name) VALUES ('w', ?1, 'empty')",
+                [&run.run_id],
+            )
+            .unwrap();
+
+        let closed = abandon(&mut store, &run);
+        assert_eq!(closed.status, "active");
+        let refusal = parked_message(&run, &closed.parked);
+        assert!(
+            refusal.contains("also about an empty one, because run close does not check a worktree for work that would be lost"),
+            "{refusal}"
+        );
     }
 
     fn solo_world() -> (tempfile::TempDir, Store, std::path::PathBuf) {
