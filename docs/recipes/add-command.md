@@ -46,8 +46,9 @@ In the steps, `<name>` is the command, for example `agent-list`, and
    (`Command::new(env!("CARGO_BIN_EXE_horch"))`) with `env_clear()`, a temp
    `HOME`, `XDG_DATA_HOME` and `HORCH_STATE_DIR`, and a fake script through
    `HORCH_<NAME>_BIN` when the command runs an agent CLI.
-   Model: `crates/horch/tests/agent_list.rs`. Check:
-   `cargo test -p horch --test <file>`.
+   Model: `crates/horch/tests/agent_list.rs`. Add `mod <file>;` to
+   `crates/horch/tests/all.rs`. Check:
+   `cargo test -p horch --test all <file>::`.
 7. Docs: `README.md` (the command table or the section it belongs to) and
    [command-flow.md](../command-flow.md) (a diagram node and a row in
    "Together or apart"). If agents should run the command, also
@@ -67,6 +68,7 @@ In the steps, `<name>` is the command, for example `agent-list`, and
 | `crates/horch/src/cli/<group>.rs` | variant of the group enum and dispatch arm | required |
 | `crates/horch/src/exit.rs` | exit code const | optional |
 | `crates/horch/tests/<file>.rs` | CLI test | required |
+| `crates/horch/tests/all.rs` | `mod` line | required |
 | `README.md`, `docs/command-flow.md` | docs | required |
 | `skills/orchestrate/SKILL.md`, `teammates/_base/*.md`, `crates/horch-core/tests/golden/*.txt`, ADR 0123 | agent-facing docs | optional |
 

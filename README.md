@@ -692,9 +692,11 @@ control.
 
 ```sh
 horch skills --phase research --json
-horch spawn codex-sol --phase research "Investigate the migration"
-horch spawn sonnet --phase implementation "Implement the accepted plan"
-horch spawn --resume RECORD_ID --phase validation "Check the final diff"
+horch ledger task "Investigate the migration" --persona codex-sol
+horch spawn codex-sol --phase research
+horch ledger task "Implement the accepted plan" --persona sonnet
+horch spawn sonnet --phase implementation
+horch spawn --resume RECORD_ID --phase validation
 ```
 
 Research, plan, implementation and validation select portable native skill
@@ -868,9 +870,9 @@ Until the config file and the `.p8` file exist, the teammate reports
 
 A teammate's `agent:` picks which CLI its pane runs. They differ in almost
 everything - how a prompt is passed, whether horch can name the session before
-launch, what "run unattended" means - so `launch.rs` has one builder per agent
-and `Agent` answers the rest as capabilities rather than as `if agent == ...`
-scattered through the code.
+launch, what "run unattended" means - so `crates/horch-core/src/harness/` has
+one adapter per agent, and `Capabilities` answers the rest rather than
+`if agent == ...` scattered through the code.
 
 | agent | prompt | model | effort | session |
 |---|---|---|---|---|

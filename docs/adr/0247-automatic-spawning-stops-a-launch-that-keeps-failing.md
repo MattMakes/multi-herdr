@@ -59,7 +59,7 @@ still never stops a task.
 ## Consequences
 
 - The refusal reason stays `harness_unavailable`, and the cause names the last
-  failure. This is an exception to the last consequence of ADR 0233.
+  failure. This is an exception to the last consequence of [ADR 0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md).
 - The stop is checked after the foreign ledger and the pause, and before the
   worker, load and pace guards. A changing load then writes no new refusal
   event, and so sends no second wake.

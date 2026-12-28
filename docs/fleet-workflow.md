@@ -413,8 +413,8 @@ the branch and reports it to the orchestrator. In a ledger run it parks the
 task with its worktree; its dependents wait, and `horch ledger requeue`
 resumes it on the same worktree.
 
-Shared files (for example `SKIP_NEW_TEAMMATES`, or `skills/copied.json` and
-`skills/README.md` for a copied skill) get lines from several units. Each unit
+Shared files (for example `skills/copied.json` and `skills/README.md` for a
+copied skill) get lines from several units. Each unit
 adds its lines in alphabetical order and keeps both sides at a rebase conflict.
 A new own-text skill changes neither of the 2 skill files. In
 `crates/*/tests/all.rs`, git keeps both sides itself (`merge=union` in

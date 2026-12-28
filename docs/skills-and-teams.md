@@ -137,8 +137,8 @@ offer_when: ["*.xcodeproj", "*.xcworkspace", "Package.swift"]
   `horch spawn <name>`, `horch teammates` and the worker briefings do not.
   So `horch spawn ue-qa-engineer` works in any project.
 
-`requires:` names tools on the operator's machine: `xcode`, `blender`,
-`godot`, `git-lfs` or `node`. `horch doctor` checks a tool only when the project is
+`requires:` names tools on the operator's machine: `xcode`, `docker`,
+`blender`, `godot`, `rust`, `git-lfs` or `node`. `horch doctor` checks a tool only when the project is
 offered a teammate that names it (see the doctor table below). It is an enum:
 a typo fails when the roster loads. Every `ue-*` teammate except
 `ue-code-reviewer` and the `blender-artist` name `git-lfs`, because their rules
@@ -191,6 +191,8 @@ for each of the others and still exits 0.
 | `requires: [godot]` | an offered teammate needs `godot`, and no Godot 4.3 or later runs: doctor runs `GODOT_PATH` when it is set, else `godot` on `PATH`, else (macOS) `/Applications/Godot.app/Contents/MacOS/Godot`, with `--version` |
 | `requires: [git-lfs]` | an offered teammate needs `git-lfs`, and `git lfs version` fails with the fleet's git (`HORCH_GIT_BIN` as given, else `git` on `PATH`). In a project with a top-level `*.uproject`, doctor also warns when `.gitattributes` has no `filter=lfs` rule for `*.uasset` |
 | `requires: [node]` | an offered teammate needs `node`, and `node` is not on `PATH` or `node --version` is below 18 |
+| `requires: [rust]` | an offered teammate needs `rust`, and `cargo`, `rustc` or `cargo clippy` is missing or fails `--version` |
+| `requires: [docker]` | an offered teammate needs `docker`, and `docker` is not on `PATH` or `docker version` cannot reach the daemon |
 | harness | a harness binary is found but `--version` fails; the quota probe marks it broken and routing skips its teammates |
 | effort overrides | `CLAUDE_CODE_EFFORT_LEVEL`, `maxEffortLevel` in `~/.claude/settings.json`, or `model_reasoning_effort` in `~/.codex/config.toml` overrides every teammate's effort |
 

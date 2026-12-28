@@ -15,7 +15,7 @@ The binary is thin. It parses flags, builds a `RuntimeContext`, calls
 service, and its session record goes to the `session_records` table of the
 task ledger.
 
-The workspace has 6 crates:
+The workspace has 7 crates:
 
 | crate | holds |
 |---|---|
@@ -25,6 +25,7 @@ The workspace has 6 crates:
 | `crates/horch-e2e` | Fake harness binaries and the hermetic end-to-end tests |
 | `crates/herdr-install` | The Herdr CLI installer |
 | `crates/herdr-docs-sync` | The mirror of the herdr docs into `herdr-docs/` |
+| `crates/ui-prop-tester` | A second tool binary: property testing for web and terminal UIs |
 
 ## The rules the tests enforce
 
@@ -74,7 +75,7 @@ open first.
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
-| `workflows` | the rules of a workflow file: the `when` condition of a phase on the answers of the operator | `crates/horch-core/src/workflows/when.rs` |
+| `workflows` | workflow files: the schema, the catalog, the validator, the planner and the `when` condition of a phase on the answers of the operator | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/plan.rs`, `crates/horch-core/src/workflows/when.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
@@ -133,7 +134,7 @@ in `harness/capabilities.rs`.
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
-| `workflow.rs` | `horch workflow list`, `plan` (the plannable workflows of `references/workflow.md`; the parser and planner are in `horch-core/src/skills/workflow.rs`) |
+| `workflow.rs` | `horch workflow list`, `plan` (the plannable workflows of `workflows/`; the parser is in `crates/horch-core/src/workflows/schema.rs` and the planner in `crates/horch-core/src/workflows/plan.rs`) |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process

@@ -17,12 +17,14 @@ A teammate's `phase` selects its default catalog; `skills` adds specific bundled
 
 ```sh
 horch skills --phase implementation --json
-horch spawn codex-sol --phase research "Investigate the storage migration"
-horch spawn sonnet --phase plan "Write a plan from ai_docs/research/storage.md"
-horch spawn prime --phase implementation "Implement ai_docs/plans/storage.md"
-horch spawn opencode-pickle --phase validation "Validate the completed storage change"
-horch spawn --resume RECORD_ID --phase validation "Check the final diff"
+horch ledger task "Investigate the storage migration" --persona codex-sol
+horch spawn codex-sol --phase research
+horch ledger task "Write a plan from ai_docs/research/storage.md" --persona sonnet
+horch spawn sonnet --phase plan
+horch spawn --resume RECORD_ID --phase validation
 ```
+
+`horch spawn` takes no task text: queue the task first. `horch ledger task` prints `Run next: horch spawn <persona> --run <slug>`. Add `--phase` to that line.
 
 The `ai_docs/` paths are examples of scratch plan files. `ai_docs/` is local scratch and is not in git.
 

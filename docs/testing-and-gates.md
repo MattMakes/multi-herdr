@@ -57,7 +57,7 @@ of defence. Do not depend on it.
 
 `HORCH_REQUIRE_GIT=1` and `HORCH_REQUIRE_SQLITE=1` turn a skip into a
 failure. Without them, a test that cannot find `git` (for example in
-`crates/horch-core/tests/vcs.rs`, `coordinator.rs`, `promotion.rs`,
+`crates/horch-core/tests/vcs.rs`,
 `crates/horch-marketplace/tests/marketplace.rs`, `crates/horch/tests/skills_cli.rs`,
 `crates/horch-e2e/src/harness.rs`) or a working `sqlite3`
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
@@ -253,7 +253,8 @@ user-visible behavior changed.
 | `crates/horch-core/tests/fixtures/harness/` | launch snapshots from before the harness move | `crates/horch-core/tests/harness.rs` |
 
 `arc_01_baseline_oracles_present` in `baseline_oracles.rs` counts the oracle
-files. It expects 33 launch oracles (`TEAMMATES_AT_A0`).
+files. It holds the expected count of each folder, from `TEAMMATES_AT_A0` and
+the other constants of that file.
 
 ## HORCH_BLESS
 
@@ -277,7 +278,7 @@ The rules:
 - After you bless, run `git status` and `git diff --stat`. Only the files your
   plan names may change. Put the diff summary in your report.
 - A new teammate gets no oracle file. A new launch oracle file makes
-  `arc_01_baseline_oracles_present` fail, because it counts exactly 33.
+  `arc_01_baseline_oracles_present` fail, because it counts the files.
 - The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`,
   `orchestration-*.txt` in `crates/horch-core/tests/golden/`) hold the text
   of today. When you change a line in `teammates/_base/`, bless the matching
