@@ -659,15 +659,10 @@ def check_rule_question(folder: Path, case: str, expected: str, tables: dict) ->
     check(case, result == expected and is_listed(facts), f"{result}: {detail}; rows {run_rows(facts)}")
 
 
-def check_rule_questions(base: Path) -> None:
-    folders = base / "questions"
-    for number, question in enumerate(QUESTION_CASES):
-        check_rule_question(folders / str(number), *question)
-
-
 def check_rules(base: Path) -> None:
     check_rule_outputs(base / "outputs")
-    check_rule_questions(base)
+    for number, question in enumerate(QUESTION_CASES):
+        check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
 
 
