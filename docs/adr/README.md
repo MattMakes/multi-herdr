@@ -202,6 +202,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0264](0264-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 - [0266](0266-git-never-answers-for-the-parent-of-a-worktree.md) Git never answers for the parent of a worktree
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
+- [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go 1 schema back
 
 ## Telemetry and version control
 

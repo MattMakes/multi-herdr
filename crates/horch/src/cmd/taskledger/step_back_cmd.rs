@@ -26,7 +26,10 @@ pub(super) fn step_back_cmd(ctx: &RuntimeContext) -> Result<ExitCode> {
     let installed = ctx.bins.installed_horch.as_deref();
     refuse_while_this_horch_is_installed(running, installed)?;
 
-    let live = step_back.apply(&ctx.paths.state_root, installed.and_then(exe_identity).as_ref())?;
+    let live = step_back.apply(
+        &ctx.paths.state_root,
+        installed.and_then(exe_identity).as_ref(),
+    )?;
     if !live.is_empty() {
         print_live(&live, running);
         return Ok(ExitCode::from(EXIT_NOT_COMPLETE));
@@ -81,7 +84,8 @@ fn print_live(live: &[LiveProcess], running: &Path) {
 fn stop_command(process: &LiveProcess, running: &Path) -> String {
     match &process.worker {
         Some(worker) => format!(
-            "(cd '{}' && HORCH_NO_WATCHDOG=1 '{}' ledger stop {} --run {} --reason 'ledger step back')",
+            "HORCH_PROJECT_DIR='{}' HORCH_NO_WATCHDOG=1 '{}' ledger stop {} --run {} \
+             --reason 'ledger step back'",
             worker.project_root.display(),
             running.display(),
             worker.worker_id,
@@ -92,10 +96,4 @@ fn stop_command(process: &LiveProcess, running: &Path) -> String {
 }
 
 #[cfg(test)]
-pub(super) const CLAIMS: &[&str] = &[];
-
-#[cfg(test)]
 pub(super) const WRITES_WITHOUT_A_CLAIM: &[&str] = &["step-back"];
-
-#[cfg(test)]
-pub(super) const READS: &[&str] = &[];

@@ -8,6 +8,7 @@ mod map_cmd;
 mod queue_cmd;
 mod read_cmd;
 mod run_cmd;
+mod step_back_cmd;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -43,6 +44,7 @@ use read_cmd::{
     dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
 };
 use run_cmd::{run_cmd, RunCommand};
+use step_back_cmd::step_back_cmd;
 
 pub(super) use claim_cmd::{add_ticket_skills, note_handoff_warning, progress_from_worker};
 pub(super) use finish_cmd::{
@@ -403,6 +405,11 @@ pub enum LedgerCommand {
     },
     /// Print the task ledger's file path.
     Path,
+    /// (operator) Set the ledger from schema 16 back to 15, so that horch
+    /// 0.7.16 can use it again. Every record stays. It refuses while a
+    /// process of this horch runs. The order of the commands is in
+    /// docs/ledger-schema-change.md.
+    StepBack,
     /// The run board: the Check-in headline line first, then the stage
     /// line, the time to land and the run summary. With --records, the
     /// recorded facts of the run instead. Read-only.
@@ -420,6 +427,7 @@ impl LedgerCommand {
                 | C::Events { .. }
                 | C::Facts(_)
                 | C::Path
+                | C::StepBack
                 | C::PlanWorkers { .. }
                 | C::Steps { .. }
                 | C::Complexity { .. }
@@ -596,6 +604,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     }
     if let LedgerCommand::Gc = command {
         return super::worktree::gc(ctx).map(|()| ExitCode::SUCCESS);
+    }
+    if let LedgerCommand::StepBack = command {
+        return step_back_cmd(ctx);
     }
     if let LedgerCommand::Path = command {
         output::println(&ctx.paths.ledger_db.display().to_string());
@@ -1021,7 +1032,7 @@ mod tests {
     use super::finish_cmd::Stopper;
     use super::{
         autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, gate_cmd, group_cmd, map_cmd, queue_cmd,
-        read_cmd, run_cmd, Git, LedgerCommand, Run,
+        read_cmd, run_cmd, step_back_cmd, Git, LedgerCommand, Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1127,6 +1138,7 @@ mod tests {
             read_cmd::CLAIMS,
             read_cmd::WRITES_WITHOUT_A_CLAIM,
             read_cmd::READS,
+            step_back_cmd::WRITES_WITHOUT_A_CLAIM,
         ]
         .concat();
         listed.sort();
@@ -1171,7 +1183,7 @@ mod tests {
             claim_cmd::READS,
             finish_cmd::READS,
             read_cmd::READS,
-            &["unfinished", "watch"],
+            &["unfinished", "watch", "step-back"],
         ]
         .concat();
         let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));

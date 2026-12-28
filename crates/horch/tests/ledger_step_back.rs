@@ -60,7 +60,11 @@ impl World {
     }
 
     fn horch(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_horch"));
+        self.command(env!("CARGO_BIN_EXE_horch"), args)
+    }
+
+    fn command(&self, program: &str, args: &[&str]) -> Command {
+        let mut cmd = Command::new(program);
         let path = format!("{}:/usr/bin:/bin", self.root.join("bin").display());
         cmd.args(args)
             .current_dir(self.root.join("proj"))
@@ -216,6 +220,29 @@ fn a_step_back_waits_for_a_live_watchdog_of_this_horch() {
     let out = w.run(&["ledger", "step-back"]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(w.version(), step_back::TO_VERSION);
+}
+
+#[test]
+fn the_printed_command_stops_a_worker_of_another_project() {
+    let w = World::with_an_old_horch_installed();
+    let mut worker = Running::sleep();
+    w.record_worker(worker.0.id());
+    let refused = w.run(&["ledger", "step-back"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+    let printed = text(&refused);
+    let stop = printed.lines().find(|line| line.contains("ledger stop"));
+    let stop = stop.unwrap_or_else(|| panic!("{printed}"));
+
+    let stopped = w
+        .command("/bin/sh", &["-c", stop])
+        .env("HORCH_PROJECT_DIR", w.root.join("home"))
+        .output()
+        .unwrap();
+
+    assert!(stopped.status.success(), "{}", text(&stopped));
+    worker.0.wait().unwrap();
+    let out = w.run(&["ledger", "step-back"]);
+    assert!(out.status.success(), "{}", text(&out));
 }
 
 #[test]
