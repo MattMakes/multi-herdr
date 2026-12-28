@@ -6,6 +6,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -144,11 +145,10 @@ def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
 
 
 def finished(process: subprocess.Popen) -> subprocess.CompletedProcess:
-    try:
-        output, _ = process.communicate(timeout=HANG_SECS)
-    except subprocess.TimeoutExpired:
-        process.terminate()
-        output, _ = process.communicate()
+    hung = threading.Timer(HANG_SECS, process.terminate)
+    hung.start()
+    output, _ = process.communicate()
+    hung.cancel()
     return subprocess.CompletedProcess(process.args, process.returncode, output, "")
 
 
