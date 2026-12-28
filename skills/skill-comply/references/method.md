@@ -236,8 +236,10 @@ with the complete `trace.jsonl`, `result.md` and `grade.json`. The script never
 deletes it. A failed run that `--resume` replaces gets a number, such as
 `neutral-1.1`, and the next record names it.
 
-`--resume` refuses a changed target, spec, model or limit. `--regrade` grades
-the saved runs again and starts no subject.
+`--resume` refuses a changed target, spec, subject model or limit. It uses a
+saved grade only when the grader model and the grading method are the same, and
+grades each other run again. So 1 record never mixes 2 graders. `--regrade`
+grades all saved runs again and starts no subject.
 
 ## Limits
 

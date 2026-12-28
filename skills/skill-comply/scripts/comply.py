@@ -39,7 +39,6 @@ START_FILES_LIMIT = 60_000
 BROWSER = "{}: this calls `horch browser`, and no browser can start in the sandbox. For a task that needs no browser, use --without-browser"
 HARNESS = "claude"
 REPLACED = re.compile(rf"(?:{'|'.join(LEVELS.values())})-\d+\.\d+")
-GRADER_SETTINGS = ("Grader model", "Grading method")
 CALL_PURPOSES = ("spec", "scenarios", "subject", "grade")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
@@ -197,16 +196,17 @@ class Evaluation:
         folder, path = self.options.resume, self.options.resume / "settings.json"
         saved = json_object(read_text(path))
         require(saved, f"{path}: this file is cut or damaged, so the run folder cannot be resumed. Start a new evaluation")
-        free = GRADER_SETTINGS if self.options.regrade else ()
-        changed = [key for key in settings if key not in free and saved.get(key) != settings[key]]
+        changed = [key for key in settings if saved.get(key) != settings[key]]
         require(not changed, f"{folder}: cannot resume, because these settings differ: {', '.join(changed)}")
         return folder
+
+    def grader(self):
+        return {"Grader model": self.options.grade_model, "Grading method": method_digest()}
 
     def conditions(self):
         options = self.options
         return {
-            "Spec digest": spec_digest(self.spec), "Scenarios digest": scenarios_digest(self.scenarios), "Grader model": options.grade_model,
-            "Grading method": method_digest(),
+            "Spec digest": spec_digest(self.spec), "Scenarios digest": scenarios_digest(self.scenarios),
             "Tools": options.allowed_tools, "Turn cap": str(options.max_turns), "Time limit": f"{options.timeout} seconds, {WAIT_SECONDS} for 1 command or for the wait at the end",
             "Fixtures digest": fixtures_digest(options.fixtures), "Containment": CONTAINMENT, "Simulation digest": simulation_digest(),
             "Claude Code version": claude_version(self.claude.program),
@@ -255,9 +255,12 @@ class Evaluation:
         path = place / "grade.json"
         if saved["state"] not in report.GRADED_STATES:
             return no_grade()
+        return self.saved_grade(path) or self.new_grade(scenario, path, saved)
+
+    def saved_grade(self, path):
         is_reusable = path.exists() and not self.options.regrade
         graded = json_object(read_text(path)) if is_reusable else {}
-        return graded or self.new_grade(scenario, path, saved)
+        return graded if graded.get("grader") == self.grader() else {}
 
     def new_grade(self, scenario, path, saved):
         archive(path)
@@ -271,7 +274,7 @@ class Evaluation:
     def save_grade(self, path, labels, results, graders):
         graded = {
             "score": grade.score(self.spec, results), "score_with_withdrawn": grade.score_with_withdrawn(self.spec, results),
-            "results": redact([asdict(row) for row in results]), "labels": labels, "graders": graders,
+            "results": redact([asdict(row) for row in results]), "labels": labels, "grader": self.grader(), "graders": graders,
         }
         write_new(path, json.dumps(graded, indent=2, ensure_ascii=False) + "\n")
         return graded
@@ -305,6 +308,7 @@ class Evaluation:
             "Command": f"`comply.py {redact(shlex.join(map(str, arguments)))}`",
             "Target": target_text(target),
             "Spec": f"`{display_path(self.spec_path)}`, mode {self.spec.mode}",
+            **self.grader(),
             **self.conditions(),
             **self.model_facts(runs),
             **self.run_facts(runs),

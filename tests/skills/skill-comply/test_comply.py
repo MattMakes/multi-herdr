@@ -691,13 +691,34 @@ class FailedRunTest(ComplyCase):
         self.assertIn("| neutral | 2 of 2 |", self.record(2))
         self.assertIn("| scenarios | 3, 2 runs of each |", self.record(2))
 
-    def test_regrade_accepts_another_grader_and_a_plain_resume_does_not(self):
+    def test_a_resume_after_a_regrade_grades_every_run_with_the_asked_grader(self):
         self.plan_run()
         self.run_comply()
-        self.assertEqual(self.run_comply("--resume", str(self.raw()), "--grade-model", "opus"), 1)
-        self.assertIn("Grader model", self.stderr)
-        self.assertEqual(self.run_comply("--resume", str(self.raw()), "--regrade", "--grade-model", "opus"), 0)
+        folder = str(self.raw())
+        self.assertEqual(self.run_comply("--resume", folder, "--regrade", "--grade-model", "opus"), 0)
         self.assertIn("- Grader model: opus\n", self.record(2))
+        self.assertEqual(self.run_comply("--resume", folder, "--repeats", "2"), 0, self.stderr)
+        self.assertRegex(self.stdout, r"Model runs: 9 \(3 subject, 6 grade\)")
+        self.assertIn("- Grader model: sonnet\n", self.record(3))
+
+    def test_a_resume_with_the_grader_of_the_regrade_keeps_its_grades(self):
+        self.plan_run()
+        self.run_comply()
+        folder = str(self.raw())
+        self.assertEqual(self.run_comply("--resume", folder, "--regrade", "--grade-model", "opus"), 0)
+        self.assertEqual(self.run_comply("--resume", folder, "--grade-model", "opus", "--repeats", "2"), 0, self.stderr)
+        self.assertRegex(self.stdout, r"Model runs: 6 \(3 subject, 3 grade\)")
+        self.assertIn("- Grader model: opus\n", self.record(3))
+
+    def test_a_grade_of_another_grading_method_is_made_again(self):
+        self.plan_run()
+        self.run_comply()
+        path = self.raw() / "neutral-1/grade.json"
+        graded = json.loads(path.read_text())
+        graded["grader"]["Grading method"] = "sha256:old"
+        path.write_text(json.dumps(graded))
+        self.assertEqual(self.run_comply("--resume", str(self.raw())), 0)
+        self.assertIn("Model runs: 1 (1 grade)", self.stdout)
 
     def test_resume_refuses_a_changed_skill(self):
         self.plan_run(neutral=[{"stream": [], "exit": 3}])
