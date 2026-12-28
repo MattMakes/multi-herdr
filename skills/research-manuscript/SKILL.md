@@ -9,7 +9,7 @@ Turn existing research into 1 Markdown paper: outline first, then the body. Read
 
 The skill `research-ground-rules` holds the rules for who decides, the research folder, status labels and severity levels. Load it first. Every path below is in `ai_docs/research/<slug>/`.
 
-Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, and `horch skills read` for the health rules.
+Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, and `horch skills read` for the rules of a health subject or a formal review.
 
 ## Which part you do
 
@@ -76,6 +76,14 @@ Disease, treatment, diagnosis, nutrition, exposure, public health and clinical p
 - **Fixes.** No fix removes the notice, a class, an uncertainty or a harm. A shorter sentence keeps them.
 - **Patients.** Write no detail of an identifiable patient and no advice for one person. If the research holds such details, leave them out and tell the orchestrator.
 
+## Scoping and systematic reviews
+
+Only when the `## Protocol` of the plan has the type `scoping` or `systematic`, read part 8 before you write, and again before you fix findings: `horch skills read literature-survey references/formal-review.md`.
+
+- Put its additions in the matching parts of the outline: the lines below the title, the protocol with its changes, the rules for letting studies in or out, the flow table, the search log and the extraction table.
+- Copy the counts and the tables from the evidence files without a change. Put a gap marker where a count is absent.
+- No fix removes one of these items.
+
 ## Evidence rules
 
 - Your own background knowledge is not a source. If the research does not contain a fact, tool or reference, leave it out.
@@ -96,6 +104,6 @@ For a revision that the user requested outside a workflow, edit `report.md` in p
 | Reads | Earlier files in `ai_docs/research/` | To revise them and to avoid overwriting them |
 | Writes | `ai_docs/research/<slug>/` | The files of your task, plus a plotting script if there is a plot |
 | Programs | `git`, as `research-ground-rules` says | To find the folder and to commit your files |
-| Programs | `horch skills read`, for a health subject | To read the health rules |
+| Programs | `horch skills read`, for a health subject, or a scoping or systematic review | To read the rules of `literature-survey` |
 
 It runs no other program and contacts no host. A plotting script is saved for the user to run, and links are copied but not opened.

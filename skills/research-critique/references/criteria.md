@@ -6,7 +6,7 @@ Name the kind of work first. It decides what an area means:
 |---|---|
 | Empirical paper | As written |
 | Theory paper | Areas 2, 3 and 7 ask about assumptions, proofs and the closest known bound |
-| Technical report | As written. Area 1 can be small, because a report need not be new |
+| Technical report | As written. The novelty in area 1 can be small, because a report need not be new |
 | Literature review | Areas 2 to 4 ask about the search, the selection, the studies left out, and if another person can repeat it |
 | Proposal | There are no results. Areas 2 to 5 ask if the plan can answer the question with its time and means |
 | Thesis or chapter | As written. Ask also what the chapter adds to the thesis |
@@ -16,8 +16,13 @@ Go through all 11 areas. For each, end with a finding, a question, a strength,
 "no problem found", "does not apply" with the reason, or `BLOCKED`. An area that
 does not apply never counts against the work.
 
-## 1. Novelty
+## 1. Problem and novelty
 
+- Is the question narrow enough that a result could answer it? Does the work
+  state its scope and what it assumes?
+- Who gains from an answer, and does the work show it?
+- Does the contribution answer the question that the introduction asks, or a
+  different one?
 - What exactly is new: the method, the setting, the data or the analysis?
 - If the paper says "novel" or "first" and never names the new part, make that a
   finding.
@@ -25,6 +30,8 @@ does not apply never counts against the work.
 ## 2. Experimental soundness
 
 - Does the experiment test the claim, or something near it?
+- Is there a reason for each design choice that can change the result, such as
+  the sample, the setting or a threshold?
 - Could test data have reached training? Look at splits, pretraining corpora,
   duplicates, tuning on the test set and features computed over all data.
 - Are results given over several seeds or runs, with a spread? What is the sample
@@ -37,8 +44,10 @@ does not apply never counts against the work.
 - Did the baselines get the same tuning budget, data and compute as the proposed
   method?
 
-## 4. Replication
+## 4. Data and replication
 
+- Does the text say how the data were chosen and prepared, how much is missing
+  and what was done about it, and which bias the choice can bring?
 - Could a competent reader repeat the work from the text? Look for data versions,
   splits, hyperparameters, prompts, hardware, compute, seeds and code.
 - If you were allowed to read the code, does it agree with the described method?
@@ -49,6 +58,8 @@ does not apply never counts against the work.
 - Compare the strength of the words with the data. "Always", "every", "proves",
   "causes" and "solves" need matching evidence. Check them against each row, not
   only the average.
+- Does the work show the results that found no effect or went against it? Look for
+  a planned test, a metric or a dataset that the results never mention.
 - When the text says that something was "verified", "validated" or "confirmed" and
   gives no procedure, write a finding that requests the procedure and its result.
 - When numbers look unusually clean (identical spreads, round gains, no failures),
@@ -65,9 +76,17 @@ does not apply never counts against the work.
 - Does the metric measure the goal that the paper states?
 - Is a gain on it large enough to matter, given the spread?
 
-## 8. Earlier work
+## 8. Earlier work and citations
 
 - Is the closest earlier work cited and described correctly?
+- Does the text connect the earlier studies and compare them, or only list them 1
+  after the other?
+- Is each gap that the authors name a real one? Search for a study that fills it,
+  when the plan permits the search.
+- Do the citations cover the founding work and the recent work of the field?
+- Does a claim cite the study that found it, and not a later text that repeats
+  it? Can the reader see which citations are reviews and which are preprints?
+- Are the authors, title, year and link of each important citation correct?
 - Does each important citation say what the sentence attributes to it? A common
   fault is a correlational study cited as proof of a cause. A reference number
   shows only that a source exists. Open the source before you call the claim

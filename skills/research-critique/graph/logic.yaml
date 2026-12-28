@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-critique
-source_digest: "sha256:27f16f66dc8cd45f0b16bcdffbff0b380138dffaa9f333007b383e7c32aa4ff9"
+source_digest: "sha256:30e8ffbea560784bf81bf23efd65339bbbe16963af78530f6dd241c588fa9caf"
 kind: procedure
 category: general
 intent: >-

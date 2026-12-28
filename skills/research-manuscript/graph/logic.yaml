@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-manuscript
-source_digest: "sha256:69286051d74ad9fc5322b756fdfc94dc4df1bf54696380faeaf9f2f7e174ead3"
+source_digest: "sha256:606809cef570db226b5f4e050c94df813663c8f85cf3d658f4650426b13bfcac"
 kind: procedure
 category: general
 intent: >-
@@ -39,6 +39,10 @@ triggers:
     when: "the draft is about disease, treatment, diagnosis or public health"
     depth: 1
     source: {file: SKILL.md, section: Health subjects}
+  - phrase: "protocol and flow table in the report of a systematic review"
+    when: "the plan has a protocol of the type scoping or systematic"
+    depth: 1
+    source: {file: SKILL.md, section: Scoping and systematic reviews}
 skill_links:
   - type: composes_with
     target: wf-research
@@ -55,7 +59,7 @@ skill_links:
     reason: "research-ground-rules holds the shared rules, labels, severity levels and folder."
   - type: composes_with
     target: literature-survey
-    reason: "literature-survey holds the health rules that a draft on a health subject follows."
+    reason: "literature-survey holds the rules that a draft on a health subject follows, and the report rules of a scoping or systematic review."
 scenes:
   - id: outline
     type: PREPARE
@@ -85,7 +89,7 @@ scenes:
         do: "Write the parts of the outline with a source id for each claim, group results by question, and put a gap marker where a value or an image is absent. For a requested revision, edit the report in place."
         check: "each claim has a source id, and no copy of the draft exists"
         needs: [take-outline]
-        source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Health subjects, Evidence rules, Revise a draft]}
+        source: {file: SKILL.md, section: [Write a draft, Parts of a finished draft, Health subjects, Scoping and systematic reviews, Evidence rules, Revise a draft]}
       - id: fix-findings
         when: "phase 10 of wf-research gives a review"
         do: "In round 1, copy cited.md to revised.md. When revised.md exists, edit it in place and never copy again. Answer the findings from Critical to Minor, and write 1 row per finding in fixes.md."
