@@ -281,12 +281,11 @@ fn settled(ledger: &Path) -> Result<Option<(SystemTime, u64)>> {
     Ok(settled.then_some((file.modified()?, file.len())))
 }
 
-pub fn refuses_writes(ledger: &Path) -> bool {
-    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(ledger)
-        .is_err_and(|e| matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem))
+pub fn refused_write(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{CannotOpen, PermissionDenied, ReadOnly};
+    e.chain()
+        .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>()?.sqlite_error_code())
+        .any(|code| matches!(code, CannotOpen | PermissionDenied | ReadOnly))
 }
 
 static REFUSED_UPGRADES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -453,17 +452,33 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_ledger_that_this_process_cannot_write_is_told_apart_from_a_missing_one() {
+    fn a_write_that_a_closed_ledger_refuses_is_told_apart_from_other_errors() {
         let dir = temp();
-        let path = dir.path().join("ledger.sqlite3");
-        assert!(!refuses_writes(&path));
-        std::fs::write(&path, "").unwrap();
-        assert!(!refuses_writes(&path));
-        let mut mode = std::fs::metadata(&path).unwrap().permissions();
-        mode.set_readonly(true);
-        std::fs::set_permissions(&path, mode).unwrap();
-        assert!(refuses_writes(&path));
+        let folder = dir.path().join("ledger");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("ledger.sqlite3");
+        add_project(&path, "p");
+        close_folder(&folder, true);
+        let not_opened = Store::open(&path).map(drop).unwrap_err();
+        close_folder(&folder, false);
+        assert!(refused_write(&not_opened), "{not_opened:#}");
+
+        let mut reader = Store::open_read_only(&path).unwrap();
+        let insert = "INSERT INTO projects VALUES ('q', 'q', 'now')";
+        let not_written = reader
+            .immediate(|tx| Ok(tx.execute(insert, [])?))
+            .unwrap_err()
+            .context("horch note");
+        assert!(refused_write(&not_written), "{not_written:#}");
+
+        let mut store = Store::open(&path).unwrap();
+        let bad_sql = store
+            .immediate(|tx| Ok(tx.execute("INSERT INTO nowhere VALUES (1)", [])?))
+            .unwrap_err();
+        assert!(!refused_write(&bad_sql), "{bad_sql:#}");
+        assert!(!refused_write(&anyhow::anyhow!("no worker")));
     }
 
     fn schema_13_ledger(dir: &tempfile::TempDir) -> PathBuf {
