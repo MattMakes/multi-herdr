@@ -37,7 +37,7 @@ pub(crate) enum Intent {
 }
 
 impl Intent {
-    pub(crate) fn text(&self) -> Result<String> {
+    pub(super) fn text(&self) -> Result<String> {
         Ok(serde_json::to_string(self)?)
     }
 
@@ -274,7 +274,13 @@ fn remove_unused(git: &Git, row: &WorktreeRow, leftover_branch_at: Option<&str>)
     }
 }
 
-fn restore_branch(git: &Git, root: &Path, branch: &str, start: &str, tip: &str) -> Result<()> {
+pub(super) fn restore_branch(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+    start: &str,
+    tip: &str,
+) -> Result<()> {
     if branch_tip(git, root, branch)?.is_none_or(|now| now.commit == tip) {
         return Ok(());
     }

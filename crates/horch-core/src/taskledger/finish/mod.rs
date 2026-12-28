@@ -34,7 +34,7 @@ use super::store::{optional, Store};
 use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
-use super::worktree_ops::{add_and_record, past_old_rows, taken, Place};
+use super::worktree_ops::{add_recorded, insert_row, past_old_rows, taken, Place};
 use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
@@ -433,6 +433,9 @@ fn create_worktree(
             path.display()
         );
     }
+    if git.branch_exists(&root, &branch) {
+        bail!("a branch named {branch} already exists; pick another name");
+    }
     let base_commit = git.rev(&root, &base)?;
     let row = WorktreeRow {
         worktree_id: util::new_id(),
@@ -449,10 +452,9 @@ fn create_worktree(
         reason: None,
         group_name: None,
     };
-    add_and_record(git, &row, || {
-        insert_worktree(store, &row, &task.run_id, Actor::Worker).map(drop)
-    })?;
-    worktree(store.conn(), &row.worktree_id)
+    add_recorded(store, git, row.clone(), None, insert_row, |tx| {
+        record_new_worktree(tx, &row, &task.run_id, Actor::Worker)
+    })
 }
 
 pub(crate) fn worktree_base(run: &Run) -> Result<String> {
@@ -483,49 +485,26 @@ fn worktree_place_in(
     (path, branch)
 }
 
-pub(crate) fn insert_worktree(
-    store: &mut Store,
+pub(crate) fn record_new_worktree(
+    conn: &Connection,
     row: &WorktreeRow,
     run_id: &str,
     actor: Actor,
-) -> Result<WorktreeRow> {
-    store.immediate(|tx| {
-        tx.execute(
-            &format!(
-                "INSERT INTO worktrees (worktree_id, task_id, worker_id, repo_root, path, branch, base,
-                    base_commit, status, origin, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {open}, 'native', ?9)",
-                open = word(WorktreeStatus::Open)
-            ),
-            params![
-                row.worktree_id,
-                row.task_id,
-                row.worker_id,
-                row.repo_root,
-                row.path,
-                row.branch,
-                row.base,
-                row.base_commit,
-                util::now()
-            ],
-        )?;
-        util::event(
-            tx,
-            &About {
-                run: Some(run_id),
-                task: row.task_id.as_deref(),
-                worker: row.worker_id.as_deref(),
-            },
-            actor,
-            EventKind::Progress,
-            &format!(
-                "Worktree {} on branch {} from {}.",
-                row.path, row.branch, row.base
-            ),
-        )?;
-        Ok(())
-    })?;
-    worktree(store.conn(), &row.worktree_id)
+) -> Result<()> {
+    util::event(
+        conn,
+        &About {
+            run: Some(run_id),
+            task: row.task_id.as_deref(),
+            worker: row.worker_id.as_deref(),
+        },
+        actor,
+        EventKind::Progress,
+        &format!(
+            "Worktree {} on branch {} from {}.",
+            row.path, row.branch, row.base
+        ),
+    )
 }
 
 impl Step {

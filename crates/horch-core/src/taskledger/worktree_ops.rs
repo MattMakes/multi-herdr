@@ -339,28 +339,16 @@ pub fn create(
     let row = WorktreeRow {
         task_id: task.filter(|_| !scratch).map(|t| t.task_id),
         worker_id: Some(worker_id.to_string()),
-        reason: Some(
-            Intent::Create {
-                leftover_branch_at: None,
-            }
-            .text()?,
-        ),
-        ..open_row(&run, &path, branch, base.to_string(), commit.clone())
+        ..open_row(&run, &path, branch, base.to_string(), commit)
     };
     let name = format!("{name}{suffix}");
-    let _lock = intent::lock(store.conn(), &row.worktree_id, LOCK_WAIT)?;
-    store.immediate(|tx| {
+    let insert = |tx: &Transaction, row: &WorktreeRow| {
         if !row_statuses(tx, root, &path, &row.branch)?.is_empty() {
             bail!("worktree path or branch already exists; pick another name");
         }
-        insert_open_row(tx, &row, &run.run_id, &name, scratch)
-    })?;
-    if let Err(failed) = add_worktree(git, root, &row.branch, &row.path, &commit) {
-        let deleted = intent::delete_row(store, &row.worktree_id);
-        return Err(with_undo_errors(failed, [deleted.err()]));
-    }
-    intent::forget(store.conn(), &row.worktree_id, None)?;
-    finish::worktree(store.conn(), &row.worktree_id)
+        insert_named_row(tx, row, &run.run_id, &name, scratch)
+    };
+    add_recorded(store, git, row, None, insert, |_| Ok(()))
 }
 
 fn open_row(run: &Run, path: &Path, branch: String, base: String, commit: String) -> WorktreeRow {
@@ -381,33 +369,72 @@ fn open_row(run: &Run, path: &Path, branch: String, base: String, commit: String
     }
 }
 
-pub(crate) fn add_and_record(
+pub(crate) fn add_recorded(
+    store: &mut Store,
     git: &Git,
-    row: &WorktreeRow,
-    record: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+    made: WorktreeRow,
+    leftover_branch_at: Option<&str>,
+    insert: impl FnOnce(&Transaction, &WorktreeRow) -> Result<()>,
+    finish: impl FnOnce(&Transaction) -> Result<()>,
+) -> Result<WorktreeRow> {
+    let intent = Intent::Create {
+        leftover_branch_at: leftover_branch_at.map(str::to_string),
+    };
+    let row = WorktreeRow {
+        reason: Some(intent.text()?),
+        ..made
+    };
+    let _lock = intent::lock(store.conn(), &row.worktree_id, LOCK_WAIT)?;
+    store.immediate(|tx| insert(tx, &row))?;
+    if let Err(failed) = add_to_git(git, &row, leftover_branch_at) {
+        let deleted = intent::delete_row(store, &row.worktree_id);
+        return Err(with_undo_errors(failed, [deleted.err()]));
+    }
+    let recorded = store.immediate(|tx| {
+        intent::forget(tx, &row.worktree_id, None)?;
+        finish(tx)
+    });
+    if let Err(failed) = recorded {
+        let undone = intent::undo_create(store, git, &row, leftover_branch_at);
+        return Err(with_undo_errors(failed, [undone.unwrap_or_else(Some)]));
+    }
+    finish::worktree(store.conn(), &row.worktree_id)
+}
+
+fn add_to_git(git: &Git, row: &WorktreeRow, leftover_branch_at: Option<&str>) -> Result<()> {
     let root = Path::new(&row.repo_root);
-    let commit = row.base_commit.as_deref().context("no base commit")?;
-    add_worktree(git, root, &row.branch, &row.path, commit)?;
-    record().map_err(|failed| {
-        let removed = git.remove_worktree(root, &row.path).and_then(|out| {
-            if out.ok {
-                return Ok(());
-            }
-            bail!("git worktree remove: {}", out.stderr)
-        });
-        let deleted = delete_branch(git, root, &row.branch, commit);
-        with_undo_errors(failed, [removed.err(), deleted.err()])
+    let start = row.base_commit.as_deref().context("no base commit")?;
+    let Some(tip) = leftover_branch_at else {
+        return add_worktree(git, root, &row.branch, &row.path, start);
+    };
+    let reference = format!("refs/heads/{}", row.branch);
+    git.run(root, &["update-ref", &reference, start, tip])?;
+    let added = git.run(root, &["worktree", "add", &row.path, &row.branch]);
+    added.map(drop).map_err(|failed| {
+        let restored = intent::restore_branch(git, root, &row.branch, start, tip);
+        with_undo_errors(failed, [restored.err()])
     })
 }
 
-fn insert_open_row(
-    tx: &Transaction,
-    row: &WorktreeRow,
-    run_id: &str,
-    name: &str,
-    scratch: bool,
-) -> Result<()> {
+pub(crate) fn leftover_branch(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+    start: &str,
+) -> Result<Option<String>> {
+    let Some(BranchTip { commit, checkout }) = branch_tip(git, root, branch)? else {
+        return Ok(None);
+    };
+    if let Some(checkout) = checkout {
+        bail!("branch {branch} is checked out in {checkout}; it stays");
+    }
+    if !git.is_ancestor(root, &commit, start) {
+        bail!("branch {branch} has commits that are not in {start}; land or remove them first");
+    }
+    Ok(Some(commit))
+}
+
+pub(crate) fn insert_row(tx: &Transaction, row: &WorktreeRow) -> Result<()> {
     tx.execute(
         &format!(
             "INSERT INTO worktrees (worktree_id, task_id, worker_id, repo_root, path, branch, base,
@@ -429,6 +456,17 @@ fn insert_open_row(
             util::now()
         ],
     )?;
+    Ok(())
+}
+
+fn insert_named_row(
+    tx: &Transaction,
+    row: &WorktreeRow,
+    run_id: &str,
+    name: &str,
+    scratch: bool,
+) -> Result<()> {
+    insert_row(tx, row)?;
     tx.execute(
         "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch) VALUES (?1, ?2, ?3, ?4)",
         params![row.worktree_id, run_id, name, scratch],
@@ -464,7 +502,11 @@ fn create_or_join_group(
     }
     let _lock = group_lock(store.conn(), &run.run_id, group)?;
     require_owner(store.conn(), &task.task_id, worker_id)?;
-    let open = group::open_group_worktree(store.conn(), &run.run_id, group)?;
+    let recorded = group::open_group_worktree(store.conn(), &run.run_id, group)?;
+    let open = match recorded {
+        Some(wt) => intent::settle(store, git, wt)?,
+        None => None,
+    };
     let place = match &open {
         Some(wt) => Path::new(&wt.path).parent().map(Path::to_path_buf),
         None => roots.map_or(Some(folder(Path::new(&run.project_root), None)), |r| {
@@ -607,13 +649,15 @@ fn create_group(
         group_name: Some(group.to_string()),
         ..open_row(run, &path, branch, base, commit.clone())
     };
-    add_and_record(git, &row, || {
-        store.immediate(|tx| {
-            insert_open_row(tx, &row, &run.run_id, group, false)?;
-            record_member(tx, &row, task, worker_id, &commit)
-        })
-    })?;
-    Ok(row.worktree_id)
+    let made = add_recorded(
+        store,
+        git,
+        row.clone(),
+        None,
+        |tx, row| insert_named_row(tx, row, &run.run_id, group, false),
+        |tx| record_member(tx, &row, task, worker_id, &commit),
+    )?;
+    Ok(made.worktree_id)
 }
 
 fn record_member(
@@ -861,7 +905,8 @@ mod tests {
             ..row(&root, &path)
         };
 
-        let added = add_and_record(&git, &made, || {
+        let mut store = Store::open(&root.with_file_name("ledger.sqlite3")).unwrap();
+        let added = add_recorded(&mut store, &git, made, None, insert_row, |_| {
             git.run(
                 &path,
                 &[

@@ -12,16 +12,16 @@ use super::{
     tasks::{self, Task},
     util::{self, About},
     worktree_ops::{
+        add_recorded, insert_row,
         intent::{self, Intent},
-        past_old_rows, Place, LOCK_WAIT,
+        leftover_branch, past_old_rows, Place, LOCK_WAIT,
     },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Undo {
-    Keep,
-    DeleteBranch,
-    RestoreBranch(String),
+enum Origin {
+    Adopted,
+    Made { leftover_branch_at: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +31,7 @@ pub struct Prestaged {
     run_id: String,
     worker_id: String,
     worktree_id: String,
-    repo_root: PathBuf,
-    branch: String,
-    start: String,
-    undo: Undo,
+    origin: Origin,
 }
 
 pub fn prestage(
@@ -65,10 +62,7 @@ fn adopted(row: WorktreeRow, task: &Task, worker_id: &str) -> Prestaged {
         run_id: task.run_id.clone(),
         worker_id: worker_id.to_string(),
         worktree_id: row.worktree_id,
-        repo_root: PathBuf::from(&row.repo_root),
-        branch: row.branch,
-        start: row.base_commit.unwrap_or_default(),
-        undo: Undo::Keep,
+        origin: Origin::Adopted,
     }
 }
 
@@ -92,16 +86,16 @@ fn create(
     }
     let start = git.rev(&root, &base)?;
     let path_text = path.to_string_lossy().into_owned();
-    let undo = add_worktree(git, &root, &branch, &path_text, &start)?;
+    let leftover_branch_at = leftover_branch(git, &root, &branch, &start)?;
     let row = WorktreeRow {
         worktree_id: util::new_id(),
         task_id: Some(task.task_id.clone()),
         worker_id: None,
         repo_root: run.project_root.clone(),
         path: path_text,
-        branch: branch.clone(),
+        branch,
         base,
-        base_commit: Some(start.clone()),
+        base_commit: Some(start),
         status: WorktreeStatus::Open.as_str().to_string(),
         landed_commit: None,
         bytes_on_disk: None,
@@ -114,46 +108,24 @@ fn create(
         run_id: task.run_id.clone(),
         worker_id: worker_id.to_string(),
         worktree_id: row.worktree_id.clone(),
-        repo_root: root,
-        branch,
-        start,
-        undo,
+        origin: Origin::Made {
+            leftover_branch_at: leftover_branch_at.clone(),
+        },
     };
-    if let Err(e) = finish::insert_worktree(store, &row, &task.run_id, Actor::Horch) {
-        if let Err(undo) = undo_git(git, &prestaged) {
-            eprintln!("horch spawn: removing the new worktree failed: {undo:#}");
-        }
-        return Err(e);
-    }
+    add_recorded(
+        store,
+        git,
+        row.clone(),
+        leftover_branch_at.as_deref(),
+        insert_row,
+        |tx| finish::record_new_worktree(tx, &row, &task.run_id, Actor::Horch),
+    )?;
     Ok(prestaged)
 }
 
-fn add_worktree(git: &Git, root: &Path, branch: &str, path: &str, start: &str) -> Result<Undo> {
-    if !git.branch_exists(root, branch) {
-        git.run(root, &["worktree", "add", "-b", branch, path, start])?;
-        return Ok(Undo::DeleteBranch);
-    }
-    let tip = git.rev(root, &format!("refs/heads/{branch}"))?;
-    if !git.is_ancestor(root, &tip, start) {
-        bail!("branch {branch} has commits that are not in {start}; land or remove them first");
-    }
-    git.run(root, &["worktree", "add", path, branch])?;
-    if tip != start {
-        if let Err(e) = git.run(Path::new(path), &["merge", "--ff-only", start]) {
-            if let Err(undo) = git.run(root, &["worktree", "remove", path]) {
-                eprintln!("horch spawn: removing the new worktree failed: {undo:#}");
-            }
-            return Err(e);
-        }
-    }
-    Ok(Undo::RestoreBranch(tip))
-}
-
 pub fn release(store: &mut Store, git: &Git, p: &Prestaged) -> Result<()> {
-    let leftover_branch_at = match &p.undo {
-        Undo::Keep => return store.immediate(|tx| free_the_task(tx, p)),
-        Undo::DeleteBranch => None,
-        Undo::RestoreBranch(tip) => Some(tip.clone()),
+    let Origin::Made { leftover_branch_at } = &p.origin else {
+        return store.immediate(|tx| free_the_task(tx, p));
     };
     let _lock = intent::lock(store.conn(), &p.worktree_id, LOCK_WAIT)?;
     let removal = Intent::Create {
@@ -210,29 +182,6 @@ fn unheld(conn: &Connection, p: &Prestaged) -> Result<bool> {
         .is_some_and(|(worker, status)| worker.is_none() && status == TaskStatus::Queued.as_str()))
 }
 
-fn undo_git(git: &Git, p: &Prestaged) -> Result<()> {
-    let head = git.rev(&p.path, "HEAD")?;
-    if head != p.start {
-        bail!(
-            "worktree {} has new commits; it stays in place",
-            p.path.display()
-        );
-    }
-    let path = p.path.to_string_lossy();
-    git.run(&p.repo_root, &["worktree", "remove", &path])?;
-    let reference = format!("refs/heads/{}", p.branch);
-    match &p.undo {
-        Undo::DeleteBranch => {
-            git.run(&p.repo_root, &["update-ref", "-d", &reference, &p.start])?;
-        }
-        Undo::RestoreBranch(tip) if *tip != p.start => {
-            git.run(&p.repo_root, &["update-ref", &reference, tip, &p.start])?;
-        }
-        Undo::RestoreBranch(_) | Undo::Keep => {}
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::process::Command;
@@ -249,6 +198,7 @@ mod tests {
     const TOP: &str = "HORCH_TEST_PRESTAGE_TOP";
     const WORKER: &str = "HORCH_TEST_PRESTAGE_WORKER";
     const REMOVAL: &str = "*' worktree remove '*";
+    const ADDITION: &str = "*' worktree add '*";
     const DEATHS: [&str; 2] = ["horch_dies", "git \"$@\"; horch_dies"];
 
     struct World {
@@ -433,14 +383,18 @@ mod tests {
             .is_some());
     }
 
+    fn leftover_branch_behind_the_run(root: &Path) -> String {
+        sh(root, &["branch", BRANCH, "fleet/run"]);
+        sh(root, &["switch", "-q", "fleet/run"]);
+        sh(root, &["commit", "-q", "--allow-empty", "-m", "moved"]);
+        sh(root, &["switch", "-q", "main"]);
+        sh(root, &["rev-parse", BRANCH])
+    }
+
     #[test]
     fn a_leftover_branch_with_no_commits_is_reused_and_restored() {
         let mut w = world();
-        sh(&w.root, &["branch", BRANCH, "fleet/run"]);
-        let old = sh(&w.root, &["rev-parse", BRANCH]);
-        sh(&w.root, &["switch", "-q", "fleet/run"]);
-        sh(&w.root, &["commit", "-q", "--allow-empty", "-m", "moved"]);
-        sh(&w.root, &["switch", "-q", "main"]);
+        let old = leftover_branch_behind_the_run(&w.root);
         let moved = sh(&w.root, &["rev-parse", "fleet/run"]);
         let id = worker(&mut w);
 
@@ -593,43 +547,59 @@ mod tests {
         w.assert_new_worktree(&second);
     }
 
-    #[test]
-    fn the_next_worker_gets_a_whole_worktree_after_a_release_that_died() {
-        for dies in DEATHS {
-            for next_claims in [true, false] {
-                let mut w = world();
-                let first = worker(&mut w);
-                w.dies_while_it_spawns(&first, REMOVAL, dies);
-                let next = worker(&mut w);
-
-                if next_claims {
-                    assert_eq!(w.claim(&next).worktree, None, "{dies}");
-                } else {
-                    stage(&mut w, &next).unwrap().expect("a worktree");
-                    w.claim(&next);
+    fn for_each_death(check: impl Fn(&str, &str) + Sync) {
+        std::thread::scope(|scope| {
+            for dies in DEATHS {
+                for on in [ADDITION, REMOVAL] {
+                    let check = &check;
+                    scope.spawn(move || check(on, dies));
                 }
-
-                w.assert_new_worktree(&next);
             }
-        }
+        });
+    }
+
+    fn worker_after_a_spawn_that_died(w: &mut World, on: &str, dies: &str) -> String {
+        let first = worker(w);
+        w.dies_while_it_spawns(&first, on, dies);
+        fail(w, &first);
+        worker(w)
     }
 
     #[test]
-    fn a_release_that_died_still_restores_the_leftover_branch() {
-        for dies in DEATHS {
+    fn a_claim_after_a_spawn_that_died_gets_no_worktree_and_makes_a_whole_one() {
+        for_each_death(|on, dies| {
             let mut w = world();
-            sh(&w.root, &["branch", BRANCH, "fleet/run"]);
-            let old = sh(&w.root, &["rev-parse", BRANCH]);
-            sh(&w.root, &["switch", "-q", "fleet/run"]);
-            sh(&w.root, &["commit", "-q", "--allow-empty", "-m", "moved"]);
-            sh(&w.root, &["switch", "-q", "main"]);
-            let first = worker(&mut w);
-            w.dies_while_it_spawns(&first, REMOVAL, dies);
-            let next = worker(&mut w);
+            let next = worker_after_a_spawn_that_died(&mut w, on, dies);
 
-            assert_eq!(w.claim(&next).worktree, None, "{dies}");
+            assert_eq!(w.claim(&next).worktree, None, "{on} {dies}");
 
-            assert_eq!(sh(&w.root, &["rev-parse", BRANCH]), old, "{dies}");
-        }
+            w.assert_new_worktree(&next);
+        });
+    }
+
+    #[test]
+    fn a_spawn_after_a_spawn_that_died_makes_a_whole_worktree() {
+        for_each_death(|on, dies| {
+            let mut w = world();
+            let next = worker_after_a_spawn_that_died(&mut w, on, dies);
+
+            stage(&mut w, &next).unwrap().expect("a worktree");
+
+            w.claim(&next);
+            w.assert_new_worktree(&next);
+        });
+    }
+
+    #[test]
+    fn a_spawn_that_died_still_restores_the_leftover_branch() {
+        for_each_death(|on, dies| {
+            let mut w = world();
+            let old = leftover_branch_behind_the_run(&w.root);
+            let next = worker_after_a_spawn_that_died(&mut w, on, dies);
+
+            assert_eq!(w.claim(&next).worktree, None, "{on} {dies}");
+
+            assert_eq!(sh(&w.root, &["rev-parse", BRANCH]), old, "{on} {dies}");
+        });
     }
 }

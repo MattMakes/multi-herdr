@@ -1,7 +1,7 @@
 # Git runs outside the write transaction of the ledger
 
-`horch ledger worktree` runs no git command inside a write transaction. It
-records an intent in the row of the worktree, runs git, and then records the
+A command that makes, moves or drops a worktree of the ledger runs no git
+command inside a write transaction. It records an intent in the row of the worktree, runs git, and then records the
 result. SQLite has 1 write lock for the whole ledger, and a `git worktree add`
 on a busy machine takes seconds to minutes. On 2026-12-27 1 command waited 62 s
 for that lock, and each other `horch` command waited with it.
@@ -32,12 +32,26 @@ commit it writes the start commit of a shared task to a file. A claim that
 dies in between is run again by the worker, and the repeated claim writes the
 file.
 
+`horch spawn` makes the worktree of a task before the worker starts, with the
+same `create` intent. When the launch fails, it writes that intent again and
+undoes it: the repair of a dead `create` and the removal of an unused worktree
+are the same work. A leftover branch that the spawn reused is moved back to the
+commit in the intent (`leftover_branch_at`) and not deleted. A claim or a spawn
+that finds an intent on the worktree of its task waits for the lock and repairs
+it first, so a claim during a removal never gets the folder that goes away.
+
+An import and the watchdog only read git, the disk or Herdr, but the ledger
+decides what they must read. They run the transaction with the facts they have,
+roll back or change nothing when a fact is missing, read it with no transaction
+and run again. An intent has no use there.
+
 ## Consequences
 
 - A repair never forces git. A repair that fails changes no row, prints why and
   runs again with the next command.
 - `verified_head` runs again right before the removal, after the intent. The
   removal of the branch still names the commit that the checks proved.
+- The close of a run still removes its gate folder inside the transaction.
 - For the time of the git command, a reader sees an open row whose folder is
   not there yet, or is at its old path.
 - When `horch` dies and its git child lives on, the child can finish a folder

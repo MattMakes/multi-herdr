@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use crate::taskledger::finish::{self, WorktreeRow};
 use crate::taskledger::git::Git;
-use crate::taskledger::model::Actor;
+use crate::taskledger::model::{Actor, WorktreeMode};
 use crate::taskledger::runs::{self, NewRun};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask};
@@ -28,13 +28,22 @@ const BRANCH_DELETION: &str = "*' update-ref -d '*";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Op {
+    First,
+    Group,
     Scratch,
     From,
     Drop,
     Move,
 }
 
-const OPS: [Op; 4] = [Op::Scratch, Op::From, Op::Drop, Op::Move];
+const OPS: [Op; 6] = [
+    Op::First,
+    Op::Group,
+    Op::Scratch,
+    Op::From,
+    Op::Drop,
+    Op::Move,
+];
 
 fn for_each<T: Send>(cases: impl IntoIterator<Item = T>, check: impl Fn(T) + Sync) {
     std::thread::scope(|scope| {
@@ -78,7 +87,7 @@ fn repository(top: &Path) -> PathBuf {
     root
 }
 
-fn claimed_task(store: &mut Store, root: &Path) -> (String, String) {
+fn claimed_task(store: &mut Store, root: &Path, op: Op) -> (String, String) {
     let run = NewRun {
         slug: "r1".into(),
         base_branch: Some("main".into()),
@@ -87,7 +96,11 @@ fn claimed_task(store: &mut Store, root: &Path) -> (String, String) {
     };
     let claimed = store.immediate(|tx| {
         let run = runs::create(tx, root, &run)?;
-        let task = NewTask::work("feature", "t.md", "opus");
+        let mut task = NewTask::work("feature", "t.md", "opus");
+        if op == Op::Group {
+            task.worktree_mode = WorktreeMode::Group;
+            task.worktree_group = Some("shared".into());
+        }
         tasks::add(tx, &run, &task, Actor::Orchestrator)?;
         let new = NewWorker {
             run_id: run.run_id.clone(),
@@ -108,11 +121,13 @@ fn scene(op: Op) -> Scene {
     let top = tmp.path().canonicalize().unwrap();
     let root = repository(&top);
     let mut store = Store::open(&top.join("ledger.sqlite3")).unwrap();
-    let (run, worker) = claimed_task(&mut store, &root);
+    let (run, worker) = claimed_task(&mut store, &root, op);
     let plain = Git::new("git");
-    let row = finish::worktree_new(&mut store, &plain, &worker, "feat").unwrap();
-    let wt = PathBuf::from(row.path);
-    if op != Op::Drop {
+    let wt = root.join(".worktrees/T1-feat");
+    if !matches!(op, Op::First | Op::Group) {
+        finish::worktree_new(&mut store, &plain, &worker, "feat").unwrap();
+    }
+    if matches!(op, Op::Scratch | Op::From | Op::Move) {
         commit(&wt, "feature.txt");
     }
     if op == Op::From {
@@ -135,6 +150,7 @@ fn perform(top: &Path, git: &Git, worker: &str, op: Op) -> Result<WorktreeRow> {
     let outside = PaneRoots::from(top.join("outside"));
     let store = &mut store;
     match op {
+        Op::First | Op::Group => create(store, git, worker, "feat", None, false, None),
         Op::Scratch => create(store, git, worker, "spike", None, true, None),
         Op::From => create(store, git, worker, "again", Some("main"), false, None),
         Op::Drop => drop_worktree(store, git, &run, "T1-feat", "done with it", false),
@@ -189,6 +205,8 @@ impl Scene {
 
     fn folder(&self, op: Op) -> PathBuf {
         match op {
+            Op::First => self.wt.clone(),
+            Op::Group => self.root.join(".worktrees/G-shared"),
             Op::Scratch => self.root.join(".worktrees/_scratch/spike"),
             Op::From => self.root.join(".worktrees/T1-again"),
             Op::Drop => self.wt.clone(),

@@ -370,14 +370,16 @@ Replaces the JSON claim registry (`<state>/worktrees/<repo-hash>.json`).
 A row lives from `git worktree add` to the moment the folder is gone from
 disk.
 
-`worktree scratch`, `worktree new --from`, `worktree drop` and the move of a
-worktree run git with no transaction. The command writes an intent to `reason`
-first: a JSON object with the key `horch_intent` (`create`, `move` or `drop`).
-Then it runs git, and then it writes the result and removes the intent. It
-holds a lock file for that worktree the whole time. When the command dies, the
-lock is free and the intent stays. The next `worktree new`, `worktree scratch`
-or `worktree drop` in the run finishes or undoes it, and no commit and no
-changed file is lost
+Each command that makes, moves or drops a worktree runs git with no
+transaction: `worktree new`, `worktree scratch`, `worktree drop`, and
+`horch spawn` when it makes the worktree of a task or removes it after a failed
+launch. The command writes an intent to `reason` first: a JSON object with the
+key `horch_intent` (`create`, `move` or `drop`). Then it runs git, and then it
+writes the result and removes the intent. It holds a lock file for that
+worktree the whole time. When the command dies, the lock is free and the intent
+stays. The next `worktree new`, `worktree scratch` or `worktree drop` in the
+run, or the next claim or spawn of that task, finishes or undoes it, and no
+commit and no changed file is lost
 ([ADR 0264](../adr/0264-git-runs-outside-the-write-transaction-of-the-ledger.md)).
 
 | field | type | used for |
