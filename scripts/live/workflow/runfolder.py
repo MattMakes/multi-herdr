@@ -135,9 +135,13 @@ def new_run_folder(places: Places, workflow: str) -> RunFolder:
     run = RunFolder(base=base, state=Path.home() / ".local/state/hwf" / tag, session=f"hwf{tag}")
     for folder in (run.logs, run.ledger.parent, run.horch.parent, run.typed):
         folder.mkdir(parents=True)
+    new_state(run)
+    return run
+
+
+def new_state(run: RunFolder) -> None:
     run.state.mkdir(parents=True, mode=0o700)
     run.policy.write_text(json.dumps({"auto_spawn_max_load_factor": LOAD_FACTOR}) + "\n")
-    return run
 
 
 def program_is_present(name: str) -> bool:
