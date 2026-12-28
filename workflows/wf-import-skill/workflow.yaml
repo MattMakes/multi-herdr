@@ -51,7 +51,8 @@ phases:
       Go on with intake discover, scan and triage on the task folder that the command prints. Do not look for a way around the sandbox.
       Record the task folder with horch ledger progress. When horch ledger show has such a folder from an earlier attempt, go on with it and do not acquire again.
       The answer attach_to is the mapping answer, so ask no mapping question. Use option 3 with the named teammates in existing and with the field available_skills.
-      With none, put the 1 existing teammate that fits best into existing. Take it from intake candidates, and say in the report why it fits. When a name has no file in teammates/, send a QUESTION.
+      With none, put the 1 existing teammate that fits best into existing. Take it from intake candidates. When that list is empty, compare the brief_description of each teammate with the purpose of the skill. Say in the report why it fits.
+      When a name has no file in teammates/, or its file has base: report-worker, send a QUESTION, because intake install refuses both.
       Do the house pass of your role before you commit. Each new skill needs its graph/logic.yaml and 1 or more teammate links now, because the check of this ticket fails without them.
       python3 scripts/skill-evals/evals.py check prints the content digest that the graph needs. Its line about a missing record is correct until phase 04.
       Your sandbox cannot run cargo. Commit the skill first and its registration second.
@@ -59,12 +60,12 @@ phases:
       then with HORCH_BLESS=1 the tests cargo test -p horch-core --test baseline_oracles and cargo test -p horch-core --test all skills_catalog::.
       Read git diff after that. Commit only the oracle files that the new skill or its teammates explain, and send a QUESTION about each other one.
       When the check needs cargo too, ask in the same way for HORCH_WORKER_ID=<the value of that variable in your pane> horch ledger finish --wait.
-      When a gate of skill-intake aborts, or the source has no skill, install nothing and commit nothing. Send a BLOCKED line with the reason and the path of the intake report, and do not finish, because phase 02 starts when this phase ends.
+      When a gate of skill-intake aborts, or the source has no skill, install nothing and commit nothing. Send a BLOCKED line with the reason, the path of the intake report and the folder name of your worktree, and do not finish, because phase 02 starts when this phase ends.
       Send a QUESTION before you install a skill with a copyleft licence or no licence.
       The report goes into git. Name the folder in docs/cleanroom/ that records the source, and put no text, code or private path of the source into the report.
     done_when: >-
       The report gives each new skill its id, its folder and its teammates, the folder in docs/cleanroom/, the licence class, the results of GATE 1 and GATE 2,
-      the number of findings of each severity with each open finding, each removed feature, each accepted capability, and each place that no later phase opens: the source and ~/.local/state/skill-intake.
+      the number of findings of each severity with each open finding, each removed feature, each accepted capability, and this list of the places that no later phase opens: "the source that request.md names" in these words, and ~/.local/state/skill-intake.
       The check of the repository passes.
   - id: "02"
     title: Skill graph, triggers and teammate links
@@ -134,7 +135,7 @@ phases:
       Give the cost too: the bytes of the description and of SKILL.md, the number of teammates that have the skill, and the tokens of the runs with and without its steps.
       End with 1 line for each skill: "Benefit: yes", "Benefit: no" or "Benefit: not shown", with the reason. Write yes only when the difference is larger than the noise that skill-comply gives.
     done_when: >-
-      eval-results/<id>/ has spec.yaml and a record with the present digest for each new skill, and python3 scripts/skill-evals/evals.py check exits 0. Use --base with the main branch when the repository has no origin/main.
+      eval-results/<id>/ has spec.yaml, scenarios.yaml and a record with the present digest for each new skill, and python3 scripts/skill-evals/evals.py check exits 0. Use --base with the main branch when the repository has no origin/main.
       The report has the path of each record, the scores of the skill and of its control for the 3 levels, the cost, the number of failed runs and the Benefit line.
   - id: "05"
     title: Keep, change or drop
@@ -157,11 +158,16 @@ phases:
       First read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
       Check the reports and do not trust them: compare the digest of each record with the present skill, read the skill once as the worker that loads it, search the catalog for a skill that does the same, and look at each open finding of phase 01.
       Write the 3 options keep, change and drop with their evidence, and pick 1 for each skill.
+      This rule wins over the skill decision-options, which writes no file and always waits for a choice.
       When your pick is keep, the yes at the gate is the choice of the operator. Ask nothing more.
       When your pick is change or drop, commit the file, send the options to the orchestrator as a QUESTION for the operator, and do not finish before the reply, because the docs step starts when this phase ends.
       After the reply keep, write the choice and its reason into the file, and finish.
-      After the reply change, wait. The orchestrator queues the change and a new evaluation record, and tells you when both are on the run branch. Then rebase, and judge again.
-      After the reply drop, do not finish. Tell the orchestrator to run horch ledger run close --abandon "<reason>", so that nothing of the run is merged.
+      After the reply change, send the orchestrator the text of 2 tickets, because they get no rule of phases 02 to 04. Both tickets name the places that 01-report.md closes.
+      The first corrects the skill, its source_digest and the oracle files that the correction explains, and it has a light review. The second runs after it and asks for a new measurement with the skill skill-comply:
+      it repeats the options of 04-evaluation.md for the skill and its control, writes a new record, and writes the new numbers into 04-evaluation.md.
+      The orchestrator queues both, and tells you when they are on the run branch. Then rebase, and judge again.
+      After the reply drop, do not finish. Tell the orchestrator to run these 2 commands, so that nothing of the run is merged: horch ledger worktree drop <the folder name of your worktree> --keep-branch --reason "<reason>",
+      then horch ledger run close --abandon "<reason>". Without the first one, the run stays active, because your worktree is still open.
       When the run brings several skills and only some of them stay, the others leave the run branch in 1 more ticket first. Treat that as change.
     done_when: "The file has the evidence, the 3 options, the pick and the choice of the operator for each skill, and each reason to change or drop is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when each skill on the run branch stays and no line is open, else `Verdict: changes`."
 
@@ -177,4 +183,5 @@ fire:
   request: >-
     Import the skill in the folder ../tiny-skill-import-source/regex-from-examples into horch.
     It is from outside, so check it first and write it again in our own words. Attach it to no teammate.
+    Only the import tool of step 1 reads that folder. No worker opens it.
   answers: { source: ../tiny-skill-import-source/regex-from-examples, attach_to: none }

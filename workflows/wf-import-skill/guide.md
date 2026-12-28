@@ -26,7 +26,7 @@ The workflow does not copy the source, run it, or install it on your computer. I
 
 ## Before you start
 
-**Request.** Name the source, say what you want the skill for, and name each part that you do not want. When the source has several skills, name the ones to import. Each skill is written, reviewed and measured apart, so the cost grows with their number.
+**Request.** Name the source, say what you want the skill for, and name each part that you do not want. When the source has several skills, name the ones to import. Each skill is written, reviewed and measured apart, so the cost grows with their number. Also write this sentence: "Only the import tool of step 1 reads the source. No worker opens it." The worker who writes the docs gets your request, but not the rules of the phases.
 
 **Repository.** Start in a multi-herdr checkout with a clean main branch. The checks must pass now.
 
@@ -38,7 +38,7 @@ The workflow does not copy the source, run it, or install it on your computer. I
 
 **Teammate.** Phase 01 runs `skill-importer`. Its sandbox and its settings keep the source away from it. When this teammate is not available, wait. The fallback `opus` has neither.
 
-**Privacy.** When the repository has a remote, horch pushes the run branch each time a phase lands, and not only at the end. So other people can see the new skill and the name of its source before your decision. When they must not, tell the orchestrator to make the run with `--no-push`. Such a run opens no pull request.
+**Privacy.** When the repository has a remote, horch pushes the run branch and opens the pull request when phase 01 lands, and not only at the end. Each later phase updates both. So other people can see the new skill and the name of its source before your decision. When they must not, tell the orchestrator to make the run with `--no-push`. Such a run opens no pull request.
 
 **Cost.** The estimate for 1 small skill is 8 sessions and 31 USD at list price. It counts phase 01 as 1 session, but that phase also starts 5 or more role workers. Phase 04 also makes about 38 short model runs: 20 for the skill, and 18 for a control without its steps. So expect a higher cost. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
@@ -65,14 +65,14 @@ The phases run one after the other, because each one judges or measures the resu
 4. **Measure (04).** Agents do a task at 3 levels of support, with the skill and with an empty control. The first number says if they follow the skill. The difference says if it helps.
 5. **Decide (05).** A reviewer who wrote nothing checks the evidence and picks keep, change or drop.
 
-The docs, the gate of the run and the pull request follow.
+The docs, the gate of the run and the last update of the pull request follow. Do not merge the pull request before that.
 
 ## Questions and gates
 
 Both questions need an answer before the run starts. They have no default.
 
 - `source`: a GitHub address, a local folder, or a `.zip` or `.skill` archive. A relative path starts at your main checkout.
-- `attach_to`: the names of the teammates that get the skill, with a comma between them, for example `qa-engineer, opus`. Each name is a file in `teammates/`. They get the skill as available, so they load it only when a task needs it. The answer `none` means that no teammate loads the skill at the start, and that 1 best teammate has it as available. This 1 link is necessary, because the tests of horch refuse a skill that no teammate links. The report of phase 01 names the teammate and the reason.
+- `attach_to`: the names of the teammates that get the skill, with a comma between them, for example `qa-engineer, opus`. Each name is a file in `teammates/`. Do not name an `intake-*` teammate, because a role that judges imports never gets an imported skill. The teammates get the skill as available, so they load it only when a task needs it. The answer `none` means that no teammate loads the skill at the start, and that 1 best teammate has it as available. This 1 link is necessary, because the tests of horch refuse a skill that no teammate links. The report of phase 01 names the teammate and the reason.
 
 The run stops 1 time, before phase 05: "Does the ER record show a benefit that is worth the cost of the skill?" This gate has no time limit and no default answer. Read the report first. It is on the run branch, and not in your project folder. For a run with the name `my-import`, this command prints it:
 
@@ -90,24 +90,31 @@ Phase 05 asks you again only when it wants to change or drop the skill. It asks 
 
 ## When it goes wrong
 
-- **You do not want the skill.** This is so when you say no at the gate, or when phase 05 ends in drop. The orchestrator cancels the run and merges nothing:
+- **You do not want the skill.** This is so when you say no at the gate, or when phase 05 ends in drop. The orchestrator cancels the run and merges nothing, with these commands in this order:
 
   ```
+  horch ledger worktree drop <folder> --keep-branch --reason '<reason>'
   horch ledger run close --abandon '<reason>'
+  gh pr close fleet/my-import --delete-branch
   ```
 
-  The command cancels each open task. The skill was only on the run branch, so `main` does not change. When the repository has a remote, the run branch can be there too. Delete it when other people must not see it.
-- **The sweep stops the import.** Phase 01 found something harmful, a licence that forbids the use, or a file that nobody can judge. It installs nothing and sends the path of its report. Read the report, and do not install the skill in another way. Cancel the run with the command above.
+  1. The first command removes the worktree of a phase that is at work, for example `T5-decision` in `.worktrees/`. The worker gives the name. After a no at the gate, no phase is at work, so leave this command out.
+  2. The second command cancels each open task and closes the run. The skill was only on the run branch, so `main` does not change.
+  3. The third command closes the pull request and deletes the run branch, also on GitHub. Leave it out when the repository has no remote. Without it, the pull request stays open and somebody can merge it.
+
+  When the second command says that the run has a parked worktree, the first command came too late. Run `horch worktree triage`, copy its reply table into a file, and write `ARCHIVE` as the decision. Run `horch worktree triage apply <file>`, and then the second command again.
+- **The sweep stops the import.** Phase 01 found something harmful, a licence that forbids the use, or a file that nobody can judge. It installs nothing and sends the path of its report. Read the report, and do not install the skill in another way. Cancel the run with the commands above.
 - **The last check of the rewrite fails.** Phase 01 tries 3 times to correct copied text and open findings. After that it installs nothing. Cancel the run, or start it again with fewer skills.
 - **Phase 01 asks about the licence.** The source has no licence, or one that asks you to share your changes under the same terms. The new text is not a copy, but the decision is yours. Say no when you are not sure, and cancel the run.
 - **Phase 01 sends a command.** Its sandbox stopped a copy of the source, a `cargo` command or the check. The orchestrator runs the command in the folder that the worker names. The task waits until then.
+- **A check stops after 20 minutes.** The first build in a new worktree is the slow part, and its result stays there. Tell the orchestrator to let the worker run `horch ledger finish` again when the computer is less busy.
 - **A role worker of phase 01 stops.** The orchestrator tells `skill-importer`, which starts a new one. Do not start a role yourself.
 - **`plan` says that outputs exist already.** They are the reports of an earlier import. Run the commands that the message prints, and plan again.
 - **The check fails on `skill_evals` before phase 04.** The plan used the complete gate as `--check`. Plan again into a new folder with the command of "Start".
 - **An answer was wrong.** Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again into a new folder, and queues the new map. When only `attach_to` was wrong and phase 01 is done, tell the worker of phase 02 the right names.
 - **A run of phase 04 fails.** The worker starts only the failed runs again. A failed run is not a low score.
 - **The report says "Benefit: not shown".** The difference is not larger than the noise. Say no, or say yes with the condition that the skill changes first.
-- **Phase 05 wants a change.** After your yes, the orchestrator queues a ticket for the change and a ticket for a new evaluation record. Phase 05 waits for both and judges again.
+- **Phase 05 wants a change.** After your yes, the worker of phase 05 writes a ticket for the change and a ticket for a new evaluation record, and the orchestrator queues them. Phase 05 waits for both and judges again.
 - **The gate of the run fails on `skill_evals`.** Somebody changed the skill after its last record. Take the change back, or measure the skill again. Never edit an old record.
 - **You want the skill out after the merge.** Revert the pull request.
 
