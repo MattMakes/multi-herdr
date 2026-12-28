@@ -1012,13 +1012,15 @@ impl ExecutionStore {
     }
 
     pub fn old_file_refusal(&self, key: &str) -> Result<Option<PlanError>> {
-        let has = |records: &[LedgerRecordV1]| records.iter().any(|r| r.matches(key));
         let mut stored = self.read_stored()?;
         if let Some((db, project)) = &self.task_ledger {
             overlay_task_ledger(&mut stored, db, project)?;
         }
+        let is_stored = stored.iter().any(|r| r.matches(key));
+        let is_old_worker = |r: &LedgerRecordV1| r.matches(key) && !r.is_orchestrator();
+        let old = self.read_legacy()?;
         Ok(
-            (!has(&stored) && has(&self.read_legacy()?)).then(|| PlanError::NotResumable {
+            (!is_stored && old.iter().any(is_old_worker)).then(|| PlanError::NotResumable {
                 id: key.to_string(),
                 reason: format!(
                 "only the old session file {} has a record for {key}, and horch resumes only a \

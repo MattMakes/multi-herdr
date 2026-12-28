@@ -35,9 +35,9 @@ each request, and on Linux the sandbox of Codex refuses every Unix socket.
   `horch sessions`, `horch context` and `horch worktree list`. `horch done`
   prints the error and still queues the report of the worker.
 - A record that only an old `<project>.json` file has is shown, but horch does
-  not update it or resume it, because that file was open to panes before this
-  decision. `horch spawn --resume` says so and names `horch ledger import`,
-  which copies the records into the ledger.
+  not update it or resume it: a start uses only what the ledger holds.
+  `horch spawn --resume` says so and names `horch ledger import`, which copies
+  the records into the ledger.
 - A session id and a model that start with `-` are refused (`SessionId` and
   `ModelId` in `crates/horch-core/src/ids.rs`, `model_for` in
   `crates/horch-core/src/harness/launch.rs`), because both are arguments of a

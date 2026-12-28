@@ -7,4 +7,5 @@
 - `horch worktree list` stops with an error when it cannot read the task
   ledger. Before, it listed the worktrees of ledger tasks as unregistered.
 - horch refuses a session id and a model that start with `-`.
-- horch never writes a log of a check, a gate, a land or a sweep through a link.
+- horch never writes a log of a check, a gate, a land, a sweep or a watchdog
+  through a link.
