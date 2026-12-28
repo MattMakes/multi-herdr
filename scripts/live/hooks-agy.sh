@@ -20,8 +20,9 @@ main() {
   write_forced_hook "$RUN/pane-forced"
   make_hook_cases
   run_agy_pane pane-forced &
+  TUI_SECS=120
   together "run_control control-hooks" "run_agy_pane pane-hooks"
-  together "run_agy_pane pane-deny" "run_agy_pane pane-gate" "run_resumed_pane pane-resume"
+  together "run_agy_pane pane-deny" "run_claimed_pane pane-gate" "run_resumed_pane pane-resume"
   together "run_agy_pane pane-twin-a" "run_agy_pane pane-twin-b"
   wait_for_tuis
   check_all
@@ -42,8 +43,6 @@ make_hook_cases() {
   for case in $HOOK_CASES; do mkdir -p "$RUN/$case/home"; done
   for case in pane-deny pane-resume pane-twin-a pane-twin-b; do deny_with "$case" "$DENY_WORDS-$case"; done
   echo '{"turn_end":[{"use":"turn-gate"}]}' >"$RUN/pane-gate/hooks.json"
-  echo "[[\"run_command\",{\"CommandLine\":\"$HORCH_BIN ledger claim\",\"WaitMsBeforeAsync\":10000,\"toolSummary\":\"claim\"}]]" \
-    >"$RUN/pane-gate/calls.json"
   mkdir -p "$RUN/pane-twin-a/home/.gemini"
   ln -s "$RUN/pane-twin-a/home/.gemini" "$RUN/pane-twin-b/home/.gemini"
   for case in $HOOK_CASES; do make_agy_case "$case" bypassPermissions; done
@@ -76,6 +75,8 @@ with sqlite3.connect(sys.argv[1]) as ledger:
       "$dir/ledger.sqlite3" "$worker"
   } >"$dir/task.log" 2>&1
   edit_brief "$dir" worker_id "\"$worker\""
+  echo "$worker" >"$dir/worker"
+  touch "$dir/hold"
 }
 
 edit_brief() {
@@ -151,6 +152,16 @@ run_control() {
 }
 
 run_agy_pane() { run_pane "$1" HORCH_ANTIGRAVITY_BIN="$RUN/$1/agy"; }
+
+run_claimed_pane() {
+  local dir="$RUN/$1" pane
+  run_agy_pane "$1" &
+  pane=$!
+  while [ ! -s "$dir/agy.args" ] && kill -0 "$pane" 2>/dev/null; do sleep 0.1; done
+  sealed "$dir" env HORCH_WORKER_ID="$(cat "$dir/worker")" "$HORCH_BIN" ledger claim >>"$dir/task.log" 2>&1
+  rm -f "$dir/hold"
+  wait "$pane"
+}
 
 run_resumed_pane() {
   local case="$1" dir="$RUN/$1" session folder

@@ -9,6 +9,7 @@ command. Files beside the port file:
     calls.json     optional: the [tool, arguments] pairs to ask for before the
                    last call. A resumed session sends its old results again, so
                    its list starts with the calls of the earlier session
+    hold           optional: the first reply waits until this file is gone
     contents.json  the messages of the last request that offers run_command
     offered.json   the names of the tools that this request offers
 """
@@ -17,14 +18,16 @@ import http.server
 import json
 import pathlib
 import sys
+import time
 
 PORT_FILE, DONE_FILE = (pathlib.Path(p) for p in sys.argv[1:3])
 CALLS_FILE = PORT_FILE.with_name("calls.json")
+HOLD_FILE = PORT_FILE.with_name("hold")
 OFFERED_FILE = PORT_FILE.with_name("offered.json")
 CONTENTS_FILE = PORT_FILE.with_name("contents.json")
 ARGUMENTS = {
     "CommandLine": sys.argv[3],
-    "WaitMsBeforeAsync": 3000,
+    "WaitMsBeforeAsync": 10000,
     "toolSummary": "live check",
 }
 FIRST_CALLS = json.loads(CALLS_FILE.read_text()) if CALLS_FILE.exists() else []
@@ -72,6 +75,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers.get("content-length", 0))
         request = json.loads(self.rfile.read(size) or b"{}")
+        while HOLD_FILE.exists():
+            time.sleep(0.1)
         self.send_body(*framed(self.path, reply(choose_part(request))))
         if "run_command" in offered_tools(request):
             self.note(request)

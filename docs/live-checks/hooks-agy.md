@@ -30,12 +30,13 @@ Command: `bash scripts/live/hooks-agy.sh --strict`. It exited 0 with 22 of 22 st
 | pane-twin-a-tool, pane-twin-b-tool, pane-twin-a-runner, pane-twin-b-runner | 2 sessions at the same time with 1 shared `~/.gemini` each use their own spec | PASS | each tool result has the words of its own pane, 1 run in each |
 | offered-tools | the installed version and the tools that it offers are the recorded ones | PASS | 15 tools, all in `crates/horch-core/tests/oracles/hooks/antigravity/offered-tools.json` |
 
-This run found 4 things:
+This run found 5 things:
 
 - agy 1.6.4 offers `write_file` and `edit_file` with the argument `Path` to `gemini-4-hydrogen-medium` and `gemini-4-neon-high`. It answers `unknown tool` for `write_to_file`, `replace_file_content` and `multi_replace_file_content`. The adapter knows both sets.
 - `agy` has no field for a message that blocks nothing, so a warning of a hook does not reach the model. It is in the recorded hook runs.
 - An answer with no text keeps the permission question of `agy`: a hook that passes does not approve the tool.
 - A turn that the operator stops with Esc runs no `Stop` hook, so `turn-gate` does not start it again.
+- `agy` moves a command that takes more than 10 s to the background, and the end of that command starts a new turn. `turn-gate` then refuses the first stop of that turn too. So the script claims the task itself, and the fake model holds its first reply until the claim is done.
 
 Not tested: 2 sessions on 1 shared `agy` server. `agy server start` needs a login. The command names the spec by its absolute path, so it does not use the environment of the server.
 
