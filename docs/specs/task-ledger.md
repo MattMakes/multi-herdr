@@ -938,7 +938,11 @@ folder is gone. It never judges the main checkout for a worktree task.
    section, so it stays inside a `<details>` block that holds them. When the
    run has no `code-sweep` step and a landed task asked for a review
    (`review_mode` `light` or `full`), the section between the markers
-   `<!-- horch:task reviews -->` says how many tasks got none. The
+   `<!-- horch:task reviews -->` says how many tasks got none. When the
+   body is longer than 250,000 bytes, horch shortens the other task
+   sections, the oldest first, to the title, the first paragraph of
+   "What changes" and the "Closes #<n>" line, and then, if that is not
+   enough, to the title and the "Closes #<n>" line. The
    worker gives the note with `horch ledger pr-note <file>`; horch keeps it
    in `<evidence>/<task>/pr-note.json`. The step fails when a task with its
    own commits has no note, or when the note has an empty part, a path
