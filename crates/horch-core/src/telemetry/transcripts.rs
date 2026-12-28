@@ -20,19 +20,27 @@ struct Folder {
 impl Folder {
     fn list(path: &Path, modified: Option<SystemTime>) -> Folder {
         let settled = |at: &SystemTime| at.elapsed().is_ok_and(|age| age >= SETTLED);
-        let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+        let names = transcript_names(path);
         Folder {
-            settled_at: modified.filter(settled),
-            names: entries
-                .map(|entry| entry.file_name())
-                .filter(|name| Path::new(name).extension().is_some_and(|e| e == "jsonl"))
-                .collect(),
+            settled_at: modified.filter(settled).filter(|_| names.is_ok()),
+            names: names.unwrap_or_default(),
         }
     }
 
     fn is_unchanged(&self, modified: Option<SystemTime>) -> bool {
         self.settled_at.is_some() && self.settled_at == modified
     }
+}
+
+fn transcript_names(folder: &Path) -> std::io::Result<Vec<OsString>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        if Path::new(&name).extension().is_some_and(|e| e == "jsonl") {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 impl ClaudeTranscripts {
@@ -113,6 +121,26 @@ mod tests {
         assert_eq!(index.find("s1"), None);
         index.refresh(projects.path());
         assert_eq!(index.find("s1"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_could_not_be_read_is_listed_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let projects = tempfile::tempdir().unwrap();
+        let path = write(projects.path(), "-a", "s1");
+        let folder = projects.path().join("-a");
+        settle(&folder);
+        let allow = |mode| {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let mut index = ClaudeTranscripts::default();
+        allow(0o000);
+        index.refresh(projects.path());
+        allow(0o755);
+        assert_eq!(index.find("s1"), None);
+        index.refresh(projects.path());
+        assert_eq!(index.find("s1"), Some(path.as_path()));
     }
 
     #[test]

@@ -3,3 +3,5 @@
   that a hook did not run.
 - The line for the exclusive browser lock hides the value of an option that
   names a secret, such as `--token abc` or `--api-key=abc`.
+- The telemetry reads a project folder again when it could not read it before.
+  Its sessions no longer stay at `no transcript found`.
