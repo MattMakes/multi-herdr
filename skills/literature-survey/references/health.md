@@ -41,6 +41,10 @@ comparison to fill a PICO row.
 | Test accuracy | Who is tested, the test, the reference standard, the target condition |
 | Frequency of disease | Population, place, period, case definition |
 | Cause or risk | Population, risk factor, outcome, likely confounders |
+| Mechanism | The process, the step in question, the system studied (cells, animals, people), what would show the link to disease |
+| Signal of an adverse event | The product, the event, who was exposed, the source of the reports, the rate expected without the product |
+| Implementation | The practice, the setting, who delivers it, what helps or hinders it, how uptake is measured |
+| Health economics | The options compared, whose costs count, the time span, the unit of benefit, country and price year |
 
 Then write the selection rules in the plan: which populations, designs,
 outcomes, years and languages get in, and what keeps a study out. Do this
@@ -69,17 +73,20 @@ table row:
 | Consensus statement | The agreed opinion of a panel. Say who sat on it and how they agreed. It is not a study result |
 | Pooled analysis | Only as good as the studies inside it. Check overlap with single trials you also cite |
 | Randomized trial | Check size, blinding, dropouts and who paid |
-| Observational study | Shows association. Check the adjustment for confounders |
+| Cohort study | Follows people with and without the exposure over time. Shows association. Check the adjustment for confounders and who was lost |
+| Case-control study | Starts from people with and without the outcome and looks back. Gives an odds ratio, not a risk. Check how the controls were chosen and how past exposure was measured |
+| Other observational study | Cross-sectional or ecological work. Shows association, and often not which came first |
 | Diagnostic accuracy study | Gives sensitivity and specificity against a reference standard. It does not show that testing helps patients |
 | Case report | Signals a possibility, not a rate |
 | Laboratory or animal work | Does not show an effect in people |
 | Registry record | Shows what a trial planned and its state. Posted results had no peer review. Look for the published paper, and name a finished trial that has none |
+| Secondary summary | A narrative review, textbook, reference page or news article that retells the work of others. Use it to find the original, and cite that. Say so when only the summary could be read |
 | Not peer reviewed | Preprints, conference abstracts, reports. Say so at each mention |
 
 Do not add classes together to make a count such as "nine studies agree".
 
 When sources conflict, show the conflict and give the class on each side. For
-example: "Two randomized trials found no difference. One larger observational
+example: "Two randomized trials found no difference. One larger cohort
 study found a benefit." Do not average it away.
 
 ## What the survey must report
@@ -90,6 +97,9 @@ study found a benefit." Do not average it away.
 - The absolute risk in each group, or the absolute difference, beside every
   relative figure. "Half the risk" can mean 2 in 100 against 4 in 100. If the
   source gives only the relative figure, say so.
+- The smallest change that matters to patients, for each main outcome, with its
+  source. Say whether the effect and its interval reach it. If no source sets
+  one, say so and do not pick a value yourself.
 - How long the participants were followed. Do not extend a result past that
   time.
 - Harms, when they are relevant. "The trials did not report harms" is a

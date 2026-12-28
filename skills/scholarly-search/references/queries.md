@@ -22,7 +22,7 @@ The relevance search finds nothing for words with a hyphen, so the tool sends `l
 | `openalex_search_works: urban heat work_type=review sort=citations` | The same for 1 work type, most cited first |
 | `openalex_search_works: venue=1234-5678 year_from=2024 sort=date` | Filters without words |
 | `openalex_get_work: W7000001` | 1 work. A DOI works too, here and in the next 2 rows. |
-| `openalex_citations: W7000001` | Works that cite it |
+| `openalex_citations: W7000001` | Works that cite it, most cited first. `sort=date` gives the newest first. |
 | `openalex_references: W7000001` | Works that it cites |
 | `openalex_search_authors: Mira Solberg` | Authors with this name |
 | `openalex_get_author: A7000010 works_sample=3` | Profile and most-cited works (10 without the setting). An ORCID works too: `openalex_get_author: 0000-0001-6187-6610`. |
@@ -40,9 +40,9 @@ Filters of both searches for works:
 | `work_type` | 1 OpenAlex type, such as `article`, `review`, `preprint`, `book-chapter`, `conference-paper` or `dataset`. A wrong value gives the full list. |
 | `venue` | An `S` identifier, its `openalex.org` address or an ISSN. An ISSN costs 1 more request. `openalex_venue_info: NAME` finds the identifier. |
 
-A search by meaning with a narrow filter can give few or 0 works although some exist. Use the keyword search then.
+A search by meaning with a narrow filter can give few or 0 works although some exist. With `work_type` it can also fail at the service, with HTTP 429, 503 or 504. In both cases use the keyword form `openalex_search_works:` with the same filters.
 
-`sort` in `openalex_search_works:` is `relevance` (the default with words), `citations` (the default without words) or `date` (newest first). `--sort pub_date` means `date`, and the flag wins over the setting. The result names the order in `sort`. OpenAlex holds some dates in the future, so set `year_to` when you want the latest published works.
+`sort` in `openalex_search_works:` is `relevance` (the default with words), `citations` (the default without words) or `date` (newest first). `openalex_citations:` takes `citations` (its default) or `date`. `--sort pub_date` means `date`, and the flag wins over the setting. The result names the order in `sort`. OpenAlex holds some dates in the future, so set `year_to` when you want the latest published works.
 
 More than 1 work can have the same DOI. The tool then uses the work with the most citations, says so in `notes`, and lists the others.
 

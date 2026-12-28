@@ -52,7 +52,7 @@ other program there.
 
 | System | Folders |
 |---|---|
-| macOS | `/usr/local/bin` |
+| macOS | `/opt/homebrew/bin`, `/usr/local/bin` |
 | Linux | `/usr/local/bin`, `/usr/bin`, `~/.local/bin` |
 | Windows | `%ProgramFiles%\Pandoc`, `%LOCALAPPDATA%\Pandoc` |
 
@@ -100,7 +100,7 @@ FORMATS = {
 ENGINES = ("pdflatex", "xelatex", "lualatex")
 SANDBOX_SINCE = (2, 15)
 INSTALL_FOLDERS = {
-    "darwin": ("/usr/local/bin",),
+    "darwin": ("/opt/homebrew/bin", "/usr/local/bin",),
     "linux": ("/usr/local/bin", "/usr/bin", "~/.local/bin"),
     "win32": (r"%ProgramFiles%\Pandoc", r"%LOCALAPPDATA%\Pandoc"),
 }
@@ -532,6 +532,19 @@ class RenderTest(unittest.TestCase):
         code, errors = self.run_with_folders(folders, self.document("soil-survey.md"))
         self.assertEqual(code, 0, errors)
         self.assertEqual(self.names(), ["soil-survey.html", "soil-survey.md"])
+
+    def test_converter_of_homebrew_on_apple_silicon_is_found(self):
+        render = load_render()
+
+        def only_in_homebrew(name, path=""):
+            folder = "/opt/homebrew/bin"
+            return f"{folder}/{name}" if folder in path.split(os.pathsep) else None
+
+        with (
+            mock.patch.object(render.sys, "platform", "darwin"),
+            mock.patch.object(render.shutil, "which", only_in_homebrew),
+        ):
+            self.assertEqual(render.find_converter(), "/opt/homebrew/bin/pandoc")
 
     def test_converter_on_path_wins_over_an_install_folder(self):
         programs = self.bin.parent / "programs"

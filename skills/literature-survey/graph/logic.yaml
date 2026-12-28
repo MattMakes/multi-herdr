@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:cad8f4ae5fa130f7bf57543d3b89b1d97b2b7fc4c0dca5da2525cadba902bb48"
+source_digest: "sha256:428c6e2d638ee9de1197a2a92270ebd68e07eaa290ea129755e824d4efddaceb"
 kind: procedure
 category: general
 intent: >-

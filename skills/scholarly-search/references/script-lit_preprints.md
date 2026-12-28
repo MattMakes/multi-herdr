@@ -92,6 +92,7 @@ def preprint(row, server):
 		"type": value(row, "type"),
 		"license": value(row, "license"),
 		"category": value(row, "category"),
+		"xml_link": value(row, "jatsxml"),
 		"abstract": lit.cut(value(row, "abstract")),
 		"funding": value(row, "funder") or value(row, "funding"),
 		"journal_doi": published,
@@ -195,6 +196,8 @@ def published(call, text, settings, limit):
 			"category": value(row, "preprint_category"),
 			"abstract": lit.cut(value(row, "preprint_abstract")),
 			"corresponding_author": value(row, "preprint_author_corresponding"),
+			"institution": value(row, "preprint_author_corresponding_institution"),
+			"platform": value(row, "preprint_platform"),
 		})
 	total = page_total(data)
 	return call.result(call.source, "published", records[:lit.bounded(limit)], window=window,

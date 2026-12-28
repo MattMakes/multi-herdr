@@ -34,6 +34,12 @@ class Preprints(unittest.TestCase):
         self.assertEqual(record["link"], f"https://www.medrxiv.org/content/{doi}v2")
         self.assertIsNone(record["journal_doi"])
 
+    def test_posting_has_the_address_of_its_article_xml(self):
+        address = "https://www.biorxiv.org/content/early/2024/05/06/1.source.xml"
+        for given, shown in ((address, address), ("", None)):
+            web = Web(("details", page(posting("Toy", jatsxml=given))))
+            self.assertEqual(run(web, "10.1101/1")["records"][0]["xml_link"], shown)
+
     def test_index_t14_route_stays_fixed(self):
         web = Web(("details", page()))
         with self.assertRaises(lit.InputError):
@@ -74,12 +80,15 @@ class Preprints(unittest.TestCase):
 
     def test_published_and_publisher(self):
         row = {"biorxiv_doi": "10.1101/1", "published_doi": "10.5555/j",
-            "published_journal": "Toy", "preprint_title": "T"}
+            "published_journal": "Toy", "preprint_title": "T", "preprint_platform": "bioRxiv",
+            "preprint_author_corresponding_institution": "Toy Institute"}
         web = Web(("/pubs/biorxiv/", page(row)), ("/publisher/10.5555/", page(row)))
         for text in ("published:", "published: publisher=10.5555"):
             record = run(web, text)["records"][0]
             self.assertEqual((record["preprint_doi"], record["journal_doi"]),
                 ("10.1101/1", "10.5555/j"))
+            self.assertEqual((record["platform"], record["institution"]),
+                ("bioRxiv", "Toy Institute"))
         self.assertTrue(web.urls[1].endswith("/2024-06-30/0"))
 
     def test_funder(self):

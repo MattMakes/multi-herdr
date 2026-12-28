@@ -1,6 +1,6 @@
 schema_version: 1
 skill: model-hub-lookup
-source_digest: "sha256:1afbd89703adedcd4f639bd7c9483daca71768c1b24d0550529a52dabaea715c"
+source_digest: "sha256:2c8f5dff7688e232a362008f0db02facd700a97bdc4634a0f8f1ee82638be03a"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,7 @@ intent: >-
   schema and files of a dataset, the folders of a dataset, model or Space, and
   small text files such as a card or a config. A dataset gets the label checked,
   unverified or blocked before a plan relies on it. A private or gated
-  repository needs the option that sends the token of HF_TOKEN.
+  repository needs the option that sends a token from the environment.
 triggers:
   - phrase: "is this Hugging Face dataset gated"
     when: "the access state of a hub dataset is not known"
@@ -23,7 +23,7 @@ triggers:
     depth: 0
     source: {file: SKILL.md}
   - phrase: "read a private or gated repository"
-    when: "the orchestrator permits the token of HF_TOKEN"
+    when: "the orchestrator permits the use of a token"
     depth: 1
     source: {file: SKILL.md, section: Private and gated repositories}
   - phrase: "label a dataset checked, unverified or blocked"

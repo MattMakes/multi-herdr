@@ -39,7 +39,7 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 
 - `--query`: words, an identifier, or a command. The next table has them all. Put the value in single quotes.
 - `--limit`: 1 to 20, and 5 when you leave it out.
-- `--sort`: `relevance` or `pub_date`. Only `pubmed`, `semanticscholar` and `openalex_search_works:` use it.
+- `--sort`: `relevance` or `pub_date`. Only `pubmed`, `semanticscholar`, `openalex_search_works:` and `openalex_citations:` use it.
 - `--fallback`: see section 4.
 - `--format text`: the same result as readable lines. JSON is the default.
 
@@ -50,7 +50,7 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 | `openalex` | `openalex_search_works: urban heat year_from=2020` | Keyword search, 1500 characters at most, up to 50 with `max_records=` |
 | `openalex` | `openalex_search_works: venue=2167-8359 work_type=review sort=date` | Filters with or without words. `sort` is `relevance`, `citations` or `date`. |
 | `openalex` | `openalex_get_work: W2741809807` | 1 work by identifier or DOI, with `retracted`, `license`, PMID, PMCID and the ORCID of each author |
-| `openalex` | `openalex_citations: W2741809807` | Works that cite it, up to 50 with `max_records=` |
+| `openalex` | `openalex_citations: W2741809807 sort=date` | Works that cite it, most cited first without `sort`, up to 50 with `max_records=` |
 | `openalex` | `openalex_references: W2741809807` | Works that it cites, up to 50 with `max_records=` |
 | `openalex` | `openalex_search_authors: Mira Solberg` | Authors with this name, up to 50 with `max_records=` |
 | `openalex` | `openalex_get_author: A7000010` | 1 profile by identifier or ORCID, and 10 top works, up to 50 with `works_sample=` |

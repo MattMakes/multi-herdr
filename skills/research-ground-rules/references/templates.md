@@ -27,6 +27,8 @@ Date: <YYYY-MM-DD, or "unknown">
 Date: <YYYY-MM-DD, or "unknown">
 Slug: <slug>
 Status: <proposed, approved, running, done, blocked>
+Document to deliver: <report, survey, paper, comparison, ...>
+Written for: <journal or conference, or "none">
 
 ## Question
 <1 sentence. Then the limits: years, region, field, depth, out of scope>

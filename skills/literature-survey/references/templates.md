@@ -23,7 +23,8 @@ Slug: <slug>   Date: <YYYY-MM-DD>   Years covered: <from> to <to>
 - <type of source>: <service>, fallback <service, or "none">
 
 ## Study question and selection rules (only for health)
-- Kind of question: <effect, prognosis, test accuracy, frequency, cause>
+- Kind of question: <effect, prognosis, test accuracy, frequency, cause,
+  mechanism, adverse event signal, implementation, health economics>
 - <PICO parts, or the parts that fit the kind>
 - Let in: <rules>
 - Keep out: <rules>

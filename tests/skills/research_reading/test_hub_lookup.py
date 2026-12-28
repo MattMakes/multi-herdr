@@ -51,6 +51,7 @@ class HubLookup(unittest.TestCase):
         environment = mock.patch.dict(os.environ, {"HF_TOKEN": self.TOKEN})
         environment.start()
         self.addCleanup(environment.stop)
+        os.environ.pop("HUGGINGFACE_HUB_TOKEN", None)
         self.pauses = []
         self.addCleanup(setattr, hub.time, "sleep", hub.time.sleep)
         self.real_sleep = hub.time.sleep
@@ -312,6 +313,33 @@ class HubLookup(unittest.TestCase):
         with mock.patch.dict(os.environ):
             del os.environ["HF_TOKEN"]
             self.refused(["dataset", "a/b", "--use-token"], says="HF_TOKEN is not set")
+
+    def test_second_setting_is_read_when_hf_token_is_not_set(self):
+        os.environ["HUGGINGFACE_HUB_TOKEN"] = "hf_SecondToken456"
+        for first, sent in (("", "hf_SecondToken456"), (self.TOKEN, self.TOKEN)):
+            with mock.patch.dict(os.environ, {"HF_TOKEN": first}):
+                code, out, err = self.run_hub(
+                    ["dataset", "a/b", "--use-token"], record({"id": "a/b"})
+                )
+            self.assertEqual((code, err), (0, ""))
+            request = self.stub.requests[0]
+            self.assertEqual(request.get_header("Authorization"), f"Bearer {sent}")
+            self.assertNotIn(sent, out)
+
+    def test_second_setting_is_not_sent_without_the_flag(self):
+        with mock.patch.dict(os.environ, {"HUGGINGFACE_HUB_TOKEN": "hf_SecondToken456"}):
+            del os.environ["HF_TOKEN"]
+            self.run_hub(["dataset", "a/b"], record({"id": "a/b"}))
+        self.assertIsNone(self.stub.requests[0].get_header("Authorization"))
+
+    def test_refusal_names_the_setting_that_was_read(self):
+        arguments = ["dataset", "a/b", "--use-token"]
+        with mock.patch.dict(os.environ, {"HF_TOKEN": "", "HUGGINGFACE_HUB_TOKEN": "hf_Second"}):
+            err = self.refused(arguments, reply(status=401), requests=1)
+            self.assertIn("token in HUGGINGFACE_HUB_TOKEN is not valid", err)
+            self.assertNotIn("hf_Second", err)
+            os.environ["HUGGINGFACE_HUB_TOKEN"] = "two words"
+            self.refused(arguments, says="HUGGINGFACE_HUB_TOKEN holds characters")
 
     def test_refused_token(self):
         for status in (401, 403, 404):

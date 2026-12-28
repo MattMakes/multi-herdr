@@ -50,6 +50,7 @@ TEXT_APPLICATION = re.compile(
 MEDIA_TYPE = re.compile(r"[\w.+-]+/[\w.+-]+", re.ASCII)
 NAME_PART = re.compile(r"[A-Za-z0-9._-]+")
 TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+TOKEN_SETTINGS = ("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN")
 WINDOW_END = re.compile(r";\s*t=(\d+)")
 HIDDEN_CONTROLS = {
     code: 0xFFFD
@@ -90,12 +91,20 @@ class Answer:
 
 
 def hub_token():
-    token = os.environ.get("HF_TOKEN", "").strip()
-    if not token:
-        raise Refusal("HF_TOKEN is not set, so --use-token cannot work. Nothing was sent.")
+    setting = token_setting()
+    if setting is None:
+        raise Refusal(
+            "HF_TOKEN is not set, and HUGGINGFACE_HUB_TOKEN is not set either, "
+            "so --use-token cannot work. Nothing was sent."
+        )
+    token = os.environ[setting].strip()
     if not TOKEN.fullmatch(token):
-        raise Refusal("HF_TOKEN holds characters that no hub token has. Nothing was sent.")
+        raise Refusal(f"{setting} holds characters that no hub token has. Nothing was sent.")
     return token
+
+
+def token_setting():
+    return next((name for name in TOKEN_SETTINGS if os.environ.get(name, "").strip()), None)
 
 
 def without_token(text, token):
@@ -294,11 +303,12 @@ def no_access(status, token):
     if token:
         return Refusal(
             f"The hub gave no access (status {status}). The item does not exist, or the "
-            "token in HF_TOKEN is not valid or has no permission to read it."
+            f"token in {token_setting()} is not valid or has no permission to read it."
         )
     return Refusal(
         f"The hub gave no access (status {status}). The item does not exist, or it is "
-        "private or gated. No token was sent. --use-token sends the one in HF_TOKEN."
+        "private or gated. No token was sent. --use-token sends the one in HF_TOKEN "
+        "or HUGGINGFACE_HUB_TOKEN."
     )
 
 
@@ -529,7 +539,7 @@ def parse(arguments):
     for command in (dataset, listing, reading):
         command.add_argument(
             "--use-token", action="store_true",
-            help="send the token of HF_TOKEN to read a private or gated repository",
+            help="send the token of HF_TOKEN or HUGGINGFACE_HUB_TOKEN to read a private or gated repository",
         )
     listing.add_argument("folder", nargs="?", default="")
     listing.add_argument("--nested", action="store_true")

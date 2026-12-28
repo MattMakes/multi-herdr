@@ -30,14 +30,32 @@ A failure prints `error` with `type`, `message` and, for a service, `kind`, `sta
 | `copyright` | `summary` | Counts by place of the answer |
 | | `checked`, `answered_by` | In each record: the places that were asked, and the one that answered |
 | `references` | `referenced_ids`, `no_record` | Every cited work, and those that OpenAlex did not return |
-| `work-search` | `sort` | The order: `relevance`, `citations` or `date` |
+| `work-search`, `citations` | `sort` | The order: `relevance`, `citations` or `date` |
 | `work`, `citations`, `references` | `other_works_with_this_doi` | Only when more than 1 OpenAlex work has the DOI, 20 at most: identifier, title, year, citations and retraction state of each work that was not used |
 | `usage` | `daily_remaining_usd`, `resets_at`, ... | What is left of the OpenAlex budget of your key |
 | `venue` | `name`, `issn`, ... | The profile, a second time beside `records` |
+| `published` | `platform`, `institution` | The preprint server, and the institution of the corresponding author |
 
 A Crossref record can hold `notices_about_this_work` (someone corrected or retracted this paper), `notices_issued_by_this_work` (this record is itself such a notice), and `retracted: true`. The last one appears only for a retraction of the paper itself. An OpenAlex work always has `retracted`: true, false or null.
 
-An OpenAlex work also has `openalex_id`, `pmid`, `pmcid`, `license` and `author_details`: the name, OpenAlex identifier, ORCID and institutions of each author. A list shows the first 8 authors, and the lookup of 1 work the first 100. `author_count` is the full number, or null when OpenAlex cut the list at 100. `license` belongs to the open copy behind `open_access_link`, and null means that OpenAlex knows none. The abstract is there with any licence, so check `license` before you copy it into something that others will read.
+An OpenAlex work also has `openalex_id`, `pmid`, `pmcid`, `license` and `author_details`: the name, OpenAlex identifier, ORCID, `position` (`first`, `middle` or `last`), `corresponding` and institutions of each author. A list shows the first 8 authors, and the lookup of 1 work the first 100. `author_count` is the full number, or null when OpenAlex cut the list at 100. `license` belongs to the open copy behind `open_access_link`, and null means that OpenAlex knows none. The abstract is there with any licence, so check `license` before you copy it into something that others will read.
+
+These fields of an OpenAlex work need care:
+
+| Field | Meaning |
+|---|---|
+| `fwci` | Citations divided by those expected for the same type, year and field. 1.0 is the world average. Null for preprints, datasets and letters. |
+| `pages` | `101-118`, an article number, or only the first page when OpenAlex has no last one |
+| `reference_count` | The references that OpenAlex links to a work, which can be fewer than the paper lists |
+| `corresponding` | True when a source marks the author. False can also mean that no source says so. |
+| `open_access_status` | `diamond`, `gold`, `green`, `hybrid`, `bronze` or `closed` |
+| `pdf_link` | The PDF of the open copy that `license` belongs to |
+| `venue_id`, `venue_issn` | The values that `venue=` takes |
+| `main_topic`, `keywords` | Assigned by a model of OpenAlex, not by the authors |
+
+`counts_by_year` of an author or a venue starts with the newest year. `works_count` is what appeared in that year, and `cited_by_count` is the citations received in it.
+
+A posting of bioRxiv or medRxiv has `xml_link`, the address of its article XML. The tool does not open it.
 
 ## Status of an article
 

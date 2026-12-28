@@ -60,6 +60,24 @@ class OpenAlex(unittest.TestCase):
                 ("Journal of Invented Climates", 1))
             self.assertEqual(result["records"][0]["venue_id"], "S7000020")
 
+    def test_profiles_have_yearly_counts_with_the_newest_year_first(self):
+        profile = {"display_name": "Toy", "homepage_url": "https://toy.example/",
+            "summary_stats": {"i10_index": 9},
+            "topics": [{"display_name": f"Topic {n}"} for n in range(12)],
+            "counts_by_year": [
+                {"year": 2022, "works_count": 1, "oa_works_count": 1, "cited_by_count": 4},
+                {"year": 2024, "works_count": 3, "oa_works_count": 2, "cited_by_count": 6}]}
+        web = Web(("/authors/", {"id": HOME + "A7000010", **profile}), ("/works?", listed()),
+            ("/sources/", {"id": HOME + "S7000020", **profile}))
+        author, venue = (run(web, ident)["records"][0] for ident in ("A7000010", "S7000020"))
+        for record in (author, venue):
+            self.assertEqual(record["i10_index"], 9)
+            self.assertEqual(record["counts_by_year"], [
+                {"year": 2024, "works_count": 3, "cited_by_count": 6},
+                {"year": 2022, "works_count": 1, "cited_by_count": 4}])
+        self.assertEqual(author["topics"], [f"Topic {n}" for n in range(8)])
+        self.assertEqual(venue["homepage"], "https://toy.example/")
+
     def test_venue_name_runs_a_search(self):
         web = Web(("/sources?search=", listed()))
         self.assertEqual(run(web, "openalex_venue_info: Toy")["mode"], "venue-search")
@@ -101,6 +119,9 @@ class OpenAlex(unittest.TestCase):
                 ('openalex_search_works: heat venue="Toy Journal"', "venue.*openalex_venue_info"),
                 ("heat venue=A7000010", "venue"),
                 ("openalex_citations: W11 work_type=review", "work_type"),
+                ("openalex_citations: W11 sort=oldest", "sort must be"),
+                ("openalex_citations: W11 sort=relevance", "relevance needs"),
+                ("openalex_references: W11 sort=date", "sort"),
                 ("W11 venue=S7000020", "venue"),
                 ("openalex_search_authors: Mira sort=date", "sort")):
             web = Web()
@@ -149,6 +170,18 @@ class OpenAlex(unittest.TestCase):
                 web = Web(("/works?", listed()))
                 result = run(web, "openalex_search_works: urban heat " + setting, sort=flag)
                 self.assertEqual((sent(web.urls[0]).get("sort"), result["sort"]), (order, name))
+
+    def test_order_of_citing_works(self):
+        for setting, flag, order, name in (
+                ("", None, "cited_by_count:desc", "citations"),
+                (" sort=citations", None, "cited_by_count:desc", "citations"),
+                (" sort=date", None, "publication_date:desc", "date"),
+                ("", "pub_date", "publication_date:desc", "date")):
+            with self.subTest(setting=setting, flag=flag):
+                web = Web(("filter=doi", listed(work("W11"))), ("cites", listed(work("W12"))))
+                for argument in ("W11", "10.5555/x"):
+                    result = run(web, f"openalex_citations: {argument}{setting}", sort=flag)
+                    self.assertEqual((sent(web.urls[-1])["sort"], result["sort"]), (order, name))
 
     def test_search_with_filters_only(self):
         web = Web(("/works?", listed(work("W11"))))
@@ -220,9 +253,35 @@ class OpenAlex(unittest.TestCase):
         record = run(Web(("/works/W11", work("W11"))), "W11")["records"][0]
         self.assertEqual([record[name] for name in ("pmid", "pmcid", "license")], [None] * 3)
 
+    def test_work_record_has_publication_details(self):
+        web = Web(("/works/W11", work("W11", language="en", fwci=2.5, referenced_works_count=31,
+            biblio={"volume": "6", "issue": "2", "first_page": "101", "last_page": "118"},
+            open_access={"is_oa": True, "oa_status": "green"},
+            best_oa_location={"pdf_url": "https://repo.example/w11.pdf"},
+            primary_topic={"display_name": "Kelp Ecology"},
+            keywords=[{"display_name": "kelp"}, {"display_name": "grazing"}],
+            primary_location={"source": {"id": HOME + "S7000020", "display_name": "Toy Journal",
+                "issn": ["1234-5678", "1234-567X"]}})))
+        record = run(web, "W11")["records"][0]
+        details = {"language": "en", "volume": "6", "issue": "2", "pages": "101-118",
+            "fwci": 2.5, "reference_count": 31, "open_access_status": "green",
+            "pdf_link": "https://repo.example/w11.pdf", "main_topic": "Kelp Ecology",
+            "keywords": ["kelp", "grazing"], "venue_id": "S7000020",
+            "venue_issn": ["1234-5678", "1234-567X"]}
+        self.assertEqual({name: record[name] for name in details}, details)
+        self.assertLessEqual({"language", "biblio", "fwci", "referenced_works_count",
+            "primary_topic", "keywords"}, set(sent(web.urls[0])["select"].split(",")))
+
+    def test_pages_of_a_work(self):
+        for first, last, pages in (("e4375", "e4375", "e4375"), ("201", None, "201"),
+                (None, None, None)):
+            web = Web(("/works/W11", work("W11", biblio={"first_page": first, "last_page": last})))
+            self.assertEqual(run(web, "W11")["records"][0]["pages"], pages)
+
     def test_work_record_names_each_author(self):
         people = [{"author": {"id": HOME + f"A{n}", "display_name": f"Toy {n}",
             "orcid": f"https://orcid.org/0000-0000-0000-{n:04d}"},
+            "author_position": "first" if n == 10 else "middle", "is_corresponding": n == 10,
             "institutions": [{"display_name": "Toy Institute"}]} for n in range(10, 22)]
         people[1] = {"author": {"id": None, "display_name": "Toy Group", "orcid": None}}
         web = Web(("/works/W11", work("W11", authorships=people)),
@@ -231,8 +290,9 @@ class OpenAlex(unittest.TestCase):
         self.assertEqual((record["author_count"], len(record["author_details"])), (12, 12))
         self.assertEqual(record["author_details"][:2], [
             {"name": "Toy 10", "author_id": "A10", "orcid": "https://orcid.org/0000-0000-0000-0010",
-                "institutions": ["Toy Institute"]},
-            {"name": "Toy Group", "author_id": None, "orcid": None, "institutions": []}])
+                "position": "first", "corresponding": True, "institutions": ["Toy Institute"]},
+            {"name": "Toy Group", "author_id": None, "orcid": None, "position": None,
+                "corresponding": None, "institutions": []}])
         record = run(web, "openalex_search_works: toy")["records"][0]
         self.assertEqual((record["author_count"], len(record["author_details"]),
             len(record["authors"])), (12, 8, 8))

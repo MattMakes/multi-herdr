@@ -5,14 +5,16 @@ The script is the code block of this page.
 ```python
 """OpenAlex: topic search and exact catalog commands."""
 import re
+from functools import partial
 
 import lit_common as lit
 
 KEYWORDS = "openalex_search_works"
+CITATIONS = "openalex_citations"
 NEEDS = {
 	KEYWORDS: "search words or a filter",
 	"openalex_get_work": "a work identifier (W...) or a DOI",
-	"openalex_citations": "a work identifier (W...) or a DOI",
+	CITATIONS: "a work identifier (W...) or a DOI",
 	"openalex_references": "a work identifier (W...) or a DOI",
 	"openalex_search_authors": "a person's name",
 	"openalex_get_author": "an author identifier (A...) or an ORCID",
@@ -39,11 +41,13 @@ ORDERS = {
 	"date": "publication_date:desc",
 }
 LISTED_AUTHORS, ALL_AUTHORS = 8, 100
+LISTED_TOPICS = 8
 SAME_DOI = 20
 WORK_FIELDS = ",".join([
 	"id", "ids", "doi", "display_name", "publication_year", "publication_date", "type",
 	"authorships", "is_authors_truncated", "primary_location", "best_oa_location",
 	"cited_by_count", "open_access", "is_retracted", "abstract_inverted_index",
+	"language", "biblio", "fwci", "referenced_works_count", "primary_topic", "keywords",
 ])
 
 def short(ident):
@@ -104,9 +108,11 @@ def read_request(text):
 
 def refuse_stray_settings(command, settings):
 	stray = [name for name in SEARCH_SETTINGS if name in settings]
+	if command == CITATIONS and stray == ["sort"]:
+		return
 	if stray and command not in (None, KEYWORDS):
 		raise lit.InputError(f"{command} does not take {', '.join(stray)}. Only a search for "
-			"works does.")
+			f"works does, and {CITATIONS} takes sort.")
 
 def read_cap(settings, limit):
 	if "max_records" in settings:
@@ -129,6 +135,8 @@ def author_detail(authorship):
 		"name": lit.dig(author, "display_name"),
 		"author_id": short(lit.dig(author, "id")),
 		"orcid": lit.dig(author, "orcid"),
+		"position": authorship.get("author_position"),
+		"corresponding": authorship.get("is_corresponding"),
 		"institutions": [p.get("display_name") for p in lit.rows(authorship, "institutions")],
 	}
 
@@ -136,6 +144,16 @@ def read_pmcid(work):
 	"""OpenAlex gives the address with or without the letters PMC."""
 	digits = re.search(r"(\d+)/?\Z", str(lit.dig(work, "ids", "pmcid") or ""))
 	return "PMC" + digits[1] if digits else None
+
+def read_pages(work):
+	ends = [lit.dig(work, "biblio", name) for name in ("first_page", "last_page")]
+	return "-".join(dict.fromkeys(filter(None, ends))) or None
+
+def yearly_counts(profile):
+	"""OpenAlex sorts the years of an author and of a venue differently."""
+	names = ("year", "works_count", "cited_by_count")
+	years = [{name: row.get(name) for name in names} for row in lit.rows(profile, "counts_by_year")]
+	return sorted(years, key=lambda row: row["year"] or 0, reverse=True)
 
 def work_record(work, most_authors=LISTED_AUTHORS):
 	doi = lit.read_doi(work.get("doi") or "")
@@ -150,14 +168,26 @@ def work_record(work, most_authors=LISTED_AUTHORS):
 		"year": work.get("publication_year"),
 		"date": work.get("publication_date"),
 		"type": work.get("type"),
+		"language": work.get("language"),
+		"main_topic": lit.dig(work, "primary_topic", "display_name"),
+		"keywords": [k.get("display_name") for k in lit.rows(work, "keywords")],
 		"authors": [a["name"] for a in details if a["name"]],
 		"author_details": details,
 		"author_count": None if work.get("is_authors_truncated") else len(authorships),
 		"venue": lit.dig(work, "primary_location", "source", "display_name"),
+		"venue_id": short(lit.dig(work, "primary_location", "source", "id")),
+		"venue_issn": lit.dig(work, "primary_location", "source", "issn"),
+		"volume": lit.dig(work, "biblio", "volume"),
+		"issue": lit.dig(work, "biblio", "issue"),
+		"pages": read_pages(work),
 		"cited_by_count": work.get("cited_by_count"),
+		"fwci": work.get("fwci"),
+		"reference_count": work.get("referenced_works_count"),
 		"open_access": lit.dig(work, "open_access", "is_oa"),
+		"open_access_status": lit.dig(work, "open_access", "oa_status"),
 		"retracted": work.get("is_retracted"),
 		"open_access_link": lit.dig(work, "open_access", "oa_url"),
+		"pdf_link": lit.dig(work, "best_oa_location", "pdf_url"),
 		"license": lit.dig(work, "best_oa_location", "license"),
 		"abstract": read_abstract(work.get("abstract_inverted_index")),
 		"link": work.get("id"),
@@ -173,8 +203,10 @@ def author_record(author):
 		"works_count": author.get("works_count"),
 		"cited_by_count": author.get("cited_by_count"),
 		"h_index": lit.dig(author, "summary_stats", "h_index"),
+		"i10_index": lit.dig(author, "summary_stats", "i10_index"),
+		"counts_by_year": yearly_counts(author),
 		"institutions": [p.get("display_name") for p in places],
-		"topics": [t.get("display_name") for t in lit.rows(author, "topics")[:5]],
+		"topics": [t.get("display_name") for t in lit.rows(author, "topics")[:LISTED_TOPICS]],
 		"link": author.get("id"),
 	}
 
@@ -189,7 +221,10 @@ def venue_record(venue):
 		"works_count": venue.get("works_count"),
 		"cited_by_count": venue.get("cited_by_count"),
 		"h_index": lit.dig(venue, "summary_stats", "h_index"),
+		"i10_index": lit.dig(venue, "summary_stats", "i10_index"),
+		"counts_by_year": yearly_counts(venue),
 		"open_access": venue.get("is_oa"),
+		"homepage": venue.get("homepage_url"),
 		"link": venue.get("id"),
 	}
 
@@ -301,16 +336,16 @@ def unknown(what, argument):
 def absent(call, mode, what, argument):
 	return call.result("openalex", mode, [], notes=[unknown(what, argument)])
 
-def about_work(call, command, argument, cap):
+def about_work(call, command, argument, cap, order):
 	"""Run a command that needs 1 work."""
 	mode, describe = {
 		"openalex_get_work": ("work", get_work),
-		"openalex_citations": ("citations", citations),
+		CITATIONS: ("citations", partial(citations, order=order)),
 		"openalex_references": ("references", references),
 	}[command]
 	ident = read_ident(argument) or ""
-	if describe is citations and ident.startswith("W"):
-		return citations(call, {"id": ident}, cap)
+	if command == CITATIONS and ident.startswith("W"):
+		return describe(call, {"id": ident}, cap)
 	work, others = find_work(call, argument)
 	if work is None:
 		return absent(call, mode, "work", argument)
@@ -320,10 +355,10 @@ def get_work(call, work, cap):
 	return call.result("openalex", "work",
 		[{**work_record(work, ALL_AUTHORS), "referenced_works": cited_ids(work)}])
 
-def citations(call, work, cap):
+def citations(call, work, cap, order):
 	ident = short(work["id"])
-	return listing(call, "/works", [("filter", f"cites:{ident}"), ("select", WORK_FIELDS)],
-		"citations", work_record, cap, cited_work=ident)
+	return listing(call, "/works", [("filter", f"cites:{ident}"), ("sort", ORDERS[order]),
+		("select", WORK_FIELDS)], "citations", work_record, cap, cited_work=ident, sort=order)
 
 def references(call, work, cap):
 	ids = cited_ids(work)
@@ -415,5 +450,6 @@ def run(call, text, limit, sort=None):
 		return get_author(call, argument, settings)
 	if command == "openalex_venue_info":
 		return venue(call, argument, cap)
-	return about_work(call, command, argument, cap)
+	order = read_order("", settings, sort) if command == CITATIONS else None
+	return about_work(call, command, argument, cap, order)
 ```
