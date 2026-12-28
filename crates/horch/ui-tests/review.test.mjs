@@ -856,6 +856,7 @@ const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
 const READS = { '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
 
 const isDraftPost = ([path]) => path === '/api/draft';
+const isSubmitPost = ([path]) => path === '/api/submit';
 const sentBody = ([, body]) => JSON.parse(body);
 const closestTo = element => ({ closest: () => element });
 
@@ -1029,6 +1030,14 @@ test('a late answer to Send review does not move the person who went back to a s
   const moves = page.seen.moves;
   await answerSubmit(page);
   assert.equal(page.seen.moves, moves);
+});
+
+test('a 2nd click on send before the reply sends the review 1 time', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.goStep(SEND_STEP);
+  page.click({}, 'submit');
+  assert.equal(page.server.calls.filter(isSubmitPost).length, 1);
 });
 
 test('a comment typed while the review was sent stays saved and counts as not sent', async t => {

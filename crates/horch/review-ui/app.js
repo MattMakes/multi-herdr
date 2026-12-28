@@ -227,6 +227,7 @@ function submitted(sent, reply) {
 }
 
 function submit(button) {
+  if (app.sending) return;
   button.disabled = true;
   clearTimeout(app.saveTimer);
   app.sending = true;
