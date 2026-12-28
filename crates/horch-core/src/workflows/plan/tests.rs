@@ -436,7 +436,7 @@ fn fields_that_depend_on_git(ticket: &str) -> Vec<String> {
 #[test]
 fn a_phase_with_all_outputs_in_ai_docs_is_a_report_that_owns_nothing() {
     let outputs = ["ai_docs/spec.md", "ai_docs/notes/"];
-    let tests = "test -s ai_docs/spec.md -o -s \"$(git rev-parse --git-common-dir)/../ai_docs/spec.md\" && test -n \"$(ls -A ai_docs/notes/ 2>/dev/null; ls -A \"$(git rev-parse --git-common-dir)/../ai_docs/notes/\" 2>/dev/null)\"";
+    let tests = &outputs.map(checks::output_test).join(" && ");
     let expected = |check: &str| {
         [
             "**Kind:** report".to_string(),
@@ -457,11 +457,12 @@ fn a_phase_with_all_outputs_in_ai_docs_is_a_report_that_owns_nothing() {
 #[test]
 fn a_phase_with_an_output_in_ai_docs_and_in_git_owns_only_the_path_in_git() {
     let outputs = ["ai_docs/log.md", "ai_docs_old/spec.md"];
+    let log = checks::output_test("ai_docs/log.md");
     assert_eq!(
         fields_of_phase_02(&["repo"], &outputs),
         [
             "**Kind:** feature",
-            "**Check:** `test -s ai_docs/log.md -o -s \"$(git rev-parse --git-common-dir)/../ai_docs/log.md\" && test -s ai_docs_old/spec.md && cargo test`",
+            &format!("**Check:** `{log} && test -s ai_docs_old/spec.md && cargo test`"),
             "**Own:** `ai_docs_old/spec.md`",
         ]
     );

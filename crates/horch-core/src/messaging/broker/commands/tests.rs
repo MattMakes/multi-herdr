@@ -230,6 +230,27 @@ fn the_parent_writes_the_text_to_a_private_file_with_its_own_name() {
 }
 
 #[test]
+fn the_sent_file_stays_only_for_a_command_that_goes_on_after_its_pane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, mut commands) = commands(tmp.path());
+    commands.run = Box::new(|_: &[String], _: &Stop| bail!("no result"));
+    let done = words(&["ledger", "done", "all done"]);
+    let sent_file = commands.files.join("file-1.md");
+    let stop = Stop::default();
+
+    commands
+        .run(&done, &[sent("a.md", "one")], &stop)
+        .unwrap_err();
+    assert!(!sent_file.exists());
+
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    commands
+        .run(&done, &[sent("a.md", "one")], &stop)
+        .unwrap_err();
+    assert_eq!(std::fs::read_to_string(&sent_file).unwrap(), "one");
+}
+
+#[test]
 fn the_pane_cannot_send_a_step_of_the_finish() {
     let tmp = tempfile::tempdir().unwrap();
     let exec = PaneExecutor {

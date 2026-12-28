@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::policy::{EVENT_COMPACTED, EVENT_FAILED, EVENT_RESUMED};
+use crate::execution::legacy::KIND_ORCHESTRATOR;
 use crate::harness::HarnessKind;
 use crate::telemetry::context::{CompactionMark, Reading};
 use crate::telemetry::readers::Unreadable;
@@ -141,24 +142,37 @@ pub fn run(ports: &dyn JobPorts, plan: &JobPlan) -> Result<JobOutcome, JobFailur
             ports.log(fail.step, &format!("failed: {}", fail.reason));
             let text = format!("step {}: {}", fail.step, fail.reason);
             best_effort(ports, fail.step, ports.record_event(EVENT_FAILED, &text));
-            let mut line = fill(&plan.failed_tmpl, pre, None, fail.step, &fail.reason);
-            if fail.step.is_after_the_compaction() {
-                line.push_str(&format!(
-                    " The session is compacted and got no resume line. \
-                     Tell {} to read {} and to continue.",
-                    plan.role, plan.handoff
-                ));
-            }
-            best_effort(ports, fail.step, ports.report(&line));
-            let line = line_for_the_worker(plan, fail);
-            best_effort(ports, fail.step, ports.tell_worker(&line));
+            let line = fill(&plan.failed_tmpl, pre, None, fail.step, &fail.reason);
+            send_failure(ports, plan, fail, line);
         }
     }
     result
 }
 
-fn line_for_the_worker(plan: &JobPlan, fail: &JobFailure) -> String {
-    let next = if fail.step.is_after_the_compaction() {
+fn send_failure(ports: &dyn JobPorts, plan: &JobPlan, fail: &JobFailure, mut line: String) {
+    let next = next_step_after_failure(plan, fail);
+    if plan.role == KIND_ORCHESTRATOR {
+        line.push_str(&format!(" {next}"));
+        best_effort(ports, fail.step, ports.report(&line));
+        return;
+    }
+    if fail.step.is_after_the_compaction() {
+        line.push_str(&format!(
+            " The session is compacted and got no resume line. \
+             Tell {} to read {} and to continue.",
+            plan.role, plan.handoff
+        ));
+    }
+    best_effort(ports, fail.step, ports.report(&line));
+    let line = format!(
+        "Your compaction failed at step {}: {}. {next}",
+        fail.step, fail.reason
+    );
+    best_effort(ports, fail.step, ports.tell_worker(&line));
+}
+
+fn next_step_after_failure(plan: &JobPlan, fail: &JobFailure) -> String {
+    if fail.step.is_after_the_compaction() {
         format!(
             "Your session is compacted. Read {} now. \
              Then continue your task from its next step.",
@@ -166,11 +180,7 @@ fn line_for_the_worker(plan: &JobPlan, fail: &JobFailure) -> String {
         )
     } else {
         "Do not wait for it. Go on with your task now.".into()
-    };
-    format!(
-        "Your compaction failed at step {}: {}. {next}",
-        fail.step, fail.reason
-    )
+    }
 }
 
 fn restore_mode_after_failure(ports: &dyn JobPorts, fail: JobFailure) -> JobFailure {
@@ -910,6 +920,34 @@ mod tests {
                 "tell-worker Your compaction failed at step wait-idle: no idle status in 10 s. \
               Do not wait for it. Go on with your task now."
             ]
+        );
+    }
+
+    #[test]
+    fn a_failed_compaction_of_the_orchestrator_sends_it_one_message() {
+        let mut plan = plan();
+        plan.role = "orchestrator".into();
+        let sent_to_it = |fake: &Fake| -> Vec<String> {
+            let is_message = |t: &String| t.starts_with("report") || t.starts_with("tell-worker");
+            fake.trail().into_iter().filter(is_message).collect()
+        };
+
+        let mut busy = Fake::new(None);
+        busy.idle = false;
+        run(&busy, &plan).unwrap_err();
+        assert_eq!(
+            sent_to_it(&busy),
+            ["report failed at wait-idle: no idle status in 10 s \
+              Do not wait for it. Go on with your task now."]
+        );
+
+        let compacted = Fake::new(Some(Err("no menu".into())));
+        run(&compacted, &plan).unwrap_err();
+        assert_eq!(
+            sent_to_it(&compacted),
+            ["report failed at restore-mode: no menu \
+              Your session is compacted. Read h.md now. \
+              Then continue your task from its next step."]
         );
     }
 

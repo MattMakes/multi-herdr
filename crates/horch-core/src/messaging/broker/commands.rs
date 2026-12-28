@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::atomic::Ordering;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -200,8 +201,14 @@ impl Commands {
                 args.push(path);
             }
         }
-        let out = (self.run)(&args, stop)?;
-        drop(written);
+        let ran = (self.run)(&args, stop);
+        let may_go_on_after_the_pane = ran.is_err() && stop.load(Ordering::SeqCst);
+        if may_go_on_after_the_pane {
+            std::mem::forget(written);
+        } else {
+            drop(written);
+        }
+        let out = ran?;
         Ok(Reply {
             code: Some(out.status.code().unwrap_or(1)),
             stdout: Some(String::from_utf8_lossy(&out.stdout).into_owned()),

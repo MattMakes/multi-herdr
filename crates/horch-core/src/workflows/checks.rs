@@ -101,8 +101,10 @@ pub(super) fn output_test(path: &str) -> String {
     }
 }
 
+const MAIN_CHECKOUT: &str = r#"$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)"#;
+
 fn in_main_checkout(path: &str) -> String {
-    format!("\"$(git rev-parse --git-common-dir)/../{path}\"")
+    format!("\"{MAIN_CHECKOUT}/{path}\"")
 }
 
 fn tickets(phase: &Phase) -> Result<String, CheckError> {
@@ -165,9 +167,13 @@ mod tests {
     fn passes(check: &str, report: &str) -> bool {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("r.md"), report).unwrap();
+        passes_in(dir.path(), check)
+    }
+
+    fn passes_in(dir: &std::path::Path, check: &str) -> bool {
         Command::new("sh")
             .args(["-c", check])
-            .current_dir(dir.path())
+            .current_dir(dir)
             .status()
             .unwrap()
             .success()
@@ -240,12 +246,8 @@ mod tests {
         fn new() -> Checkouts {
             let dir = tempfile::tempdir().unwrap();
             let checkouts = Checkouts { dir };
-            std::fs::create_dir(checkouts.main()).unwrap();
-            checkouts.git(&["init", "-q"]);
-            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
-            let commit = ["commit", "-q", "--allow-empty", "-m", "a"];
-            checkouts.git(&[&identity[..], &commit[..]].concat());
-            checkouts.git(&["worktree", "add", "-q", "../linked"]);
+            new_repository(&checkouts.main(), &[]);
+            git(&checkouts.main(), &["worktree", "add", "-q", "../linked"]);
             checkouts
         }
 
@@ -257,20 +259,8 @@ mod tests {
             self.dir.path().join("linked")
         }
 
-        fn git(&self, args: &[&str]) {
-            let done = Command::new("git")
-                .args(args)
-                .current_dir(self.main())
-                .status();
-            assert!(done.unwrap().success(), "git {args:?}");
-        }
-
         fn passes(&self, check: &str) -> bool {
-            let check = Command::new("sh")
-                .args(["-c", check])
-                .current_dir(self.linked())
-                .status();
-            check.unwrap().success()
+            passes_in(&self.linked(), check)
         }
     }
 
@@ -293,6 +283,60 @@ mod tests {
             assert!(!checkouts.passes(&verdict), "{verdict}");
             std::fs::write(docs.join("r.md"), "Verdict: accept\n").unwrap();
             assert!(checkouts.passes(&verdict), "{verdict}");
+        }
+    }
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let identity = ["-c", "user.name=t", "-c", "user.email=t@t"];
+        let done = Command::new("git")
+            .args(identity)
+            .args(["-c", "protocol.file.allow=always"])
+            .args(args)
+            .current_dir(dir)
+            .status();
+        assert!(done.unwrap().success(), "git {args:?}");
+    }
+
+    fn new_repository(dir: &std::path::Path, options: &[&str]) {
+        std::fs::create_dir(dir).unwrap();
+        git(dir, &[&["init", "-q"], options].concat());
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "a"]);
+    }
+
+    fn submodule(top: &std::path::Path) -> std::path::PathBuf {
+        new_repository(&top.join("app"), &[]);
+        let outer = top.join("outer");
+        new_repository(&outer, &[]);
+        git(&outer, &["submodule", "add", "-q", "../app", "app"]);
+        outer.join("app")
+    }
+
+    fn separate_git_dir(top: &std::path::Path) -> std::path::PathBuf {
+        let checkout = top.join("separate");
+        new_repository(&checkout, &["--separate-git-dir=../store.git"]);
+        checkout
+    }
+
+    #[test]
+    fn an_output_in_the_main_checkout_counts_when_its_git_dir_is_elsewhere() {
+        let checks = [
+            check_of(&["artifacts"], &["ai_docs/r.md"]),
+            check_of(&["artifacts"], &["ai_docs/"]),
+            check_of(&["verdict"], &["ai_docs/r.md"]),
+        ];
+        for layout in [submodule, separate_git_dir] {
+            let top = tempfile::tempdir().unwrap();
+            let main = layout(top.path());
+            git(&main, &["worktree", "add", "-q", ".worktrees/T1-x"]);
+            let worktree = main.join(".worktrees/T1-x");
+            for check in &checks {
+                assert!(!passes_in(&worktree, check), "{check}");
+            }
+            std::fs::create_dir(main.join("ai_docs")).unwrap();
+            std::fs::write(main.join("ai_docs/r.md"), "Verdict: accept\n").unwrap();
+            for check in &checks {
+                assert!(passes_in(&worktree, check), "{check}");
+            }
         }
     }
 
