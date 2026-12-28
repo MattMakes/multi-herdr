@@ -40,6 +40,12 @@ A small interface hides much work. Many small functions inside a module are good
 
 Remove a repeated decision. Two pieces of code that look the same and change for different reasons stay apart.
 
+Do not write again what the project or its packages already have:
+
+- Run 1 search for each part of the work. Never cut a search result: narrow the search instead.
+- Before you add a package, list what the present packages offer for the need.
+- Your report has 1 line for each near match that you read: used, extended or refused, and why.
+
 ## 7. Errors
 
 Handle an error where the code can act on it. Never hide one. Write no handling for a case that cannot occur.

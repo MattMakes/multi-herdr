@@ -1,6 +1,6 @@
 schema_version: 1
 skill: code-standard
-source_digest: "sha256:c46180015d8b63db110a2683ea3cb02430eb60bfc66c6996d6857f930759442f"
+source_digest: "sha256:4ca166af524f9dcf87b4c56380eb365ca40f8cbe989e2b67de1c6b60fcd1bd2c"
 kind: reference
 category: general
 intent: >-
@@ -87,8 +87,8 @@ topics:
     source: {file: SKILL.md, section: 5. Deep modules}
   - id: duplication
     title: Duplication
-    triggers: ["duplicate code", "repeated decision", "DRY"]
-    summary: "Remove a repeated decision; code that looks the same and changes for different reasons stays apart."
+    triggers: ["duplicate code", "repeated decision", "DRY", "reuse of existing code", "add a package"]
+    summary: "Remove a repeated decision; code that looks the same and changes for different reasons stays apart. Run 1 uncut search for each part, list what the present packages offer before a new one, and report each near match as used, extended or refused, and why."
     source: {file: SKILL.md, section: 6. Duplication}
   - id: errors
     title: Errors
