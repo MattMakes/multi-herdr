@@ -87,7 +87,10 @@ fn main() -> std::process::ExitCode {
             eprintln!("horch: {e:#}");
             let argv: Vec<String> = std::env::args().collect();
             let sandbox = ProcessEnv.var("CODEX_SANDBOX");
-            if let Some(hint) = codex_sandbox_hint(&e, sandbox.as_deref(), &plain_command(&argv)) {
+            let command = plain_command(&argv);
+            let hint = codex_sandbox_hint(&e, sandbox.as_deref(), &command)
+                .or_else(|| closed_ledger_hint(&e, &command));
+            if let Some(hint) = hint {
                 eprintln!("horch: {hint}");
             }
             std::process::ExitCode::FAILURE
@@ -130,12 +133,28 @@ fn codex_sandbox_hint(
     (codex_sandbox.is_some() && herdr_failed(e)).then(|| {
         format!(
             "this ran inside the Codex sandbox, which blocks herdr's socket and the \
-             channel relay. It is not a fleet failure. Write any file in a separate \
-             command first. Then run exactly this, as the whole command, with no \
-             variable prefix, `env`, `export`, `cd`, `;`, `&&`, `|`, redirect, heredoc \
-             or script:\n  {command}"
+             channel relay. It is not a fleet failure. {}",
+            run_alone(command)
         )
     })
+}
+
+fn closed_ledger_hint(e: &anyhow::Error, command: &str) -> Option<String> {
+    horch_core::taskledger::store::refused_write(e).then(|| {
+        format!(
+            "this process cannot write the task ledger. The sandbox of a Codex pane \
+             closes it, also for a script. {}",
+            run_alone(command)
+        )
+    })
+}
+
+fn run_alone(command: &str) -> String {
+    format!(
+        "Write any file in a separate command first. Then run exactly this, as the \
+         whole command, with no variable prefix, `env`, `export`, `cd`, `;`, `&&`, \
+         `|`, redirect, heredoc or script:\n  {command}"
+    )
 }
 
 fn plain_command(argv: &[String]) -> String {
@@ -442,6 +461,24 @@ mod tests {
             plain_command(&["horch", "note", "x"].map(String::from)),
             "horch note x"
         );
+    }
+
+    #[test]
+    fn a_command_that_cannot_write_the_ledger_names_the_plain_command() {
+        use horch_core::taskledger::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let refused = Store::open_read_only(&path)
+            .unwrap()
+            .immediate(|tx| Ok(tx.execute("DELETE FROM projects", [])?))
+            .unwrap_err();
+        let command = plain_command(&["horch", "note", "it is red"].map(String::from));
+        let hint = closed_ledger_hint(&refused.context("horch note"), &command).unwrap();
+        assert!(hint.ends_with("\n  horch note 'it is red'"), "{hint}");
+        assert!(hint.contains("also for a script"), "{hint}");
+        let other = anyhow::anyhow!("roster: no teammate named 'x'");
+        assert_eq!(closed_ledger_hint(&other, &command), None);
     }
 
     #[cfg(unix)]
