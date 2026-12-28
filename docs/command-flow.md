@@ -123,7 +123,8 @@ from another pane of the fleet prints the reports and leaves them pending too.
   the same `[<role> #<id>]` tag and
   `(redelivery <n>: not acknowledged; run horch inbox)`.
 - The courier waits 30 s, 1 min, 2 min, 4 min, then 5 min between retries.
-  It then retries every 5 min until `inbox` acknowledges the mail. A relay
+  A worker pane gets each mail at most 6 times. Then the orchestrator gets
+  1 NOTE, and the mail stays unread for `inbox`. A relay
   write is queued delivery, not proof of acknowledgement.
   Retry gaps start at the actual attempt. A busy pane or a login pause skips
   missed slots instead of replaying a backlog on consecutive courier polls.
