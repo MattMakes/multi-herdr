@@ -587,11 +587,11 @@ fn failures_since_a_start(
     let mut stmt = conn.prepare(&format!(
         "SELECT ended_at, COALESCE(end_reason, ''), COALESCE(end_reason, '') LIKE ?3 || '%'
          FROM workers
-         WHERE target_task_id = ?1 AND status = {failed} AND ended_at > ?2
+         WHERE target_task_id = ?1 AND status IN ({unclaimed}) AND ended_at > ?2
             AND rowid > (SELECT COALESCE(max(rowid), 0) FROM workers
-                         WHERE ?1 IN (target_task_id, task_id) AND status <> {failed})
+                         WHERE ?1 IN (target_task_id, task_id) AND status NOT IN ({unclaimed}))
          ORDER BY rowid DESC",
-        failed = word(WorkerStatus::LaunchFailed)
+        unclaimed = list(&[WorkerStatus::LaunchFailed, WorkerStatus::NoTask])
     ))?;
     let failures = stmt
         .query_map(params![task.task_id, counted_from, USAGE_REFUSED], |r| {
@@ -1128,6 +1128,22 @@ mod tests {
                 self.wait(wait);
             }
             self.pass(Reply::Fail(reason))
+        }
+
+        fn end_before_the_claim(&self, worker: &str) {
+            self.store
+                .conn()
+                .execute(
+                    "UPDATE workers SET status = ?2, end_reason = ?3, ended_at = ?4
+                     WHERE worker_id = ?1",
+                    params![
+                        worker,
+                        WorkerStatus::NoTask.as_str(),
+                        "the agent exited with code 1 before it claimed a task",
+                        clock::stamp(self.now)
+                    ],
+                )
+                .unwrap();
         }
 
         fn requeue(&mut self, task: &Task) {
@@ -1724,6 +1740,30 @@ mod tests {
         assert!(fleet.events(EventKind::AutoSpawnRefused).len() > refused);
         fleet.wait(86_400);
         assert!(!fleet.tries_a_spawn(Reply::Start));
+    }
+
+    #[test]
+    fn a_task_whose_agents_end_before_the_claim_gets_no_4th_agent() {
+        let mut fleet = Fleet::new();
+        fleet.add_task("a");
+        for wait in [30, 60, 86_400] {
+            let spawned = fleet.pass(Reply::Start).spawned;
+            assert_eq!(spawned.len(), 1, "before the wait of {wait} s");
+            fleet.end_before_the_claim(&spawned[0].worker_id);
+            assert!(!fleet.tries_a_spawn(Reply::Start), "it waits {wait} s");
+            fleet.wait(wait);
+        }
+        let stopped = fleet.pass(Reply::Start);
+        assert_eq!(stopped.spawned, []);
+        assert!(
+            matches!(
+                &stopped.decisions[..],
+                [DecisionNeeded::RepeatedLaunchFailure { reason, .. }]
+                    if reason.contains("before it claimed a task")
+            ),
+            "{:?}",
+            stopped.decisions
+        );
     }
 
     #[test]
