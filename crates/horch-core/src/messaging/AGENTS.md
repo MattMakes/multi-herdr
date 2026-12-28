@@ -12,6 +12,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - `delivery.rs`, `message.rs`, `report.rs`: message forms and delivery
 - `channel.rs`: the channel relay
 - `broker.rs`: the git broker socket, for each ledger git write in a pane with a git broker: worktree, commit, land, group close and clean copy
+- `broker/commands.rs`: the `horch` commands that the parent of such a pane runs for it. `COMMANDS` is the closed list of commands, options and file arguments. The command gets the environment of the brief and nothing from the pane, and a file comes as text of at most 1 MiB. A test pins the list to `teammates/_base/codex-execpolicy.md`: change both together
 - `private.rs`: the checks and writes for private per-workspace dirs
 - The CLI side is `crates/horch/src/cmd/messaging.rs`, `messaging/done.rs`, `mail.rs` and `channel.rs`
 

@@ -125,11 +125,11 @@ pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
 }
 
 #[cfg(unix)]
-fn read_request(stream: &UnixStream, limit: Duration) -> std::io::Result<Vec<u8>> {
+fn read_request(stream: &UnixStream, most: usize, limit: Duration) -> std::io::Result<Vec<u8>> {
     let end = Instant::now() + limit;
     let mut line = Vec::new();
     let mut chunk = [0; 4096];
-    while line.len() <= MAX_REQUEST {
+    while line.len() <= most {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(std::io::ErrorKind::TimedOut.into());
@@ -163,11 +163,11 @@ fn require_short(path: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn serve_one(stream: UnixStream, answer: &Answer, stop: &Arc<AtomicBool>) {
+fn serve_one(stream: UnixStream, most: usize, answer: &Answer, stop: &Arc<AtomicBool>) {
     if stream.set_nonblocking(false).is_err() {
         return;
     }
-    let mut text = answer(read_request(&stream, READ_TIMEOUT), stop);
+    let mut text = answer(read_request(&stream, most, READ_TIMEOUT), stop);
     text.push('\n');
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
     let _ = (&stream).write_all(text.as_bytes());
@@ -185,6 +185,7 @@ impl Server {
     pub fn start(path: PathBuf, report_to: Option<String>, exec: Box<Executor>) -> Result<Server> {
         Server::serve(
             path,
+            MAX_REQUEST,
             Box::new(move |line, _stop| {
                 let reply = match line {
                     Ok(line) => handle(&line, report_to.as_deref(), exec.as_ref()),
@@ -195,7 +196,7 @@ impl Server {
         )
     }
 
-    pub(super) fn serve(path: PathBuf, answer: Box<Answer>) -> Result<Server> {
+    pub(super) fn serve(path: PathBuf, most: usize, answer: Box<Answer>) -> Result<Server> {
         require_short(&path)?;
         let dir = path.parent().context("the socket has no folder")?;
         crate::fsx::ensure_private_dir(dir)?;
@@ -212,7 +213,7 @@ impl Server {
         let thread = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve_one(stream, answer.as_ref(), &flag),
+                    Ok((stream, _)) => serve_one(stream, most, answer.as_ref(), &flag),
                     Err(_) => std::thread::sleep(ACCEPT_WAIT),
                 }
             }
@@ -496,7 +497,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
-        let err = read_request(&server, Duration::from_millis(200)).unwrap_err();
+        let err = read_request(&server, MAX_REQUEST, Duration::from_millis(200)).unwrap_err();
 
         assert!(
             matches!(

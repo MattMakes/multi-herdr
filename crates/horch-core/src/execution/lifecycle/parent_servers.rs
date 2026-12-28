@@ -7,7 +7,7 @@ use anyhow::Context;
 use anyhow::Result;
 
 #[cfg(unix)]
-use super::run_horch_quiet;
+use super::{horch_command, run_horch_quiet};
 use crate::messaging::brief::Brief;
 #[cfg(unix)]
 use crate::messaging::message;
@@ -96,11 +96,32 @@ impl Drop for OutsideRoot {
 }
 
 #[cfg(unix)]
+fn pane_commands(
+    ctx: &RuntimeContext,
+    socket: &Path,
+    env: &[(String, String)],
+) -> broker::Commands {
+    let (horch, env) = (ctx.bins.horch_exe.clone(), env.to_vec());
+    let run = move |args: &[String]| {
+        horch_command(&horch, &env)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .with_context(|| format!("running {}", horch.display()))
+    };
+    broker::Commands {
+        files: socket.with_extension("files"),
+        run: Box::new(run),
+    }
+}
+
+#[cfg(unix)]
 pub(super) fn start_broker(
     ctx: &RuntimeContext,
     brief: &Brief,
     teammate: &Teammate,
     group: Option<&Path>,
+    env: &[(String, String)],
 ) -> Result<Option<(report::Server, Vec<OutsideRoot>)>> {
     let worker_id = brief.worker_id.as_deref();
     let socket = broker_socket(ctx, brief, teammate);
@@ -115,13 +136,16 @@ pub(super) fn start_broker(
     let opened = roots.folders().into_iter().map(OutsideRoot::open);
     let opened = opened.collect::<Result<Vec<_>>>()?;
     let ledger = ctx.paths.ledger_db.clone();
-    let exec = broker::LedgerExecutor {
-        git: ctx.bins.harness.git.clone(),
-        evidence_root: ledger.with_file_name("evidence"),
-        hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
-        worktrees: Some(roots),
-        env: std::sync::Arc::new(crate::runtime::ProcessEnv),
-        ledger,
+    let exec = broker::PaneExecutor {
+        commands: pane_commands(ctx, &socket, env),
+        ledger: broker::LedgerExecutor {
+            git: ctx.bins.harness.git.clone(),
+            evidence_root: ledger.with_file_name("evidence"),
+            hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
+            worktrees: Some(roots),
+            env: std::sync::Arc::new(crate::runtime::ProcessEnv),
+            ledger,
+        },
     };
     let identity = broker::Identity {
         worker_id: worker_id.to_string(),
@@ -136,6 +160,7 @@ pub(super) fn start_broker(
     _brief: &Brief,
     _teammate: &Teammate,
     _group: Option<&Path>,
+    _env: &[(String, String)],
 ) -> Result<Option<()>> {
     Ok(None)
 }

@@ -33,6 +33,16 @@ pub struct DebugArgs {
     blocks_me: bool,
 }
 
+impl DebugArgs {
+    pub(super) fn words_and_files(&self) -> (Vec<String>, Vec<PathBuf>) {
+        let mut words = vec!["ledger".to_string(), "debug".to_string()];
+        words.extend(self.own.iter().map(|path| format!("--own={path}")));
+        words.extend(self.blocks_me.then(|| "--blocks-me".to_string()));
+        words.extend(["--".to_string(), self.title.clone()]);
+        (words, vec![self.evidence.clone()])
+    }
+}
+
 pub(super) fn debug_cmd(
     ctx: &RuntimeContext,
     store: &mut Store,

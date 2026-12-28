@@ -474,7 +474,7 @@ impl WorkerSteps for PaneWorker<'_> {
         let workspace = mailbox.workspace_id();
         let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
         let group_worktrees = group_worktrees(ctx, brief, &teammate);
-        let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref())?;
+        let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref(), &env)?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
             self.run_smoke_agent(&env, checkins)
@@ -678,7 +678,7 @@ fn early_exit_line(brief: &Brief, code: Option<i32>) -> String {
 }
 
 fn run_horch_quiet(env: &[(String, String)], args: &[&str]) -> Result<()> {
-    let out = horch_command(env)
+    let out = horch_command("horch", env)
         .args(args)
         .output()
         .context("running horch")?;
@@ -689,8 +689,8 @@ fn run_horch_quiet(env: &[(String, String)], args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn horch_command(env: &[(String, String)]) -> Command {
-    let mut cmd = Command::new("horch");
+fn horch_command(program: impl AsRef<std::ffi::OsStr>, env: &[(String, String)]) -> Command {
+    let mut cmd = Command::new(program);
     process::inherit_env(&mut cmd, env.iter().map(|(k, v)| (k, v)));
     cmd.env_remove(report::ENV);
     cmd.env_remove(broker::ENV);
@@ -698,7 +698,7 @@ fn horch_command(env: &[(String, String)]) -> Command {
 }
 
 fn run_horch(env: &[(String, String)], args: &[&str]) -> Result<()> {
-    let mut cmd = horch_command(env);
+    let mut cmd = horch_command("horch", env);
     let status = cmd.args(args).status().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             anyhow::anyhow!(
@@ -914,7 +914,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_horch_command_of_the_parent_has_no_agent_socket() {
-        let cmd = horch_command(&[]);
+        let cmd = horch_command("horch", &[]);
         for key in [report::ENV, broker::ENV] {
             let removed = cmd.get_envs().any(|(k, v)| k == key && v.is_none());
             assert!(removed, "{key}");

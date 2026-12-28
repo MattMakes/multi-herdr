@@ -458,6 +458,33 @@ pub fn report_request(command: &LedgerCommand) -> Option<horch_core::messaging::
         _ => None,
     }
 }
+
+pub(crate) fn words_and_files(command: &LedgerCommand) -> Option<(Vec<String>, Vec<PathBuf>)> {
+    let words = |name: &str| vec!["ledger".to_string(), name.to_string()];
+    match command {
+        LedgerCommand::Debug(args) => Some(args.words_and_files()),
+        LedgerCommand::Handoff { path } => Some((words("handoff"), vec![path.clone()])),
+        LedgerCommand::PrNote { file, no_section } => {
+            let mut words = words("pr-note");
+            words.extend(no_section.iter().map(|why| format!("--no-section={why}")));
+            Some((words, file.iter().cloned().collect()))
+        }
+        LedgerCommand::Done {
+            summary,
+            unlanded,
+            output,
+            findings: false,
+        } => {
+            let mut words = words("done");
+            words.extend(unlanded.iter().map(|why| format!("--unlanded={why}")));
+            words.push("--".into());
+            words.extend(summary.iter().cloned());
+            Some((words, output.clone()))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Args, Clone, Default)]
 pub struct RunArg {
     /// The run: an id or a slug. Default: the 1 active run of this project.

@@ -129,13 +129,13 @@ fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
         sandbox: Some(serde_json::Map::new()),
         ..Teammate::default()
     };
-    assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
+    assert!(start_broker(&ctx, &brief, &t, None, &[]).unwrap().is_none());
 
     let root = broker::worktree_root(&socket).unwrap();
     assert!(!root.exists());
 
     brief.worker_id = Some("w1".into());
-    let pane = start_broker(&ctx, &brief, &t, None).unwrap().unwrap();
+    let pane = start_broker(&ctx, &brief, &t, None, &[]).unwrap().unwrap();
     assert_eq!(pane.0.path(), socket);
     assert!(root.is_dir());
     let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
@@ -147,7 +147,7 @@ fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
     assert!(!root.exists(), "an empty root is removed");
 
     t.sandbox = None;
-    assert!(start_broker(&ctx, &brief, &t, None).unwrap().is_none());
+    assert!(start_broker(&ctx, &brief, &t, None, &[]).unwrap().is_none());
     assert!(!root.exists());
 }
 
@@ -161,12 +161,12 @@ fn the_group_root_is_open_during_the_pane_and_stays_while_it_has_a_worktree() {
     let (ctx, brief, teammate, _) = broker_pane(tmp.path());
     let root = outside_root::of_group(&ctx.paths.state_root, "run", "pair").unwrap();
 
-    let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
+    let pane = start_broker(&ctx, &brief, &teammate, Some(&root), &[]).unwrap();
     assert!(root.is_dir());
     drop(pane);
     assert!(!root.exists());
 
-    let pane = start_broker(&ctx, &brief, &teammate, Some(&root)).unwrap();
+    let pane = start_broker(&ctx, &brief, &teammate, Some(&root), &[]).unwrap();
     std::fs::create_dir(root.join("G-pair")).unwrap();
     drop(pane);
     assert!(root.join("G-pair").is_dir());
@@ -180,13 +180,13 @@ fn a_worktree_that_is_left_in_the_root_of_the_pane_is_kept() {
         .or_else(|_| tempfile::tempdir())
         .unwrap();
     let (ctx, brief, teammate, root) = broker_pane(tmp.path());
-    let pane = start_broker(&ctx, &brief, &teammate, None).unwrap();
+    let pane = start_broker(&ctx, &brief, &teammate, None, &[]).unwrap();
     std::fs::create_dir(root.join("T1-left")).unwrap();
 
     drop(pane);
 
     assert!(root.join("T1-left").is_dir());
-    assert!(start_broker(&ctx, &brief, &teammate, None)
+    assert!(start_broker(&ctx, &brief, &teammate, None, &[])
         .unwrap()
         .is_some());
 }
@@ -202,9 +202,37 @@ fn a_broker_does_not_start_with_a_worktree_root_that_is_a_symlink() {
     std::fs::create_dir_all(root.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(tmp.path(), &root).unwrap();
 
-    let error = start_broker(&ctx, &brief, &teammate, None).err().unwrap();
+    let error = start_broker(&ctx, &brief, &teammate, None, &[])
+        .err()
+        .unwrap();
 
     assert!(error.to_string().contains("not a plain folder"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_of_the_pane_runs_in_the_parent_with_the_environment_of_the_brief() {
+    let tmp = tempfile::Builder::new()
+        .tempdir_in("/tmp")
+        .or_else(|_| tempfile::tempdir())
+        .unwrap();
+    let (mut ctx, brief, teammate, _) = broker_pane(tmp.path());
+    let script = "#!/bin/sh\necho \"$HORCH_ROLE|$HORCH_BROKER_SOCKET|$*\"\necho why >&2\nexit 3\n";
+    ctx.bins.horch_exe = tmp.path().join("horch");
+    std::fs::write(&ctx.bins.horch_exe, script).unwrap();
+    crate::runtime::process::make_executable(&ctx.bins.horch_exe).unwrap();
+    let env = [("HORCH_ROLE".to_string(), brief.role.clone())];
+    let _pane = start_broker(&ctx, &brief, &teammate, None, &env).unwrap();
+    let socket = broker_socket(&ctx, &brief, &teammate).unwrap();
+
+    let line = r#"{"verb": "horch", "args": ["ledger", "progress", "step 1"]}"#;
+    let reply = serde_json::to_value(ask_broker(&socket, line)).unwrap();
+
+    let stdout = format!("{}||ledger progress step 1\n", brief.role);
+    assert_eq!(
+        reply,
+        serde_json::json!({"ok": true, "code": 3, "stdout": stdout, "stderr": "why\n"})
+    );
 }
 
 #[cfg(unix)]

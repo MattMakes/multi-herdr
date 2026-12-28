@@ -185,6 +185,13 @@ fn run() -> Result<std::process::ExitCode> {
             cli.command.report_request(),
         ));
     }
+    if let Some(socket) = &ctx.broker_socket {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if horch_core::messaging::broker::runs_in_the_parent(&args) {
+            let command = cli.command.ledger_command();
+            return cmd::taskledger_broker::run_in_the_parent(socket, args, command);
+        }
+    }
     cli.command.warn_stale(&ctx);
     if cli.command.adopts_identity() {
         cmd::restore::adopt_restored_identity(&mut ctx);
@@ -246,6 +253,13 @@ impl Command {
             Command::Grid(GridCommand::Ledger { command }) => {
                 cmd::taskledger::report_request(&command)
             }
+            _ => None,
+        }
+    }
+
+    fn ledger_command(&self) -> Option<&cmd::taskledger::LedgerCommand> {
+        match self {
+            Command::Grid(GridCommand::Ledger { command }) => Some(command),
             _ => None,
         }
     }
@@ -401,6 +415,64 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_command_with_a_file_sends_its_words_without_the_path() {
+        let split = |argv: &[&str]| {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let command = cli.command.ledger_command().unwrap();
+            cmd::taskledger::words_and_files(command)
+        };
+        let expected = |words: &[&str], files: &[&str]| {
+            let words = words.iter().map(|w| w.to_string()).collect();
+            Some((words, files.iter().map(PathBuf::from).collect()))
+        };
+        let debug = [
+            "horch",
+            "ledger",
+            "debug",
+            "a title",
+            "--evidence",
+            "e.log",
+            "--own",
+            "a.rs",
+            "--blocks-me",
+        ];
+        let words = [
+            "ledger",
+            "debug",
+            "--own=a.rs",
+            "--blocks-me",
+            "--",
+            "a title",
+        ];
+        assert_eq!(split(&debug), expected(&words, &["e.log"]));
+        let done = [
+            "horch",
+            "ledger",
+            "done",
+            "all",
+            "done",
+            "--output",
+            "a.md",
+            "--output=b.md",
+            "--unlanded",
+            "why",
+        ];
+        let words = ["ledger", "done", "--unlanded=why", "--", "all", "done"];
+        assert_eq!(split(&done), expected(&words, &["a.md", "b.md"]));
+        let handoff = ["horch", "ledger", "handoff", "/h/next.md"];
+        assert_eq!(
+            split(&handoff),
+            expected(&["ledger", "handoff"], &["/h/next.md"])
+        );
+        let note = ["horch", "ledger", "pr-note", "n.md"];
+        assert_eq!(split(&note), expected(&["ledger", "pr-note"], &["n.md"]));
+        let none = ["horch", "ledger", "pr-note", "--no-section", "a repair"];
+        let words = ["ledger", "pr-note", "--no-section=a repair"];
+        assert_eq!(split(&none), expected(&words, &[]));
+        assert_eq!(split(&["horch", "ledger", "claim"]), None);
     }
 
     #[test]

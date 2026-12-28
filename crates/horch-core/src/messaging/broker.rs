@@ -1,3 +1,5 @@
+mod commands;
+
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,9 +29,13 @@ use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
 use crate::vcs::outside_root::{self, PaneRoots};
 
+pub use commands::{runs_in_the_parent, Commands, PaneExecutor, SentFile, MAX_FILE};
+
 pub const ENV: &str = "HORCH_BROKER_SOCKET";
 
 pub const MAX_REQUEST: usize = super::report::MAX_REQUEST;
+
+const MAX_LINE: usize = 8 * 1024 * 1024;
 
 const MAX_TEXT: usize = 4096;
 
@@ -79,6 +85,7 @@ pub fn serve(
     exec.before_the_worker_starts(&identity)?;
     super::report::Server::serve(
         path,
+        MAX_LINE,
         Box::new(move |line, stop| {
             let reply = match line {
                 Ok(line) => handle_until(&line, &identity, exec.as_ref(), stop),
@@ -119,6 +126,11 @@ pub enum Request {
         of: CopyOf,
     },
     CleanCopyRemove {},
+    Horch {
+        args: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<SentFile>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +161,12 @@ pub struct Reply {
     pub pushed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +184,10 @@ pub struct Claim {
 pub trait Executor: Send + Sync {
     fn claim(&self, identity: &Identity) -> Result<Claim>;
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply>;
+
+    fn horch(&self, _args: &[String], _files: &[SentFile]) -> Result<Reply> {
+        bail!("this broker runs no horch command")
+    }
 
     fn before_the_worker_starts(&self, _identity: &Identity) -> Result<()> {
         Ok(())
@@ -211,15 +233,46 @@ impl Reply {
 
 fn request_line(request: &Request) -> Result<Vec<u8>> {
     let line = serde_json::to_vec(request)?;
-    if line.len() > MAX_REQUEST {
-        bail!("the request is over {MAX_REQUEST} bytes; send fewer paths or a shorter text");
+    let most = line_limit(request);
+    if line.len() > most {
+        bail!("the request is over {most} bytes; send fewer paths or a shorter text");
     }
     Ok(line)
+}
+
+fn line_limit(request: &Request) -> usize {
+    match request {
+        Request::Horch { .. } => MAX_LINE,
+        _ => MAX_REQUEST,
+    }
 }
 
 pub fn run_here(request: &Request, identity: &Identity, exec: &dyn Executor) -> Result<Reply> {
     handle(&request_line(request)?, identity, exec).accepted()
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoAnswer {
+    NotThere,
+    Ended,
+}
+
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NoAnswer::NotThere => {
+                "the parent process of this pane does not answer, and nothing ran. Run the \
+                 command 1 more time. If it fails again, end your turn"
+            }
+            NoAnswer::Ended => {
+                "the parent process of this pane ended before it answered, so the command can \
+                 have run in part. End your turn"
+            }
+        })
+    }
+}
+
+impl std::error::Error for NoAnswer {}
 
 #[cfg(not(unix))]
 pub fn send(_socket: &Path, _request: &Request) -> Result<Reply> {
@@ -233,16 +286,15 @@ pub fn send(socket: &Path, request: &Request) -> Result<Reply> {
     let mut line = request_line(request)?;
     line.push(b'\n');
     let mut stream = std::os::unix::net::UnixStream::connect(socket)
-        .with_context(|| format!("connecting to the broker socket {}", socket.display()))?;
+        .with_context(|| format!("connecting to the broker socket {}", socket.display()))
+        .context(NoAnswer::NotThere)?;
     stream
         .write_all(&line)
         .context("sending the broker request")?;
     let mut answer = String::new();
-    BufReader::new(stream)
-        .read_line(&mut answer)
-        .context("reading the broker answer")?;
-    if answer.is_empty() {
-        bail!("the broker socket closed without an answer");
+    let read = BufReader::new(stream).read_line(&mut answer);
+    if read.context(NoAnswer::Ended)? == 0 {
+        return Err(NoAnswer::Ended.into());
     }
     let reply: Reply = serde_json::from_str(&answer).context("reading the broker answer")?;
     reply.accepted()
@@ -257,11 +309,16 @@ fn handle_until(line: &[u8], identity: &Identity, exec: &dyn Executor, stop: &St
 }
 
 fn answer(line: &[u8], identity: &Identity, exec: &dyn Executor, stop: &Stop) -> Result<Reply> {
-    if line.len() > MAX_REQUEST {
-        bail!("the request is over {MAX_REQUEST} bytes");
+    let request = serde_json::from_slice::<Request>(line);
+    let most = request.as_ref().map_or(MAX_REQUEST, line_limit);
+    if line.len() > most {
+        bail!("the request is over {most} bytes");
     }
-    let request: Request =
-        serde_json::from_slice(line).map_err(|e| anyhow!("not a broker request ({e})"))?;
+    let request = request.map_err(|e| anyhow!("not a broker request ({e})"))?;
+    if let Request::Horch { args, files } = &request {
+        commands::check(args, files)?;
+        return exec.horch(args, files);
+    }
     let claim = exec.claim(identity)?;
     require_owner(identity, &claim)?;
     check_fields(&request, &claim)?;
@@ -304,6 +361,7 @@ fn check_fields(request: &Request, claim: &Claim) -> Result<()> {
         | Request::WorktreeRemove {}
         | Request::CleanCopyNew { .. }
         | Request::CleanCopyRemove {} => Ok(()),
+        Request::Horch { args, files } => commands::check(args, files),
     }
 }
 
@@ -516,6 +574,7 @@ impl Executor for LedgerExecutor {
             Request::WorktreeRemove {} => held.remove(&git),
             Request::CleanCopyNew { of } => held.copy_new(&git, *of),
             Request::CleanCopyRemove {} => held.copy_remove(&git),
+            Request::Horch { args, files } => self.horch(args, files),
         }
     }
 }

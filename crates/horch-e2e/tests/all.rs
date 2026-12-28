@@ -62,6 +62,8 @@ mod messaging;
 mod model_family;
 #[path = "orchestrator_restart.rs"]
 mod orchestrator_restart;
+#[path = "pane_commands.rs"]
+mod pane_commands;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
 #[path = "project_files_other_harnesses.rs"]
