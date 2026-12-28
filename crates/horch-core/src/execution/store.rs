@@ -281,6 +281,7 @@ pub fn from_execution(e: &Execution) -> LedgerRecordV1 {
         run: e.run.clone(),
         spawner_pid: None,
         spawner_started: None,
+        brief: None,
     }
 }
 
