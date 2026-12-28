@@ -1,6 +1,6 @@
 schema_version: 1
 skill: isolated-experiment-runs
-source_digest: "sha256:b323ad700a8b8ec810439bf5a390774ff16277479cd9f9fd6e0f3c189bb73965"
+source_digest: "sha256:8b0bf4427462249adda27a3b9ed2fb5e252cec44ef22165e60ed0a6bbbc995a4"
 kind: procedure
 category: general
 intent: >-

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: claim-source-check
-source_digest: "sha256:82dc8225529bf275e3221b954a6ea328ae02a22216e6df26c1d82087c4794965"
+source_digest: "sha256:1eea1d1a34d82474d4a7a64d70a5c42df89835b9e9715da3c21804a47351e6d0"
 kind: procedure
 category: general
 intent: >-

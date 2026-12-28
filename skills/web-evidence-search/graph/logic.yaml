@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-evidence-search
-source_digest: "sha256:de8128a32835d71843133f647df3ebabace8eb407f9a495440816728c1da4e32"
+source_digest: "sha256:0e5e7e5f6c9a71176203a5d11581ba9379dc4045bcc72825152759f393891430"
 kind: procedure
 category: general
 intent: >-
@@ -50,7 +50,7 @@ scenes:
         source: {file: SKILL.md, section: Before the first search}
       - id: name-service
         when: "the tools are known"
-        do: "Tell the orchestrator which tool and service see the queries. Wait for a reply when the brief calls the query confidential."
+        do: "Tell the orchestrator which tool and service see the queries. When the brief calls the query confidential, send no query before a reply: do other work, then end the turn."
         check: "the notice is sent before the first search, and no query holds a secret"
         needs: [find-web-tools]
         source: {file: SKILL.md, section: Before the first search}
@@ -68,7 +68,7 @@ scenes:
         source: {file: SKILL.md, section: Search and answer}
       - id: ask-for-other-service
         when: "the tool or service failed"
-        do: "Send the failure and 1 alternative to the orchestrator and wait. Use the alternative after a yes, or when the approved plan names it."
+        do: "Send the failure and 1 alternative to the orchestrator, do the work that does not need it, then end the turn. Use the alternative after a yes, or when the approved plan names it."
         check: "the query reached no other service before the yes"
         needs: [search-web]
         optional: true

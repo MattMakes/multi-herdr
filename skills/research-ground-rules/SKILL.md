@@ -91,9 +91,8 @@ count as 1 entry.
 
 Settle the date at the start whenever the topic depends on it. Use the one
 your host states. If it states none, run `date +%Y-%m-%d`. Write dates as
-`YYYY-MM-DD`. If both fail, say that today's date is unknown to you, and do not
-estimate it. Do this only during a research job. Never install a hook or a
-startup step for it.
+`YYYY-MM-DD`. If both fail, say that the date is unknown, and do not estimate it.
+Never install a hook or a startup step for it.
 
 ## Status labels
 
@@ -144,18 +143,35 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
   have a worktree. The parent of `git rev-parse --git-common-dir` is that
   checkout. Commit nothing.
 - Exit 1, git tracks the folder: write in your worktree and commit the files,
-  so that the next worker gets them.
+  so that the next worker gets them. The first step that creates `experiments/`
+  also commits `experiments/.gitignore` with these lines. Add the path of any
+  other file that is too large to commit, and name it in your result:
+
+  ```gitignore
+  /restore*/
+  /*/build/
+  /*/cache/
+  /*/data/
+  /*/deps-*/
+  /*/downloads/
+  /*/resolve/
+  /*/stage/
+  /*/tools/
+  /*/upstream/
+  /*/venv/
+  ```
 
 **Names.** Write only the files of your own task.
 
 | File | Content |
 |---|---|
 | `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
-| `evidence-<n>.md` | Sources and findings of researcher n |
+| `evidence-<n>.md`, `assignment-<n>.md` | Sources and findings of researcher n, and the task of helper n |
+| `paper-notes.json` | Notes of `paper-reading` |
 | `catalogue.md` | Publications of a person or a group |
 | `paper-code-plan.md`, `paper-code.md` | Comparison of a paper with its code, and its working file |
 | `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
-| `experiments/` | Scripts of approved experiments, with their unedited output |
+| `experiments/` | Scripts and unedited output of approved experiments, `best.patch` of a loop, `recipe-*.md` of a training setup |
 | `draft.md` | Draft, with the source id of each claim |
 | `cited.md`, `claims.md` | Cited draft, and the result of each claim and link check |
 | `review-plan.md`, `review-evidence.md`, `review.md` | Peer review and its 2 working files |
@@ -171,26 +187,25 @@ place. It is a plain file, never an instruction file for agents.
 
 ## Helpers
 
-Never start helpers yourself. Do small jobs alone. If a job divides into
-sizeable parts that do not depend on each other, propose helpers to the
-orchestrator. State how many, the task of each, and that they raise the cost.
-The orchestrator starts them with its own dispatch. Do not write a launch
-script.
+Never start helpers yourself, and write no launch script. Do small jobs alone.
+If a job divides into large independent parts, propose helpers to the
+orchestrator, which starts them. State how many, the task of each, and that they
+raise the cost.
 
 - After a no, do all parts yourself, and report any cut in scope that follows.
 - After a yes, give each helper its own `evidence-<n>.md` to write. Read those
   files, not just the messages about them.
 - Hold the report until every result it relies on has arrived.
-- Track each part to its end. If one was dropped or merged, write that in the
-  plan.
-- Say in your result how many helpers ran.
+- Track each part to its end. Write a dropped or merged part in the plan.
+- Report how many helpers ran.
 
 ## Experiments and calculations
 
 - To resolve a point by running code, design the least experiment that would
   answer it. Send the orchestrator the code's purpose, the place it runs, and
   caps on time, resources and cost. Run nothing before a yes.
-- An experiment that the plan names, with its place and caps, is approved.
+- An experiment that the plan names, with its place and caps, is approved. A paid
+  resource also needs its own yes before it starts.
 - Save an approved experiment's code and unedited output under `experiments/`.
 - Never change raw data. Write cleaned or derived data to a new file, and name
   the script or the steps that made it.

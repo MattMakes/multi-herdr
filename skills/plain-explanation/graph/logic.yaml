@@ -1,6 +1,6 @@
 schema_version: 1
 skill: plain-explanation
-source_digest: "sha256:e63c162a6421bbd1c21ca8ede2998e69c0effb2d16b410938cfc3d17705c231d"
+source_digest: "sha256:37e8242836e3762ccc993ab729716baba21be6c3608c4db21b6c27fe880d0d19"
 kind: procedure
 category: general
 intent: >-

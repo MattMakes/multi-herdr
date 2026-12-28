@@ -1,6 +1,6 @@
 schema_version: 1
 skill: experiment-reproduction
-source_digest: "sha256:3efdb7e246874a1e84b76b81987ec68956b3ab063b8cb32afffeea0d37fd3c19"
+source_digest: "sha256:674e22ceb6e1fe97ae8dfd6124d762e4eaa62bdf619db855913cd8d38939de4b"
 kind: procedure
 category: general
 intent: >-
@@ -39,6 +39,9 @@ triggers:
     depth: 1
     source: {file: references/script-verdict.md}
 skill_links:
+  - type: composes_with
+    target: isolated-experiment-runs
+    reason: "isolated-experiment-runs owns each container command when Docker is the place."
   - type: composes_with
     target: paper-code-check
     reason: "paper-code-check finds mismatches between paper and code by reading, before a run costs time."

@@ -24,8 +24,10 @@ Pick the row that fits the request.
 | A specific paper: link, DOI, arXiv number or title | Fetch it before you write any explanation. Work from what you fetched, not from memory. |
 | Only a topic | Look up published work on it and shortlist up to 3 typical papers, at least 1. Make the most readable or most influential of them your anchor, and give its title in the reply. |
 
-Use only the search, fetch and file tools you already have. Run no shell
-command, and do not install or sign in to anything.
+Use only the search, fetch and file tools you already have, and query only the
+services that `research-ground-rules` allows under `Permitted services`. Do not
+install or sign in to anything. Run no shell command, except the 2 git commands of
+step 3 for a saved copy.
 
 For a DOI, open its address on `doi.org`. For an arXiv number, open its page on
 `arxiv.org`. For a title, search for it and check that the title and authors on
@@ -92,7 +94,8 @@ Give the full explanation in the chat reply. By default, create no file.
 Save a copy only when the request plainly asks for one:
 
 1. If no location was given, use `ai_docs/research/<slug>/explanation.md`, with
-   the slug and the checkout that `research-ground-rules` describes.
+   the slug and the checkout that `research-ground-rules` describes. Find the
+   checkout with its `git check-ignore` and `git rev-parse` commands.
 2. Check with your file tools if something is already there.
 3. If so, leave it alone. Take the next free name, such as `explanation-2.md`,
    and replace the old file only after a clear yes.
@@ -120,4 +123,5 @@ Fix what fails, then send.
   explain. It also checks if a requested save location is in use.
 - **Writes:** one file at the requested location, only when a saved copy is
   asked for.
-- **Programs:** none.
+- **Programs:** `git check-ignore` and `git rev-parse`, only for a saved copy, to
+  find the folder. No other.

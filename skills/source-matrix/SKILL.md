@@ -86,7 +86,10 @@ returns nothing, read its sources yourself, or list them in the report as unread
 Note these fields for each source:
 
 - title, author or publisher, date, and link or file path
-- the main claim, in your own words, and where in the source it appears
+- the main claim, in your own words, and where in the source it appears. Start this
+  line, and the line of each other finding, with its status label from
+  `research-ground-rules`: `[verified]`, `[inferred]`, `[unverified]` or `[blocked]`.
+  The trust rating of step 5 judges the source and does not replace the label
 - the kind of evidence: trial, measurement, survey, review, case report,
   vendor statement, opinion
 - limits: sample, setting, age, funding, missing method details

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: source-matrix
-source_digest: "sha256:f3aaeab0ac1cfe2ef47bdca0839e99a3882419b0905040b8f2c968de0c18f3c3"
+source_digest: "sha256:7deeb325c5abdb6935eaa82a2f364c972aa00a73fa6558053e4d7129c5227367"
 kind: procedure
 category: general
 intent: >-

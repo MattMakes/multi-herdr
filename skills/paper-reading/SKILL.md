@@ -19,8 +19,10 @@ block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n
 pathlib.Path(sys.argv[2]).write_text(block.split("\n```")[0] + "\n", encoding="utf-8")' SKILL_FOLDER/references/script-paper.md SCRATCH_FOLDER/paper.py
 ```
 
-Run it from the project root with `python3 -I SCRATCH_FOLDER/paper.py`. Put
-user text in single quotes so that the shell does not interpret it. Each
+Run it with `python3 -I SCRATCH_FOLDER/paper.py`, from the top folder of the
+checkout that holds the research files. When git ignores `ai_docs/research/`, that
+is the main checkout, also when you work in a worktree: from a worktree, the tool
+puts a note where the next worker does not look. Put user text in single quotes so that the shell does not interpret it. Each
 command has 1 example:
 
 | Example | Effect and limits |
@@ -143,8 +145,8 @@ Read the code only. Do not run it or install it. Binary files and files above
   the paper.
 - Each paper has 1 note, shared by all its versions.
 - `--folder` is the folder of the research question, `ai_docs/research/<slug>/`.
-  The notes are in `paper-notes.json` there. The tool refuses the project root
-  and each folder outside the project. Tell the requester the `file` that the
+  The notes are in `paper-notes.json` there. The tool refuses the folder that you
+  run it from and each folder outside it. Tell the requester the `file` that the
   tool prints when you save a note.
 - `read PAPER --folder FOLDER` shows the stored note with the paper.
 - If the tool reports a damaged notes file, leave the file alone and report it.

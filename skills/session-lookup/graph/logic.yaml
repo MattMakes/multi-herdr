@@ -1,6 +1,6 @@
 schema_version: 1
 skill: session-lookup
-source_digest: "sha256:e36c5ac59cfbea6bfca823f5b9b5554ec1390214a3f9fa25a1d23c50e8b4e223"
+source_digest: "sha256:742a9244f4d3835d730666d718e5d32652b01c61e59ebc9d6027b972b68dfb26"
 kind: procedure
 category: general
 intent: >-
@@ -44,8 +44,8 @@ scenes:
         source: {file: SKILL.md, section: Session lookup}
       - id: settle-inputs
         when: "the quick places do not hold the answer"
-        do: "Take the phrase in the words of the user and the full path of the project."
-        check: "the project path is the top folder of the project"
+        do: "Take the phrase in the words of the user and the full path of the main checkout. The program adds the worktrees below it."
+        check: "the project path is the top folder of the main checkout, also from a worktree"
         needs: [read-quick-places]
         source: {file: SKILL.md, section: 1. Settle the inputs}
   - id: search

@@ -640,6 +640,15 @@ class NoteTests(ToolTest):
         self.bad("note", "1706.03762", "--folder", "door", "--text", "x")
         self.assertEqual([p.name for p in root.iterdir() if p.is_file()], [])
 
+    def test_the_main_checkout_named_from_a_worktree(self):
+        research = pathlib.Path.cwd() / FOLDER
+        worktree = pathlib.Path(".worktrees/task")
+        worktree.mkdir(parents=True)
+        os.chdir(worktree)
+        message = self.bad("note", "1706.03762", "--folder", str(research), "--text", "x")
+        self.assertIn("top folder of the checkout that holds the research files", message)
+        self.assertFalse((research / "paper-notes.json").exists())
+
     def test_folder_that_is_a_file(self):
         pathlib.Path("kelp").write_text("x")
         self.assertIn("cannot be", self.bad("note", "1706.03762", "--folder", "kelp", "--text", "x"))

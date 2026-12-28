@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:dddb95ba5b894c0f0f74588a846447ae694fe51d102668d9a8e3ac8fa89ba4d9"
+source_digest: "sha256:4e55411c2c9d9211c162a82df3dfe035ad962e0de50848d9f70ed28f1e09efad"
 kind: reference
 category: general
 intent: >-
@@ -87,7 +87,7 @@ topics:
   - id: files
     title: "The research folder, its file names and the plan"
     triggers: ["the first file of a run is written", "a long run can be interrupted"]
-    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree. The orchestrator writes request.md in the main checkout. The plan is the only home of progress notes and is never replaced."
+    summary: "Every file goes in ai_docs/research/<slug>/ under a fixed name. Write in the main checkout when git ignores the folder, else commit in the worktree, with an experiments/.gitignore for copies, caches and downloads. The orchestrator writes request.md in the main checkout. The plan is the only home of progress notes and is never replaced."
     source: {file: SKILL.md, section: Files}
   - id: helpers
     title: "Helpers"
@@ -97,7 +97,7 @@ topics:
   - id: experiments
     title: "Experiments and calculations"
     triggers: ["a point can be settled by running code", "a result looks too tidy"]
-    summary: "Propose the least experiment with its place and caps, and run nothing before a yes. Never change raw data. Choose the checks before the calculation and check a tidy result by another route."
+    summary: "Propose the least experiment with its place and caps, and run nothing before a yes. A paid resource needs its own yes, also when the plan names the experiment. Never change raw data. Choose the checks before the calculation and check a tidy result by another route."
     source: {file: SKILL.md, section: Experiments and calculations}
   - id: delivery
     title: "The report and the checks before delivery"

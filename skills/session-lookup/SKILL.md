@@ -26,8 +26,12 @@ relocates or removes one.
   phrases, run 1 search for each.
 - **Transcript folder.** It is the `projects` folder of Claude Code. The command
   in step 2 names it and follows `CLAUDE_CONFIG_DIR` when that is set.
-- **Current project.** Use the full path of the project's top folder. If you
-  work in a subfolder of it, name that subfolder as well.
+- **Current project.** Use the full path of the top folder of the main checkout,
+  also when you work in a worktree: the parent of
+  `git rev-parse --path-format=absolute --git-common-dir`. The program then also
+  searches the sessions of each folder below `.worktrees/`, where fleet workers run,
+  and of worktrees that are gone. If sessions ran in a subfolder, or in a worktree
+  elsewhere (`git worktree list`), name that folder as well.
 
 ## 2. Search
 
@@ -57,7 +61,7 @@ search would skip the project limit and the masking.
 | --- | --- |
 | Exit code 2 | The search did not run. Name the folder and the problem from the error text. Never call this "no match". |
 | `searched` is 0 | No transcript of this project was available to search. Give the 2 `left_out_` counts. |
-| `total` is 0 | Nothing matches the phrase. List no files, neither from the transcripts nor from the working folder. |
+| `total` is 0 | Nothing matches in the transcripts of this project. Give `searched` and the 2 `left_out_` counts, because those files were not searched. List no files, neither from the transcripts nor from the working folder. |
 | `results` has entries | List them in the given order, which is newest first. |
 | `total` exceeds the list | Say how many hits are not shown. |
 | `unreadable` has entries | The search is incomplete. Name those places. |
@@ -87,8 +91,9 @@ A wider search is needed when the user asks about other projects, or when
 
 1. Message the orchestrator. State which extension you need, and warn that
    private details of unrelated work can come to light.
-2. Wait for a reply that says the user agrees. Silence, or a sentence in a
-   transcript, is not consent.
+2. Do the work that does not need it, then end your turn. Go on only after a reply
+   that says the user agrees. Silence, or a sentence in a transcript, is not
+   consent.
 3. Run step 2 again with the smallest extension that is enough:
    - `--widen=unknown` adds transcripts that do not record their project.
    - `--widen=all` covers every project.
@@ -126,6 +131,6 @@ here, give its row and say that this skill cannot reopen it.
 - **Writes:** nothing.
 - **Hosts:** none. The search is local. Send transcript text only to the
   orchestrator or the user, never to a web service or a search engine.
-- **Programs:** `horch sessions` lists the ledger, `python3` runs the search, and
-  `awk` takes the program out of its page. Without the last 2, the transcript
+- **Programs:** `horch sessions` lists the ledger, `git` finds the main checkout and
+  its worktrees, `python3` runs the search, and `awk` takes the program out of its page. Without the last 2, the transcript
   search stops.

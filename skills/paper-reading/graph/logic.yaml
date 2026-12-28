@@ -1,6 +1,6 @@
 schema_version: 1
 skill: paper-reading
-source_digest: "sha256:35fa82d0fdd72608cf9672f90e31610c513322edc14ff51ed00cf000a203d050"
+source_digest: "sha256:ad8d3f9f5ec70e3b22c17fb7dd1aa8dd5612b6a61a7d08090ad6c6e087182e77"
 kind: procedure
 category: general
 intent: >-
@@ -53,7 +53,7 @@ scenes:
     steps:
       - id: extract-tool
         when: "the session has no copy of the tool"
-        do: "Extract paper.py with the given command and run it from the project root."
+        do: "Extract paper.py with the given command and run it from the top folder of the checkout that holds the research files."
         check: "paper.py exists in the scratch folder"
         source: {file: SKILL.md, section: Set up}
   - id: find

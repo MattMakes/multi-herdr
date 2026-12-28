@@ -152,8 +152,10 @@ benchmark, dataset size, experiment setting, table, chart, image and
 3. Keep the headings and their order. Change wording only to add citations or
    to fix an evidence problem.
 4. If you deleted claims, visuals or table entries, add a `Removed statements`
-   section with one line for each: what went and why. If you deleted nothing,
-   leave the section out.
+   section with one line for each: what went and why. Put it right before
+   `## Sources`. In a health report, put it before the limits, because only the
+   source list follows the conclusion there. If you deleted nothing, leave the
+   section out.
 5. End the document with `## Sources`, replacing any older reference list.
    Match the heading level to the draft.
 
