@@ -18,6 +18,8 @@ rules:
     justification: find the skills and teammates that match a task text
   - pattern: '"horch", "skills", "path"'
     justification: print a stable path to a bundled skill or its script
+  - pattern: '"horch", "context"'
+    justification: report the context size of the fleet's sessions
   - pattern: '"horch", "done"'
     justification: mark session done and close own pane
   # The task ledger is outside the sandbox's writable roots, so each ledger
@@ -44,6 +46,8 @@ rules:
     justification: read the finish steps of the worker's task
   - pattern: '"horch", "ledger", "debug"'
     justification: queue an error outside the worker's task for a debugger; it takes no check command
+  - pattern: '"horch", "ledger", "pr-note"'
+    justification: record the pull request note of the worker's task
   - pattern: '"horch", "ledger", "finish"'
     justification: run the finish steps, then land and push the worker's work
   - pattern: '"horch", "ledger", "done"'

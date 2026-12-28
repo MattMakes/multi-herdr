@@ -34,7 +34,8 @@ its host already allows it.
 - A sweep tool that the sandbox stops fails the step. The note names the
   sandbox and gives the error of the tool.
 - `horch ledger complexity` adds no sandbox: it runs inside the one of the
-  pane.
+  pane, and reads the closed ledger there
+  ([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)).
 - Reviewers write into `codesweep::review_root`, `<project>/.horch/reviews`,
   which ignores itself in git. A Codex sandbox may write its working tree,
   not the ledger's evidence folder.

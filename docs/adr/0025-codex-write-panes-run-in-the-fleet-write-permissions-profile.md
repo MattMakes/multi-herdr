@@ -10,9 +10,11 @@ read-only, because a later pane loads it. In a checkout, `.git/config` and
 `.git/config.worktree` stay read-only too, because git and horch read them
 outside the sandbox (ADR 0271).
 Everything else stays read-only, `/tmp` and the system temp dir as well.
-`state_root` is the 1 extra writable root: `horch note` and `horch done`
-write the ledger in it, and the pane's `TMPDIR` lives under it. Its folder
-`tmp` is also a root of its own, so that no command can move or replace it.
+`state_root` is the 1 extra writable root: `horch` keeps mail and telemetry in
+it, and the pane's `TMPDIR` lives under it. Its folder `tmp` is also a root of
+its own, so that no command can move or replace it. The task ledger is
+read-only
+([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)).
 The network is on through the proxy of Codex, and the only Unix sockets that
 the profile opens are those below `tmp`
 ([ADR 0142](0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)).

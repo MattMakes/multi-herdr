@@ -66,7 +66,8 @@ fleet variables inline lost its report (W2 C1).
 - A Codex shell environment policy can drop an inherited variable.
   `recipes::child_env` sets the verify profile variable explicitly, because
   the orchestrator's `horch ledger run new` reads it.
-- A sandboxed caller (a Codex pane) cannot write the task ledger.
+- A sandboxed caller (a Codex pane) cannot write the task ledger
+  ([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)).
   `worktree::triage_rows` then falls back to
   `taskledger::open_existing_read_only` and skips the bytes cache (T-5)
   instead of failing.

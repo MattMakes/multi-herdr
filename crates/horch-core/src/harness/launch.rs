@@ -363,7 +363,10 @@ pub fn window_in_effect(
 
 pub(super) fn model_for<'a>(teammate: &'a Teammate, override_: Option<&'a str>) -> Result<&'a str> {
     match override_.or(teammate.model.as_deref()) {
-        Some(m) => Ok(m),
+        Some(m) => {
+            crate::ids::ModelId::new(m)?;
+            Ok(m)
+        }
         None => bail!(
             "teammate '{}' has no model and none was supplied",
             teammate.name
@@ -2105,6 +2108,20 @@ mod tests {
             assert!(
                 r.require(name).unwrap().persona.contains("isolatedContext"),
                 "{name} lacks isolatedContext guidance"
+            );
+        }
+    }
+
+    #[test]
+    fn no_harness_starts_with_a_model_that_reads_as_an_option() {
+        let (_home, env) = fake_home(OPERATOR);
+        for name in ["opus", "codex-sol"] {
+            let teammate = Roster::builtin().unwrap().require(name).unwrap().clone();
+            let started = |model| command_in(&env, &teammate, Session::Unmanaged, "P", Some(model));
+            let refused = started("--settings=x").unwrap_err().to_string();
+            assert!(
+                refused.contains("ModelId must not start with '-'"),
+                "{refused}"
             );
         }
     }

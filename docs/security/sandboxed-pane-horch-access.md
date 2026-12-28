@@ -1318,7 +1318,7 @@ for macOS, with the ledger intact. Residual:
 | 9 | R9 read other sessions' state and ledger data | Medium | C2 + C3 | done, `f5bfc2eb` |
 | 10 | R10 stop or block fleet work | Medium | C1 + C2 + C3 | done, `f5bfc2eb` |
 | 11 | R11 an agy pane in `auto` mode writes `.git/hooks` and the home folder | Critical | remove `--dangerously-skip-permissions` from agy `auto` (untested), or accept | open, the operator decides |
-| 12 | F1 a pane with a broker writes the ledger that the parent trusts | Critical | ledger writes through the parent | open |
+| 12 | F1 a pane with a broker writes the ledger that the parent trusts | Critical | ledger writes through the parent | open for 3 teammates, see "The task ledger is closed to a Codex pane"; done for Codex panes |
 | 13 | F2 a land trusts the claim of the pane that the check passed | High | a check result that the parent can trust | open |
 | 14 | F3 a pane with a broker writes the worktrees of other workers | High | 1 worktree root for each pane, outside the project | done for the worktrees, `545a4ef3`, `7378c1b5`, `706a7be9`; the main checkout stays writable |
 | 15 | F4 the parent starts a git driver of the user | High | no user or system configuration | done, `49d4b33d` |
@@ -1432,6 +1432,22 @@ sandbox of Codex, and horch gives it no socket of a pane host.
   [hooks-codex.md](../live-checks/hooks-codex.md).
 - Not closed here: R6 for a Codex pane. The state root stays writable, except
   the folders in `READ_ONLY_STATE_DIRS`.
+
+## The task ledger is closed to a Codex pane (T-858, run `ecc-adoption`)
+
+| pane | the ledger folder |
+|---|---|
+| Codex, `fleet_write` profile, with its check, its sweep and its `run` hooks | read only |
+| Claude with `sandbox:` and `horch_access: report` | closed |
+| Claude with `sandbox:` and `horch_access: full`: `app-recreator`, `app-release-preparer`, `skill-importer` | open for writes, a later ticket closes it |
+
+- A Codex pane writes the ledger only with a plain `horch` command that an
+  execpolicy rule allows. A `horch` command in a script that needs the ledger
+  is refused, and the message gives the plain command.
+- For every pane, horch refuses a session id and a model that start with `-`,
+  and writes no log file of the ledger through a link.
+- The decision and its limits are in
+  [ADR 0270](../adr/0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md).
 
 ## Limits of this review
 

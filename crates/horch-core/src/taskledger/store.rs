@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
@@ -13,6 +14,8 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const LOG_LIMIT: u64 = 16 * 1024 * 1024;
 
 const OPEN_LOCK_STALE_AFTER: Duration = Duration::from_secs(5 * 60);
+
+const CLOSED_READS: usize = 3;
 
 const OPEN_LOCK_NAME: &str = "task-ledger-open";
 
@@ -161,8 +164,32 @@ impl Store {
         })
     }
 
+    pub fn read_closed<T>(path: &Path, read: impl Fn(&Store) -> Result<T>) -> Result<T> {
+        for _ in 0..CLOSED_READS {
+            let Some(before) = settled(path)? else {
+                let store = Store::open_read_only(path);
+                if store.is_err() && settled(path)?.is_some() {
+                    continue;
+                }
+                return read(&store?);
+            };
+            let answer = Store::open_current(path, Store::connect_settled).and_then(|s| read(&s));
+            if settled(path)? == Some(before) {
+                return answer;
+            }
+        }
+        anyhow::bail!(
+            "the task ledger {} changed during each of {CLOSED_READS} reads; run the command again",
+            path.display()
+        )
+    }
+
     pub fn open_read_only(path: &Path) -> Result<Store> {
-        let store = Store::connect_read_only(path)?;
+        Store::open_current(path, Store::connect_read_only)
+    }
+
+    fn open_current(path: &Path, connect: fn(&Path) -> Result<Store>) -> Result<Store> {
+        let store = connect(path)?;
         let version: i64 = store
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -172,11 +199,26 @@ impl Store {
         }
         drop(store);
         upgrade_for_readers(path, version)?;
-        Store::connect_read_only(path)
+        connect(path)
     }
 
     fn connect_read_only(path: &Path) -> Result<Store> {
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        Store::connect(path, path.as_os_str(), OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+
+    fn connect_settled(path: &Path) -> Result<Store> {
+        let name = path.to_str().context("the ledger path is not UTF-8")?;
+        let name = name
+            .replace('%', "%25")
+            .replace('?', "%3f")
+            .replace('#', "%23");
+        let uri = OsString::from(format!("file:{name}?immutable=1"));
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+        Store::connect(path, &uri, flags)
+    }
+
+    fn connect(path: &Path, name: &OsStr, flags: OpenFlags) -> Result<Store> {
+        let conn = Connection::open_with_flags(name, flags)
             .with_context(|| format!("opening the task ledger {} read-only", path.display()))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         Ok(Store {
@@ -198,8 +240,7 @@ impl Store {
     }
 
     pub(crate) fn trim_log(&self) -> Result<()> {
-        let mut log = std::ffi::OsString::from(self.conn.path().unwrap_or_default());
-        log.push("-wal");
+        let log = write_log_of(Path::new(self.conn.path().unwrap_or_default()));
         if !std::fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT) {
             return Ok(());
         }
@@ -225,6 +266,27 @@ impl Store {
         tx.commit().context("committing to the task ledger")?;
         Ok(out)
     }
+}
+
+fn write_log_of(ledger: &Path) -> PathBuf {
+    let mut log = ledger.as_os_str().to_os_string();
+    log.push("-wal");
+    log.into()
+}
+
+fn settled(ledger: &Path) -> Result<Option<(SystemTime, u64)>> {
+    let file = std::fs::metadata(ledger)
+        .with_context(|| format!("reading the task ledger {}", ledger.display()))?;
+    let settled = !write_log_of(ledger).exists();
+    Ok(settled.then_some((file.modified()?, file.len())))
+}
+
+pub fn refuses_writes(ledger: &Path) -> bool {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(ledger)
+        .is_err_and(|e| matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem))
 }
 
 static REFUSED_UPGRADES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -308,6 +370,100 @@ mod tests {
             .unwrap();
         assert_eq!(version, schema::VERSION);
         assert!(store.conn().execute("PRAGMA user_version = 0", []).is_err());
+    }
+
+    fn add_project(path: &Path, id: &str) {
+        Store::open(path)
+            .unwrap()
+            .conn
+            .execute("INSERT INTO projects VALUES (?1, ?1, 'now')", [id])
+            .unwrap();
+    }
+
+    fn projects(store: &Store) -> Result<i64> {
+        let count = "SELECT count(*) FROM projects";
+        Ok(store.conn.query_row(count, [], |r| r.get(0))?)
+    }
+
+    #[cfg(unix)]
+    fn close_folder(folder: &Path, closed: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if closed { 0o500 } else { 0o700 };
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ledger_in_a_closed_folder_is_read_without_its_write_log() {
+        let dir = temp();
+        let folder = dir.path().join("50% done? #1");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("ledger.sqlite3");
+        add_project(&path, "p");
+        assert!(!write_log_of(&path).exists());
+        close_folder(&folder, true);
+        let read = Store::read_closed(&path, projects);
+        close_folder(&folder, false);
+        assert_eq!(read.unwrap(), 1);
+    }
+
+    #[test]
+    fn a_closed_read_sees_the_rows_that_are_only_in_the_write_log() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        add_project(&path, "p");
+        let writer = Store::open(&path).unwrap();
+        let insert = "INSERT INTO projects VALUES ('q', 'q', 'now')";
+        writer.conn.execute(insert, []).unwrap();
+        assert!(log_len(&path) > 0);
+        assert_eq!(Store::read_closed(&path, projects).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_closed_read_drops_the_answer_that_a_later_writer_made_old() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        add_project(&path, "p");
+        let reads = std::cell::Cell::new(0);
+        let answer = Store::read_closed(&path, |store| {
+            let seen = projects(store)?;
+            if reads.replace(reads.get() + 1) == 0 {
+                add_project(&path, "q");
+            }
+            Ok(seen)
+        });
+        assert_eq!((answer.unwrap(), reads.get()), (2, 2));
+    }
+
+    #[test]
+    fn a_closed_read_of_a_ledger_that_never_rests_is_an_error() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        add_project(&path, "p");
+        let writes = std::cell::Cell::new(0);
+        let answer = Store::read_closed(&path, |store| {
+            writes.set(writes.get() + 1);
+            add_project(&path, &format!("q{}", writes.get()));
+            projects(store)
+        });
+        let refused = answer.unwrap_err().to_string();
+        assert!(
+            refused.contains("changed during each of 3 reads"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_ledger_that_this_process_cannot_write_is_told_apart_from_a_missing_one() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        assert!(!refuses_writes(&path));
+        std::fs::write(&path, "").unwrap();
+        assert!(!refuses_writes(&path));
+        let mut mode = std::fs::metadata(&path).unwrap().permissions();
+        mode.set_readonly(true);
+        std::fs::set_permissions(&path, mode).unwrap();
+        assert!(refuses_writes(&path));
     }
 
     fn schema_13_ledger(dir: &tempfile::TempDir) -> PathBuf {
@@ -436,9 +592,7 @@ mod tests {
     }
 
     fn log_len(path: &Path) -> u64 {
-        let mut log = path.as_os_str().to_owned();
-        log.push("-wal");
-        std::fs::metadata(log).unwrap().len()
+        std::fs::metadata(write_log_of(path)).unwrap().len()
     }
 
     fn ledger_with_a_large_log(path: &Path) -> Store {

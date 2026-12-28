@@ -4,6 +4,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
 
+use super::evidence;
 use super::model::{Actor, EventKind, Origin, RunStatus, StepName, WorktreeStatus};
 use super::sql_words::{self, word};
 use super::status::Unsettled;
@@ -872,7 +873,7 @@ pub fn run_gate(
         &tip[..tip.len().min(12)]
     ));
     let mut file =
-        std::fs::File::create(&log).with_context(|| format!("creating {}", log.display()))?;
+        evidence::create_log(&log).with_context(|| format!("creating {}", log.display()))?;
     writeln!(file, "$ {command}\n# in {} at {tip}", dir.display())?;
     let started_at = util::now();
     let mut cmd = std::process::Command::new(shell);
@@ -1132,6 +1133,24 @@ mod tests {
     fn gate(store: &mut Store, run: &Run, command: &str, logs: &Path) -> Gate {
         let ran = run_gate(&Git::new("git"), Path::new("/bin/sh"), run, command, logs).unwrap();
         store.immediate(|tx| record_gate(tx, &ran)).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_gate_replaces_a_link_at_the_place_of_its_log() {
+        let (dir, _store, run) = world();
+        let logs = dir.path().join("logs");
+        let other = dir.path().join("other-file");
+        let gate = || run_gate(&Git::new("git"), Path::new("/bin/sh"), &run, "true", &logs);
+        let log = std::path::PathBuf::from(gate().unwrap().log_path.unwrap());
+        std::fs::remove_file(&log).unwrap();
+        std::fs::write(&other, "keep").unwrap();
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+
+        gate().unwrap();
+
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+        assert!(std::fs::symlink_metadata(&log).unwrap().is_file());
     }
 
     fn guards(tip: &str, pr: PrCheck, declined: Option<&str>) -> CloseGuards {

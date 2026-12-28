@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 #[cfg(test)]
 use std::sync::Mutex;
@@ -18,10 +19,12 @@ use super::{
     Session, WindowInputs, Workdir,
 };
 use crate::compaction::window::OperatorWindow;
+use crate::execution::store::STATE_DB;
 use crate::fsx;
 use crate::prompts;
 use crate::roster::{ExecDecision, ExecRule, HarnessDefault, PermissionMode, Teammate};
 use crate::runtime::{process, Paths, RuntimeContext};
+use crate::taskledger::evidence::evidence_root;
 
 pub(crate) fn rules_path(home: &Path) -> PathBuf {
     home.join(".codex").join("rules").join("default.rules")
@@ -555,14 +558,14 @@ fn profile_form_args(
 ) -> Result<()> {
     let tmpdir = pane_tmpdir(&ctx.paths.state_root, role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", tmpdir.display()))?;
-    let (roots, skipped) = horch_write_roots(&ctx.paths);
-    if let Some(dir) = skipped {
-        eprintln!("horch: codex ledger folder {dir:?} is not granted");
-    }
     for dir in read_only_state_dirs(&ctx.paths.state_root) {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    prepared.extra_args = fleet_write_profile_args(&ctx.paths.state_root, workdir, &roots);
+    prepared.extra_args = fleet_write_profile_args(
+        &ctx.paths.state_root,
+        workdir,
+        &read_only_ledger(&ctx.paths, workdir),
+    );
     let value = serde_json::to_string(&tmpdir.to_string_lossy()).context("encoding TMPDIR")?;
     prepared.extra_args.push("-c".into());
     prepared
@@ -998,37 +1001,56 @@ fn profile_sandbox(profile: &str) -> String {
 
 pub const FLEET_WRITE_PROFILE: &str = "fleet_write";
 
-fn horch_write_roots(paths: &Paths) -> (Vec<String>, Option<PathBuf>) {
-    let mut roots = vec![paths.state_root.to_string_lossy().into_owned()];
-    match ledger_write_root(paths) {
-        Ok(root) => {
-            roots.extend(root);
-            (roots, None)
+fn read_only_ledger(paths: &Paths, workdir: &Path) -> Vec<PathBuf> {
+    let cwd = paths.cwd.as_deref();
+    let as_named_and_resolved = |path: &Path| [as_named(cwd, path), resolve_from(cwd, path)];
+    let write_roots: Vec<PathBuf> = [&paths.state_root, workdir]
+        .into_iter()
+        .flat_map(|root| as_named_and_resolved(root))
+        .flatten()
+        .collect();
+    as_named_and_resolved(&paths.ledger_db)
+        .into_iter()
+        .flatten()
+        .flat_map(|ledger| folder_or_files(&ledger, &write_roots))
+        .collect()
+}
+
+fn as_named(cwd: Option<&Path>, path: &Path) -> Option<PathBuf> {
+    let absolute = cwd.map_or_else(|| path.to_path_buf(), |cwd| cwd.join(path));
+    let plain = !absolute.components().any(|c| c == Component::ParentDir);
+    (absolute.is_absolute() && plain).then(|| absolute.components().collect())
+}
+
+fn folder_or_files(ledger: &Path, write_roots: &[PathBuf]) -> Vec<PathBuf> {
+    match ledger.parent() {
+        Some(folder) if !write_roots.iter().any(|root| root.starts_with(folder)) => {
+            vec![folder.to_path_buf()]
         }
-        Err(dir) => (roots, Some(dir)),
+        _ => ledger_files(ledger),
     }
 }
 
-fn ledger_write_root(paths: &Paths) -> Result<Option<String>, PathBuf> {
-    let cwd = paths.cwd.as_deref();
-    let ledger = resolve_from(cwd, &paths.ledger_db).ok_or_else(|| {
-        paths
-            .ledger_db
-            .parent()
-            .unwrap_or(&paths.ledger_db)
-            .to_path_buf()
-    })?;
-    let dir = ledger.parent().ok_or_else(|| ledger.clone())?;
-    let home = resolve_from(cwd, &paths.home).ok_or_else(|| dir.to_path_buf())?;
-    if dir.parent().is_none() || home.starts_with(dir) {
-        return Err(dir.to_path_buf());
+fn ledger_files(ledger: &Path) -> Vec<PathBuf> {
+    let beside = |suffix: &str| {
+        let mut path = ledger.as_os_str().to_os_string();
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+    ["", "-wal", "-shm", "-journal"]
+        .map(beside)
+        .into_iter()
+        .chain([evidence_root(ledger)])
+        .collect()
+}
+
+fn read_only_session_records(state_root: &Path) -> Vec<PathBuf> {
+    let records = state_root.join(STATE_DB);
+    if records.exists() {
+        ledger_files(&records)
+    } else {
+        Vec::new()
     }
-    let state = resolve_from(cwd, &paths.state_root).ok_or_else(|| dir.to_path_buf())?;
-    let root = dir
-        .to_str()
-        .filter(|root| !root.contains(char::is_control))
-        .ok_or_else(|| dir.to_path_buf())?;
-    Ok((!dir.starts_with(state)).then(|| root.to_owned()))
 }
 
 fn resolve_from(cwd: Option<&Path>, path: &Path) -> Option<PathBuf> {
@@ -1097,18 +1119,20 @@ fn read_only_git_config(checkout: &Path) -> impl Iterator<Item = PathBuf> {
         .map(move |name| git.join(name))
 }
 
-fn fleet_write_profile_args(state_root: &Path, workdir: &Path, roots: &[String]) -> Vec<String> {
+fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf]) -> Vec<String> {
     let p = FLEET_WRITE_PROFILE;
+    let records: BTreeSet<PathBuf> = read_only_session_records(state_root)
+        .into_iter()
+        .chain(ledger.iter().cloned())
+        .collect();
     let read_only = read_only_state_dirs(state_root)
         .chain(read_only_git_config(workdir))
+        .chain(records)
         .map(|path| format!(",{}=\"read\"", toml_string(&path.to_string_lossy())))
         .collect::<String>();
     let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
-    let roots = roots
-        .iter()
-        .chain([&tmp_root])
-        .map(|r| format!("{}=true", toml_string(r)))
-        .collect::<Vec<_>>()
+    let roots = [&state_root.to_string_lossy(), tmp_root.as_str()]
+        .map(|root| format!("{}=true", toml_string(root)))
         .join(",");
     let network = format!("permissions.{p}.network");
     let profile = [
@@ -1148,8 +1172,7 @@ fn config_args(pairs: impl IntoIterator<Item = String>) -> impl Iterator<Item = 
 
 pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
-    let state = state_root.to_string_lossy().into_owned();
-    args.extend(fleet_write_profile_args(state_root, dir, &[state]));
+    args.extend(fleet_write_profile_args(state_root, dir, &[]));
     args.extend([
         "-P".into(),
         FLEET_WRITE_PROFILE.into(),
@@ -2157,6 +2180,9 @@ mod tests {
             (&["horch", "ledger", "status"], &allow),
             (&["horch", "ledger", "show", "T-1"], &allow),
             (&["horch", "ledger", "steps"], &allow),
+            (&["horch", "ledger", "pr-note", "note.md"], &allow),
+            (&["horch", "context"], &allow),
+            (&["horch", "ledger", "complexity"], &None),
             (
                 &["horch", "ledger", "add", "t.md", "--check", "sh x"],
                 &forbidden,
@@ -2883,8 +2909,9 @@ cat"#
                 .unwrap()
                 .join("home")
                 .join(".horch");
-            let ledger = resolve_from(None, &ledger).unwrap();
-            let ledger = ledger.to_string_lossy();
+            let mut ledger = [resolve_from(None, &ledger).unwrap(), ledger];
+            ledger.sort();
+            let ledger = ledger.map(|dir| format!("\"{}\"=\"read\"", dir.display()));
             assert_eq!(
                 got,
                 vec![
@@ -2892,11 +2919,12 @@ cat"#
                     format!(
                         "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
                          \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
-                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{}}}",
-                        read_only_entries(&state)
+                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{}}}",
+                        read_only_entries(&state),
+                        ledger.join(",")
                     ),
                     format!(
-                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{ledger}\"=true,\"{state}/tmp\"=true}}"
+                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{state}/tmp\"=true}}"
                     ),
                     "permissions.fleet_write.network.enabled=true".to_string(),
                     "features.network_proxy.enabled=true".to_string(),
@@ -2947,26 +2975,6 @@ cat"#
         let tmpdir = PathBuf::from(value("shell_environment_policy.set.TMPDIR="));
         assert!(tmpdir.starts_with(&root), "{tmpdir:?} not in {root:?}");
         assert!(tmpdir.is_dir());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_ledger_folder_is_a_write_root_only_outside_the_state_root() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let outside = cwd.join("home/.horch");
-        let state_key = format!(r#""{}"=true"#, state.display());
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, &outside.join("ledger.sqlite3")),
-            format!(r#"{{{state_key},"{}"=true}}"#, outside.display())
-        );
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, &state.join("db/ledger.sqlite3")),
-            format!("{{{state_key}}}")
-        );
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, Path::new("ledger.sqlite3")),
-            format!("{{{state_key}}}")
-        );
     }
 
     #[test]
@@ -3029,152 +3037,101 @@ cat"#
     }
 
     #[cfg(unix)]
-    fn ledger_workspace_roots(cwd: &Path, state: &Path, ledger: &Path) -> String {
+    fn profile_of(cwd: &Path, state: &Path, ledger: &Path) -> (String, String) {
         let env = crate::runtime::MapEnv::new(cwd).with("HOME", cwd.join("home").to_str().unwrap());
         let mut ctx = RuntimeContext::from_env(&env).unwrap();
         ctx.paths.state_root = state.to_path_buf();
         ctx.paths.ledger_db = ledger.to_path_buf();
         let mut prepared = Prepared::default();
-        profile_form_args(&ctx, "codex-1", cwd, &mut prepared).unwrap();
-        prepared
-            .extra_args
-            .windows(2)
-            .filter(|pair| pair[0] == "-c")
-            .find_map(|pair| pair[1].strip_prefix("permissions.fleet_write.workspace_roots="))
-            .unwrap()
-            .replace(&format!(",\"{}/tmp\"=true", state.display()), "")
+        profile_form_args(&ctx, "codex-1", &cwd.join("project"), &mut prepared).unwrap();
+        let value = |key: &str| {
+            let key = format!("permissions.fleet_write.{key}=");
+            let found = prepared
+                .extra_args
+                .iter()
+                .find_map(|a| a.strip_prefix(&key));
+            found.unwrap().to_string()
+        };
+        (value("workspace_roots"), value("filesystem"))
     }
 
     #[cfg(unix)]
-    fn ledger_test_dir() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    fn ledger_layouts(cwd: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
+        let (state, project, db) = (cwd.join("state"), cwd.join("project"), cwd.join("db"));
+        for dir in [&state, &project, &db] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        std::fs::write(state.join(STATE_DB), "").unwrap();
+        std::os::unix::fs::symlink(&db, state.join("alias")).unwrap();
+        std::os::unix::fs::symlink("../db/linked.sqlite3", state.join("linked.sqlite3")).unwrap();
+        let files = |folder: &Path, name: &str| {
+            let mut files = ["", "-wal", "-shm", "-journal"]
+                .map(|suffix| folder.join(format!("{name}{suffix}")))
+                .to_vec();
+            files.push(folder.join("evidence"));
+            files
+        };
+        let linked = [files(&state, "linked.sqlite3"), vec![db.clone()]].concat();
+        vec![
+            (
+                cwd.join("home/.horch/l.sqlite3"),
+                vec![cwd.join("home/.horch")],
+            ),
+            (state.join("db/l.sqlite3"), vec![state.join("db")]),
+            (state.join("../db/l.sqlite3"), vec![db.clone()]),
+            (
+                PathBuf::from("db/nested/l.sqlite3"),
+                vec![db.join("nested")],
+            ),
+            (state.join("l.sqlite3"), files(&state, "l.sqlite3")),
+            (state.join(STATE_DB), files(&state, STATE_DB)),
+            (project.join("l.sqlite3"), files(&project, "l.sqlite3")),
+            (cwd.join("l.sqlite3"), files(cwd, "l.sqlite3")),
+            (state.join("alias/l.sqlite3"), vec![state.join("alias"), db]),
+            (state.join("linked.sqlite3"), linked),
+        ]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_task_ledger_is_read_only_in_a_pane_wherever_it_is() {
         let tmp = tempfile::tempdir().unwrap();
         let cwd = tmp.path().canonicalize().unwrap();
         let state = cwd.join("state");
-        std::fs::create_dir(&state).unwrap();
-        (tmp, cwd, state)
+        for (ledger, closed) in ledger_layouts(&cwd) {
+            let (roots, filesystem) = profile_of(&cwd, &state, &ledger);
+            let state = state.display();
+            assert_eq!(
+                roots,
+                format!("{{\"{state}\"=true,\"{state}/tmp\"=true}}"),
+                "{ledger:?}"
+            );
+            for path in closed {
+                let entry = format!(",\"{}\"=\"read\"", path.display());
+                assert_eq!(
+                    filesystem.matches(&entry).count(),
+                    1,
+                    "{ledger:?}: {entry} in {filesystem}"
+                );
+            }
+            assert!(
+                !filesystem.contains(&format!("\"{state}\"=\"read\"")),
+                "{filesystem}"
+            );
+        }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn ledger_root_resolves_a_relative_nested_path() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, Path::new("./db/nested/ledger.sqlite3"));
-        let (state, cwd) = (state.display(), cwd.display());
-        assert_eq!(
-            roots,
-            format!(r#"{{"{state}"=true,"{cwd}/db/nested"=true}}"#)
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_parent_component_that_leaves_state() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &state.join("../db/ledger.sqlite3"));
-        let (state, cwd) = (state.display(), cwd.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{cwd}/db"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_parent_component_that_stays_inside_state() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(
-            &cwd,
-            &state,
-            &cwd.join("missing/../state/db/ledger.sqlite3"),
-        );
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlinked_parent() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let target = cwd.join("db");
-        std::fs::create_dir(&target).unwrap();
-        std::os::unix::fs::symlink(&target, state.join("alias")).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &state.join("alias/ledger.sqlite3"));
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlinked_database() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let link = state.join("ledger.sqlite3");
-        let target = cwd.join("db");
-        std::fs::create_dir(&target).unwrap();
-        std::fs::write(target.join("ledger.sqlite3"), "").unwrap();
-        std::os::unix::fs::symlink("../db/ledger.sqlite3", &link).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &link);
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlink_to_a_missing_database() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let link = state.join("ledger.sqlite3");
-        let target = cwd.join("db");
-        std::os::unix::fs::symlink("../db/ledger.sqlite3", &link).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &link);
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_compares_against_the_resolved_state_directory() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let alias = cwd.join("alias");
-        std::os::unix::fs::symlink(&state, &alias).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &alias, &state.join("db/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, alias.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_the_home_directory() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("home/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_home_ancestor() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_the_filesystem_root() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, Path::new("/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_directory_with_a_line_break() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("line\nbreak/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_directory_with_invalid_utf8() {
-        use std::os::unix::ffi::OsStrExt;
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let folder = std::ffi::OsStr::from_bytes(b"invalid-\xff");
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join(folder).join("ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
+    fn session_records_in_the_state_root_are_read_only_for_a_pane_and_its_check() {
+        let state = tempfile::tempdir().unwrap();
+        let profile = || sandbox_args(state.path(), Path::new("/w")).join(" ");
+        let records = state.path().join("ledger.sqlite3");
+        assert!(!profile().contains("ledger.sqlite3"));
+        std::fs::write(&records, "").unwrap();
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let entry = format!("\"{}{suffix}\"=\"read\"", records.display());
+            assert!(profile().contains(&entry), "{entry}");
+        }
     }
 
     #[test]

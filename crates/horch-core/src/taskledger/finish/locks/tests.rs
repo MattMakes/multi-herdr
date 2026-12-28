@@ -96,6 +96,37 @@ fn lw_01_each_wait_for_the_land_lock_adds_a_line_to_the_land_log() {
     assert!(log.ends_with(&format!("{note}\n")), "{log}");
 }
 
+#[cfg(unix)]
+fn planted_link(log: &std::path::Path) -> PathBuf {
+    let other = log.ancestors().nth(4).unwrap().join("other-file");
+    std::fs::write(&other, "keep").unwrap();
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&other, log).unwrap();
+    other
+}
+
+#[cfg(unix)]
+#[test]
+fn a_land_and_its_check_replace_a_link_at_the_place_of_their_log() {
+    let mut w = World::new("echo check-ran");
+    let log = land_log(&w);
+    let other = planted_link(&log);
+    let r = w.finish();
+    assert!(r.complete, "{r:?}");
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "keep");
+    assert!(std::fs::symlink_metadata(&log).unwrap().is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_wait_line_is_never_added_through_a_link() {
+    let w = World::new("true");
+    let log = land_log(&w);
+    let other = planted_link(&log);
+    assert!(append_line(&log, WAITED).is_err());
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "keep");
+}
+
 #[test]
 fn lw_02_the_first_wait_for_the_land_lock_records_1_progress_note() {
     let mut w = World::new("true");

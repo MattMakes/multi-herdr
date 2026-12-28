@@ -8,6 +8,7 @@ use super::group::Part;
 use super::land::require_no_rebase;
 use super::{Ctx, Outcome};
 use crate::messaging::broker;
+use crate::taskledger::evidence;
 use crate::taskledger::git::Git;
 use crate::taskledger::model::StepName;
 use crate::taskledger::tasks::Task;
@@ -32,7 +33,7 @@ pub fn set_check_timeout(evidence_root: &Path, task_id: &str, timeout: Duration)
     }
     let path = check_timeout_path(evidence_root, task_id);
     std::fs::create_dir_all(path.parent().expect("a task folder"))?;
-    std::fs::write(&path, format!("{}\n", timeout.as_secs()))?;
+    evidence::write_log(&path, &format!("{}\n", timeout.as_secs()))?;
     Ok(())
 }
 
@@ -60,7 +61,7 @@ fn run_check(
     timeout: Duration,
 ) -> Result<Checked> {
     use std::io::Write;
-    let mut file = std::fs::File::create(log)?;
+    let mut file = evidence::create_log(log)?;
     writeln!(file, "$ {command}\n# in {}", dir.display())?;
     cmd.current_dir(dir)
         .stdin(std::process::Stdio::null())

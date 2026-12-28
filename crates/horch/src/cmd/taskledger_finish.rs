@@ -7,6 +7,7 @@ use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::{self, check, detach, prnote};
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs::{self, Run};
@@ -203,7 +204,7 @@ fn start_detached(
 
 fn spawn_run_steps(run: &Path, rereview: bool) -> Result<std::process::Child> {
     std::fs::create_dir_all(run.parent().expect("a worker folder"))?;
-    let log = std::fs::File::create(detach::log_path(run))?;
+    let log = evidence::create_log(&detach::log_path(run))?;
     let mut cmd = Command::new(std::env::current_exe().context("finding the horch binary")?);
     cmd.args(["ledger", "finish", "--run-steps"]);
     if rereview {

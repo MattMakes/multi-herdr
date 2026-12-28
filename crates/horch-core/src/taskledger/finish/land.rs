@@ -11,6 +11,7 @@ use super::locks::{
 use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::debug;
+use crate::taskledger::evidence::write_log;
 use crate::taskledger::git::{Git, Out};
 use crate::taskledger::model::{Actor, EventKind, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
@@ -317,7 +318,7 @@ fn land_stages(
     land_started(store, cx, wt, run_branch)?;
     let tip = cx.tools.git.rev(dir, "HEAD")?;
     let mut head = tip.clone();
-    std::fs::write(log, "").map_err(anyhow::Error::from)?;
+    write_log(log, "").map_err(anyhow::Error::from)?;
     let landed = rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(
         |(lock, target_before, commit)| {
             let git = &cx.tools.git;
@@ -420,7 +421,7 @@ fn broker_rebase(
         let target = cx.tools.git.rev(&cx.root, run_branch)?;
         record_conflict(store, cx, run_branch, &target, &files)?;
         let files = files.join(", ");
-        std::fs::write(log, format!("conflicts in: {files}\n")).map_err(anyhow::Error::from)?;
+        write_log(log, &format!("conflicts in: {files}\n")).map_err(anyhow::Error::from)?;
         return Err(Stop::Red(format!(
             "rebase on {run_branch} conflicts in: {files}; {RESOLVE_REBASE}, then run finish again"
         )));
@@ -669,7 +670,7 @@ fn rebase(
     let Some(stopped) = rebase_onto(&cx.tools.git, dir, target)? else {
         return Ok(());
     };
-    std::fs::write(log, stopped.output).map_err(anyhow::Error::from)?;
+    write_log(log, &stopped.output).map_err(anyhow::Error::from)?;
     if !stopped.conflicts.is_empty() {
         record_conflict(store, cx, run_branch, target, &stopped.conflicts)?;
     }
@@ -1038,7 +1039,7 @@ fn finish_landed(
 }
 
 fn landed_outcome(new: &str, log: PathBuf, note: &str) -> Result<Outcome> {
-    std::fs::write(&log, format!("{note}\n"))?;
+    write_log(&log, &format!("{note}\n"))?;
     Ok(Outcome::pass(new, Some(log), note))
 }
 
@@ -1122,7 +1123,7 @@ fn land_again(
     if remote_has(git, &cx.root, remote, run_branch, &landed) {
         return Ok(Outcome::pass(&landed, None, "already landed"));
     }
-    std::fs::write(log, "")?;
+    write_log(log, "")?;
     let _lock = land_lock_noted(store, cx, log)?;
     let push = git.push_branch(&cx.root, remote, run_branch)?;
     if !push.ok {
@@ -1146,7 +1147,7 @@ fn pushed_note(run_branch: &str, remote: &str, landed: &str) -> String {
 
 fn pushed_again(run_branch: &str, remote: &str, landed: &str, log: &Path) -> Result<Outcome> {
     let note = pushed_note(run_branch, remote, landed);
-    std::fs::write(log, format!("{note}\n"))?;
+    write_log(log, &format!("{note}\n"))?;
     Ok(Outcome::pass(landed, Some(log.to_path_buf()), &note))
 }
 
@@ -1197,7 +1198,7 @@ fn land_shared(store: &mut Store, cx: &Ctx<'_>, run_branch: &str, log: &Path) ->
         let files = git.changed_files_without_merges(&cx.root, start, &head)?;
         record_changed_files(store, cx, &files)?;
     }
-    std::fs::write(log, format!("{run_branch} at {head}\n"))?;
+    write_log(log, &format!("{run_branch} at {head}\n"))?;
     Ok(Outcome::pass(
         &head,
         Some(log.to_path_buf()),

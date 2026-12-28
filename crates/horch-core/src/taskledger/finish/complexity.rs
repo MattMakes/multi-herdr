@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use super::group::{self, Part};
 use super::{held_task, live_worktree, require_worktree, scoped_diff, work_dir};
 use super::{CodexSandbox, Ctx, Outcome, Tools};
+use crate::taskledger::evidence::create_log;
 use crate::taskledger::runs;
 use crate::taskledger::workers::Worker;
 
@@ -565,7 +566,7 @@ fn analyse_rust(
         }
     };
     let mut cmd = place.command(clippy(krate))?;
-    cmd.stdout(std::fs::File::create(evidence)?);
+    cmd.stdout(create_log(evidence)?);
     let out = cmd.output().context("running cargo clippy")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -659,7 +660,7 @@ impl Analyser<'_> {
         evidence: &Path,
     ) -> Result<std::result::Result<Option<String>, Outcome>> {
         let mut cmd = self.place.command(self.command(files, config))?;
-        cmd.stdout(std::fs::File::create(evidence)?);
+        cmd.stdout(create_log(evidence)?);
         let out = cmd
             .output()
             .with_context(|| format!("running {}", self.cli.display()))?;
@@ -818,7 +819,7 @@ fn run_gdcomplexity(
     evidence: &Path,
 ) -> Result<std::result::Result<String, Outcome>> {
     let mut cmd = place.command(cmd)?;
-    cmd.stdout(std::fs::File::create(evidence)?);
+    cmd.stdout(create_log(evidence)?);
     let out = cmd.output().context("running gdcomplexity")?;
     let json = std::fs::read_to_string(evidence)?;
     if out.status.success() && !json.trim().is_empty() {
@@ -1503,6 +1504,36 @@ printf ']}\n'
                 ("skills/hark/engine/hark/dsp.py", cfg.as_ref()),
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_replaces_a_link_at_the_place_of_its_report() {
+        let top = tempfile::tempdir().unwrap();
+        let cli = top.path().join("cli.js");
+        std::fs::write(&cli, FAKE).unwrap();
+        let other = top.path().join("other-file");
+        std::fs::write(&other, "keep").unwrap();
+        let report = top.path().join("report.json");
+        let replaced = |write: &dyn Fn()| {
+            let _ = std::fs::remove_file(&report);
+            std::os::unix::fs::symlink(&other, &report).unwrap();
+            write();
+            assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+            assert!(std::fs::symlink_metadata(&report).unwrap().is_file());
+        };
+        let place = Place::host(top.path());
+        let analyser = Analyser {
+            node: Path::new("/bin/sh"),
+            cli: &cli,
+            place,
+        };
+        replaced(&|| drop(analyser.run(&["lib.ts".into()], None, &report).unwrap()));
+        replaced(&|| {
+            let mut gd = Command::new("/bin/echo");
+            gd.arg("{}");
+            drop(run_gdcomplexity(place, gd, &report).unwrap());
+        });
     }
 
     const EXCLUDES_ALL: &str =

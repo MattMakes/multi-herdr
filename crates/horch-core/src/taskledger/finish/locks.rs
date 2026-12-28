@@ -6,6 +6,7 @@ use anyhow::Result;
 use super::check::{step_timeout, CHECK_TIMEOUT, MAX_CHECK_TIMEOUT};
 use super::land::about;
 use super::{Ctx, WorktreeRow};
+use crate::taskledger::evidence;
 use crate::taskledger::git::Git;
 use crate::taskledger::model::{Actor, EventKind};
 use crate::taskledger::store::Store;
@@ -170,10 +171,7 @@ fn tell_wait(kind: &str, held_by: &str) {
 
 fn append_line(log: &Path, line: &str) -> Result<()> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)?;
+    let mut file = evidence::append_to_log(log)?;
     writeln!(file, "{line}")?;
     Ok(())
 }
@@ -186,7 +184,7 @@ pub(super) fn write_note_keeping_waits(log: &Path, note: &str) -> Result<()> {
         .filter(|l| l.starts_with(&prefix))
         .map(|l| format!("{l}\n"))
         .collect();
-    std::fs::write(log, format!("{waits}{note}\n"))?;
+    evidence::write_log(log, &format!("{waits}{note}\n"))?;
     Ok(())
 }
 
