@@ -29,9 +29,7 @@ impl World {
             std::fs::create_dir(root.join(dir)).unwrap();
         }
         let world = World { _tmp: tmp, root };
-        let old = world.installed_horch();
-        std::fs::write(&old, "#!/bin/sh\necho old horch\n").unwrap();
-        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+        place_old_horch(&world.installed_horch(), "old horch");
         world.seed();
         world
     }
@@ -57,6 +55,28 @@ impl World {
 
     fn installed_horch(&self) -> PathBuf {
         self.root.join("bin/horch")
+    }
+
+    fn horch_in_the_default_folder(&self) -> PathBuf {
+        let folder = self.root.join("home/.local/bin");
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.join("horch")
+    }
+
+    fn step_back_without_horch_on_the_path(&self) -> Output {
+        self.horch(&["ledger", "step-back"])
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap()
+    }
+
+    fn assert_refused(&self, out: &Output, named: &[&Path]) {
+        let said = text(out);
+        assert!(!out.status.success(), "{said}");
+        for path in named {
+            assert!(said.contains(path.to_str().unwrap()), "{path:?}: {said}");
+        }
+        assert_eq!(self.version(), schema::VERSION, "{said}");
     }
 
     fn horch(&self, args: &[&str]) -> Command {
@@ -128,6 +148,15 @@ impl World {
     fn make_it_version_15(&self) {
         self.conn().execute_batch(TO_A_REAL_VERSION_15).unwrap();
     }
+}
+
+fn place_old_horch(path: &Path, says: &str) {
+    std::fs::write(path, format!("#!/bin/sh\necho {says}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn place_this_horch(path: &Path) {
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_horch"), path).unwrap();
 }
 
 struct Running(Child);
@@ -249,17 +278,70 @@ fn the_printed_command_stops_a_worker_of_another_project() {
 fn a_step_back_is_refused_while_this_horch_is_the_installed_one() {
     let w = World::with_an_old_horch_installed();
     std::fs::remove_file(w.installed_horch()).unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_horch"), w.installed_horch()).unwrap();
+    place_this_horch(&w.installed_horch());
 
     let out = w.run(&["ledger", "step-back"]);
 
-    assert!(!out.status.success(), "{}", text(&out));
+    w.assert_refused(&out, &[&w.installed_horch()]);
     assert!(
         text(&out).contains("put the old horch back"),
         "{}",
         text(&out)
     );
-    assert_eq!(w.version(), schema::VERSION);
+}
+
+#[test]
+fn a_step_back_finds_this_horch_in_the_default_folder_when_the_path_has_no_horch() {
+    let w = World::with_an_old_horch_installed();
+    let default = w.horch_in_the_default_folder();
+    place_this_horch(&default);
+
+    let out = w.step_back_without_horch_on_the_path();
+
+    w.assert_refused(&out, &[&default]);
+}
+
+#[test]
+fn a_step_back_goes_on_when_only_the_default_folder_has_the_old_horch() {
+    let w = World::with_an_old_horch_installed();
+    place_old_horch(&w.horch_in_the_default_folder(), "old horch");
+
+    let out = w.step_back_without_horch_on_the_path();
+
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(w.version(), step_back::TO_VERSION);
+}
+
+#[test]
+fn a_step_back_is_refused_when_no_horch_is_installed() {
+    let w = World::with_an_old_horch_installed();
+    let default = w.horch_in_the_default_folder();
+
+    let out = w.step_back_without_horch_on_the_path();
+
+    w.assert_refused(&out, &[&default]);
+}
+
+#[test]
+fn a_step_back_is_refused_when_the_default_folder_has_this_horch_behind_an_old_one_on_the_path() {
+    let w = World::with_an_old_horch_installed();
+    let default = w.horch_in_the_default_folder();
+    place_this_horch(&default);
+
+    let out = w.run(&["ledger", "step-back"]);
+
+    w.assert_refused(&out, &[&default]);
+}
+
+#[test]
+fn a_step_back_is_refused_when_the_path_and_the_default_folder_have_2_old_horches() {
+    let w = World::with_an_old_horch_installed();
+    let default = w.horch_in_the_default_folder();
+    place_old_horch(&default, "older horch");
+
+    let out = w.run(&["ledger", "step-back"]);
+
+    w.assert_refused(&out, &[&w.installed_horch(), &default]);
 }
 
 #[test]
