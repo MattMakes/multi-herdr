@@ -6,9 +6,9 @@ permissions profile that `fleet_write_profile_args` in
 `:workspace`. The pane's folder (codex's project roots) is writable
 throughout, `.git`, `.agents` and `.aws` too, which `:workspace` keeps
 read-only, so a codex worker can commit and make worktrees. `.codex` stays
-read-only, because a later pane loads it. In a checkout, `.git/config` and
-`.git/config.worktree` stay read-only too, because git and horch read them
-outside the sandbox (ADR 0271).
+read-only, because a later pane loads it. Each git config of the repository
+stays read-only too, because git and horch read it outside the sandbox
+(ADR 0271).
 Everything else stays read-only, `/tmp` and the system temp dir as well.
 `state_root` is the 1 extra writable root: `horch` keeps mail and telemetry in
 it, and the pane's `TMPDIR` lives under it. Its folder `tmp` is also a root of
@@ -34,9 +34,17 @@ same-sandbox)`, a PID namespace on Linux). The folders of the state root in
   Linux, `git commit` and `git worktree add` work.
 - A `git merge` or a checkout that changes a tracked file of `.codex` fails in
   the pane. The operator, or a pane of another harness, does it.
-- `read_only_git_config` gives the 2 files only when the folder of the pane has
-  a `.git/config`. An entry for a file that a folder with no repository does
-  not have makes `git init` fail there.
+- `read_only_git_config` gives `config` and `config.worktree` of the common git
+  folder and of each submodule folder below `modules`, also when the git folder
+  is not `.git`. When `extensions.worktreeConfig` is on, it also gives the
+  `config.worktree` of each linked worktree, and the pane then cannot remove
+  these worktrees. A folder with no repository gets no entry, because an entry
+  for a missing file makes `git init` fail there.
+- When `.git` is a file, the pane only reads it.
+- The entries are made at the launch. A submodule or a worktree that is added
+  later has no entry until the next launch.
+- The hardened runner of the broker names the common git folder itself
+  (`GIT_COMMON_DIR`), and refuses a main git folder that names another one.
 - `pane_tmpdir` gives each pane a private temp dir,
   `<state root>/tmp/<role>`, because `/tmp` and the system temp dir are
   read-only in the profile.

@@ -38,8 +38,37 @@ was not chosen either, because the land would still trust the pane.
   ([ADR 0085](0085-codex-worker-checks-run-in-the-pane-sandbox.md)).
 - The profile is never wider than the pane. `<state root>-broker/<record
   id>.sandbox.json` records the settings of the launch, and the pane cannot
-  write that folder. The only additions are the checked folder and a temp folder
-  of the check.
+  write that folder. The only additions are a temp folder of the check and a
+  folder that horch made for it, such as a clean copy.
+- A check runs in the folder that the ledger records. horch resolves it 1 time,
+  just before the start, and refuses it when the pane can change a link in its
+  path or when it is closed to the pane (`PaneSandbox::check_rules`). No write
+  rule names a folder that the pane can replace: the rule of the worktree root
+  already opens the worktree. Between the resolve and the start of Codex the
+  folder can still change, and the check then has only the rights that the pane
+  has in the new place.
+- A check outside the project folder only reads the project. A check in the
+  project folder cannot write the names that Claude Code protects from its own
+  sandbox, such as `.claude`, `.mcp.json`, `.vscode` and the shell start files
+  (`KEPT_IN_THE_PROJECT`, `CLOSED_IN_EACH_SUBFOLDER`). Codex takes a pattern only
+  with `none`, so such a check also does not read these names in a subfolder of
+  the project. The list is from the documentation and the program text of Claude
+  Code 2.1.355 and the source of its sandbox. The patterns are tested on macOS
+  and not on Linux.
+- A built-in hook of the finish starts its programs in the recorded worktree
+  too, and changes to a subfolder only inside the sandbox. It reads the settings
+  of the project from the commit and not from the disk.
+- A command of the pane ends after 60 min, and `horch ledger finish` after 3
+  times the longest check limit and 60 min. The message says how to go on. When
+  the pane ends, the parent waits 30 s for a running command and then leaves it.
+  It does not stop the command, because that could cut a land.
+- A command that closes its own pane can leave the files that the pane sent. The
+  next sandboxed pane removes them when they are over 2 h old and their pane has
+  no parent.
+- A pane does not start when git cannot name the git folder of its repository,
+  because horch could not close that folder. In a worktree of a bare repository
+  the repository is closed. When the worktree is inside it, only the entries of
+  git are closed (`GIT_ENTRIES` in `claude.rs`).
 - A finish goes on when its pane waits, compacts or loses its socket, and its
   result comes by mail. A second request starts no second finish. When the pane
   has ended, the finish mails its result and lands nothing, because its task is
