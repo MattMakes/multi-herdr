@@ -112,17 +112,16 @@ def judged(previous, current):
     kind, delta = kind_of(previous, current), round(current.overall - previous.overall, 3)
     verdict = "same" if kind == "recheck" else verdict_of(delta, max(previous.spread, current.spread))
     note = (UNCHANGED if kind == "recheck" else CHANGED).format(delta, previous.er, previous.spread, current.spread)
-    has_verdict = kind == "change" and not (has_few_runs(previous) or has_few_runs(current))
-    note += step_note(previous.steps, current.steps, has_verdict)
-    return with_direction(Comparison(kind, previous.er, delta, verdict, note), previous, current)
+    return with_direction(Comparison(kind, previous.er, delta, verdict, note + step_note(previous, current)), previous, current)
 
 
 def step_counts(text):
     return {step: (int(met), int(runs)) for step, met, runs in STEP_COUNT.findall(text)}
 
 
-def step_note(before, after, has_verdict):
-    moves = [step_move(step, before[step], count, has_verdict) for step, count in after.items() if step in before]
+def step_note(previous, current):
+    has_verdict = kind_of(previous, current) == "change" and not any(map(has_few_runs, (previous, current)))
+    moves = [step_move(step, previous.steps[step], count, has_verdict) for step, count in current.steps.items() if step in previous.steps]
     return STEPS.format(", ".join(moves)) if moves else ""
 
 

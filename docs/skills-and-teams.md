@@ -262,6 +262,7 @@ to no phase.
 | `refactor-guru` | `change-impact-map`, `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap` (own text): maps every use case and effect, pins the present behavior with tests, breaks the dependencies that block a test, then changes or replaces the code with every pin green; leaves an impact map, a coverage table and a debt list. Also `tdd` and `mutation-testing` |
 | `frontend-developer`, `opus-domain`, `opus`, `codex-sol`, `codex-reviewer` | name `codebase-design` under `available_skills` |
 | `qa-engineer`, `frontend-developer` | name `ui-prop-tester` under `available_skills`: seeded random walks over a web page (Chromium) or a terminal program (pseudo-terminal) with temporal properties checked after every step; each failure has a trace to read, replay and shrink. The skill's launcher finds or builds the `ui-prop-tester` binary (`crates/ui-prop-tester`) |
+| `qa-engineer` | names `skill-comply` under `available_skills`: runs a sandboxed subject at 3 levels of prompt support, scores the steps of a skill, a rule file or an agent definition, and writes the next record in `eval-results/`. It compares 2 versions step by step, because the overall score cannot confirm a small gain |
 
 ### Blender and the Unreal team
 

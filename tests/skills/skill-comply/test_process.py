@@ -81,7 +81,8 @@ class ProcessTest(support.TempCase):
     def test_a_call_after_stop_all_ends_at_once(self):
         self.claude.stop_all()
         self.start("sleep 40", 30)
-        self.assertEqual((self.done.exit_code, self.done.timed_out), (-9, False))
+        self.assertEqual(self.done.exit_code, -9)
+        self.assertLess(self.done.seconds, 20)
 
     def test_a_call_that_ended_is_not_a_running_call(self):
         self.start("cat; echo out; echo err >&2; exit 3", 30)

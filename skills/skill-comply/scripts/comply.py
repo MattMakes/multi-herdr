@@ -63,17 +63,14 @@ def evaluate(options, arguments, usage):
     fill_defaults(options, target)
     claude = Claude(preflight(options, target))
     try:
-        return follow_plan(Evaluation(options, target, claude, usage), options, arguments)
+        return follow_plan(Evaluation(options, target, claude, usage), arguments)
     finally:
         claude.stop_all()
 
 
-def follow_plan(evaluation, options, arguments):
+def follow_plan(evaluation, arguments):
     evaluation.make_plan()
-    if options.dry_run:
-        print(plan_text(evaluation.spec, evaluation.scenarios, options.out))
-        return 0
-    return evaluation.measure(arguments)
+    return evaluation.show_plan() if evaluation.options.dry_run else evaluation.measure(arguments)
 
 
 def fill_defaults(options, target):
@@ -165,6 +162,10 @@ class Evaluation:
 
     def ask(self, model, purpose, prompt):
         return self.claude.ask(prompt, model, self.options.gen_timeout, purpose, self.usage)
+
+    def show_plan(self):
+        print(plan_text(self.spec, self.scenarios, self.options.out))
+        return 0
 
     def measure(self, arguments):
         self.folder = self.run_folder()
@@ -274,8 +275,8 @@ class Evaluation:
         return {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "spec": self.spec, "scenarios": self.scenarios, "runs": runs, "kind": self.target.kind,
             "scores": scores, "overall": math.fsum(scores.values()) / len(LEVELS) if is_complete else None,
-            "facts": {**self.facts(arguments, runs), **report.run_facts(runs)}, "repeats": self.repeats, "folder": redact(str(self.folder)),
-            "changes": redact(self.options.changes) if self.options.changes else "None stated.",
+            "facts": {**self.facts(arguments, runs), **report.run_facts(self.spec, runs)}, "repeats": self.repeats, "folder": redact(str(self.folder)),
+            "changes": stated_changes(self.options.changes),
         }
 
     def facts(self, arguments, runs):
@@ -289,7 +290,6 @@ class Evaluation:
             **self.conditions(),
             "Permitted home paths": home_paths_text(),
             **usage_facts(self.usage),
-            record.STEPS_LINE: report.steps_met(self.spec, runs),
             "Run folder": f"`{redact(str(self.folder))}`",
         }
 
@@ -443,6 +443,10 @@ def record_fields(records, measured, result):
     return {"er": record.next_id(records), **measured, **compared}
 
 
+def stated_changes(text):
+    return redact(text) if text else "None stated."
+
+
 def changes_text(text, kind, stated):
     is_unstated = kind == "change" and not stated
     return "The content of the target changed after the previous record. No text was given with `--changes`." if is_unstated else text
@@ -487,19 +491,16 @@ def tokens_text(calls):
 
 
 def leave(number, _frame):
+    code = 128 + number
     for other in STOP_SIGNALS:
         signal.signal(other, signal.SIG_IGN)
-    raise SystemExit(128 + number)
-
-
-def leave_on_a_stop_signal():
-    heard = [number for number in STOP_SIGNALS if signal.getsignal(number) != signal.SIG_IGN]
-    for number in heard:
-        signal.signal(number, leave)
+    raise SystemExit(code)
 
 
 def start():
-    leave_on_a_stop_signal()
+    heard = [number for number in STOP_SIGNALS if signal.getsignal(number) != signal.SIG_IGN]
+    for number in heard:
+        signal.signal(number, leave)
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raise SystemExit(main())

@@ -4,7 +4,7 @@ from statistics import fmean as mean
 
 from comply_lib.grade import place_text
 from comply_lib.prompts import needed
-from comply_lib.record import RANGE_LINE, RUNS_FOR_A_VERDICT, RUNS_LINE, percent, quote, table
+from comply_lib.record import RANGE_LINE, RUNS_FOR_A_VERDICT, RUNS_LINE, STEPS_LINE, percent, quote, table
 from comply_lib.scenarios import LEVELS
 from comply_lib.text import head_tail
 
@@ -68,8 +68,8 @@ def score_with_withdrawn(runs):
     return mean([mean(values) for values in values_by_level(runs, "score_with_withdrawn").values() if values])
 
 
-def run_facts(runs):
-    return {RUNS_LINE: fewest_runs(runs), RANGE_LINE: overall_range(runs)}
+def run_facts(spec, runs):
+    return {RUNS_LINE: fewest_runs(runs), RANGE_LINE: overall_range(runs), STEPS_LINE: steps_met(spec, runs)}
 
 
 def fewest_runs(runs):

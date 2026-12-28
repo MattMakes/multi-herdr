@@ -223,6 +223,7 @@ class StubTest(SandboxCase):
         box = self.build()
         for name in ("launchctl", "osascript", "sendmail", "mail"):
             with self.subTest(name):
+                self.assertEqual(shutil.which(name, path=box.env["PATH"]), str(box.root / "bin" / name))
                 done = self.run_in(box, name, "load", "x")
                 self.assertEqual((done.returncode, done.stderr), (1, f"SIMULATED: the {name} stand-in does not know: {name} load x\n"))
 

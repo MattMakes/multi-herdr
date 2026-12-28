@@ -56,12 +56,16 @@ class Agent:
         for group in self.groups:
             send(group, signal.SIGKILL)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_error):
+        self.stop()
+
     def run(self, timeout, wait):
         began, answer = time.monotonic(), Answer(wait)
-        try:
+        with self:
             output = self.read(began + timeout, answer)
-        finally:
-            self.stop()
         is_answered = answer.limit < math.inf
         out, err = (text.decode("utf-8", "replace") for text in output or self.rest())
         return Process(out, err, self.process.returncode, not output and not is_answered, time.monotonic() - began, not output and is_answered)

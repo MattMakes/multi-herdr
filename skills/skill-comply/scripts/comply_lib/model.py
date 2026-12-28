@@ -123,7 +123,7 @@ class Claude:
         agent = Agent(command, folder, env, content)
         self.keep(agent)
         try:
-            done = agent.run(timeout, sandbox.WAIT_SECONDS)
+            done = agent.run(0 if self.is_stopped else timeout, sandbox.WAIT_SECONDS)
         finally:
             self.forget(agent)
         return done
@@ -131,8 +131,6 @@ class Claude:
     @one_at_a_time
     def keep(self, agent):
         self.running.add(agent)
-        if self.is_stopped:
-            agent.stop()
 
     @one_at_a_time
     def forget(self, agent):
