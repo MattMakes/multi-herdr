@@ -19,7 +19,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::fsx::PRIVATE_FILE;
 use crate::ids::WorkspaceId;
 use crate::procid::{self, Stop};
 use crate::runtime::{process, RuntimeContext};
@@ -328,7 +327,7 @@ fn new_log(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE);
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, crate::fsx::PRIVATE_FILE);
     options.open(path)
 }
 
