@@ -769,16 +769,25 @@ class PageNode {
 
 const FULL_PART = /<(h[3-6]) id="(L\d+)">([^<]*)<\/h[3-6]>|<div class="blk" id="(L\d+)"><p>([^<]*)<\/p>/g;
 
-function fullPart(seen, [, tag = 'blk', headingId, headingText, blockId, blockText]) {
-  const id = headingId ?? blockId;
-  return { tag, id, textContent: headingText ?? blockText, hidden: false, scrollIntoView: scrollToPart };
-  function scrollToPart() {
-    seen.scrolled = this.hidden ? seen.scrolled : this.id;
-  }
+const partFields = ([, tag, headingId, headingText, blockId, blockText]) => tag
+  ? { tag, id: headingId, textContent: headingText }
+  : { tag: 'blk', id: blockId, textContent: blockText };
+
+function scrollToPart(seen, part) {
+  seen.scrolled = part.hidden ? seen.scrolled : part.id;
 }
 
-const fullPartsIn = (seen, html) => [...html.matchAll(FULL_PART)].map(match => fullPart(seen, match));
-const tagsOf = selector => selector.split(', ').map(part => part.replace(/^#full \.?/, ''));
+function fullPart(seen, match) {
+  const part = { ...partFields(match), hidden: false };
+  return Object.assign(part, { scrollIntoView: scrollToPart.bind(null, seen, part) });
+}
+
+const fullPartsIn = (seen, html) => [...html.matchAll(FULL_PART)].map(fullPart.bind(null, seen));
+const tagOf = selector => selector.replace(/^#full \.?/, '');
+const tagsOf = selector => selector.split(', ').map(tagOf);
+const hasTag = tags => part => tags.includes(part.tag);
+const isShownPart = part => !part.hidden;
+const textOf = part => part.textContent;
 
 class MainNode {
   className = '';
@@ -836,8 +845,7 @@ class PageDocument {
     return this.main.innerHTML.includes(selector.slice(1, -1)) ? new NoteBox(this.seen, selector) : null;
   }
   querySelectorAll(selector) {
-    const tags = tagsOf(selector);
-    return this.main.fullParts.filter(part => tags.includes(part.tag));
+    return this.main.fullParts.filter(hasTag(tagsOf(selector)));
   }
   createElement() {
     return new PageNode();
@@ -904,7 +912,7 @@ class PageDriver {
     this.emit('input', { id: 'find', value: query, dataset: {} });
   }
   shownText() {
-    return this.main.fullParts.filter(part => !part.hidden).map(part => part.textContent);
+    return this.main.fullParts.filter(isShownPart).map(textOf);
   }
   typeQuestion(text) {
     this.type(this.askBox().dataset, text, this.askBox());

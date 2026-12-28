@@ -76,42 +76,48 @@ test('the masthead clock advances during a quiet stream and displays the live fl
 
 const DIALOG = { showModal: ignore, querySelector: () => null, querySelectorAll: () => [] };
 
-function shellHistory(location, entries) {
-  const moveTo = url => Object.assign(location, { search: url.slice(location.pathname.length) }).search;
-  return {
-    pushState: (data, title, url) => entries.push(moveTo(url)),
-    replaceState: (data, title, url) => entries.splice(-1, 1, moveTo(url))
-  };
+const moveTo = (location, url) => Object.assign(location, { search: url.slice(location.pathname.length) }).search;
+const pushEntry = ({ location, entries }, data, title, url) => entries.push(moveTo(location, url));
+const replaceEntry = ({ location, entries }, data, title, url) => entries.splice(-1, 1, moveTo(location, url));
+const shellHistory = page => ({ pushState: pushEntry.bind(null, page), replaceState: replaceEntry.bind(null, page) });
+
+function itself() {
+  return this;
 }
 
-const clickOn = (handlers, dataset) => {
-  const element = { dataset, matches: falseValue, closest: () => element };
-  handlers.get('click')({ target: element });
-};
+function clickOn({ handlers }, dataset) {
+  handlers.get('click')({ target: { dataset, matches: falseValue, closest: itself } });
+}
 
-function goBack(handlers, location, entries) {
+function goBack({ handlers, location, entries }) {
   entries.pop();
   location.search = entries.at(-1);
   handlers.get('popstate')({});
 }
 
+const shellPage = search =>
+  ({ handlers: new Map(), entries: [search], location: { pathname: '/', search, origin: 'http://localhost' } });
+
+function installShell(t, page, onConnect) {
+  const addEventListener = page.handlers.set.bind(page.handlers);
+  const doc = Object.assign(shellDocument(), { addEventListener });
+  Object.assign(doc.getElementById('drawer'), DIALOG);
+  globalThis.document = doc;
+  globalThis.window = { ...shellWindow(new FakeTimers(), onConnect), location: page.location, history: shellHistory(page), addEventListener };
+  t.after(restoreShellGlobals);
+  return doc;
+}
+
 let shellCount = 0;
 
 async function startShellAt(t, search) {
-  const doc = shellDocument();
-  const handlers = new Map();
-  const entries = [search];
-  const location = { pathname: '/', search, origin: 'http://localhost' };
+  const page = shellPage(search);
   const { promise, resolve } = Promise.withResolvers();
-  const listen = handlers.set.bind(handlers);
-  Object.assign(doc.getElementById('drawer'), DIALOG);
-  globalThis.document = Object.assign(doc, { addEventListener: listen });
-  globalThis.window = { ...shellWindow(new FakeTimers(), resolve), location, history: shellHistory(location, entries), addEventListener: listen };
-  t.after(restoreShellGlobals);
+  const doc = installShell(t, page, resolve);
   shellCount += 1;
   await import(`../ui/app.js?shell=${shellCount}`);
   await promise;
-  return { doc, entries, location, click: clickOn.bind(null, handlers), back: goBack.bind(null, handlers, location, entries) };
+  return { ...page, doc, click: clickOn.bind(null, page), back: goBack.bind(null, page) };
 }
 
 const RUNS_DIVE = '?view=runs&run=run-board&board=map&dive=task%3AT-9';
