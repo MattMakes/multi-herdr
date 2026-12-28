@@ -3,7 +3,8 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use horch::project::project_facts;
-use horch_core::execution::SessionMode;
+use horch_core::execution::store::session_db;
+use horch_core::execution::{records, SessionMode};
 use horch_core::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use horch_core::harness::HarnessKind;
 use horch_core::ids::SessionId;
@@ -143,6 +144,9 @@ fn register_pane_then(
         .then(|| hold_orchestrator_lock(ctx, mailbox.workspace_id()))
         .transpose()?;
     before_route(ctx, mailbox.workspace_id(), &pane)?;
+    if role == orchestrator::ROLE {
+        records::place_orchestrator(&session_db(&ctx.paths), mailbox.workspace_id(), &pane)?;
+    }
     mailbox.register_role(role, &pane)?;
     Ok((mailbox, pane, lock))
 }
@@ -323,6 +327,8 @@ fn session_for(
 
 #[cfg(test)]
 mod tests {
+    use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
+    use horch_core::execution::store::ExecutionStore;
     use std::path::PathBuf;
 
     use horch_core::taskledger::presence::Lock;
@@ -503,6 +509,33 @@ mod tests {
             register_pane(&mut ctx, "orchestrator", &PaneIdentity::default(), true).unwrap();
         assert_eq!(pane, "p2");
         assert!(lock.is_some());
+        assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
+    }
+
+    #[test]
+    fn the_session_record_of_an_orchestrator_gets_the_pane_that_it_registers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ctx, ..) = held_run_fixture(dir.path());
+        ctx.paths.project_dir = Some(dir.path().join("another-project"));
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        for (id, workspace) in [("here", "w2"), ("there", "w1")] {
+            let record = Record {
+                record_id: id.into(),
+                role: "orchestrator".into(),
+                kind: KIND_ORCHESTRATOR.into(),
+                workspace_id: Some(workspace.into()),
+                ..Record::default()
+            };
+            store.start(record).unwrap();
+        }
+        ctx.paths.project_dir = Some(dir.path().join("repo"));
+
+        register_pane(&mut ctx, "orchestrator", &PaneIdentity::default(), true).unwrap();
+        assert_eq!(store.get("here").unwrap().pane_id.as_deref(), Some("p2"));
+        assert_eq!(store.get("there").unwrap().pane_id, None);
+
+        let mailbox = Mailbox::in_context(&ctx, "w2");
+        mailbox.register_role("orchestrator", "p7").unwrap();
         assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
     }
 

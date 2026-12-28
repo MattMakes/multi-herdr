@@ -1344,8 +1344,8 @@ mod tests {
             backend: Default::default(),
         };
         let mailbox = Mailbox::under(tmp.path(), "w1");
-        mailbox.write_brief(&brief).unwrap();
-        let loaded = mailbox.read_brief("codex-1").unwrap();
+        let digest = mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_spawned_brief("codex-1", &digest).unwrap();
         assert!(loaded.resolved.as_ref().unwrap().persona.is_empty());
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
@@ -1366,8 +1366,8 @@ mod tests {
         brief.resolved = Some(original.clone());
         brief.persona = persona.map(str::to_owned);
         let mailbox = Mailbox::under(tmp.path(), "w1");
-        mailbox.write_brief(&brief).unwrap();
-        let loaded = mailbox.read_brief("codex-1").unwrap();
+        let digest = mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_spawned_brief("codex-1", &digest).unwrap();
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
         let worker = PaneWorker::new(&mut ctx, "codex-1", None, &enter_dir);

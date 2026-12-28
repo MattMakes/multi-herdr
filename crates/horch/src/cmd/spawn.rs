@@ -334,9 +334,10 @@ pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
     let started = Instant::now();
     let ctx = &resolved(ctx);
     let seat = seat(ctx);
-    let caller = seat.as_ref().map(|s| caller(ctx, s)).transpose();
-    let mut attempt = Attempt::start(ctx, &args, seat.is_some(), started);
-    let result = caller.and_then(|caller| spawn_as(ctx, args, caller.flatten(), &mut attempt));
+    let mut attempt = Attempt::start(ctx, &args, !matches!(seat, Ok(None)), started);
+    let result = seat
+        .and_then(|seat| seat.map_or(Ok(None), |seat| caller(ctx, &seat)))
+        .and_then(|caller| spawn_as(ctx, args, caller, &mut attempt));
     if let Some(attempt) = attempt {
         attempt.record(ctx, &result);
     }
@@ -700,31 +701,70 @@ fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
 struct Seat {
     role: String,
     mailbox: Mailbox,
+    record: Option<Record>,
+    is_live_worker: bool,
 }
 
-fn seat(ctx: &RuntimeContext) -> Option<Seat> {
+fn seat(ctx: &RuntimeContext) -> Result<Option<Seat>> {
+    let Some((pane, workspace)) = own_pane(ctx) else {
+        return Ok(None);
+    };
+    let mailbox = Mailbox::in_context(ctx, &workspace);
+    let records = mailbox.records().map_err(|e| {
+        SpawnRefused::new(format!(
+            "horch spawn refused: the session records tell which worker this pane is, and they \
+             cannot be read ({e:#})"
+        ))
+    })?;
+    let record = records
+        .iter()
+        .rfind(|r| r.pane_id.as_ref() == Some(&pane))
+        .cloned();
+    let registered = || mailbox.roles().into_iter().find(|(_, p)| *p == pane);
+    let Some(role) = record
+        .as_ref()
+        .map(|r| r.role.clone())
+        .or_else(|| registered().map(|(role, _)| role))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Seat {
+        is_live_worker: records
+            .iter()
+            .any(|r| r.role == role && !r.is_orchestrator() && r.execution_status().is_live()),
+        role,
+        mailbox,
+        record,
+    }))
+}
+
+fn own_pane(ctx: &RuntimeContext) -> Option<(String, String)> {
     let pane = ctx.herdr.pane.as_ref()?;
     let (pane_id, workspace) = match PaneHost::of(ctx).pane_get(pane.as_str()) {
         Ok(info) => (info.pane_id, info.workspace_id),
         Err(_) => (pane.as_str().to_string(), None),
     };
     let workspace = workspace.or_else(|| ctx.herdr.workspace.as_ref().map(|w| w.to_string()))?;
-    let mailbox = Mailbox::in_context(ctx, &workspace);
-    let (role, _) = mailbox.roles().into_iter().find(|(_, p)| *p == pane_id)?;
-    Some(Seat { role, mailbox })
+    Some((pane_id, workspace))
 }
 
 fn caller(ctx: &RuntimeContext, seat: &Seat) -> Result<Option<Caller>> {
+    if !runs_as_worker(seat) {
+        return Ok(None);
+    }
     let role = seat.role.clone();
-    let brief = match seat.mailbox.read_brief(&role) {
-        Ok(brief) => brief,
-        Err(_) if !runs_as_worker(ctx, seat)? => return Ok(None),
-        Err(e) => bail!(SpawnRefused::new(format!(
-            "horch spawn refused: {role} is a worker pane, and its brief cannot be read, so \
-             its spawn_only and sandbox limits are unknown ({e:#}). Ask the orchestrator to \
-             spawn the worker you need."
-        ))),
-    };
+    let brief = seat
+        .record
+        .as_ref()
+        .with_context(|| format!("no session record of {role} names this pane"))
+        .and_then(|record| seat.mailbox.recorded_brief(record))
+        .map_err(|e| {
+            SpawnRefused::new(format!(
+                "horch spawn refused: {role} is a worker pane, and its brief cannot be read, so \
+                 its spawn_only and sandbox limits are unknown ({e:#}). Ask the orchestrator to \
+                 spawn the worker you need."
+            ))
+        })?;
     let teammate = match brief.resolved {
         Some(teammate) => teammate,
         None => roster_entry(ctx, &role, &brief.teammate, brief.teammates_dir.as_deref())?,
@@ -742,26 +782,11 @@ fn caller(ctx: &RuntimeContext, seat: &Seat) -> Result<Option<Caller>> {
     }))
 }
 
-fn runs_as_worker(ctx: &RuntimeContext, seat: &Seat) -> Result<bool> {
-    if seat.role == "orchestrator" {
-        return Ok(false);
+fn runs_as_worker(seat: &Seat) -> bool {
+    match &seat.record {
+        Some(record) => !record.is_orchestrator(),
+        None => seat.is_live_worker || seat.mailbox.has_brief(&seat.role),
     }
-    if seat.mailbox.has_brief(&seat.role) {
-        return Ok(true);
-    }
-    let workspace = seat.mailbox.workspace_id();
-    let live = ExecutionStore::open_in(ctx)
-        .and_then(|store| store.live())
-        .with_context(|| {
-            format!(
-                "horch spawn refused: {} has no brief, and the execution store that tells a \
-                 worker pane from another pane cannot be read",
-                seat.role
-            )
-        })?;
-    Ok(live
-        .iter()
-        .any(|r| r.role == seat.role && r.workspace_id.as_deref() == Some(workspace)))
 }
 
 fn roster_entry(
@@ -929,7 +954,10 @@ fn launch(
     }
     let out = spawned?;
     if let Some(l) = ledger {
-        l.save_brief(ctx, &sc.mailbox, out.plan.execution.role.as_str());
+        match sc.store.get(id.as_str()) {
+            Ok(record) => l.save_brief(ctx, &sc.mailbox, &record),
+            Err(e) => eprintln!("horch spawn: the task ledger did not save the brief: {e:#}"),
+        }
     }
     sweep_state(ctx, sandboxed);
     let launch = &out.plan.launch;
@@ -1421,7 +1449,7 @@ mod tests {
                 .unwrap();
         }
         mailbox.register_role("skill-importer-1", "t3j").unwrap();
-        mailbox
+        let digest = mailbox
             .write_brief(&horch_core::messaging::brief::Brief {
                 schema: 1,
                 role: "skill-importer-1".into(),
@@ -1447,8 +1475,9 @@ mod tests {
                 backend: horch_core::runtime::Backend::Hc,
             })
             .unwrap();
-        let c = seat(&ctx)
-            .and_then(|s| caller(&ctx, &s).unwrap())
+        record_worker(&ctx, "skill-importer-1", ("sp1", "t3j"), digest);
+        let c = pane_caller(&ctx)
+            .unwrap()
             .expect("the hc pane resolves its caller");
         assert_eq!(c.role, "skill-importer-1");
         assert_eq!(c.worker_id.as_deref(), Some("w-ctl"));
@@ -1664,9 +1693,9 @@ mod tests {
     }
 
     struct WorkerSeat {
-        _tmp: tempfile::TempDir,
+        tmp: tempfile::TempDir,
         ctx: RuntimeContext,
-        seat: Seat,
+        mailbox: Mailbox,
     }
 
     fn worker_seat(role: &str) -> WorkerSeat {
@@ -1679,7 +1708,13 @@ mod tests {
                 "HORCH_STATE_DIR",
                 &tmp.path().join("state").to_string_lossy(),
             )
-            .with("HORCH_PROJECT_DIR", &project.to_string_lossy());
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with(
+                "HORCH_HERDR_BIN",
+                &tmp.path().join("no-herdr").to_string_lossy(),
+            )
+            .with("HERDR_PANE_ID", "p1")
+            .with("HORCH_WORKSPACE_ID", "w1");
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let mailbox = Mailbox::in_context(&ctx, "w1");
         std::fs::create_dir_all(mailbox.dir()).unwrap();
@@ -1690,15 +1725,7 @@ mod tests {
                 .unwrap();
         }
         mailbox.register_role(role, "p1").unwrap();
-        let seat = Seat {
-            role: role.into(),
-            mailbox,
-        };
-        WorkerSeat {
-            _tmp: tmp,
-            ctx,
-            seat,
-        }
+        WorkerSeat { tmp, ctx, mailbox }
     }
 
     fn importer_brief(resolved: Option<Teammate>) -> horch_core::messaging::brief::Brief {
@@ -1728,6 +1755,108 @@ mod tests {
         }
     }
 
+    fn spawned_worker(role: &str, teammate: Teammate) -> WorkerSeat {
+        let w = worker_seat(role);
+        let mut brief = importer_brief(Some(teammate));
+        brief.role = role.into();
+        record_spawn(&w, &brief);
+        w
+    }
+
+    fn record_spawn(w: &WorkerSeat, brief: &horch_core::messaging::brief::Brief) {
+        let digest = w.mailbox.write_brief(brief).unwrap();
+        record_worker(&w.ctx, &brief.role, ("w1", "p1"), digest);
+    }
+
+    fn record_worker(
+        ctx: &RuntimeContext,
+        role: &str,
+        (workspace, pane): (&str, &str),
+        brief: horch_core::digest::Digest,
+    ) {
+        let mut record = Record {
+            record_id: "r1".into(),
+            role: role.into(),
+            workspace_id: Some(workspace.into()),
+            pane_id: Some(pane.into()),
+            brief: Some(brief),
+            ..Record::default()
+        };
+        record.set_state(ExecutionStatus::Running);
+        ExecutionStore::open_in(ctx)
+            .unwrap()
+            .update(|records| {
+                records.retain(|r| r.record_id != record.record_id);
+                records.push(record);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn importer_teammate() -> Teammate {
+        Roster::builtin()
+            .unwrap()
+            .require("skill-importer")
+            .unwrap()
+            .clone()
+    }
+
+    fn pane_caller(ctx: &RuntimeContext) -> Result<Option<Caller>> {
+        seat(ctx)?.map_or(Ok(None), |seat| caller(ctx, &seat))
+    }
+
+    #[test]
+    fn a_worker_whose_brief_changed_after_its_spawn_may_not_spawn() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
+        assert_eq!(c.teammate.spawn_only, importer_teammate().spawn_only);
+
+        let later = importer_brief(Some(Teammate::default()));
+        w.mailbox.write_brief(&later).unwrap();
+        let err = refusal(pane_caller(&w.ctx));
+        assert!(
+            err.contains("is not the one that horch spawn wrote for this pane"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_worker_keeps_its_limits_when_its_registration_changes() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        let limited = || sandboxed(pane_caller(&w.ctx).unwrap().as_ref());
+        std::fs::remove_file(w.mailbox.dir().join("skill-importer-1.id")).unwrap();
+        assert!(limited(), "no file");
+        w.mailbox.register_role("orchestrator", "p1").unwrap();
+        assert!(limited(), "another role");
+    }
+
+    #[test]
+    fn a_worker_that_ended_keeps_its_limits_while_its_pane_is_open() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        ExecutionStore::open_in(&w.ctx)
+            .unwrap()
+            .end_live("r1", ExecutionStatus::Done)
+            .unwrap();
+        assert!(sandboxed(pane_caller(&w.ctx).unwrap().as_ref()));
+        w.mailbox.unregister("skill-importer-1");
+        refusal(pane_caller(&w.ctx));
+    }
+
+    #[test]
+    fn a_worker_whose_record_has_no_digest_may_not_spawn() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        ExecutionStore::open_in(&w.ctx)
+            .unwrap()
+            .update(|records| {
+                records.iter_mut().for_each(|r| r.brief = None);
+                Ok(())
+            })
+            .unwrap();
+        let err = refusal(pane_caller(&w.ctx));
+        assert!(err.contains("has no digest of its brief"), "{err}");
+        assert!(err.contains("Ask the orchestrator"), "{err}");
+    }
+
     fn unlimited(c: Option<&Caller>) -> bool {
         matches!(
             spawn_only_check(c, &args(Some("opus"), None), None, &outside_tree()),
@@ -1749,7 +1878,7 @@ mod tests {
             workspace_id: Some(workspace.into()),
             ..Record::default()
         };
-        record.set_state(horch_core::execution::ExecutionStatus::Running);
+        record.set_state(ExecutionStatus::Running);
         ExecutionStore::open_in(ctx)
             .unwrap()
             .update(|records| {
@@ -1762,9 +1891,9 @@ mod tests {
     #[test]
     fn mut_08_a_worker_pane_whose_brief_cannot_be_read_is_refused() {
         let w = worker_seat("skill-importer-1");
-        let path = w.seat.mailbox.dir().join("skill-importer-1.brief.json");
+        let path = w.mailbox.dir().join("skill-importer-1.brief.json");
         std::fs::write(&path, "{ not a brief").unwrap();
-        let err = refusal(caller(&w.ctx, &w.seat));
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with(
                 "horch spawn refused: skill-importer-1 is a worker pane, and its brief cannot \
@@ -1778,18 +1907,18 @@ mod tests {
     fn mut_08_a_worker_pane_whose_brief_is_gone_is_refused() {
         let w = worker_seat("skill-importer-1");
         assert_eq!(
-            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            pane_caller(&w.ctx).unwrap().map(|c| c.role),
             None,
             "a pane that horch register named, with no spawn behind it"
         );
         live_record(&w.ctx, "skill-importer-1", "worker", "w2");
         assert_eq!(
-            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            pane_caller(&w.ctx).unwrap().map(|c| c.role),
             None,
             "a worker of that name in another workspace"
         );
         live_record(&w.ctx, "skill-importer-1", "worker", "w1");
-        let err = refusal(caller(&w.ctx, &w.seat));
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with("horch spawn refused: skill-importer-1 is a worker pane"),
             "{err}"
@@ -1806,12 +1935,12 @@ mod tests {
             .clone();
         assert!(!roster_entry.spawn_only.is_empty() && roster_entry.sandbox.is_some());
 
-        w.seat.mailbox.write_brief(&importer_brief(None)).unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        record_spawn(&w, &importer_brief(None));
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
         assert_eq!(c.teammate, roster_entry);
         assert!(!unlimited(Some(&c)) && sandboxed(Some(&c)));
 
-        let dir = w._tmp.path().join("brief-roster");
+        let dir = w.tmp.path().join("brief-roster");
         std::fs::create_dir_all(&dir).unwrap();
         let text = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates/skill-importer.md"),
@@ -1821,14 +1950,14 @@ mod tests {
         std::fs::write(dir.join("skill-importer.md"), text).unwrap();
         let mut brief = importer_brief(None);
         brief.teammates_dir = Some(dir.to_string_lossy().into_owned());
-        w.seat.mailbox.write_brief(&brief).unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        record_spawn(&w, &brief);
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
         assert_eq!(c.teammate.spawn_only[0], "opus", "the roster of the brief");
 
         let mut ghost = importer_brief(None);
         ghost.teammate = "ghost".into();
-        w.seat.mailbox.write_brief(&ghost).unwrap();
-        let err = refusal(caller(&w.ctx, &w.seat));
+        record_spawn(&w, &ghost);
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with(
                 "horch spawn refused: the brief of skill-importer-1 has no resolved teammate, \
@@ -1837,11 +1966,8 @@ mod tests {
             "{err}"
         );
 
-        w.seat
-            .mailbox
-            .write_brief(&importer_brief(Some(roster_entry)))
-            .unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap();
+        record_spawn(&w, &importer_brief(Some(roster_entry)));
+        let c = pane_caller(&w.ctx).unwrap();
         assert!(
             !unlimited(c.as_ref()),
             "a resolved teammate keeps its limits"
@@ -1852,7 +1978,7 @@ mod tests {
     fn mut_08_the_orchestrator_pane_has_no_brief_and_no_limits() {
         let w = worker_seat("orchestrator");
         live_record(&w.ctx, "orchestrator", "orchestrator", "w1");
-        let c = caller(&w.ctx, &w.seat).unwrap();
+        let c = pane_caller(&w.ctx).unwrap();
         assert!(c.is_none() && unlimited(c.as_ref()));
     }
 
@@ -2023,27 +2149,26 @@ mod tests {
                     println!("workspace={workspace:?}");
                     if let Some(workspace) = workspace {
                         let mailbox = Mailbox::in_context(&ctx, &workspace);
-                        let roles = mailbox.roles();
-                        println!("roles={roles:?}");
-                        let role = roles.into_iter().find(|(_, p)| *p == info.pane_id);
-                        println!("role={role:?}");
-                        if let Some((role, _)) = role {
-                            match mailbox.read_brief(&role) {
-                                Ok(b) => println!(
-                                    "brief: worker_id={:?} resolved={:?} teammates_dir={:?}",
-                                    b.worker_id,
-                                    b.resolved.as_ref().map(|t| t.name.clone()),
-                                    b.teammates_dir
-                                ),
-                                Err(e) => println!("read_brief: {e:#}"),
-                            }
+                        println!("roles={:?}", mailbox.roles());
+                    }
+                    if let Some(seat) = seat(&ctx).unwrap() {
+                        println!("role={:?}", seat.role);
+                        match seat.record.as_ref().map(|r| seat.mailbox.recorded_brief(r)) {
+                            Some(Ok(b)) => println!(
+                                "brief: worker_id={:?} resolved={:?} teammates_dir={:?}",
+                                b.worker_id,
+                                b.resolved.as_ref().map(|t| t.name.clone()),
+                                b.teammates_dir
+                            ),
+                            Some(Err(e)) => println!("recorded_brief: {e:#}"),
+                            None => println!("no session record names this pane"),
                         }
                     }
                 }
                 Err(e) => println!("pane_get: {e:#}"),
             }
         }
-        let caller = seat(&ctx).and_then(|s| caller(&ctx, &s).unwrap());
+        let caller = pane_caller(&ctx).unwrap();
         println!(
             "caller: role={:?} worker_id={:?} agent={:?}",
             caller.as_ref().map(|c| c.role.clone()),
@@ -2973,7 +3098,7 @@ esac
             worker_id: None,
             agent: None,
         };
-        let seated = seat(&ctx).is_some();
+        let seated = seat(&ctx).unwrap().is_some();
         let mut attempt = Attempt::start(&ctx, &args(Some("opus")), seated, Instant::now());
         let result = spawn_as(&ctx, args(Some("opus")), Some(caller), &mut attempt);
         attempt.unwrap().record(&ctx, &result);

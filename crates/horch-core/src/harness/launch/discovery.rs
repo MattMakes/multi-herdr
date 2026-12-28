@@ -89,13 +89,14 @@ pub fn discover_now(
     role: &str,
     record_id: &str,
 ) -> Result<()> {
-    let brief = mailbox.read_brief(role)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
+    let record = ledger.get(record_id)?;
+    let brief = mailbox.recorded_brief(&record)?;
     let agent = brief.agent()?;
     if !agent.adapter().capabilities().discovers_session() || brief.session.is_resume() {
         return Ok(());
     }
-    let ledger = ExecutionStore::open_in(ctx)?;
-    if ledger.get(record_id)?.session_id.is_none() {
+    if record.session_id.is_none() {
         discover_into_ledger(ctx, &ledger, mailbox, role, record_id, (agent, &brief))?;
     }
     Ok(())

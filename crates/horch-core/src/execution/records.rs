@@ -1,7 +1,12 @@
+use std::path::Path;
+
+use crate::digest::Digest;
 use crate::execution::legacy::{HistoryEntry, Record, STATUS_DONE, STATUS_WORKING};
 use crate::execution::store::ExecutionStore;
 use crate::roster::Phase;
-use anyhow::{bail, Result};
+use crate::taskledger::Store;
+use anyhow::{bail, Context, Result};
+use rusqlite::Connection;
 
 pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 
@@ -15,7 +20,59 @@ fn now() -> String {
     crate::clock::now_stamp()
 }
 
+pub fn of_workspace(db: &Path, workspace: &str) -> Result<Vec<Record>> {
+    if !db.is_file() {
+        return Ok(Vec::new());
+    }
+    Store::open_read_only(db)
+        .and_then(|store| rows_of_workspace(store.conn(), workspace))
+        .with_context(|| format!("reading the session records in {}", db.display()))
+}
+
+fn rows_of_workspace(conn: &Connection, workspace: &str) -> Result<Vec<Record>> {
+    let mut stmt = conn.prepare(
+        "SELECT record_json FROM session_records
+         WHERE instr(record_json, ?1) > 0 ORDER BY updated_at, rowid",
+    )?;
+    let rows = stmt
+        .query_map([workspace], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Record>(json).ok())
+        .filter(|r| r.workspace_id.as_deref() == Some(workspace))
+        .collect())
+}
+
+pub fn place_orchestrator(db: &Path, workspace: &str, pane: &str) -> Result<()> {
+    let is_placed = |r: &Record| r.is_orchestrator() && r.execution_status().is_live();
+    if !of_workspace(db, workspace)?.iter().any(is_placed) {
+        return Ok(());
+    }
+    let at = now();
+    Store::open(db)?
+        .immediate(|tx| {
+            for mut record in rows_of_workspace(tx, workspace)? {
+                if is_placed(&record) {
+                    record.pane_id = Some(pane.to_string());
+                    record.updated_at = at.clone();
+                    tx.execute(
+                        "UPDATE session_records SET record_json = ?2, updated_at = ?3
+                         WHERE record_id = ?1",
+                        [&record.record_id, &serde_json::to_string(&record)?, &at],
+                    )?;
+                }
+            }
+            Ok(())
+        })
+        .with_context(|| format!("recording pane {pane} of the orchestrator"))
+}
+
 impl ExecutionStore {
+    pub(crate) fn set_brief(&self, key: &str, brief: Digest) -> Result<()> {
+        self.update_key(key, |r| r.brief = Some(brief))
+    }
+
     pub fn start(&self, mut record: Record) -> Result<()> {
         let at = now();
         record.session_id = record.session_id.filter(|s| !s.is_empty());

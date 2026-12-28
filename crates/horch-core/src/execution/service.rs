@@ -128,6 +128,12 @@ impl ExecutionService<'_> {
         let faults = &self.ctx.settings.faults;
         let brief = self
             .write_brief(plan)
+            .and_then(|brief| {
+                self.store
+                    .set_brief(plan.execution.id.as_str(), brief)
+                    .context("recording the brief")?;
+                Ok(brief)
+            })
             .map_err(|e| (LaunchStage::Brief, e, None))?;
         faults.abort_if("abort-after-brief");
 

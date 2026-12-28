@@ -825,7 +825,7 @@ fn arc_16_service_apply_order() {
     assert_eq!(r.pane_id.as_deref(), Some("p2"));
     assert_eq!(r.role, "sonnet-1");
     assert!(!r.skills.is_empty(), "SKL-04: the skill refs are recorded");
-    let brief = w.mailbox.read_brief("sonnet-1").unwrap();
+    let brief = w.mailbox.recorded_brief(&r).unwrap();
     assert_eq!(brief.record_id, r.record_id);
     assert_eq!(brief.task, "build");
     let written = std::fs::read(w.mailbox.dir().join("sonnet-1.brief.json")).unwrap();

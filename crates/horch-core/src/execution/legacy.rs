@@ -94,6 +94,8 @@ pub struct LedgerRecordV1 {
     pub spawner_pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawner_started: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<crate::digest::Digest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +161,7 @@ impl Default for LedgerRecordV1 {
             run: None,
             spawner_pid: None,
             spawner_started: None,
+            brief: None,
         }
     }
 }

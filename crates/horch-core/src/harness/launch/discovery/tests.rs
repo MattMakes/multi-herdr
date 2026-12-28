@@ -135,3 +135,36 @@ fn launch_marker_carries_the_sessions_dir() {
     assert_eq!(marker_sessions_dir(&marker), None);
     assert_eq!(marker_sessions_dir(&tmp.path().join("gone")), None);
 }
+
+#[test]
+fn a_session_is_looked_for_only_with_the_brief_of_the_spawn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = RuntimeContext::from_env(
+        &crate::runtime::MapEnv::new("/")
+            .with("HORCH_STATE_DIR", &tmp.path().to_string_lossy())
+            .with("HORCH_HERDR_BIN", "/nonexistent/herdr"),
+    )
+    .unwrap();
+    let mailbox = Mailbox::under(tmp.path(), "w9");
+    let mut brief: crate::messaging::brief::Brief = serde_json::from_value(serde_json::json!({
+        "role": "opus-1", "teammate": "opus", "agent": "claude", "model": "opus",
+        "record_id": "r1", "session_id": "", "resume": false, "project_dir": "/p",
+    }))
+    .unwrap();
+    let digest = mailbox.write_brief(&brief).unwrap();
+    ExecutionStore::open_in(&ctx)
+        .unwrap()
+        .start(crate::execution::legacy::Record {
+            record_id: "r1".into(),
+            role: "opus-1".into(),
+            brief: Some(digest),
+            ..Default::default()
+        })
+        .unwrap();
+    discover_now(&ctx, &mailbox, "opus-1", "r1").unwrap();
+
+    brief.workdir = Some("/elsewhere".into());
+    mailbox.write_brief(&brief).unwrap();
+    let err = discover_now(&ctx, &mailbox, "opus-1", "r1").unwrap_err();
+    assert!(err.to_string().contains("is not the one"), "{err:#}");
+}

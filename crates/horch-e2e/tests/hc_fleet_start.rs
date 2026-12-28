@@ -231,7 +231,7 @@ fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
     assert_eq!(worker.backend, Backend::Hc);
     assert_eq!(worker.pane_id.as_deref(), Some(worker_term.as_str()));
 
-    let brief = mailbox.read_brief("sonnet-1").unwrap();
+    let brief = mailbox.recorded_brief(worker).unwrap();
     assert_eq!(brief.backend, Backend::Hc);
 
     let mut wcmd = h.spawned_worker("sonnet-1");

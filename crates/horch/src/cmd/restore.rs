@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use horch_core::execution::legacy::Record;
+use horch_core::execution::ExecutionStatus;
 use horch_core::harness::launch::FORBIDDEN_ENV;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::{RuntimeContext, WorkerEnv};
@@ -75,7 +77,7 @@ pub fn adopt_restored_identity(ctx: &mut RuntimeContext) {
         return;
     };
     if let Some(ws) = ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_string()) {
-        if worker_role_of(&Mailbox::in_context(ctx, &ws), &pane_env).is_none() {
+        if worker_of_pane(ctx, &ws, &pane_env).is_none() {
             return;
         }
     }
@@ -93,26 +95,23 @@ pub fn adopt_restored_identity(ctx: &mut RuntimeContext) {
     else {
         return;
     };
-    let mailbox = Mailbox::in_context(ctx, &ws);
-    let Some(role) = worker_role_of(&mailbox, &pane.pane_id) else {
+    let Some(record) = worker_of_pane(ctx, &ws, &pane.pane_id) else {
         return;
     };
-    let Ok(brief) = mailbox.read_brief(&role) else {
-        return;
-    };
+    let role = &record.role;
     eprintln!(
         "horch: warning: pane {} runs {role} outside its horch worker supervisor: herdr resumed it after a server restart. \
-         This command uses the registered identity of {role}. Close the pane, and spawn the worker again with \
+         This command uses the recorded identity of {role}. Close the pane, and spawn the worker again with \
          horch spawn --resume {}.",
-        pane.pane_id, brief.record_id
+        pane.pane_id, record.record_id
     );
     ctx.worker = Some(WorkerEnv {
-        role: Some(role),
-        teammate: Some(brief.teammate.clone()),
-        agent: Some(brief.agent.clone()),
-        model: Some(brief.model.clone()),
-        record_id: Some(brief.record_id.clone()),
-        worker_id: brief.worker_id.clone(),
+        worker_id: worker_id_of(ctx, &record.record_id),
+        role: Some(record.role),
+        teammate: Some(record.tier),
+        agent: Some(record.agent),
+        model: Some(record.model),
+        record_id: Some(record.record_id),
         ..Default::default()
     });
     if let Ok(id) = horch_core::ids::WorkspaceId::new(&ws) {
@@ -120,18 +119,25 @@ pub fn adopt_restored_identity(ctx: &mut RuntimeContext) {
     }
 }
 
-fn worker_role_of(mailbox: &Mailbox, pane: &str) -> Option<String> {
-    let roles = mailbox.roles();
-    if roles
-        .iter()
-        .any(|(role, id)| role == "orchestrator" && id == pane)
-    {
-        return None;
-    }
-    roles
+fn worker_of_pane(ctx: &RuntimeContext, workspace: &str, pane: &str) -> Option<Record> {
+    let records = Mailbox::in_context(ctx, workspace).records().ok()?;
+    records
         .into_iter()
-        .find(|(role, id)| id == pane && role != "orchestrator")
-        .map(|(role, _)| role)
+        .rfind(|r| r.pane_id.as_deref() == Some(pane))
+        .filter(|r| !r.is_orchestrator() && r.execution_status() != ExecutionStatus::Done)
+}
+
+fn worker_id_of(ctx: &RuntimeContext, record_id: &str) -> Option<String> {
+    let store = horch_core::taskledger::open_existing_read_only(ctx).ok()??;
+    store
+        .conn()
+        .query_row(
+            "SELECT worker_id FROM workers WHERE legacy_record_id = ?1
+             ORDER BY rowid DESC LIMIT 1",
+            [record_id],
+            |row| row.get(0),
+        )
+        .ok()
 }
 
 #[cfg(test)]

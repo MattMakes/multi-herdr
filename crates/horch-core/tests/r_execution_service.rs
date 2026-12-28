@@ -306,7 +306,8 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
     };
     service.spawn(plan, Some("sonnet-9")).unwrap();
 
-    let brief = w.mailbox.read_brief("sonnet-9").unwrap();
+    let record = w.store.read().unwrap().remove(0);
+    let brief = w.mailbox.recorded_brief(&record).unwrap();
     let state = w._tmp.path().join("state");
     let project = w.ctx.paths.project().unwrap();
     let same_resolved = serde_json::to_value(&brief.resolved).unwrap()

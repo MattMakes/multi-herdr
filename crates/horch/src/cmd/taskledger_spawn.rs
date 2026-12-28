@@ -360,14 +360,22 @@ impl LedgerSpawn {
         }
     }
 
-    pub fn save_brief(&self, ctx: &RuntimeContext, mailbox: &Mailbox, role: &str) {
-        if let Err(e) = self.archive_brief(ctx, mailbox, role) {
-            eprintln!("horch spawn: the task ledger did not save the brief of {role}: {e:#}");
+    pub fn save_brief(&self, ctx: &RuntimeContext, mailbox: &Mailbox, record: &Record) {
+        if let Err(e) = self.archive_brief(ctx, mailbox, record) {
+            eprintln!(
+                "horch spawn: the task ledger did not save the brief of {}: {e:#}",
+                record.role
+            );
         }
     }
 
-    fn archive_brief(&self, ctx: &RuntimeContext, mailbox: &Mailbox, role: &str) -> Result<()> {
-        let brief = mailbox.read_brief(role)?;
+    fn archive_brief(
+        &self,
+        ctx: &RuntimeContext,
+        mailbox: &Mailbox,
+        record: &Record,
+    ) -> Result<()> {
+        let brief = mailbox.recorded_brief(record)?;
         let facts = project_notes::read(&ctx.paths.state_root, Path::new(&brief.project_dir))?;
         let content = serde_json::json!({ "brief": brief, "project_facts": facts });
         let mut store = self.store.borrow_mut();
@@ -393,7 +401,7 @@ impl LedgerSpawn {
                     task_id: task_id.as_deref(),
                     worker_id: Some(&self.worker_id),
                     kind: RunFileKind::SpawnBrief,
-                    original_path: &mailbox.dir().join(format!("{role}.brief.json")),
+                    original_path: &mailbox.dir().join(format!("{}.brief.json", record.role)),
                     evidence_path: Some(&saved.path),
                     sha256: &saved.sha256,
                 },
@@ -1278,14 +1286,18 @@ mod spawn_provenance_tests {
             Mailbox::in_context(&self.ctx, "w1")
         }
 
-        fn write_brief(&self, role: &str, worker_id: &str, task: &str) {
+        fn write_brief(&self, role: &str, worker_id: &str, task: &str) -> Record {
             let brief: Brief = serde_json::from_value(serde_json::json!({
                 "role": role, "teammate": "opus", "agent": "claude", "model": "opus",
                 "record_id": "r1", "session_id": "", "resume": false, "task": task,
                 "project_dir": self.dir.path().join("repo"), "worker_id": worker_id,
             }))
             .unwrap();
-            self.mailbox().write_brief(&brief).unwrap();
+            Record {
+                role: role.into(),
+                brief: Some(self.mailbox().write_brief(&brief).unwrap()),
+                ..Record::default()
+            }
         }
 
         fn saved(&self, worker_id: &str) -> serde_json::Value {
@@ -1346,8 +1358,8 @@ mod spawn_provenance_tests {
         let targeted = w.worker("codex-sol", Some(&task));
         let bare = w.worker("opus", None);
         for (role, id) in [("codex-sol-1", &targeted), ("opus-1", &bare)] {
-            w.write_brief(role, id, BRIEF_TEXT);
-            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), role);
+            let record = w.write_brief(role, id, BRIEF_TEXT);
+            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), &record);
         }
 
         let saved = w.saved(&targeted);
@@ -1380,8 +1392,8 @@ mod spawn_provenance_tests {
         let mut w = World::new();
         let ids = [w.worker("opus", None), w.worker("opus", None)];
         for (id, text) in ids.iter().zip(["first", "second"]) {
-            w.write_brief("opus-1", id, text);
-            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), "opus-1");
+            let record = w.write_brief("opus-1", id, text);
+            w.spawn_of(id).save_brief(&w.ctx, &w.mailbox(), &record);
         }
         assert_eq!(w.saved(&ids[0])["brief"]["task"], "first");
         assert_eq!(w.saved(&ids[1])["brief"]["task"], "second");
@@ -1391,9 +1403,24 @@ mod spawn_provenance_tests {
     fn a_missing_brief_records_no_path_and_no_file() {
         let mut w = World::new();
         let id = w.worker("opus", None);
-        let spawn = w.spawn_of(&id);
-        assert!(spawn.archive_brief(&w.ctx, &w.mailbox(), "opus-1").is_err());
-        assert_eq!(w.row(&id).brief_path, None);
+        let record = w.write_brief("opus-1", &id, BRIEF_TEXT);
+        w.mailbox().unregister("opus-1");
+        assert_no_brief_is_saved(&w, &id, &record);
+    }
+
+    #[test]
+    fn a_brief_that_the_spawn_did_not_write_is_not_saved() {
+        let mut w = World::new();
+        let id = w.worker("opus", None);
+        let record = w.write_brief("opus-1", &id, BRIEF_TEXT);
+        w.write_brief("opus-1", &id, "a later text");
+        assert_no_brief_is_saved(&w, &id, &record);
+    }
+
+    fn assert_no_brief_is_saved(w: &World, id: &str, record: &Record) {
+        let spawn = w.spawn_of(id);
+        assert!(spawn.archive_brief(&w.ctx, &w.mailbox(), record).is_err());
+        assert_eq!(w.row(id).brief_path, None);
         assert!(w.brief_files().is_empty());
     }
 
@@ -1401,8 +1428,8 @@ mod spawn_provenance_tests {
     fn no_brief_text_enters_the_telemetry_folder() {
         let mut w = World::new();
         let id = w.worker("opus", None);
-        w.write_brief("opus-1", &id, BRIEF_TEXT);
-        w.spawn_of(&id).save_brief(&w.ctx, &w.mailbox(), "opus-1");
+        let record = w.write_brief("opus-1", &id, BRIEF_TEXT);
+        w.spawn_of(&id).save_brief(&w.ctx, &w.mailbox(), &record);
         let row = Invocation::new("opus".into(), InvocationMode::Fresh, InvokedBy::Horch);
         super::super::spawn::record_invocation(&w.ctx, row, std::time::Instant::now());
 

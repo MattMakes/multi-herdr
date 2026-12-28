@@ -158,6 +158,37 @@ fn a_restored_worker_pane_tells_as_its_role_peeks_its_inbox_and_finishes() {
 }
 
 #[test]
+fn a_restored_worker_pane_has_the_identity_of_its_session_record() {
+    let h = fleet("t991-identity", "exec,stay");
+    let (pane, role, id) = running_worker(&h);
+    let brief = h
+        .state
+        .join(format!("herdr-orchestration-w1/{role}.brief.json"));
+    let mut changed: Value =
+        serde_json::from_str(&std::fs::read_to_string(&brief).unwrap()).unwrap();
+    changed["record_id"] = "another-record".into();
+    std::fs::write(&brief, changed.to_string()).unwrap();
+    herdr(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            &pane,
+            "--text",
+            "Ready",
+            "--status",
+            "idle",
+            "--agent",
+            "codex",
+        ],
+    );
+    let tell = restored(&h, &pane, &["tell", "orchestrator", "QUESTION: which API?"]);
+    assert!(tell.status.success(), "{}", text(&tell));
+    let err = String::from_utf8_lossy(&tell.stderr);
+    assert!(err.contains(&format!("horch spawn --resume {id}")), "{err}");
+}
+
+#[test]
 fn an_operator_shell_on_a_registered_pane_id_stays_the_operator() {
     let h = fleet("r125-operator", "exec,stay");
     let mailbox = h.state.join("herdr-orchestration-w1");
