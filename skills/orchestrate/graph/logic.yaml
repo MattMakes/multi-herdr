@@ -215,7 +215,7 @@ scenes:
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: plan-workflow
         when: "the work is a multi-phase engineering, design, testing or release journey"
-        do: "Run horch workflow list, then horch workflow show <id> to read the questions; answer them with the operator; write the map with horch workflow plan <id> --answer <question>=<text>... [--scope <path>] --request @<file> --out <dir>, where the file holds the request of the operator word for word, and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
+        do: "Run horch workflow list, then horch workflow show <id> to read the questions; answer them with the operator; write the map with horch workflow plan <id> --answer '<question>=<text>'... [--scope <path>] --request @<file> --out <dir>, where the file holds the request of the operator word for word, and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
         check: "the map came from horch workflow plan and no gate: task was requeued without operator approval"
         needs: [create-run]
         optional: true
@@ -317,7 +317,7 @@ scenes:
         source: {file: references/run-controls.md, section: Hold a task}
       - id: repair-task
         when: "a task check or ticket is wrong"
-        do: "Run horch ledger set-check T-<n> \"<cmd>\"|none --reason \"<why>\", or edit the ticket and run horch ledger refresh T-<n>; never edit ~/.horch/ledger.sqlite3 with sqlite3 or hand-edit .git/config remotes."
+        do: "Run horch ledger set-check T-<n> '<cmd>'|none --reason \"<why>\", or edit the ticket and run horch ledger refresh T-<n>; never edit ~/.horch/ledger.sqlite3 with sqlite3 or hand-edit .git/config remotes."
         check: "the ledger events show the set-check or refresh and no ledger or git config file was edited by hand"
         needs: [queue-map]
         optional: true

@@ -76,7 +76,7 @@ a script (see `references/art-drawn-by-script.md`) and start at step 4.
 7. **Run the check script.** It tests exact size, every pixel with alpha above 0 in the
    palette, hard alpha, the frame grid and count against the manifest, a closed outline, and
    old cells byte-identical to the base copy. Get the base copy with
-   `git show <base>:<atlas path>`. Tile a ground texture 3x3 and look for seams. Check:
+   `git show '<base>:<atlas path>'`. Tile a ground texture 3x3 and look for seams. Check:
    0 failed checks. `references/script-check_art.md` does all of this except the seam look.
    Copy its block into a file.
 8. **Update the manifest row.** Write the frame count, the size and the description. Validate

@@ -46,7 +46,7 @@ workflow closes, as step 3 below says.
    question that the repository cannot answer to the operator. The plan needs
    an answer to every question without a default.
 2. Plan the phases. Run `horch workflow plan wf-trust-the-tests --answer
-   <question>=<text> --check "<cmd>" --dry-run`, with 1 `--answer` for each
+   '<question>=<text>' --check '<cmd>' --dry-run`, with 1 `--answer` for each
    question, where `<cmd>` is the test command from intake. Then replace
    `--dry-run` with `--request @<file> --out <dir>`, where `<file>` holds the
    request of the operator, word for word. It writes `MAP.md` and 1 ticket

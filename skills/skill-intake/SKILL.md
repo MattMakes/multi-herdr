@@ -48,7 +48,7 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
   -> install -> report
 ```
 
-1. `intake run <source> [--ref R] [--path P]`. It prints
+1. `intake run '<source>' [--ref R] [--path P]`. It prints
    `{"task_dir", "stage", "exit"}`. `task_dir` is `T` below. The first run
    stops at triage with exit 14 (pending-audit): no `sweep/audit.jsonl` exists yet.
 2. Start the **auditor**. When it is done, run `intake triage --task T`.

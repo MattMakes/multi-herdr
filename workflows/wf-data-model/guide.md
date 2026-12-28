@@ -37,7 +37,7 @@ When the repository has a remote, you also get a pull request.
 
 - **Toolchain:** `sqlite3` and `python3`. Your own database engine and its client are not in the toolchain check, so make sure that the engine runs on this host. The model phase loads the schema into an empty database, and the rehearsal needs a real one.
 - **Repository:** the run lands its work on a git branch. In an empty folder, run `git init` and make 1 commit first.
-- **Check command:** horch finds the check of a Rust, Godot or Swift repository. For another repository, pass the test command with `--check`. When the repository has no tests yet, pass `--check "sh scripts/check.sh"`, and the migration phase writes that file.
+- **Check command:** horch finds the check of a Rust, Godot or Swift repository. For another repository, pass the test command with `--check`. When the repository has no tests yet, pass `--check 'sh scripts/check.sh'`, and the migration phase writes that file.
 - **Access:** give a copy of the live data, or a schema dump with the row counts, and write its path in your request. The rehearsal makes its own copy from yours and does not change or delete yours. A production password is not necessary. With no copy, the rehearsal uses made rows of the same size, and it cannot find a bad row that nobody told it about.
 - **Personal data:** remove it from the copy when you can. Keep the copy outside the repository. The reports and the tests contain counts, commands and made rows, not rows of people. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end.
 - **Cost:** the estimate is 10 agent sessions and 38 USD at list price. A second critique adds about 7 USD. A second rehearsal adds about 13 USD, because the fix of the migration gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
@@ -45,13 +45,13 @@ When the repository has a remote, you also get a pull request.
 Write your request with 3 facts: the change that you want, the database engine with its version, and the place of the copy. Then look at the plan. This command writes nothing:
 
 ```
-horch workflow plan wf-data-model --answer model_kind=relational --answer live_data=yes --check "<your test command>" --dry-run
+horch workflow plan wf-data-model --answer model_kind=relational --answer live_data=yes --check '<your test command>' --dry-run
 ```
 
 This command writes `MAP.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-data-model --request "<your request>" --answer model_kind=relational --answer live_data=yes --check "<your test command>" --out ai_docs/plans/my-model/
+horch workflow plan wf-data-model --request '<your request>' --answer model_kind=relational --answer live_data=yes --check '<your test command>' --out ai_docs/plans/my-model/
 ```
 
 Replace `my-model` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to queue `ai_docs/plans/my-model/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

@@ -217,7 +217,7 @@ When the brief names a product site, capture its materials before you
 write a take, so the interface is rebuilt from them and not invented:
 
 ```sh
-node "<skill-dir>/scripts/materials.mjs" . <url>
+node "<skill-dir>/scripts/materials.mjs" . '<url>'
 node "<skill-dir>/scripts/materials.mjs" --check .
 ```
 

@@ -54,7 +54,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 **Start.** Run this command with your request and your answers:
 
 ```
-horch workflow plan wf-apple-app --request "<what the app does>" --answer platform=ios --answer store=yes --answer system_surfaces=yes --answer app_store=no --check "sh scripts/check.sh" --out ai_docs/plans/my-app/
+horch workflow plan wf-apple-app --request '<what the app does>' --answer platform=ios --answer store=yes --answer system_surfaces=yes --answer app_store=no --check 'sh scripts/check.sh' --out ai_docs/plans/my-app/
 ```
 
 Replace `my-app` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. The command writes `MAP.md`, `request.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-app/MAP.md`. To see the plan and write nothing, add `--dry-run`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

@@ -106,7 +106,7 @@ scenes:
         source: {file: SKILL.md, section: Standing rules}
       - id: run-front-half
         when: "the mode is known"
-        do: "Run intake run <source> [--ref R] [--path P]; it acquires, discovers, scans and triages."
+        do: "Run intake run '<source>' [--ref R] [--path P]; it acquires, discovers, scans and triages."
         check: "intake run prints task_dir and stops at exit 14 pending-audit"
         needs: [pick-mode]
         source: {file: SKILL.md, section: Pipeline}

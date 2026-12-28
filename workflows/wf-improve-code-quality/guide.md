@@ -47,16 +47,16 @@ The results of the application stay the same, except for changes that a report n
 
 ```
 horch workflow plan wf-improve-code-quality \
-  --request "<which code you are afraid to change, and what must be true at the end>" \
-  --answer purpose_and_risk="<what the app is for, and what a bug costs>" \
-  --answer important_modules="<modules that change next or hold the business rules>" \
-  --answer tests="<do they exist, do they pass, their command>" \
-  --answer stack="<framework, data access layer, database>" \
-  --answer live_volume="<live or not, and the daily volume>" \
-  --answer outside_services="<services that the app calls, or none>" \
-  --answer modules="<modules in scope, and frozen modules>" \
+  --request '<which code you are afraid to change, and what must be true at the end>' \
+  --answer purpose_and_risk='<what the app is for, and what a bug costs>' \
+  --answer important_modules='<modules that change next or hold the business rules>' \
+  --answer tests='<do they exist, do they pass, their command>' \
+  --answer stack='<framework, data access layer, database>' \
+  --answer live_volume='<live or not, and the daily volume>' \
+  --answer outside_services='<services that the app calls, or none>' \
+  --answer modules='<modules in scope, and frozen modules>' \
   --answer data_store=no \
-  --check "<command that runs all tests>" \
+  --check '<command that runs all tests>' \
   --out ai_docs/plans/my-quality-run/
 ```
 

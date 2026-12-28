@@ -59,13 +59,13 @@ Your product also needs its own tools.
 **Start.** Look at the plan first. This command writes nothing:
 
 ```
-horch workflow plan wf-redesign --answer council=no --answer motion=yes --answer marketing_page=no --check "<your test command>" --dry-run
+horch workflow plan wf-redesign --answer council=no --answer motion=yes --answer marketing_page=no --check '<your test command>' --dry-run
 ```
 
 This command writes `MAP.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-redesign --request "<the product, its users, the pages and the brand>" --answer council=no --answer motion=yes --answer marketing_page=no --check "<your test command>" --out ai_docs/plans/my-redesign/
+horch workflow plan wf-redesign --request '<the product, its users, the pages and the brand>' --answer council=no --answer motion=yes --answer marketing_page=no --check '<your test command>' --out ai_docs/plans/my-redesign/
 ```
 
 Replace `my-redesign` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to queue `ai_docs/plans/my-redesign/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

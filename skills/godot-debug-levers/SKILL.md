@@ -138,7 +138,7 @@ flags again:
    prints nothing. A test file may name the folder.
 
 7. **Prove the export.**
-   `bash "$RUN" --path . --export-pack "<preset>" /tmp/levers.zip`, with `RUN` set
+   `bash "$RUN" --path . --export-pack '<preset>' /tmp/levers.zip`, with `RUN` set
    as in "How a lever is passed".
    Check: `unzip -l /tmp/levers.zip | grep -i debug` shows no lever file.
 

@@ -50,7 +50,7 @@ The run ends with a pull request.
 
 ```
 horch workflow plan wf-ddd-design \
-  --request "Design a booking system for 3 clinics with domain-driven design. The brief is in README.md." \
+  --request 'Design a booking system for 3 clinics with domain-driven design. The brief is in README.md.' \
   --answer depth=full --answer contexts_expected=4 \
   --check 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd' \
   --out ai_docs/plans/clinic-design/
@@ -95,7 +95,7 @@ With `depth=strategic` there is no gate in the run, and no phase records your ch
 
 ```
 horch workflow plan wf-ddd-design --skip 01,02,03,04,05 \
-  --request "<the same request>" --answer depth=full --answer contexts_expected=4 \
+  --request '<the same request>' --answer depth=full --answer contexts_expected=4 \
   --check 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)" validate ddd' \
   --out ai_docs/plans/clinic-design-full/
 ```

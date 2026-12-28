@@ -80,7 +80,7 @@ export. The game only reads the exports.
    `references/model-game-parity.md`). When a value must differ on purpose, add a documented skip
    entry with its reason. Check: the parity tests pass and the fixture hash is stable.
 10. **Restore every generated file outside your scope.** A module run often rewrites exports
-    that another change owns. Use `git checkout -- <file>`, or a row-level restore script that
+    that another change owns. Use `git checkout -- '<file>'`, or a row-level restore script that
     keeps unowned rows byte-equal. Check: `git status` lists only your files.
 11. **Merge by source, not by export.** On a conflict in the source, keep both additive sides.
     On a conflict in an export, finish the source merge and re-run the exporter. Check: no

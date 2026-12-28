@@ -57,7 +57,7 @@ To change an asset that exists, a teammate must lock it. The remote must support
 **Start.** horch has no built-in check for an Unreal project, so pass the command with `--check`:
 
 ```
-horch workflow plan wf-unreal-game --request "<the feature>" --answer gas=no --answer multiplayer=no --answer ai=no --answer blender_assets=no --check "sh scripts/check.sh" --out ai_docs/plans/my-feature/
+horch workflow plan wf-unreal-game --request '<the feature>' --answer gas=no --answer multiplayer=no --answer ai=no --answer blender_assets=no --check 'sh scripts/check.sh' --out ai_docs/plans/my-feature/
 ```
 
 Replace `my-feature` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-feature/MAP.md`. To see the plan and write nothing, add `--dry-run`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
@@ -103,7 +103,7 @@ The gates have no time limit and no default answer.
 - **An answer was wrong.** Phase 01 compares the request with your answers, asks you about a difference, and does not finish before your reply. Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans the workflow again with that answer into a new folder, and queues the new map.
 - **A finish says that the worktree has files that are not committed.** The build output is probably not ignored. Add the 4 folders of "Before you start" to `.gitignore`.
 - **horch refuses the ticket map.** A ticket names a teammate outside the team of phase 04, or has no check. The orchestrator sends the message to the teammate that wrote the tickets, and queues the map again.
-- **A check stops after 20 minutes.** That is the time limit of horch, and the wait for another Unreal build counts too. Tell the orchestrator to set more time: `horch ledger set-check <task> "sh scripts/check.sh" --timeout 3600 --reason "<why>"`. For a phase that also writes a report, it must repeat the whole check command of the ticket.
+- **A check stops after 20 minutes.** That is the time limit of horch, and the wait for another Unreal build counts too. Tell the orchestrator to set more time: `horch ledger set-check <task> 'sh scripts/check.sh' --timeout 3600 --reason "<why>"`. For a phase that also writes a report, it must repeat the whole check command of the ticket.
 - **A teammate reports that Live Coding is active.** Save your work and close the editor. Then tell the orchestrator to continue.
 - **A build says that a conflicting instance is already running.** Another worktree builds with the same engine. The teammate waits and builds again. When no build runs in the fleet, look for a build that you started.
 - **Assets do not load in a new worktree.** The files are Git LFS pointers. Run `git lfs pull` in that worktree.

@@ -34,7 +34,7 @@ The workflow does not merge, tag, publish or deploy. These steps are yours.
 
 - **Branch.** The run judges the branch that it starts from. Check out a branch at the candidate, or name one with `--base` when the run is made. When the candidate is a tag, make a branch from it, for example `git switch -c release/1.1 v1.1.0`, and push that branch: the pull request goes into it, and a pull request cannot go into a tag. Do not add other work to the branch during the run.
 - **Promised changes.** Give the list of what the release must contain: a spec, a list of issues or a release note. Without it, the audit has nothing to compare the candidate with, and phase 01 stops with a question. Phase 04 never changes this list.
-- **Check command.** The repository needs 1 command that runs its tests. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"` to the plan. The run needs the same command, because the run gate stops without it.
+- **Check command.** The repository needs 1 command that runs its tests. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check '<your test command>'` to the plan. The run needs the same command, because the run gate stops without it.
 - **Toolchain.** The workflow adds no program. The host needs the tools that build and test the candidate.
 - **Access.** No production password is necessary. The run reads the code, and does not deploy it.
 - **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. The security report can name an open hole. When people outside your team can read the remote, tell the orchestrator to make the run with `--no-push`. You then get no pull request, and the doc edits stay on the run branch until you merge it. In a run with a remote, phase 02 asks who can read it before it commits an open finding. When outsiders can, the report has only the id and the severity, and the orchestrator gives you the path of the details.
@@ -45,20 +45,20 @@ Give the orchestrator your request, and it asks you the questions and does the n
 
 ```
 horch workflow plan wf-release-readiness \
-  --answer release="1.1, base v1.0.0, candidate v1.1.0" \
-  --answer promised_changes="docs/release-1.1.md" \
-  --answer test_command="node --test, it passes" \
-  --answer trust_boundaries="GET /health is new" \
-  --answer data_and_config="none" \
-  --answer rollout="replace and restart, roll back to v1.0.0" \
-  --answer documents="README.md" \
-  --check "node --test" --dry-run
+  --answer release='1.1, base v1.0.0, candidate v1.1.0' \
+  --answer promised_changes='docs/release-1.1.md' \
+  --answer test_command='node --test, it passes' \
+  --answer trust_boundaries='GET /health is new' \
+  --answer data_and_config='none' \
+  --answer rollout='replace and restart, roll back to v1.0.0' \
+  --answer documents='README.md' \
+  --check 'node --test' --dry-run
 ```
 
 To write `MAP.md`, `request.md` and the tickets, replace `--dry-run` with `--request @request.txt --out ai_docs/plans/my-release/`. The command starts nothing. Then make the run and queue the map:
 
 ```
-horch ledger run new my-release --base release/1.1 --check "node --test"
+horch ledger run new my-release --base release/1.1 --check 'node --test'
 horch ledger add-map ai_docs/plans/my-release/MAP.md
 ```
 

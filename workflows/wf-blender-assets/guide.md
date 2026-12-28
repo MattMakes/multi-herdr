@@ -51,7 +51,7 @@ horch workflow check wf-blender-assets --tools
 **Start.** Give your request and your answers:
 
 ```
-horch workflow plan wf-blender-assets --request "<each asset, its size and its file name>" --answer target=godot --answer rigged=no --answer animated=no --check "sh scripts/check.sh" --out ai_docs/plans/my-assets/
+horch workflow plan wf-blender-assets --request '<each asset, its size and its file name>' --answer target=godot --answer rigged=no --answer animated=no --check 'sh scripts/check.sh' --out ai_docs/plans/my-assets/
 ```
 
 Replace `my-assets` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.
@@ -86,7 +86,7 @@ With `target=print`, the run has no gate. The first phase asks you when the requ
 
 ## When it goes wrong
 
-- **`plan` says that the repository has no stack check.** Pass `--check "sh scripts/check.sh"`, as in "Before you start".
+- **`plan` says that the repository has no stack check.** Pass `--check 'sh scripts/check.sh'`, as in "Before you start".
 - **A worker reports that Blender is absent.** Install Blender, or set `BLENDER_PATH` to its program file in the shell that starts the fleet. Then tell the orchestrator to continue.
 - **A Blender teammate reports that the tool `get_addon_status` is missing.** The Blender server did not start. Install `uv`, which has `uvx`, and look at the network connection. Then tell the orchestrator to continue.
 - **You gave a wrong answer.** Tell the orchestrator before the build starts. Make the plan again with the right answer, because `target` decides which phases exist.

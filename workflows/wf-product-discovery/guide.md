@@ -36,8 +36,8 @@ The workflow talks to no customer, publishes nothing and changes no product code
 **Start.** Make the run, then write the plan:
 
 ```
-horch ledger run new my-idea --check "test -s docs/discovery/10-decision.md"
-horch workflow plan wf-product-discovery --request "<your idea and what you know>" --answer stage=idea --answer users_reachable=yes --answer network_product=no --out ai_docs/plans/my-idea/
+horch ledger run new my-idea --check 'test -s docs/discovery/10-decision.md'
+horch workflow plan wf-product-discovery --request '<your idea and what you know>' --answer stage=idea --answer users_reachable=yes --answer network_product=no --out ai_docs/plans/my-idea/
 ```
 
 Replace `my-idea` with a short name. For a long request, write it to a file and pass `--request @<file>`. The check in the first command is for a repository without code. In a repository with code, give the command that runs its tests.
@@ -104,7 +104,7 @@ The verdict `accept` of the review says that the requirements are honest and com
 - **The interviews contradict your PRD.** The PRD does not change. Phase 08 lists each conflict with a recommendation under "Conflicts and decisions". Read that list before you decide.
 - **The review asks for changes.** horch adds a fix of the requirements and a second review. When that review still has open lines, horch adds no more fixes. It puts "Phase 09 still asks for changes" before the question of phase 10. Read the open lines `- [ ]` of `docs/discovery/09-review.md`. You can decide with them, because phase 10 records them as risks. Your answer queues no fix. For 1 more fix, do not answer the question of phase 10 yet: tell the orchestrator to queue a fix of the requirements and a new review after it. Answer when that review is done.
 - **The review finds a fault in an early report.** The fix changes only the requirements. The fault is in the section "Risks for the decision". When it breaks the case for the product, answer change or stop.
-- **`horch ledger run gate` says that the run has no check.** Pass one: `horch ledger run gate --check "test -s docs/discovery/10-decision.md"`.
+- **`horch ledger run gate` says that the run has no check.** Pass one: `horch ledger run gate --check 'test -s docs/discovery/10-decision.md'`.
 
 ## Next workflow
 

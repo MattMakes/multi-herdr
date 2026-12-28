@@ -46,17 +46,17 @@ The workflow does not deploy, and it changes no production database.
 
 ```
 horch workflow plan wf-architecture-optimization \
-  --request "<what is slow, and what must change>" \
-  --answer purpose="<what the system does, and what slowness costs>" \
-  --answer evidence="<metrics, traces or complaints>" \
-  --answer slow_flows="<the flows and their modules>" \
-  --answer test_suite="<does it exist, does it pass, its command>" \
-  --answer stack="<language, framework, database, cache, hosting>" \
-  --answer load="<mean and peak requests per second, data size, growth>" \
-  --answer outbound_services="<services that the app calls, or none>" \
-  --answer modules="<modules in scope, and frozen modules>" \
+  --request '<what is slow, and what must change>' \
+  --answer purpose='<what the system does, and what slowness costs>' \
+  --answer evidence='<metrics, traces or complaints>' \
+  --answer slow_flows='<the flows and their modules>' \
+  --answer test_suite='<does it exist, does it pass, its command>' \
+  --answer stack='<language, framework, database, cache, hosting>' \
+  --answer load='<mean and peak requests per second, data size, growth>' \
+  --answer outbound_services='<services that the app calls, or none>' \
+  --answer modules='<modules in scope, and frozen modules>' \
   --answer data_layer=yes \
-  --check "<command that runs all tests>" \
+  --check '<command that runs all tests>' \
   --out ai_docs/plans/my-speed-run/
 ```
 

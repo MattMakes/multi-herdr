@@ -10,7 +10,7 @@ Copy the first `python` block to a temporary file, for example
 - `python3 record_sections.py ensure <file>`: if the file is missing, create
   it with every section heading and its table header. If it exists, change
   nothing and list the sections it lacks.
-- `python3 record_sections.py ensure <file> --section "<heading>"` (repeat
+- `python3 record_sections.py ensure <file> --section '<heading>'` (repeat
   `--section` as needed): if the file exists and lacks a named section, add
   that section at the end. Nothing else in the file changes.
 - `python3 record_sections.py stages <plan file>`: list the rows of

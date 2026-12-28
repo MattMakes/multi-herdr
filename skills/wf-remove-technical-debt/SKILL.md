@@ -13,7 +13,7 @@ whatever code the next edits touch. Every later stage relies on those tests.
 
 `horch workflow show wf-remove-technical-debt` prints the same work as fleet
 phases, with the intake questions and the operator gates.
-`horch workflow plan wf-remove-technical-debt --answer <question>=<text>
+`horch workflow plan wf-remove-technical-debt --answer '<question>=<text>'
 --request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
 `MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
 of the operator, word for word.

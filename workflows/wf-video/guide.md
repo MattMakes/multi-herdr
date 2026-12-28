@@ -59,12 +59,12 @@ Some parts of the run need programs that this command does not look for:
 
 No worker installs a program. A worker that misses one stops and tells you how to install it.
 
-**Check command.** The phases for sound and render run the check of your repository, to prove that the film broke nothing. horch finds the check for a Cargo, Godot or Swift package. For another repository, pass the command that runs its tests. In a repository that has only films, pass `--check "test -d video"`.
+**Check command.** The phases for sound and render run the check of your repository, to prove that the film broke nothing. horch finds the check for a Cargo, Godot or Swift package. For another repository, pass the command that runs its tests. In a repository that has only films, pass `--check 'test -d video'`.
 
 **Start.** Give your request and your answers:
 
 ```
-horch workflow plan wf-video --request "<the film, its length and where it plays>" --answer form=launch --check "npm test" --scope video/ --out ai_docs/plans/my-film/
+horch workflow plan wf-video --request '<the film, its length and where it plays>' --answer form=launch --check 'npm test' --scope video/ --out ai_docs/plans/my-film/
 ```
 
 Replace `npm test` with your check command, and `my-film` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. `--scope video/` keeps the sound and render phases out of your product code. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.

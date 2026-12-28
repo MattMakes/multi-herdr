@@ -55,17 +55,17 @@ horch workflow check wf-improve-app --tools
 
 ```
 horch workflow plan wf-improve-app \
-  --request "<what bothers people, and what must not change>" \
-  --answer app_and_task="<the app, and what people use it for>" \
-  --answer user_evidence="<the paths of the evidence>" \
-  --answer worst_flow="<the flow with the most trouble>" \
-  --answer platforms="<platforms and devices>" \
-  --answer prompts="<paywalls and prompts, and if their claims are true, or none>" \
-  --answer documents="<documents that exist in docs/, or none>" \
-  --answer check_command="<command that runs all tests>" \
+  --request '<what bothers people, and what must not change>' \
+  --answer app_and_task='<the app, and what people use it for>' \
+  --answer user_evidence='<the paths of the evidence>' \
+  --answer worst_flow='<the flow with the most trouble>' \
+  --answer platforms='<platforms and devices>' \
+  --answer prompts='<paywalls and prompts, and if their claims are true, or none>' \
+  --answer documents='<documents that exist in docs/, or none>' \
+  --answer check_command='<command that runs all tests>' \
   --answer paywall=no \
   --answer web_ui=yes \
-  --check "<command that runs all tests>" \
+  --check '<command that runs all tests>' \
   --out ai_docs/plans/my-app-run/
 ```
 

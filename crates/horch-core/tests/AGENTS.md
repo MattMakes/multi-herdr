@@ -6,7 +6,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 
 ## Ownership
 
-- `arch_scan.rs`, `architecture_doc.rs`, `skills_catalog.rs`, `w4_145_build_script_pins.rs`, `w5_status_words_scan.rs`: scans of the source tree and the build
+- `arch_scan.rs`, `architecture_doc.rs`, `command_templates.rs`, `skills_catalog.rs`, `w4_145_build_script_pins.rs`, `w5_status_words_scan.rs`: scans of the source tree and the build
 - `skills_catalog/`: the tests of `skills_catalog.rs` by subject: `budget.rs`, `activation.rs`, `operator_skills.rs`, `books.rs`. `skills_catalog.rs` keeps the catalog tests and the shared helpers. `not_text_only/<id>.txt` lists the files of 1 skill that are not `.md` or `.txt`: 1 path per line, or `*` for every file. A new skill adds its own file there and edits no shared list. 3 parts must stay in `skills_catalog.rs` because Python reads that file: `REPO_ORIGINAL` (`skills/skill-intake/scripts/intakelib/repo_install.py` writes new ids into it, and nothing else adds one), the `MAX_SKILL_*` limits and the licence names in `skills_bundled_no_licence_files` (`scripts/skill-intake/tests/test_repo_rules.py`)
 - `w3_finish_steps/`: the tests of `w3_finish_steps.rs` by finish step: `land.rs` (with cleanup), `complexity.rs`, `pr.rs`, `code_sweep.rs`, `worktrees.rs`. `w3_finish_steps.rs` keeps `World`, the shared helpers and the tests of step order and of `done`
 - `oracles/`: behavior captured before the architecture refactor (launch, skills, routing, ledgers), read by `baseline_oracles.rs`

@@ -239,7 +239,7 @@ scenes:
     steps:
       - id: restore-generated-files
         when: "a module run rewrote exports outside the change scope"
-        do: "Restore with git checkout -- <file> or a row-level restore script that keeps unowned rows byte-equal."
+        do: "Restore with git checkout -- '<file>' or a row-level restore script that keeps unowned rows byte-equal."
         check: "git status lists only own files"
         needs: [regenerate-parity]
         source: {file: SKILL.md, section: Method}

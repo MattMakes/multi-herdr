@@ -123,7 +123,7 @@ scenes:
         source: {file: SKILL.md, section: 9. Close the journey}
       - id: plan-fleet-workflow
         when: "the work should run as fleet tickets"
-        do: "Run horch workflow show wf-improve-app for the questions, then horch workflow plan wf-improve-app --answer <question>=<text>... --request @<file> --out <dir>, where the file holds the request of the owner word for word."
+        do: "Run horch workflow show wf-improve-app for the questions, then horch workflow plan wf-improve-app --answer '<question>=<text>'... --request @<file> --out <dir>, where the file holds the request of the owner word for word."
         check: "MAP.md and 1 ticket per phase exist"
         optional: true
         report_skip_reason: true

@@ -62,9 +62,9 @@ Some rules rest on community reports or on Unreal's left-handed frame, not on Ep
 ## Version control (Git LFS)
 
 - `.blend`, `.fbx`, `.glb`, `.png`, `.tga` and `.exr` are LFS-tracked and lockable. If the project's `.gitattributes` does not track them, say so in `DONE:`. Do not edit `.gitattributes` unless the orchestrator assigned it.
-- Run `git lfs lock <path>` only on a file the orchestrator assigned to you. A lock held by someone else is `BLOCKED:`. Never use `--force` to unlock.
+- Run `git lfs lock '<path>'` only on a file the orchestrator assigned to you. A lock held by someone else is `BLOCKED:`. Never use `--force` to unlock.
 - A read-only lockable file means you do not hold its lock. Report it. Never `chmod` it.
-- Unlock each file you locked after its commit (`git lfs unlock <path>`), and name it in `DONE:`.
+- Unlock each file you locked after its commit (`git lfs unlock '<path>'`), and name it in `DONE:`.
 - Never commit `.blend1` backups. Save with `save_mainfile(compress=False)` from scripts, and keep `*.blend1` out of the commit.
 - In a new worktree, run `git lfs pull` before you open a `.blend`. A pointer file is about 130 bytes and is not a `.blend`.
 

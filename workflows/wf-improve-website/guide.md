@@ -54,19 +54,19 @@ horch workflow check wf-improve-website --tools
 
 ```
 horch workflow plan wf-improve-website \
-  --answer page_and_action="<the page, and the 1 action>" \
-  --answer numbers="<the analytics or funnel numbers, or none>" \
-  --answer visitor_evidence="<surveys, recordings, mail, or none>" \
-  --answer weekly_visits="<about how many>" \
-  --answer documents="<paths of brand or positioning notes, or no>" \
-  --answer source_and_check="<the folder of the site, and the check command>" \
-  --check "<your check command>" --dry-run
+  --answer page_and_action='<the page, and the 1 action>' \
+  --answer numbers='<the analytics or funnel numbers, or none>' \
+  --answer visitor_evidence='<surveys, recordings, mail, or none>' \
+  --answer weekly_visits='<about how many>' \
+  --answer documents='<paths of brand or positioning notes, or no>' \
+  --answer source_and_check='<the folder of the site, and the check command>' \
+  --check '<your check command>' --dry-run
 ```
 
 To write `MAP.md`, `request.md` and the tickets, run the same command with these 2 flags in place of `--dry-run`. It starts nothing:
 
 ```
-  --request "<your request>" --out ai_docs/plans/my-site/
+  --request '<your request>' --out ai_docs/plans/my-site/
 ```
 
 Replace `my-site` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-site/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

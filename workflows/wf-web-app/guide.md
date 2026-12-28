@@ -37,7 +37,7 @@ The workflow does not merge, deploy or publish the app, and it buys nothing.
 
 **Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first.
 
-**Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 07 writes that file. For a repository that has a check, pass its command. It must pass now.
+**Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check 'sh scripts/check.sh'`, and phase 07 writes that file. For a repository that has a check, pass its command. It must pass now.
 
 **Toolchain.** The host needs `node` and Chrome for the browser tools, `ui-prop-tester` for phase 13, and `ffmpeg` and `python3` for the demo step. To see which program is absent, run `horch workflow check wf-web-app --tools`. Your app also needs the tools of its own language and store.
 
@@ -52,13 +52,13 @@ Install `ui-prop-tester` before you start when it is absent, because without it 
 **Start.** Look at the plan first. This command writes nothing:
 
 ```
-horch workflow plan wf-web-app --answer product_known=yes --answer login=no --answer store=yes --answer realtime=no --check "sh scripts/check.sh" --dry-run
+horch workflow plan wf-web-app --answer product_known=yes --answer login=no --answer store=yes --answer realtime=no --check 'sh scripts/check.sh' --dry-run
 ```
 
 This command writes `MAP.md`, `request.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-web-app --request "<what the app does>" --answer product_known=yes --answer login=no --answer store=yes --answer realtime=no --check "sh scripts/check.sh" --out ai_docs/plans/my-app/
+horch workflow plan wf-web-app --request '<what the app does>' --answer product_known=yes --answer login=no --answer store=yes --answer realtime=no --check 'sh scripts/check.sh' --out ai_docs/plans/my-app/
 ```
 
 Replace `my-app` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-app/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

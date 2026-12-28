@@ -112,7 +112,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: lock-assigned-files
         when: "the work edits a lockable file the orchestrator assigned"
-        do: "Run git lfs lock <path> only on assigned files; run git lfs pull in a new worktree before opening a .blend."
+        do: "Run git lfs lock '<path>' only on assigned files; run git lfs pull in a new worktree before opening a .blend."
         check: "each edited file is locked by this worker and is not a 130-byte LFS pointer"
         needs: [check-tools]
         optional: true
@@ -194,7 +194,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: release-locks
         when: "the commit is made and the worker holds locks"
-        do: "Run git lfs unlock <path> for each locked file and keep *.blend1 backups out of the commit."
+        do: "Run git lfs unlock '<path>' for each locked file and keep *.blend1 backups out of the commit."
         check: "git lfs locks shows no lock held by this worker"
         needs: [check-change-paths]
         optional: true

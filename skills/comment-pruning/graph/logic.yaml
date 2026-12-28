@@ -188,7 +188,7 @@ scenes:
     steps:
       - id: undo-and-rerun
         when: "the first pass is rejected"
-        do: "Run git restore --source=<id> -- <scope files> with the recorded stash or HEAD id and copy the untracked files back, ask for the pass once more and name the failure in 1 sentence, then audit the new result."
+        do: "Run git restore --source=<id> -- '<scope file>'... with the recorded stash or HEAD id and copy the untracked files back, ask for the pass once more and name the failure in 1 sentence, then audit the new result."
         check: "git diff on the scope is empty before the rerun and the rerun count is 1"
         needs: [compare-report-and-diff]
         optional: true

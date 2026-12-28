@@ -18,7 +18,7 @@ and make every other part as simple as it can be.
 
 `horch workflow show wf-design-code-architecture` prints the intake
 questions, the phases and the gates. `horch workflow plan
-wf-design-code-architecture --answer <question>=<text> --request @<file>
+wf-design-code-architecture --answer '<question>=<text>' --request @<file>
 --out <dir>`, with 1 `--answer` for each question, writes a `MAP.md` and 1
 ticket per phase into `<dir>`. The file holds the request of the operator,
 word for word. With `--dry-run` it only prints the plan.

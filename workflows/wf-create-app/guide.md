@@ -37,7 +37,7 @@ The workflow does not merge, deploy or publish the application, and it buys noth
 
 **Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first.
 
-**Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 06 writes that file. For a repository that has a check, pass its command. It must pass now.
+**Check command.** The build needs 1 command that runs the tests. For an empty folder, pass `--check 'sh scripts/check.sh'`, and phase 06 writes that file. For a repository that has a check, pass its command. It must pass now.
 
 **Toolchain.** The first 5 phases need no program. With `web_ui=yes`, the host needs `node`, Chrome, `ffmpeg` and `python3` for the browser tools and the demo step. With `apple_client=yes`, it needs Xcode and a simulator. Your application also needs the tools of its own language and store.
 
@@ -53,15 +53,15 @@ To see which program is absent, run `horch workflow check wf-create-app --tools`
 
 ```
 horch workflow plan wf-create-app --request @request.txt \
-  --answer idea="<the idea, and the belief that kills it>" \
-  --answer observed_behavior="<what people did, or: a hunch>" \
-  --answer project_kind="<weekend experiment, funded build or forming team>" \
-  --answer apple_platforms="<none, or the platforms>" \
-  --answer test_users="<who you can reach>" \
-  --answer expected_load="<daily users, actions for each, requests for each action>" \
-  --answer repository="<which repository, and who decides on a release>" \
+  --answer idea='<the idea, and the belief that kills it>' \
+  --answer observed_behavior='<what people did, or: a hunch>' \
+  --answer project_kind='<weekend experiment, funded build or forming team>' \
+  --answer apple_platforms='<none, or the platforms>' \
+  --answer test_users='<who you can reach>' \
+  --answer expected_load='<daily users, actions for each, requests for each action>' \
+  --answer repository='<which repository, and who decides on a release>' \
   --answer apple_client=no --answer web_ui=yes \
-  --check "sh scripts/check.sh" --out ai_docs/plans/my-app/
+  --check 'sh scripts/check.sh' --out ai_docs/plans/my-app/
 ```
 
 Replace `my-app` with a short name for the run. To look at the plan first, put `--dry-run` in place of `--out ai_docs/plans/my-app/`. Do not pass `--scope`, because phase 06 also writes files in the root of the project. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-app/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

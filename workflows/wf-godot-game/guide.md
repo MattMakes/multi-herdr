@@ -57,7 +57,7 @@ horch workflow check wf-godot-game --tools
 **Start.** Give your request and your answers:
 
 ```
-horch workflow plan wf-godot-game --request "<what the player does, and the platforms>" --answer genre=platformer --answer language=gdscript --check "sh scripts/check.sh" --out ai_docs/plans/my-game/
+horch workflow plan wf-godot-game --request '<what the player does, and the platforms>' --answer genre=platformer --answer language=gdscript --check 'sh scripts/check.sh' --out ai_docs/plans/my-game/
 ```
 
 Replace `platformer` with your genre, and `my-game` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.
@@ -107,7 +107,7 @@ Close Godot before you answer. After the gate, remove the copy with `git worktre
 
 ## When it goes wrong
 
-- **`plan` says that the repository has no stack check.** Pass `--check "sh scripts/check.sh"`, as in "Before you start".
+- **`plan` says that the repository has no stack check.** Pass `--check 'sh scripts/check.sh'`, as in "Before you start".
 - **You do not like the design.** Say no at the first gate and name the rule by its number. The orchestrator sends the sheet back, and the tickets must then match the new sheet.
 - **The balance math is not ready.** Phase 02 stops and names the rows that fail. Change a target or the content. Do not start the build with numbers that failed.
 - **horch refuses the ticket map.** A ticket names a teammate outside the team, has no check, or shares a file with a parallel ticket. The orchestrator sends the map back for a correction.

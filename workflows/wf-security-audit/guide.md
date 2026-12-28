@@ -40,8 +40,8 @@ The workflow does not rotate a secret, rewrite the git history, deploy or contac
 **Start.** Give these commands to the orchestrator. Replace `node --test` with your command and the text of `--request` with your request:
 
 ```
-horch ledger run new security-audit --no-push --check "node --test"
-horch workflow plan wf-security-audit --answer fix=yes --answer pentest=no --answer incident=no --check "node --test" --request "Audit this service before it goes on the internet. It holds names and email addresses." --out ai_docs/plans/security-audit/
+horch ledger run new security-audit --no-push --check 'node --test'
+horch workflow plan wf-security-audit --answer fix=yes --answer pentest=no --answer incident=no --check 'node --test' --request 'Audit this service before it goes on the internet. It holds names and email addresses.' --out ai_docs/plans/security-audit/
 horch ledger add-map ai_docs/plans/security-audit/MAP.md
 ```
 
@@ -73,7 +73,7 @@ Answer the 3 questions before the run starts:
 The run stops for you at these gates. They have no time limit and no default answer.
 
 1. **Before phase 06, with `pentest=yes`:** "Do you own this system, and do you authorize a test against the sandbox copy only?" Say yes only when both parts are true. The attack runs against a copy in a temporary folder on this host. It never goes to a live host.
-2. **Before phase 07, with `fix=yes`:** "Approve the list of fixes in docs/security/05-verified.md?" Read the list, and the results of phase 06 if it ran. To approve only some fixes, answer with their ids, for example "F1 and F3". You can add a finding that phase 06 proved. The orchestrator must put the ids into its release command, because the worker reads them there: `horch ledger requeue <task> "approved: F1 and F3"`.
+2. **Before phase 07, with `fix=yes`:** "Approve the list of fixes in docs/security/05-verified.md?" Read the list, and the results of phase 06 if it ran. To approve only some fixes, answer with their ids, for example "F1 and F3". You can add a finding that phase 06 proved. The orchestrator must put the ids into its release command, because the worker reads them there: `horch ledger requeue <task> 'approved: F1 and F3'`.
 
 There is 1 more decision at the end: does the run branch go to the remote? The step `run-pr` opens no pull request, because the run has no remote. The branch holds each report in its history, also a report of a hole that is closed now. Read these 3 facts first:
 

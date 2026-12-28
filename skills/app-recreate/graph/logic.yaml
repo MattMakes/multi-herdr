@@ -76,7 +76,7 @@ scenes:
     steps:
       - id: acquire-source
         when: "the run starts"
-        do: "Run recreate acquire <source> [--ref R], or acquire <origin> --web --allow-origin <origin> for a web app with no source."
+        do: "Run recreate acquire '<source>' [--ref R], or acquire '<origin>' --web --allow-origin '<origin>' for a web app with no source."
         check: "acquire prints task_dir; exit 3 means a cap refused the tree"
         source: {file: SKILL.md, section: [Pipeline, Acquire caps and file roles]}
       - id: list-capabilities

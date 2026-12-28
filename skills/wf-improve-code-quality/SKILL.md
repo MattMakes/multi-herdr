@@ -15,7 +15,7 @@ method of this skill.
 
 `horch workflow show wf-improve-code-quality` prints the same work as fleet
 phases, with the intake questions and the operator gates.
-`horch workflow plan wf-improve-code-quality --answer <question>=<text>
+`horch workflow plan wf-improve-code-quality --answer '<question>=<text>'
 --request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
 `MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
 of the operator, word for word.

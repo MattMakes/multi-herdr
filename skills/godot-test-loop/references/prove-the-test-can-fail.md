@@ -7,7 +7,7 @@ guard test or check in one of these ways, and write both results down.
    It must be an assertion that fails for the expected reason. A parse error or a missing file is
    not proof.
 2. **Patch out, patch in.** If the change exists already, save it as a patch:
-   `git diff <files> > <tmp>/change.patch`. Revert it with `git apply -R <tmp>/change.patch`. Run
+   `git diff '<file>'... > <tmp>/change.patch`. Revert it with `git apply -R <tmp>/change.patch`. Run
    the test and record the fail count. Apply the patch again and record the pass count. Use a
    patch, not a stash, so the worktree state stays visible.
 3. **Guard tests.** Disable 1 key line of the fix, or plant 1 bad file, for 1 run. Check that the

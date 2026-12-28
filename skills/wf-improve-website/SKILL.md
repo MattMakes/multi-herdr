@@ -20,7 +20,7 @@ workers, not as 1 guided session. It needs the repository of the site, the
 answers to the intake questions, and the visitor evidence that phase 01
 asks for at its operator gate. `horch workflow show wf-improve-website`
 prints the intake questions, the phases and the gates. `horch workflow plan
-wf-improve-website --answer <question>=<text> --request @<file> --out <dir>`,
+wf-improve-website --answer '<question>=<text>' --request @<file> --out <dir>`,
 with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase
 for `horch ledger add-map`. The file holds the request of the user, word for
 word. Each phase ticket names its own teammate, skills and check, and a gate

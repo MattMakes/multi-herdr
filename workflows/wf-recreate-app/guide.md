@@ -43,7 +43,7 @@ Add these 2 things when they apply:
 
 **Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first. Do not put the old application into this repository. When it is there already, phases 02 to 05 have a rule not to open its files, and the closing steps have only your request. No program stops a worker.
 
-**Check command.** The run needs 1 command that runs the tests. For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 01 writes that file. For a repository that has a check, pass its command. It must pass now. Phase 01 adds 1 test file to it that runs the tests of the new application.
+**Check command.** The run needs 1 command that runs the tests. For an empty folder, pass `--check 'sh scripts/check.sh'`, and phase 01 writes that file. For a repository that has a check, pass its command. It must pass now. Phase 01 adds 1 test file to it that runs the tests of the new application.
 
 **Toolchain.** The host needs `python3` 3.11 or later for the clean-room tool, and `node` and Chrome for the browser tools. The demo step also needs `ffmpeg`. To see which program is absent, run `horch workflow check wf-recreate-app --tools`. The new application needs the tools of its own language too. Install them in a system folder or in `/opt/homebrew`, because the clean-room tool does not run a toolchain from your home folder without your grant.
 
@@ -58,13 +58,13 @@ Add these 2 things when they apply:
 **Start.** Look at the plan first. This command writes nothing:
 
 ```
-horch workflow plan wf-recreate-app --answer has_source=yes --answer web_ui=yes --check "sh scripts/check.sh" --dry-run
+horch workflow plan wf-recreate-app --answer has_source=yes --answer web_ui=yes --check 'sh scripts/check.sh' --dry-run
 ```
 
 This command writes `MAP.md`, `request.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-recreate-app --request "<the source, the language, the folder and the scope>" --answer has_source=yes --answer web_ui=yes --check "sh scripts/check.sh" --out ai_docs/plans/my-rebuild/
+horch workflow plan wf-recreate-app --request '<the source, the language, the folder and the scope>' --answer has_source=yes --answer web_ui=yes --check 'sh scripts/check.sh' --out ai_docs/plans/my-rebuild/
 ```
 
 Replace `my-rebuild` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-rebuild/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.
@@ -90,7 +90,7 @@ Answer 2 questions before the run starts. Without an answer, the plan uses `has_
 
 The run stops at these points:
 
-- **Before phase 01**, horch asks "Do you have the right to recreate this application?". It has no time limit and no default answer. Look at the licence, the contract and the terms of use first. Your answer can also give the scope, the language and the product folder. The orchestrator must put that text into its release command, because the worker reads it there: `horch ledger requeue <task> "<your answer>"`.
+- **Before phase 01**, horch asks "Do you have the right to recreate this application?". It has no time limit and no default answer. Look at the licence, the contract and the terms of use first. Your answer can also give the scope, the language and the product folder. The orchestrator must put that text into its release command, because the worker reads it there: `horch ledger requeue <task> '<your answer>'`.
 - **During phase 01**, the worker sends you full commands through the orchestrator. Run each one in your own terminal, not in a pane of the fleet:
   - `acquire`, when the source is in another folder of your home folder or not on `github.com`, and each `web` command that needs Chrome. The sandbox of the worker can stop these.
   - The decision, 1 time. Read the capability list, the licence report and the security findings. Then say for each capability `build`, `later` or `never`, and give the language, the rule for dependencies and the destination folder. The destination is a new, empty folder outside this repository. The tool refuses a folder inside a checkout of multi-herdr.

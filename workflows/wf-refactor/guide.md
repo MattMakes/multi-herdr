@@ -29,7 +29,7 @@ The workflow changes no web page, so it has no demo video.
 ## Before you start
 
 - **Area.** Name the files or the functions in your request. Add each limit that you want, for example "no function has more than 60 lines", or say that you want none. Phase 01 reads the area and the limits from the request, and asks you when they are absent. Phase 03 turns each limit into a condition that phase 07 checks.
-- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<command>"` to `horch workflow plan`.
+- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check '<command>'` to `horch workflow plan`.
 - **Toolchain.** The workflow adds no program. The host needs what the repository needs to build and test.
 - **Access.** No account and no secret.
 - **Cost.** The estimate for a small module that is split into more files is 12 sessions and 44 USD at list price. A second review round adds about 15 USD, because the fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
@@ -73,7 +73,7 @@ There is 1 gate, before phase 04: "Approve the target shape in docs/refactor/03-
 
 - **An answer was wrong.** Say no at the gate and tell the orchestrator the right answer. It cancels the tasks that wait, plans the workflow again with that answer into a new folder, and queues the new map. The phases before the gate run again. The files in `docs/refactor/` can stay, because each phase writes its own file again.
 - **You do not like the target shape.** Say no and give the reason. The orchestrator queues a correction of `docs/refactor/03-target.md`. Phase 04 stays at the gate until you say yes.
-- **horch finds no check command.** `horch workflow plan` stops and asks for `--check <cmd>`. Pass the command that runs the tests of the repository.
+- **horch finds no check command.** `horch workflow plan` stops and asks for `--check '<cmd>'`. Pass the command that runs the tests of the repository.
 - **A pinned behaviour looks like a bug.** The tests keep it, and `docs/refactor/02-tests.md` lists it. Do not fix it in this run. Start `wf-bug-fix` after the refactor.
 - **A test needs another expected value in phase 04 or 05.** The behaviour changed. The worker must undo that step or ask you. Never approve a new expected value to make a test pass.
 - **The final review asks for changes.** horch queues a fix and a new review. The workflow permits 2 reviews. When the second one still has open findings, horch asks "Continue?" before the docs step. Read the open lines in `docs/refactor/07-mutants.md` first. A yes accepts them: the run goes on, and horch queues no more fix. To close them, do not say yes. Tell the orchestrator to queue a fix and a new review, and answer after that review.

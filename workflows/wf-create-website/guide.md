@@ -38,7 +38,7 @@ The workflow does not merge, deploy or publish the site. It buys no font, no add
 
 **Repository.** The project is a git repository with 1 or more commits. In an empty folder, run `git init` and make 1 commit first. When the repository has the reports of an earlier run, `plan` writes nothing and prints the commands that move them. Run these commands, then plan again. To keep your own `docs/MARKETING.md` or `docs/DESIGN.md` as a start, pass `--keep-report` with its path.
 
-**Check command.** For an empty folder, pass `--check "sh scripts/check.sh"`, and phase 06 writes that file. For a repository that has a check, pass its command. It must pass now.
+**Check command.** For an empty folder, pass `--check 'sh scripts/check.sh'`, and phase 06 writes that file. For a repository that has a check, pass its command. It must pass now.
 
 **Toolchain.** The host needs `node` and Chrome. The demo step also needs `ffmpeg` and `python3`. To see which program is absent, run this command:
 
@@ -56,22 +56,22 @@ horch workflow check wf-create-website --tools
 
 ```
 horch workflow plan wf-create-website \
-  --answer offer="<what the site offers, and who pays>" \
-  --answer earlier_documents="<paths, or no>" \
-  --answer conversion_goal="<the 1 action of a visitor>" \
-  --answer site_size="<1 landing page, or the pages>" \
-  --answer stack="<the stack and the folder>" \
-  --answer proof="<the proof that exists, or none>" \
-  --answer visual_craft="<how much the look matters>" \
-  --answer findable_pages="<the pages, and if AI companies can train on them>" \
+  --answer offer='<what the site offers, and who pays>' \
+  --answer earlier_documents='<paths, or no>' \
+  --answer conversion_goal='<the 1 action of a visitor>' \
+  --answer site_size='<1 landing page, or the pages>' \
+  --answer stack='<the stack and the folder>' \
+  --answer proof='<the proof that exists, or none>' \
+  --answer visual_craft='<how much the look matters>' \
+  --answer findable_pages='<the pages, and if AI companies can train on them>' \
   --answer lead_quiz=no --answer must_be_found=yes \
-  --check "sh scripts/check.sh" --dry-run
+  --check 'sh scripts/check.sh' --dry-run
 ```
 
 To write `MAP.md`, `request.md` and the tickets, run the same command with these 2 flags in place of `--dry-run`. It starts nothing:
 
 ```
-  --request "<your request>" --out ai_docs/plans/my-site/
+  --request '<your request>' --out ai_docs/plans/my-site/
 ```
 
 Replace `my-site` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to make the run with the same check command, because the last gate of the run uses it, and to queue `ai_docs/plans/my-site/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

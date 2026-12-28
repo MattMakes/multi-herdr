@@ -24,7 +24,7 @@ integrated". Without a reading, say that you did not measure it.
   `sfx`, `kit` and `gallery` do not. Without it, an ML command exits 3 and prints the same `hark-deps-missing:` line
   (on a terminal it asks y/N). After an approved install, run `hark doctor --fetch`.
 - A `hark-deps-missing:` line, from hark or from the gate: do not install anything. In a fleet, send
-  `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of the line>"` and end your turn. The orchestrator
+  `horch tell orchestrator 'BLOCKED: hark-deps-missing: <the rest of the line>'` and end your turn. The orchestrator
   asks the operator. Run the fix command only after the answer says the operator approved it. Outside a fleet, show
   the line to the user and ask.
 - Many calls in 1 session: `hark mcp` keeps models loaded. Setup, MCP registration, costs: [setup](references/setup.md).
@@ -33,12 +33,12 @@ integrated". Without a reading, say that you did not measure it.
 
 | need | command |
 |---|---|
-| shortlist files for a description | `hark rank "<description>" <folder>/ --top 5` |
-| the best spans inside a long take, as trims | `hark find <file> "<single event>" --top 3 [--kind event\|texture]` |
+| shortlist files for a description | `hark rank '<description>' <folder>/ --top 5` |
+| the best spans inside a long take, as trims | `hark find <file> '<single event>' --top 3 [--kind event\|texture]` |
 | what a span sounds like (tags, attack, decay) | `hark describe <file> --start S --end E` |
-| test 1 claim against confusions | `hark match <file> "<claim>" --alts "<alt>" "<alt>"` |
+| test 1 claim against confusions | `hark match <file> '<claim>' --alts '<alt>' '<alt>'` |
 | real recording or code-synthesized | `hark realness <file or folder> [--start S --end E]` |
-| which of 2 is closer; how B differs | `hark ab a b --query "<description>"` (or `--refs DIR`; trims `--a-start ...`) |
+| which of 2 is closer; how B differs | `hark ab a b --query '<description>'` (or `--refs DIR`; trims `--a-start ...`) |
 | fit with an approved palette | `hark compare <file> --refs <dir>/` |
 | meters: LUFS, dBTP, LRA, floor, bands | `hark measure <file> [--music]` |
 | transcript of a mix or film, sync per cue | `hark timeline <film> --cues cues.json [--detail low\|high]` |
@@ -126,5 +126,5 @@ are recordings: a brief that asks for recorded sound goes to `sound-sourcing`.
 
 `hark llm` sends a short mono audio clip to an audio model through the Antigravity CLI (`agy`). Ask the user first:
 the audio leaves the machine. Never set the consent flag for the user. Only after they agree: `hark llm <file>
---yes-upload [--with-timeline] [--prompt "..."]`. Its times are rough (off by 0.2-0.3 s); confirm every fix with
+--yes-upload [--with-timeline] [--prompt '...']`. Its times are rough (off by 0.2-0.3 s); confirm every fix with
 `hark timeline` and `hark ab`.

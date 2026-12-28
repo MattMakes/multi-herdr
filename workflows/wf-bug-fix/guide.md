@@ -39,7 +39,7 @@ The run also updates the user docs and the changelog. When the repository has a 
 ## Before you start
 
 - **Request.** Give the steps, the wrong result and the right result. Add the version that has the bug, the error text, and the last version without the bug when you know them. Phase 01 asks you when it cannot find the right result.
-- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"`.
+- **Check command.** The repository needs 1 command that runs its tests, and the command must pass now. horch finds it for a Cargo, Godot or Swift package. For another repository, pass `--check '<your test command>'`.
 - **Toolchain.** The workflow adds no program, except for the demo video of a web page. The video needs `node`, Chrome, `ffmpeg` and `python3`.
 - **Access.** No production password is necessary. For damaged data, put a copy of the data outside the repository and write its path in your request. The repair works on its own copy, and does not change or delete yours. Without a copy, the repair is proved on made records only.
 - **Private data.** Remove secrets and personal data from the request and from the error text. When the repository has a remote, horch pushes the reports each time a phase lands, and not only at the end. When the reports must stay on your computer, tell the orchestrator to make the run with `horch ledger run new <slug> --no-push`. You then get no pull request.
@@ -48,13 +48,13 @@ The run also updates the user docs and the changelog. When the repository has a 
 Look at the plan first. This command writes nothing:
 
 ```
-horch workflow plan wf-bug-fix --answer web_ui=yes --check "<your test command>" --dry-run
+horch workflow plan wf-bug-fix --answer web_ui=yes --check '<your test command>' --dry-run
 ```
 
 This command writes `MAP.md`, `request.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-bug-fix --request "<your request>" --answer web_ui=yes --check "<your test command>" --out ai_docs/plans/my-bug/
+horch workflow plan wf-bug-fix --request '<your request>' --answer web_ui=yes --check '<your test command>' --out ai_docs/plans/my-bug/
 ```
 
 Replace `my-bug` with a short name for the run, and give each answer that is not `no`. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to queue `ai_docs/plans/my-bug/MAP.md`. You can also give the orchestrator only your request, and it does these steps for you.
@@ -97,7 +97,7 @@ With `web_ui=yes`, the last ticket asks "Create a demo video of the changes?". W
 
 ## When it goes wrong
 
-- **horch finds no check command.** `horch workflow plan` stops and asks for `--check <cmd>`. Pass the command that runs the tests of the repository.
+- **horch finds no check command.** `horch workflow plan` stops and asks for `--check '<cmd>'`. Pass the command that runs the tests of the repository.
 - **horch says that outputs of the plan exist already.** They are the reports of an earlier run, for example of another bug in `docs/bug/`. Run the commands that horch prints. They move the old reports to `docs/earlier-runs/`. Then plan again.
 - **A worker says that the bug is a security hole.** When phase 01 asks, nothing about the hole is in a commit yet. When phase 02 or 03 asks, the test and the report of phase 01 are already on the remote, if you have one. Stop this run and start `wf-security-audit`, or plan again in a new run that you make with `--no-push`.
 - **No test tool of the repository can reach the bug,** for example on a page without browser tests. Phase 01 asks. Permit a new test tool, or accept a test of the part below the page.

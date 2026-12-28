@@ -82,7 +82,7 @@ phases:
       When voice is yes, speak each line into a temporary file and give its scene a length that holds it, because the pictures are built before the sound.
       Give the exact time of each click and key of a capture.
       When a scene is a capture, start the product on this computer with made-up data and take the materials yourself with
-      node "$(horch skills path video-capture --script scripts/materials.mjs)" . <url>
+      node "$(horch skills path video-capture --script scripts/materials.mjs)" . '<url>'
       Make the media folder with the name media in the folder of this ticket, because horch deletes the worktree with each file that is not in git.
       Write video/<slug>/.gitignore with render/, qa/ and each type of video, sound and image file, because horch refuses to finish a ticket with an untracked file.
       Write a section Media folder in 02-storyboard.md with these 2 commands and the real absolute path. Both run in the film folder, keep the file times and never replace a newer file.

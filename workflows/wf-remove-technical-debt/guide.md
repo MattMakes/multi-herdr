@@ -48,16 +48,16 @@ The results of the system stay the same, except for changes that a report names.
 
 ```
 horch workflow plan wf-remove-technical-debt \
-  --request "<which debt hurts, and what must stay the same>" \
-  --answer recent_failure="<the worst recent failure or kind of defect>" \
-  --answer churn="<files that change most in 90 days>" \
-  --answer test_suite="<does it pass, and its command>" \
-  --answer stack="<language and runtime>" \
-  --answer external_services="<services that the system calls, or none>" \
-  --answer rewrite_or_split="<is a rewrite off the table, is a later split possible>" \
-  --answer modules="<modules in scope, and frozen modules>" \
+  --request '<which debt hurts, and what must stay the same>' \
+  --answer recent_failure='<the worst recent failure or kind of defect>' \
+  --answer churn='<files that change most in 90 days>' \
+  --answer test_suite='<does it pass, and its command>' \
+  --answer stack='<language and runtime>' \
+  --answer external_services='<services that the system calls, or none>' \
+  --answer rewrite_or_split='<is a rewrite off the table, is a later split possible>' \
+  --answer modules='<modules in scope, and frozen modules>' \
   --answer contexts_entangled=no \
-  --check "<command that runs all tests>" \
+  --check '<command that runs all tests>' \
   --out ai_docs/plans/my-debt-run/
 ```
 

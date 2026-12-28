@@ -75,7 +75,7 @@ Rules:
 
 - Ask first. The critique runs only after the user explicitly agrees that the audio leaves the machine. Never set the
   consent flag for the user.
-- Then, with that agreement only: `hark llm <file> --yes-upload [--with-timeline] [--prompt "<question>"]` (MCP:
+- Then, with that agreement only: `hark llm <file> --yes-upload [--with-timeline] [--prompt '<question>']` (MCP:
   `llm_critique` with `consent=true`).
 - The upload is audio only, mono, a short clip. Video frames are never sent.
 - `--with-timeline` attaches hark's listening transcript; `--prompt` adds 1 specific question.

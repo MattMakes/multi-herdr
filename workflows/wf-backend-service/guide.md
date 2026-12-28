@@ -35,7 +35,7 @@ The workflow does not deploy the service.
 **Start.** Give your request and your answers:
 
 ```
-horch workflow plan wf-backend-service --request "<what the service must do>" --answer store=yes --answer public_api=yes --answer external_calls=no --check "sh scripts/check.sh" --out ai_docs/plans/my-service/
+horch workflow plan wf-backend-service --request '<what the service must do>' --answer store=yes --answer public_api=yes --answer external_calls=no --check 'sh scripts/check.sh' --out ai_docs/plans/my-service/
 ```
 
 Replace `my-service` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-service/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

@@ -30,7 +30,7 @@ The workflow changes no web page, so it has no demo video.
 
 - **Request.** Say what goes in and what comes out. Add 1 example of a good input, 1 example of a bad input, and the error that you expect. Phase 01 makes the acceptance criteria from this text, and asks you when something is absent.
 - **Repository.** The project is a git repository with 1 or more commits.
-- **Check command.** For a Cargo workspace, horch uses `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`. Both must pass now. To use another command, pass `--check "<command>"` to `horch workflow plan`.
+- **Check command.** For a Cargo workspace, horch uses `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`. Both must pass now. To use another command, pass `--check '<command>'` to `horch workflow plan`.
 - **Toolchain.** The host needs `cargo` and `cargo-mutants`. `horch workflow check wf-rust-feature --tools` looks for both. Miri, for unsafe code, and `cargo fuzz`, for untrusted input, are optional and need a nightly toolchain. No worker installs them. Without them, the report says what did not run.
 - **Access.** No account and no secret. The mutation run executes changed code many times, so your tests must write only to temporary folders. Keep real credentials out of the environment.
 - **Cost.** The estimate for a small parser feature with untrusted input is 9 sessions and 33 USD at list price. A second review round adds about 15 USD, because the fix gets a full code review. The estimate comes from the price of earlier sessions, not from a run of this workflow.
@@ -38,7 +38,7 @@ The workflow changes no web page, so it has no demo video.
 To start, run this command with your request and your answers:
 
 ```
-horch workflow plan wf-rust-feature --request "<the feature>" --answer untrusted_input=yes --out ai_docs/plans/my-feature/
+horch workflow plan wf-rust-feature --request '<the feature>' --answer untrusted_input=yes --out ai_docs/plans/my-feature/
 ```
 
 Replace `my-feature` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. The command writes `MAP.md` and the tickets, and starts nothing. Then tell the orchestrator to queue `ai_docs/plans/my-feature/MAP.md`. To see the plan and write nothing, add `--dry-run`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

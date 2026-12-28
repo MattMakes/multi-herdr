@@ -15,7 +15,7 @@ Translate the accepted design into a plan another worker can execute without rec
 6. Give every acceptance requirement an identifier and a reproducible check plus expected observation. Connect each task to its acceptance requirements so omissions are visible. Include documentation and cleanup needed for the complete result.
 7. Save to the path that the brief assigns. Use `ai_docs/plans/YYYY-MM-DD-topic-plan.md` only when the brief assigns no path. Finish with verification coverage, dependencies, open decisions, and explicit completion criteria.
 
-Review the plan against the source before implementation. Check that each path in the plan exists (`git ls-files <path>`) or is marked as new, and that each verification command names a recipe, script, or test target that the repository defines (search the `justfile`, `Makefile`, `package.json`, `Cargo.toml`, or CI file). Fix each miss in the plan. Continue into authorized execution without inserting a new human approval checkpoint; escalate only consequential unresolved scope or contract decisions.
+Review the plan against the source before implementation. Check that each path in the plan exists (`git ls-files '<path>'`) or is marked as new, and that each verification command names a recipe, script, or test target that the repository defines (search the `justfile`, `Makefile`, `package.json`, `Cargo.toml`, or CI file). Fix each miss in the plan. Continue into authorized execution without inserting a new human approval checkpoint; escalate only consequential unresolved scope or contract decisions.
 
 ## Worker coordination
 

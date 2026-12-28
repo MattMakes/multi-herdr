@@ -8,6 +8,8 @@ mod browser_guard;
 mod browser_supervisor;
 #[path = "cms_comment_sweep.rs"]
 mod cms_comment_sweep;
+#[path = "command_templates.rs"]
+mod command_templates;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "compaction.rs"]

@@ -21,10 +21,10 @@ Every piece of journey state is kept under `docs/` in the project. The plan file
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
   `horch workflow show wf-create-website` prints the intake questions, the
   phases and the gates. `horch workflow plan wf-create-website --answer
-  <question>=<text> --request @<file> --out <dir>`, with 1 `--answer` for each
+  '<question>=<text>' --request @<file> --out <dir>`, with 1 `--answer` for each
   question, writes `MAP.md` and the tickets into `<dir>`. The file holds the
   request of the operator, word for word. With `--dry-run` it only prints the
-  plan. Add `--check <cmd>` when the repository has no stack check it can
+  plan. Add `--check '<cmd>'` when the repository has no stack check it can
   detect. It needs a git repository with 1 or more commits, and an operator who
   answers the gate questions of phases 02 and 12.
 

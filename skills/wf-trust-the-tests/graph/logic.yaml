@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: plan-phases
         when: "the intake answers exist"
-        do: "Run horch workflow plan wf-trust-the-tests with 1 --answer <question>=<text> per question, --check set to the intake test command and --dry-run; then run it again with --request @<file> --out <dir> in place of --dry-run, where the file holds the request of the operator word for word."
+        do: "Run horch workflow plan wf-trust-the-tests with 1 --answer '<question>=<text>' per question, --check set to the intake test command and --dry-run; then run it again with --request @<file> --out <dir> in place of --dry-run, where the file holds the request of the operator word for word."
         check: "4 tickets exist, each names its persona, skills, artifact, check, blocked-by ids and brief, and no ticket holds {repo_check} or another test command than the intake one"
         needs: [answer-intake]
         source: {file: SKILL.md, section: "How the orchestrator runs it"}

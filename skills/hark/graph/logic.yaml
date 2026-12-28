@@ -300,7 +300,7 @@ scenes:
     steps:
       - id: stop-on-deps-missing
         when: "a line starts hark-deps-missing:"
-        do: "Install nothing. In a fleet, send horch tell orchestrator \"BLOCKED: hark-deps-missing: <the rest of the line>\" and end the turn; outside a fleet show the line to the user and ask."
+        do: "Install nothing. In a fleet, send horch tell orchestrator 'BLOCKED: hark-deps-missing: <the rest of the line>' and end the turn; outside a fleet show the line to the user and ask."
         check: "no pip or fix command ran before an approved answer"
         optional: true
         source: {file: SKILL.md, section: Run it}

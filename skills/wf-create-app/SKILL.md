@@ -24,7 +24,7 @@ material, say so and continue from the built-in notes.
   steps 1 to 4 below.
 - Fleet workflow: an orchestrator splits the journey into tickets for workers.
   `horch workflow show wf-create-app` prints the intake questions, the phases
-  and the gates. `horch workflow plan wf-create-app --answer <question>=<text>
+  and the gates. `horch workflow plan wf-create-app --answer '<question>=<text>'
   --request @<file> --out <dir>`, with 1 `--answer` for each question, writes
   `MAP.md` and the tickets. The file holds the request of the operator, word
   for word. It needs a git repository with 1 or more commits, and an operator who

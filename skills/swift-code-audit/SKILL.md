@@ -41,7 +41,7 @@ Run a build and extract every warning. This becomes the canonical input for the 
 Use the MobileBuildMCP build tool if it is connected (`build_sim`; `swift_package_build` for a Swift package, which needs the server's `swift-package` workflow); it returns structured diagnostics. The server is connected when `build_sim` is in your tool list. If it is not there, or the call fails with a connection error, use `xcodebuild`:
 
 ```bash
-xcodebuild -project <Project>.xcodeproj -scheme "<Dev scheme>" -configuration Debug build 2>&1 \
+xcodebuild -project <Project>.xcodeproj -scheme '<Dev scheme>' -configuration Debug build 2>&1 \
   | grep -E "warning:" | sort -u
 ```
 

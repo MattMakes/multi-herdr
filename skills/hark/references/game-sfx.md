@@ -52,7 +52,7 @@ the take's loudness).
 
 ## 5. Loops (ambience beds, engine hums)
 
-- Cut the loop from a clean window: `hark find <bed> "<texture description>" --kind texture` gives windows meant to be
+- Cut the loop from a clean window: `hark find <bed> '<texture description>' --kind texture` gives windows meant to be
   crossfaded; `hark measure` on the window shows its level spread.
 - Join the end to the start with an equal-power crossfade (square roots of raised-cosine curves) of 1-1.5 s for beds,
   shorter for hums.

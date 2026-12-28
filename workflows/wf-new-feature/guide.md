@@ -50,13 +50,13 @@ The workflow does not merge, deploy or release the feature, and it does not run 
 **Start.** Look at the plan first. This command writes nothing:
 
 ```
-horch workflow plan wf-new-feature --answer size=standard --answer web_ui=yes --answer data_change=no --answer trust_boundary=no --check "<your test command>" --dry-run
+horch workflow plan wf-new-feature --answer size=standard --answer web_ui=yes --answer data_change=no --answer trust_boundary=no --check '<your test command>' --dry-run
 ```
 
 This command writes `MAP.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-new-feature --request "<the feature>" --answer size=standard --answer web_ui=yes --answer data_change=no --answer trust_boundary=no --check "<your test command>" --out ai_docs/plans/my-feature/
+horch workflow plan wf-new-feature --request '<the feature>' --answer size=standard --answer web_ui=yes --answer data_change=no --answer trust_boundary=no --check '<your test command>' --out ai_docs/plans/my-feature/
 ```
 
 Replace `my-feature` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. Then tell the orchestrator to queue `ai_docs/plans/my-feature/MAP.md`. You can also give the orchestrator your request and the id of this workflow, and it does these steps for you.

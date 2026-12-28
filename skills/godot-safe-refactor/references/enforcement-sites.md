@@ -7,7 +7,7 @@ A rule that lives in several places drifts when you fix only 1 copy.
 
 1. List every name you delete or move. List every key and gate field of the rule you change.
 2. Search the whole repository, not only the game folder. Use whole-word matching:
-   `git grep -w <name>` or `grep -rw <name> .`. Do not use `\b` with `git grep -E`, because
+   `git grep -w '<name>'` or `grep -rw '<name>' .`. Do not use `\b` with `git grep -E`, because
    some platform builds give no hits for it.
 3. Also search for string calls: `"<name>"` near `.call(`, `get(`, `set(`, `has_method(`,
    `connect(`. Also search for built names, for example `"_on_" + kind`.

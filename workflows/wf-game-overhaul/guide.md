@@ -54,12 +54,12 @@ horch workflow check wf-game-overhaul --tools
 
 **Screen.** Some phases open the game in a window to measure drawing or take pictures. Leave that window open and uncovered. Close the project in your own Godot editor during the run, because the editor changes the same files.
 
-**Check command.** When your game has a command that runs all its tests, add `--check "<command>"`. Without it, horch finds a check for a repository that has a `project.godot` in its root or 1 folder below. That check imports the game and reads each script, but it runs only tests of the add-on GUT, and passes when other tests fail. For a game with no tests, it is enough to start: the first build ticket adds a test runner. The check must pass now.
+**Check command.** When your game has a command that runs all its tests, add `--check '<command>'`. Without it, horch finds a check for a repository that has a `project.godot` in its root or 1 folder below. That check imports the game and reads each script, but it runs only tests of the add-on GUT, and passes when other tests fail. For a game with no tests, it is enough to start: the first build ticket adds a test runner. The check must pass now.
 
 Start the plan with your request and your answers:
 
 ```
-horch workflow plan wf-game-overhaul --request "<what must change and what must stay>" --answer incremental=no --answer engine_upgrade=no --answer one_page=no --out ai_docs/plans/my-overhaul/
+horch workflow plan wf-game-overhaul --request '<what must change and what must stay>' --answer incremental=no --answer engine_upgrade=no --answer one_page=no --out ai_docs/plans/my-overhaul/
 ```
 
 Replace `my-overhaul` with a short name for the run. For a long request, write it to a file and pass `--request @<file>`. An answer that you leave out gets its default. To see the plan and write nothing, add `--dry-run`.

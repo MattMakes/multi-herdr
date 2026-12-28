@@ -31,9 +31,9 @@ about a sound cites a measurement you ran.
    Reject: clipping; a floor between events above -55 dBFS; a cliff above 16 kHz (low bitrate); room echo on foley;
    voices, bumps or dogs in the needed span; realness "likely code-synthesized". An "uncertain" file stays only when
    you rerun realness on the trim (`--start --end`) and write the evidence into `notes`.
-5. Audition each need with hark: `{{HARK}} rank "<need>" audio/assets/{{CATEGORY}}/ --top 5`;
-   `{{HARK}} match <file> "<claim>" --alts "<confusion>" "<confusion>"`;
-   `{{HARK}} find <long take> "<single event>" --top 8` (skip trims flagged head cut or tail cut);
+5. Audition each need with hark: `{{HARK}} rank '<need>' audio/assets/{{CATEGORY}}/ --top 5`;
+   `{{HARK}} match <file> '<claim>' --alts '<confusion>' '<confusion>'`;
+   `{{HARK}} find <long take> '<single event>' --top 8` (skip trims flagged head cut or tail cut);
    `{{HARK}} describe`; `{{HARK}} ab` between 2 takes; `{{HARK}} compare --refs <approved>/`. Quote the verdict words
    (strong z >= 3, plausible 2.5-3, weak 2-2.5, no match < 2). `p_vs_alts` only says which wording won.
 6. Write the manifest with every field of `{{SKILL}}/templates/manifest_entry.json`. `notes` tell the designer exactly

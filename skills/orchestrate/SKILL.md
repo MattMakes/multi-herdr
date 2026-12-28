@@ -12,9 +12,9 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 1. Before planning, check `horch ledger status` for active runs, spawn notes for live orchestrators, and open project PRs. With the operator, reopen (`horch ledger reopen`) or dismiss with a reason (`horch ledger dismiss`) each item of `horch ledger unfinished`.
 2. Vet each idea with the operator. It becomes a spec and a ticket map (§1-§2, and "From a rough idea to tickets" in the briefing).
 3. Run the briefing's "Review gate" on the spec and the map. Run `horch review check <file>`, then print `horch review <file>`; answer page questions with `horch review answer <id> "<text>"`; act on `Result:`, `Next:` and `## Directions` of `review-<target>-<n>.md`.
-4. Create the run once: `horch ledger run new <slug> [--check "<cmd>"] [--verify full] [--no-push]`. It makes the run branch tasks land on; `--no-push` keeps it local. A task without a check lands only with `**Check:** none`. Without `--check`, `run new` suggests one (`references/stack-checks.md`).
+4. Create the run once: `horch ledger run new <slug> [--check '<cmd>'] [--verify full] [--no-push]`. It makes the run branch tasks land on; `--no-push` keeps it local. A task without a check lands only with `**Check:** none`. Without `--check`, `run new` suggests one (`references/stack-checks.md`).
 5. Check the map with `horch ledger add-map --dry-run <MAP.md>`. Review its `God-file evidence` and `Worktree groups` with the operator, unjudged lines first; adjust the judgements in `MAP.md`. Then queue it with `horch ledger add-map <MAP.md>`. For a multi-phase engineering, design, testing or release journey, follow `references/run-controls.md` (`horch workflow list`, `show`, `plan`); release a `gate:` hold with `horch ledger requeue` after the operator approves.
-6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`. Its solo run pushes to `origin` by default.
+6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check '<cmd>'|none]`. Its solo run pushes to `origin` by default.
 7. horch spawns workers for startable tasks. While that is paused, spawn what `horch ledger plan-workers` says: `horch spawn <persona>`. Never type a task into a worker.
 8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
 9. A worker is done only after `horch ledger finish` passed every step of its run (§5). finish spawns the code-sweep reviewers; you do not.
@@ -108,7 +108,7 @@ Convene the creative council when the problem has no settled direction and the a
 
 1. A PR merge, a "go" and a decision with a clear recommendation do not stop work. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with work that does not need the answer.
 2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation, an install, a public post or a message to people outside the fleet.
-3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. If no: the worker drops the hark part.
+3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> 'The operator approved. Run: <cmd>'`. If no: the worker drops the hark part.
 4. End each turn with the counts: done, running, queued, not started.
 
 ## 12. DDD runs

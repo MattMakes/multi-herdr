@@ -30,7 +30,7 @@ The workflow does not change product code. When it finds a real bug, it lists th
 ## Before you start
 
 - **Tests.** The test command must pass now, and pass each time. A mutation run on a red or flaky suite gives no result.
-- **Check command.** horch finds the command for a Cargo, Godot or Swift package. For another repository, pass `--check "<your test command>"` to `horch workflow plan`. Make the run with the same command: `horch ledger run new <slug> --check "<your test command>"`. Without it, the run gate at the end stops with "has no check".
+- **Check command.** horch finds the command for a Cargo, Godot or Swift package. For another repository, pass `--check '<your test command>'` to `horch workflow plan`. Make the run with the same command: `horch ledger run new <slug> --check '<your test command>'`. Without it, the run gate at the end stops with "has no check".
 - **Toolchain.** For Rust, the host needs `cargo` and `cargo-mutants`. For another language, horch warns when these 2 programs are absent. You can ignore that warning: name the mutation tool of your language in the answer `mutation_tool`. When no tool exists, answer "none", and the worker makes the faults by hand.
 - **Access.** No account and no secret. The mutation run starts your tests on faulty code, so the tests must not reach a production system or real data.
 - **Privacy.** When the repository has a remote, horch pushes the reports each time a phase lands. The reports name bugs and weak tests. To keep them on this host, tell the orchestrator to add `--no-push` to `horch ledger run new`. You then get no pull request.
@@ -40,12 +40,12 @@ Give the orchestrator your request, and it asks you the questions and does the n
 
 ```
 horch workflow plan wf-trust-the-tests \
-  --answer test_command="cargo test, it passes" \
-  --answer modules="src/parser/, nothing is frozen" \
-  --answer mutation_tool="cargo-mutants, 10 minutes for 1 run" \
-  --answer escaped_defects="a row with too many fields was accepted" \
-  --answer flaky_tests="none" \
-  --answer floor="0 survivors that are a missing assertion" \
+  --answer test_command='cargo test, it passes' \
+  --answer modules='src/parser/, nothing is frozen' \
+  --answer mutation_tool='cargo-mutants, 10 minutes for 1 run' \
+  --answer escaped_defects='a row with too many fields was accepted' \
+  --answer flaky_tests='none' \
+  --answer floor='0 survivors that are a missing assertion' \
   --scope tests/ --dry-run
 ```
 

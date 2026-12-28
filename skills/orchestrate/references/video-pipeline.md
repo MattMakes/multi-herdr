@@ -181,7 +181,7 @@ required gate result is missing.
   `directions/`, `qa/directions/`, `materials/`, `qa/plan-check.json`.
 - Materials, before the plan gate: when the film shows a product site or
   has a `capture` scene, `video-capture` runs
-  `node "<skill-dir>/scripts/materials.mjs" . <url>` and then
+  `node "<skill-dir>/scripts/materials.mjs" . '<url>'` and then
   `node "<skill-dir>/scripts/materials.mjs" --check .` (`video-capture`).
   Add `--allow-network` only for a site the operator allows. The plan gate
   fails a `capture` scene when `materials/materials.md` is missing.

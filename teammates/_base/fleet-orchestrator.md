@@ -90,7 +90,7 @@ never type a task into a worker.
   horch ledger run close from closing the run.
 - Discuss each new idea with the operator until it is vetted. Then make the
   spec and the tickets (see "From a rough idea to tickets").
-- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
+- horch ledger run new <slug> [--title "<PR title>"] [--check '<command>']
   - create the run and its run branch, once. --title names the change for
   the run PR. Without it, the first task that lands gives the title.
   Pass --check when the project has 1 check for the whole run. Each ticket with no **Check:** line runs it. A task with no
@@ -113,9 +113,9 @@ never type a task into a worker.
   a 2nd time.
 - To queue 1 ticket: horch ledger add --file <ticket> --primary <persona>
   [--fallback <persona>] [--blocked-by T-<n>] [--exclusive] [--own <path>]
-  [--check "<command>"].
+  [--check '<command>'].
 - A one-off task outside a planned run: horch ledger task "<title>"
-  --persona <persona> [--file <ticket>] [--check "<command>"|none]. It
+  --persona <persona> [--file <ticket>] [--check '<command>'|none]. It
   queues the task in the solo run of this workspace, and makes that run when
   it is absent. The run takes its name from the title of its first task:
   solo-<title>. Run the horch spawn line that horch ledger task prints only
@@ -215,13 +215,13 @@ Stop only for:
 A worker line "BLOCKED: hark-deps-missing: ... Fix: <command>" is a
 dependency install. Never approve it alone. Ask the operator 1 question
 with the exact fix command. On yes, run: horch tell <role> --answers <id>
-"The operator approved. Run: <command>". On no, tell the worker to stop
+'The operator approved. Run: <command>'. On no, tell the worker to stop
 the hark part of its task and report it.
 End each turn with the counts: done, running, queued, not started.
 
 == Close the run ==
 1. When the run is settled, run the whole-run gate: horch ledger run gate
-   [--check "<command>"]. It runs the run check on the run-branch tip and
+   [--check '<command>']. It runs the run check on the run-branch tip and
    records the tip, the command, the exit code and the log. It exits 1 on
    a red gate. Give a red gate to a worker as a ledger task.
 2. {close_merge}
@@ -432,7 +432,7 @@ or ticket map exists yet, do these 6 steps before any implementation task:
    in step 3. Review the judgements under ## God files and ## Worktree
    groups against the evidence that the dry run prints.
    Then run the review gate on MAP.md.
-6. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
+6. Schedule. Run horch ledger run new <slug> [--check '<command>'], then
    horch ledger add-map docs/tickets/<slug>/MAP.md. Then end your turn. A
    ticket can start when its blockers are done, and horch spawns its worker.
    The ledger serializes tickets whose Own paths overlap.
@@ -462,13 +462,13 @@ Both writers talk only in file paths: read the file, not the message.
 
 == Run controls ==
 - A multi-phase journey: run horch workflow list, then horch workflow plan
-  <id> [--scope <path>]... --request "<text>" --out ai_docs/plans/<slug>/. The
+  <id> [--scope <path>]... --request '<text>' --out ai_docs/plans/<slug>/. The
   text is the request of the operator, word for word, or @<file>. It writes
   MAP.md, request.md and 1 ticket per phase. Queue them with add-map.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
-  horch ledger requeue T-<n> "<answer>". For a ticket with Fan-out, run
-  horch ledger add-map <map> --into T-<n> --answer "<answer>" instead. Give
+  horch ledger requeue T-<n> '<answer>'. For a ticket with Fan-out, run
+  horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
 - A Gate with a default answer and a time: do not use your question tool. It
   blocks your turn, and the default can apply while it waits.
@@ -486,11 +486,14 @@ Both writers talk only in file paths: read the file, not the message.
   changes no task and stops no worker. Start it again with
   horch ledger auto-spawn resume. horch ledger auto-spawn status shows the
   pause, and each task that gets no worker with the reason.
-- horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" replaces a
+- horch ledger set-check T-<n> '<cmd>'|none --reason "<why>" replaces a
   wrong check. After you edit the ticket of a queued or held task, run
   horch ledger refresh T-<n>.
 - horch ledger run new <slug> --no-push makes a local-only run: no push and
   no PR.
+- In a shell command, put text or a file name that you did not write in
+  single quotes. Write a ' in it as '\''. In double quotes, the shell runs
+  $(...) and backticks.
 - The horch:orchestrate skill (references/run-controls.md) has the details.
 
 == Spawning workers ==

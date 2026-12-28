@@ -50,17 +50,17 @@ When the repository has a remote, you also get a pull request.
 
 ```
 horch workflow plan wf-design-code-architecture \
-  --request "Design the architecture of the booking service in README.md. Build nothing." \
-  --answer purpose="Course bookings for a climbing hall, with a waiting list" \
-  --answer stack="Python and PostgreSQL" \
-  --answer users="3,000 customers, about 200 bookings a day" \
-  --answer outside_services="1 payment service and 1 email service" \
-  --answer source_of_truth="PostgreSQL, no search or reporting copy" \
-  --answer owning_teams="1 team" \
-  --answer demand_evidence="not checked" \
-  --answer time_budget="6 weeks" \
+  --request 'Design the architecture of the booking service in README.md. Build nothing.' \
+  --answer purpose='Course bookings for a climbing hall, with a waiting list' \
+  --answer stack='Python and PostgreSQL' \
+  --answer users='3,000 customers, about 200 bookings a day' \
+  --answer outside_services='1 payment service and 1 email service' \
+  --answer source_of_truth='PostgreSQL, no search or reporting copy' \
+  --answer owning_teams='1 team' \
+  --answer demand_evidence='not checked' \
+  --answer time_budget='6 weeks' \
   --answer many_teams=no \
-  --check "test -s README.md" \
+  --check 'test -s README.md' \
   --out ai_docs/plans/booking-design/
 ```
 
@@ -99,7 +99,7 @@ Remove the copy after the gate with `git worktree remove ../booking-design-gate`
 
 ## When it goes wrong
 
-- **`plan` stops because a question has no answer:** add `--answer <question>=<text>` for each question that the message names.
+- **`plan` stops because a question has no answer:** add `--answer '<question>=<text>'` for each question that the message names.
 - **`plan` stops because an output exists already:** a file such as `docs/ARCHITECTURE.md` is there from earlier work. The message prints the commands that move it away. To keep the file and let the run change its own sections, pass `--keep-report <path>`. The check of that phase can then pass with the old text, so read the file at the second gate.
 - **The first phase asks what the application is:** neither the request nor the brief names the application and its first feature. Answer the question. The run does not invent one.
 - **The first phase says that `owning_teams` and `many_teams` disagree:** when `many_teams` is wrong, tell the orchestrator to cancel the tasks of this map, to plan again with the right answer into a new folder, and to queue the new map in the same run. The first gate asks again.
