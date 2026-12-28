@@ -78,6 +78,10 @@ skills-doctor:
 marketplace-refresh:
     {{horch}} marketplace refresh
 
+# Refresh herdr-docs/ from herdr.dev (tui/) and the latest release of herdr-core (core/) and herdr-app (app/). Extra flags pass through, e.g. `--dry-run`.
+herdr-docs *ARGS:
+    cargo run --quiet -p herdr-docs-sync -- {{ARGS}}
+
 # Everything the telemetry spec asks before a milestone is claimed (docs/specs/telemetry.md, section 16.3).
 verify:
     cargo build --workspace --bins

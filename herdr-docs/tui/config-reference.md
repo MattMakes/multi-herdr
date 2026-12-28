@@ -1,6 +1,6 @@
 # Config reference
 
-Every canonical key Herdr reads from `config.toml`, flat and filterable. For guided setup and the reasoning behind these options, see [Configuration](/docs/configuration/).
+Browse every canonical key Herdr reads from `config.toml` in a flat, filterable list. For setup guidance and the reasoning behind these options, see [Configuration](/tui/docs/configuration/).
 
 Print the full commented default config at any time:
 
@@ -8,15 +8,29 @@ Print the full commented default config at any time:
 herdr --default-config
 ```
 
-Custom command bindings (`[[keys.command]]`) are user-defined tables and are not listed per key here; see [Custom command keybindings](/docs/configuration/#custom-command-keybindings).
+Custom command bindings (`[[keys.command]]`) are user-defined tables and are not listed per key here; see [Custom command keybindings](/tui/docs/configuration/#custom-command-keybindings).
 
-150 keys
+211 keys
 
 ## General
 
 -   `onboarding`boolean default `unset`
 
     Show first-run setup on startup. Missing or true shows onboarding; continuing from onboarding writes onboarding = false.
+
+## Server
+
+-   `server.allow_unelevated_clients`boolean default `false`
+
+    Windows only: allow ordinary clients from the same account to control an elevated server and its administrator panes. Applies at server startup and requires a restart; config reload does not change access. The --allow-unelevated-clients startup flag enables sharing even when this setting is false.
+
+-   `server.headless_cols`integer default `120`
+
+    Virtual terminal width used for layout and newly created panes when no client is attached. Must be greater than zero.
+
+-   `server.headless_rows`integer default `40`
+
+    Virtual terminal height used for layout and newly created panes when no client is attached. Must be greater than zero.
 
 ## Theme
 
@@ -43,6 +57,18 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 -   `theme.custom.panel_bg`color default `unset`
 
     Override the panel\_bg color token on top of the base theme. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.sidebar_bg`color default `unset`
+
+    Set the desktop sidebar background without changing other panel surfaces. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.active_row_bg`color default `unset`
+
+    Set the active Space and focused Agent row background without changing separators or scrollbar tracks. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.selection_bg`color default `unset`
+
+    Set the Navigate-mode cursor row background in the sidebar without changing other selection surfaces. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
 
 -   `theme.custom.surface0`color default `unset`
 
@@ -100,11 +126,163 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Override the peach color token on top of the base theme. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
 
+-   `theme.custom.light.accent`color default `unset`
+
+    Override the accent color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.panel_bg`color default `unset`
+
+    Override the panel\_bg color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.sidebar_bg`color default `unset`
+
+    Override the sidebar\_bg color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.active_row_bg`color default `unset`
+
+    Override the active\_row\_bg color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.selection_bg`color default `unset`
+
+    Override the selection\_bg color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.surface0`color default `unset`
+
+    Override the surface0 color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.surface1`color default `unset`
+
+    Override the surface1 color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.surface_dim`color default `unset`
+
+    Override the surface\_dim color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.overlay0`color default `unset`
+
+    Override the overlay0 color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.overlay1`color default `unset`
+
+    Override the overlay1 color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.text`color default `unset`
+
+    Override the text color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.subtext0`color default `unset`
+
+    Override the subtext0 color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.mauve`color default `unset`
+
+    Override the mauve color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.green`color default `unset`
+
+    Override the green color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.yellow`color default `unset`
+
+    Override the yellow color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.red`color default `unset`
+
+    Override the red color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.blue`color default `unset`
+
+    Override the blue color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.teal`color default `unset`
+
+    Override the teal color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.light.peach`color default `unset`
+
+    Override the peach color token when auto\_switch selects a light appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.accent`color default `unset`
+
+    Override the accent color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.panel_bg`color default `unset`
+
+    Override the panel\_bg color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.sidebar_bg`color default `unset`
+
+    Override the sidebar\_bg color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.active_row_bg`color default `unset`
+
+    Override the active\_row\_bg color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.selection_bg`color default `unset`
+
+    Override the selection\_bg color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.surface0`color default `unset`
+
+    Override the surface0 color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.surface1`color default `unset`
+
+    Override the surface1 color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.surface_dim`color default `unset`
+
+    Override the surface\_dim color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.overlay0`color default `unset`
+
+    Override the overlay0 color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.overlay1`color default `unset`
+
+    Override the overlay1 color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.text`color default `unset`
+
+    Override the text color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.subtext0`color default `unset`
+
+    Override the subtext0 color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.mauve`color default `unset`
+
+    Override the mauve color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.green`color default `unset`
+
+    Override the green color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.yellow`color default `unset`
+
+    Override the yellow color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.red`color default `unset`
+
+    Override the red color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.blue`color default `unset`
+
+    Override the blue color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.teal`color default `unset`
+
+    Override the teal color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
+-   `theme.custom.dark.peach`color default `unset`
+
+    Override the peach color token when auto\_switch selects a dark appearance. Applied after theme.custom. Accepts hex, named colors, rgb(r,g,b), or reset aliases.
+
 ## Terminal
 
 -   `terminal.default_shell`string default `""`
 
-    Executable used for new interactive panes. Empty means SHELL, then /bin/sh.
+    Executable used for new interactive panes. Empty means SHELL, then /bin/sh; on Windows, pwsh.exe when present on PATH, otherwise powershell.exe.
 
 -   `terminal.shell_mode`enum default `"auto"`
 
@@ -114,11 +292,15 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     CWD policy for new interactive panes, tabs, and workspaces. `follow``home``current``path`
 
+-   `terminal.kitty_graphics`boolean default `true`
+
+    Render pane images in Kitty graphics-compatible outer terminals. Applications use the standard Kitty graphics protocol through pane terminal output; the external socket pane-overlay API is no longer available. Set false to disable graphics rendering. Restart the server or reattach the client after changing it. In remote sessions, server configuration controls Kitty graphics parsing while local client configuration controls outer-terminal output.
+
 ## Updates
 
--   `update.channel`enum default `"stable" ("preview" on Windows)`
+-   `update.channel`enum default `"stable" ("preview" for Windows preview builds)`
 
-    Update channel used by background version checks and herdr update. Homebrew, mise, and Nix installs ignore the preview channel. `stable``preview`
+    Update channel used by background version checks and herdr update. Stable Windows builds default to stable; existing Windows preview installs stay on preview until explicitly switched. Homebrew, mise, and Nix installs ignore the preview channel. `stable``preview`
 
 -   `update.version_check`boolean default `true`
 
@@ -130,9 +312,9 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
 ## Keybindings
 
--   `keys.prefix`string default `"ctrl+b"`
+-   `keys.prefix`keybinding default `"ctrl+b"`
 
-    Prefix key to enter prefix mode (e.g. "ctrl+b", "f12", "esc").
+    Prefix key(s) to enter prefix mode (e.g. "ctrl+b", "f12", "esc", or an array to accept several).
 
 -   `keys.help`keybinding default `"prefix+?"`
 
@@ -200,7 +382,7 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
 -   `keys.detach`keybinding default `"prefix+q"`
 
-    Detach from server/client mode, or exit --no-session mode.
+    Detach the current client from its Herdr server.
 
 -   `keys.reload_config`keybinding default `"prefix+shift+r"`
 
@@ -250,6 +432,14 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Select the next tab.
 
+-   `keys.move_tab_previous`keybinding default `unset`
+
+    Move the active tab one position toward the front. Unset by default.
+
+-   `keys.move_tab_next`keybinding default `unset`
+
+    Move the active tab one position toward the back. Unset by default.
+
 -   `keys.switch_tab`keybinding default `"prefix+1..9"`
 
     Switch to tab 1-9.
@@ -269,6 +459,10 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 -   `keys.edit_scrollback`keybinding default `"prefix+e"`
 
     Open the focused pane scrollback in $EDITOR.
+
+-   `keys.clear_pane`keybinding default `unset`
+
+    Clear the focused pane screen and scrollback, keeping the current cursor line and its visible soft-wrapped rows. Sends no input to the running program and does nothing on the alternate screen (for example, Vim). Unset by default; for example, clear\_pane = "prefix+ctrl+k".
 
 -   `keys.copy_mode`keybinding default `"prefix+["`
 
@@ -337,6 +531,22 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 -   `keys.resize_mode`keybinding default `"prefix+r"`
 
     Enter resize mode.
+
+-   `keys.resize_pane_left`keybinding default `unset`
+
+    Resize the focused pane toward the left. Unset by default.
+
+-   `keys.resize_pane_down`keybinding default `unset`
+
+    Resize the focused pane downward. Unset by default.
+
+-   `keys.resize_pane_up`keybinding default `unset`
+
+    Resize the focused pane upward. Unset by default.
+
+-   `keys.resize_pane_right`keybinding default `unset`
+
+    Resize the focused pane toward the right. Unset by default.
 
 -   `keys.toggle_sidebar`keybinding default `"prefix+b"`
 
@@ -416,9 +626,13 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Ask for a workspace name before interactive TUI creation.
 
--   `ui.pane_borders`boolean default `true`
+-   `ui.pane_borders`enum default `"auto"`
 
-    Draw borders around split panes.
+    Draw borders around split panes. auto draws them only for split panes, always also frames a lone pane (only while pane\_outer\_borders is enabled, since every edge of a lone pane is an outer edge), off disables them. Legacy booleans still parse: true maps to auto and false maps to off. `auto``always``off`
+
+-   `ui.pane_outer_borders`boolean default `true`
+
+    Draw borders along the outside edge of the pane area. Disable with pane gaps disabled for tmux-style internal splitters without an outside frame.
 
 -   `ui.pane_scrollbars`boolean default `true`
 
@@ -440,17 +654,33 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Place the desktop tab row above or below the terminal panes. `top``bottom`
 
+-   `ui.tab_bar_right`array default `[]`
+
+    Configure ordered right-aligned tab bar entries. Supported types are zoom, hostname, datetime, text, and command. `zoom``hostname``datetime``text``command`
+
+-   `ui.tab_bar_right_separator`string default `" "`
+
+    Text inserted between visible right-aligned tab bar entries.
+
+-   `ui.window_title`string default `"{hostname}: {workspace}"`
+
+    Title Herdr writes to the terminal it runs in. Tokens: {hostname}, {workspace}, {tab}, {pane}, {terminal\_title}. Empty leaves the outer title alone.
+
 -   `ui.agent_panel_sort`enum default `"spaces"`
 
     Agent sidebar ordering. Saved values are "spaces" or "priority"; "workspaces" is accepted as an alias for "spaces". `spaces``priority`
+
+-   `ui.status_indicators`enum default `"dots"`
+
+    Choose compact color dots or distinct static symbols for agent states. `dots``symbols`
 
 -   `ui.sidebar.agents.row_gap`integer default `0`
 
     Blank terminal rows between expanded Agent sidebar entries. Set to 1 to restore the previous spacing.
 
--   `ui.sidebar.agents.rows`list of token rows default `[["state_icon", "workspace", "tab"], ["agent"]]`
+-   `ui.sidebar.agents.rows`list of token rows default `[["state_icon", "machine", "workspace", "tab"], ["agent"]]`
 
-    Default expanded Agent sidebar layout. Entries may be token strings or inline { token, fg, bold, dim } style tables. Supports built-in and $name metadata tokens; at most 16 rows and 16 tokens per row.
+    Default expanded Agent sidebar layout. Entries may be token strings or inline { token, fg, bold, dim, rules } style tables. Text-valued built-ins and $name metadata tokens accept up to 16 ordered rules using equals, contains, starts\_with, gt, or lt; the first match overrides specified styles. Text conditions optionally accept ignore\_case for ASCII matching; numeric conditions require full finite numbers. state\_icon accepts fixed styles only. At most 16 rows and 16 tokens per row.
 
 -   `ui.sidebar.agents.rows_by_agent`table of token rows default `{}`
 
@@ -462,7 +692,7 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
 -   `ui.sidebar.spaces.rows`list of token rows default `[["state_icon", "workspace"], ["branch", "git_status"]]`
 
-    Expanded Space sidebar layout. Entries may be token strings or inline { token, fg, bold, dim } style tables. Supports built-in and $name metadata tokens; at most 16 rows and 16 tokens per row.
+    Expanded Space sidebar layout. Entries may be token strings or inline { token, fg, bold, dim, rules } style tables. Text-valued built-ins and $name metadata tokens accept up to 16 ordered rules using equals, contains, starts\_with, gt, or lt; the first match overrides specified styles. Text conditions optionally accept ignore\_case for ASCII matching; numeric conditions require full finite numbers. state\_icon and git\_status accept fixed styles only. At most 16 rows and 16 tokens per row.
 
 -   `ui.accent`color default `"cyan"`
 
@@ -580,15 +810,31 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Sound override for detected Qoder CLI agents. `default``on``off`
 
+-   `ui.sound.agents.qwen`enum default `"default"`
+
+    Sound override for detected Qwen Code agents. `default``on``off`
+
+-   `ui.sound.agents.letta`enum default `"default"`
+
+    Sound override for detected Letta Code agents. `default``on``off`
+
 -   `ui.sound.agents.maki`enum default `"default"`
 
     Sound override for detected Maki agents. `default``on``off`
+
+-   `ui.sound.agents.muse`enum default `"default"`
+
+    Sound override for detected Muse agents. `default``on``off`
 
 ## Session
 
 -   `session.resume_agents_on_restore`boolean default `true`
 
     Resume supported AI-agent panes into their native conversation sessions when restoring a Herdr session.
+
+-   `session.startup_per_agent_delay_ms`integer default `100`
+
+    Milliseconds between automatic agent restores after a server restart. The first agent starts without this delay; 0 disables spacing. Does not delay manual launches or explicit terminal attaches. Restart the server to apply.
 
 ## Worktrees
 
@@ -614,9 +860,9 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
     Allow launching herdr inside an existing herdr pane.
 
--   `experimental.kitty_graphics`boolean default `false`
+-   `experimental.kitty_graphics`boolean default `unset`
 
-    Experimental local Kitty graphics rendering for attached clients.
+    Deprecated compatibility key for terminal.kitty\_graphics. Existing true and false values remain supported; terminal.kitty\_graphics takes precedence when both are set.
 
 -   `experimental.pane_history`boolean default `false`
 
@@ -628,7 +874,7 @@ Custom command bindings (`[[keys.command]]`) are user-defined tables and are not
 
 -   `experimental.cjk_ime_agents`list of strings default `[]`
 
-    Restrict \`reveal\_hidden\_cursor\_for\_cjk\_ime\` to focused panes whose detected agent matches one of these names (case-insensitive). Empty list means apply to any focused pane. Unknown agent names are ignored; if the list contains no valid names, the reveal does not apply. Accepted names: pi, claude, codex, gemini, cursor, devin, cline, opencode, copilot, kimi, kiro, droid, amp, grok, hermes, kilo, qodercli, qoder, maki.
+    Restrict \`reveal\_hidden\_cursor\_for\_cjk\_ime\` to focused panes whose detected agent matches one of these names (case-insensitive). Empty list means apply to any focused pane. Unknown agent names are ignored; if the list contains no valid names, the reveal does not apply. Accepted names: pi, claude, codex, gemini, cursor, devin, cline, opencode, copilot, kimi, kiro, droid, amp, grok, hermes, kilo, qodercli, qoder, qwen, qwen-code, letta, letta-code, maki.
 
 -   `experimental.cjk_ime_cursor_shape`enum default `"steady_block"`
 

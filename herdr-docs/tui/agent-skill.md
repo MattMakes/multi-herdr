@@ -1,6 +1,6 @@
 # Agent skill file
 
-Herdr ships a reusable agent skill file at [`skills/herdr/SKILL.md`](https://github.com/herdrdev/herdr/blob/v0.8.0/skills/herdr/SKILL.md).
+Herdr ships a reusable agent skill file at [`skills/herdr/SKILL.md`](https://github.com/herdrdev/herdr/blob/v0.9.5/skills/herdr/SKILL.md).
 
 Install that file into any coding agent that supports reusable skills or custom instructions. The skill teaches the agent how to control Herdr from inside a Herdr pane.
 
@@ -18,7 +18,7 @@ With the skill installed, an agent can:
 -   wait for servers, tests, or another agent to finish
 -   start helper agents in sibling panes
 
-The skill is not a separate app or service. It is a markdown instruction file for agents. If Herdr is already installed, run `herdr --skill` to print the release-matched copy bundled with that binary.
+The skill is a Markdown instruction file for agents. If Herdr is already installed, run `herdr --skill` to print the release-matched copy bundled with that binary.
 
 ## Install it
 
@@ -35,7 +35,7 @@ The `-g` flag installs it globally for supported agents. Omit `-g` to install it
 Use the repository copy as the manual fallback and source of truth:
 
 ```text
-https://github.com/herdrdev/herdr/blob/v0.8.0/skills/herdr/SKILL.md
+https://github.com/herdrdev/herdr/blob/v0.9.5/skills/herdr/SKILL.md
 ```
 
 For agents with a skill system, install that file as a skill named `herdr`. For agents without a skill system, paste the file into the agent’s project or user instructions.
@@ -47,7 +47,7 @@ herdr
 claude
 ```
 
-Or use any other coding agent in a Herdr pane. The important part is that the agent process runs inside Herdr, so `HERDR_ENV=1` is available.
+Or use any other coding agent in a Herdr pane so `HERDR_ENV=1` is available to the agent process.
 
 ## Safety rule
 
@@ -61,4 +61,4 @@ The full command guide lives in the skill file itself. It covers pane IDs, `pane
 
 Read the source file here:
 
-[Open `SKILL.md` on GitHub →](https://github.com/herdrdev/herdr/blob/v0.8.0/skills/herdr/SKILL.md)
+[Open `SKILL.md` on GitHub →](https://github.com/herdrdev/herdr/blob/v0.9.5/skills/herdr/SKILL.md)

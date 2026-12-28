@@ -1517,14 +1517,25 @@ agents the workflow and the specification API; `qa-engineer` and
 
 ## Keeping the docs current
 
-`herdr-docs/` is a mirror of <https://herdr.dev/docs/>. Refresh it any time:
+`herdr-docs/` is a mirror of the Herdr documentation for both pane hosts.
+`herdr-docs/README.md` names the version of each source.
+
+| Folder | Covers | Source |
+| --- | --- | --- |
+| `herdr-docs/tui/` | `herdr`, the TUI server | <https://herdr.dev/tui/docs/> |
+| `herdr-docs/core/` | `herdr-core` (`hc`) | the latest release of <https://github.com/herdrdev/herdr-core> |
+| `herdr-docs/app/` | `herdr-app`, the Herdr desktop app | the latest release of <https://github.com/herdrdev/herdr-app> |
+
+Refresh it any time:
 
 ```bash
-herdr-docs-sync              # writes to ./herdr-docs
-herdr-docs-sync --dry-run    # report what would change
+just herdr-docs              # writes to ./herdr-docs
+just herdr-docs --dry-run    # report what would change
 ```
 
-It discovers pages from the site's sitemap, converts each to markdown, and
+It lists the TUI pages from the site's sitemap and converts each to markdown.
+For `herdr-core` and `herdr-app` it takes the README, the changelog, `docs/`,
+`schema/` and each `SKILL.md` as they are at the latest release tag. It
 removes local files for pages that no longer exist, so the directory stays a
 faithful mirror. If any page fails, nothing is deleted that run - a partial
 picture is not a safe basis for deleting documentation.
