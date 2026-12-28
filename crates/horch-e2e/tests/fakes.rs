@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{Harness, DEADLINE};
 use serde_json::Value;
 
 fn fake(h: &Harness, name: &str, args: &[&str]) -> Output {
@@ -114,11 +114,7 @@ fn pid_in(file: &Path) -> String {
         if !pid.trim().is_empty() {
             return pid.trim().to_string();
         }
-        assert!(
-            started.elapsed().as_secs() < 10,
-            "no pid in {}",
-            file.display()
-        );
+        assert!(started.elapsed() < DEADLINE, "no pid in {}", file.display());
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
@@ -169,10 +165,7 @@ fn teardown_stops_the_mail_courier_of_its_state() {
         if !pid.is_empty() {
             break pid;
         }
-        assert!(
-            started.elapsed().as_secs() < 10,
-            "the courier did not start"
-        );
+        assert!(started.elapsed() < DEADLINE, "the courier did not start");
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
 
@@ -216,10 +209,7 @@ fn teardown_stops_a_process_that_starts_after_its_first_signal() {
     assert!(cmd.status().unwrap().success());
     let started = std::time::Instant::now();
     while !ready.exists() {
-        assert!(
-            started.elapsed().as_secs() < 10,
-            "the starter did not start"
-        );
+        assert!(started.elapsed() < DEADLINE, "the starter did not start");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let root = h.root.clone();
