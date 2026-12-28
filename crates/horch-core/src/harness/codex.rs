@@ -2797,7 +2797,7 @@ cat"#
         for (change, is_refused) in [
             ("true", false),
             ("echo 'model = 1' >>.codex/config.toml", true),
-            ("rm .codex/config.toml", true),
+            ("mv .codex/config.toml .codex/moved", true),
             ("mkdir .codex/rules; touch .codex/rules/a.rules", true),
         ] {
             let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
@@ -2808,6 +2808,21 @@ cat"#
             assert_eq!(said.is_some(), is_refused, "{change}: {said:?}");
             assert!(said.is_none_or(|s| s.contains("changed")), "{change}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_listing_that_takes_6_s_keeps_the_horch_hook_on() {
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let hooks = serde_json::json!([session_hook("ours", &pane.commands()[0])]);
+        let args = pane.launch(&format!("sleep 6\n{}", codex_that_lists(hooks)));
+        assert_eq!(
+            hook_pairs(&args).last(),
+            Some(&r#"hooks.state={"ours"={trusted_hash="sha256:now",enabled=true}}"#)
+        );
+        assert!(pane.hook_runs().is_empty());
     }
 
     #[cfg(unix)]

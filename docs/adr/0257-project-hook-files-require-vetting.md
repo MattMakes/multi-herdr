@@ -15,7 +15,7 @@ exact command, or when it is a user hook whose hash the operator approved in
 their own `config.toml`. Each other hook gets its current hash and
 `enabled = false`, which stops both the hook and the prompt. The pane prints 1
 line for each file with a skipped hook. When the listing fails or takes more
-than 5 s, the pane starts with `features.hooks=false` and prints the cause.
+than 30 s, the pane starts with `features.hooks=false` and prints the cause.
 
 ## Consequences
 
@@ -49,7 +49,11 @@ than 5 s, the pane starts with `features.hooks=false` and prints the cause.
   of the hooks. A difference stops the launch. A change after that second read
   is not seen: horch then still asks Codex for its models and starts the TUI.
 - A Codex launch takes longer by 1 start of `codex app-server`. On a machine
-  with a very high load the 5 s limit can pass, and that pane then has no hooks.
+  with a load average of about 70, 1 answer took more than 5 s, so the limit is
+  30 s. The wait ends at once when Codex answers or exits. With the 20 s limit of
+  `config/read`, the 2 checks take at most 50 s. That is inside the 120 s that
+  the watchdog gives a worker to start (`LAUNCH_GRACE_S`). When the 30 s pass,
+  that pane has no hooks.
 - The roster check refuses the bypass flag, `hooks.state`, `features.hooks`, and
   `--enable hooks` or `--disable hooks` in the `args` of a teammate, because
   `--enable hooks` wins over `-c features.hooks=false`. A launch also drops the

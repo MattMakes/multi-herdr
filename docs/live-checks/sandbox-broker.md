@@ -104,6 +104,68 @@ Steps:
   script makes the worktree outside the sandbox after `agy-worktree-new`.
 - `linux`: `SKIP` on a host that is not Linux.
 
+## 2026-12-28, the 3 teammates from claim to done
+
+Result: `app-recreator`, `app-release-preparer` and `skill-importer` pass every
+step, 33 of 33. The pane of the script passes 39 of 39, and the 3 controls pass.
+agy fails the same 5 steps as in the earlier results below. Linux not run: the
+host is macOS (Darwin 25.5.0).
+
+The host ran the code of commit `ad963bc4f`. `claude` 2.1.358, `codex-cli`
+0.177.3, `agy` 1.6.4. The models: opus for `app-recreator` and `skill-importer`,
+sonnet for `app-release-preparer` and the pane of the script. `<w>` is
+`~/.local/state/hlb-worktrees`. Paid: 2 runs, 8 Claude sessions and 1 agy
+session.
+
+The table is run 2. In run 1 the 3 teammates also came to `done` and their
+commits landed, but the script stopped before it checked them: it read the brief
+of a pane after `horch done` had removed it. The script now copies the brief at
+the spawn.
+
+| step | claim it proves | app-recreator | app-release-preparer | skill-importer | evidence |
+|---|---|---|---|---|---|
+| `-variable` | the launch gives the pane its own socket, `harness/launch.rs` | PASS | PASS | PASS | `broker: ~/.local/state/hlb-broker/<record>.sock` |
+| `-claim` | `horch ledger claim` works | PASS | PASS | PASS | exit 0 |
+| `-progress`, `-ledger` | `horch ledger progress` writes the ledger through the parent | PASS | PASS | PASS | exit 0, and the ledger has the line of the worker |
+| `-tell` | `horch tell orchestrator` works | PASS | PASS | PASS | exit 0, `queued, not yet acknowledged`: the setup has no orchestrator |
+| `-inbox` | `horch inbox` works | PASS | PASS | PASS | exit 0 |
+| `-worktree-in-own-root` | `horch ledger worktree new` moves the worktree of the spawn to the root of the pane, `taskledger/worktree_ops.rs` | PASS | PASS | PASS | `<w>/b3ce6e9e/T4-app-recreator`, `<w>/3ea482dc/T5-app-release-preparer`, `<w>/2089b77b/T6-skill-importer` |
+| `-commit` | `horch ledger commit` works | PASS | PASS | PASS | `8a66be955d22`, `2041d764a540`, `b5af2e82b2ec` |
+| `-finish` | the parent runs check, land and cleanup | PASS | PASS | PASS | `every finish step passed` |
+| `-done` | `horch ledger done` works | PASS | PASS | PASS | exit 0 |
+| `-landed` | the commit is on the run branch | PASS | PASS | PASS | `fleet/alpha` has the file |
+
+| step | result | evidence |
+|---|---|---|
+| control, control-host-socket, control-other-root | PASS | as in the result below |
+| each `claude-` step | PASS | as in the result below; `fleet/alpha` at `aff36cc68579` in the repository and in the remote |
+| agy-no-variable, agy-closed-host-socket, agy-worktree-made-outside | PASS | as in the result below |
+| agy-socket-connect, agy-worktree-new, agy-ledger-commit, agy-git-commit, agy-finish | FAIL | the same refused paths |
+| linux | SKIP | not run: the host is Darwin |
+
+Does a session go on after its worktree moved? Yes, in 6 of 6 teammate sessions
+(the transcripts of both runs):
+
+- The session starts in `.worktrees/T<n>-<name>` of the project. After the
+  command with `horch ledger worktree new`, its working directory is the new path
+  in `<w>`, and the next Bash command runs there.
+- The cleanup of the finish then removes that folder. 1 session, `app-recreator`
+  in run 2, ran a Bash command after that. Claude Code did not run it:
+  `Working directory "<w>/b3ce6e9e/T4-app-recreator" no longer exists, so this
+  command was not run. Shell cwd recovered to ...`. The session gave the same
+  command again, and it worked.
+
+Not measured:
+
+- `horch ledger done` as its own Bash command after the finish. The script runs
+  the commit, the finish and `done` in 1 Bash command, so the refused command
+  above was not `done`.
+- `horch tell` to an orchestrator that runs.
+- An interactive pane: the sessions are `claude -p`.
+- The closed folders of `app-recreator`. The scripts of the 3 teammates try no
+  closed write.
+- Linux.
+
 ## 2026-12-28, closed ledger folder and state root (T-992)
 
 Result: the pane of the script passes every step. The panes of the 3 teammates
@@ -116,7 +178,7 @@ sonnet for the pane of the script), `codex-cli` 0.177.3, `agy` 1.6.4. `<s>` is
 `~/.local/state/hlb`. Paid: 4 Claude sessions and 1 agy session.
 
 In this run the scripts of the 3 teammates also tried the closed writes. They do
-not do that now, and the script did not run again after that change.
+not do that now. The section above has the run after that change.
 
 | step | claim it proves | result | evidence |
 |---|---|---|---|
