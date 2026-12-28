@@ -552,3 +552,34 @@ fn a_cancel_during_the_land_lands_nothing() {
     assert_eq!(t["task"]["status"], "cancelled", "{t}");
     assert_eq!(worktree_of("T-1"), "abandoned");
 }
+
+#[test]
+fn a_finish_with_json_or_wait_waits_for_the_detached_finish_that_runs() {
+    use horch_core::taskledger::finish::detach;
+
+    for flag in ["--json", "--wait"] {
+        let h = finish_world("tl-finish-waits");
+        let (w, _) = claimed_check(&h, "opus", "true", None);
+        let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
+        let evidence = h.root.join("evidence");
+        let run = detach::run_path(&evidence, task.as_str().unwrap(), &w);
+        let mut detached = std::process::Command::new("/bin/sleep")
+            .arg("2")
+            .spawn()
+            .unwrap();
+        detach::record(&run, detached.id()).unwrap();
+        let ends = std::thread::spawn(move || detached.wait().unwrap());
+
+        let mut cmd = h.horch(&["ledger", "finish", flag]);
+        let o = cmd.env("HORCH_WORKER_ID", &w).output().unwrap();
+
+        assert!(ends.is_finished(), "{flag} did not wait: {}", text(&o));
+        assert_eq!(o.status.code(), Some(0), "{flag}: {}", text(&o));
+        if flag == "--json" {
+            let report: serde_json::Value = serde_json::from_slice(&o.stdout)
+                .unwrap_or_else(|e| panic!("not JSON, {e}: {}", text(&o)));
+            assert_eq!(report["complete"], true, "{report}");
+        }
+        ends.join().unwrap();
+    }
+}

@@ -30,6 +30,12 @@ pub struct How {
     pub run_steps: bool,
 }
 
+impl How {
+    fn is_foreground(&self) -> bool {
+        self.as_json || self.wait
+    }
+}
+
 pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
     let run = run_file(ctx, store, &wid)?;
@@ -38,7 +44,11 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
         return detached_run(ctx, store, &wid, run.as_deref(), how.rereview);
     }
     answer_reviews_in(ctx, store, &wid)?;
-    if let Some(r) = run.as_deref().and_then(|r| still_running(store, &wid, r)) {
+    if let Some(run) = run.as_deref().filter(|_| how.is_foreground()) {
+        wait_for_detached(run);
+    }
+    let running = |run| still_running(store, &wid, run, how.is_foreground());
+    if let Some(r) = run.as_deref().and_then(running) {
         output::println(&runs_line(r.pid));
         return Ok(ExitCode::SUCCESS);
     }
@@ -92,14 +102,34 @@ fn runs_line(pid: u32) -> String {
     format!("finish runs (PID {pid}); horch tells you the result. End your turn now")
 }
 
-fn still_running(store: &Store, wid: &str, run: &Path) -> Option<detach::RunFile> {
+fn wait_for_detached(run: &Path) {
+    if let detach::Detached::Running(r) = detach::state(run) {
+        eprintln!(
+            "horch ledger: a detached finish runs (PID {}); this finish waits until it ends",
+            r.pid
+        );
+        detach::wait_for_end(run);
+    }
+}
+
+fn still_running(
+    store: &Store,
+    wid: &str,
+    run: &Path,
+    foreground: bool,
+) -> Option<detach::RunFile> {
     match detach::state(run) {
         detach::Detached::Running(r) => Some(r),
         detach::Detached::Lost(r) => {
-            output::println(&format!(
+            let line = format!(
                 "the detached finish (PID {}) ended without a result; finish runs again",
                 r.pid
-            ));
+            );
+            if foreground {
+                eprintln!("{line}");
+            } else {
+                output::println(&line);
+            }
             detach::clear(run);
             end_finish_wait(store, wid);
             None
@@ -109,7 +139,7 @@ fn still_running(store: &Store, wid: &str, run: &Path) -> Option<detach::RunFile
 }
 
 fn detaches(ctx: &RuntimeContext, store: &Store, wid: &str, how: &How) -> bool {
-    if how.as_json || how.wait {
+    if how.is_foreground() {
         return false;
     }
     match mail_unreachable(ctx, store, wid) {

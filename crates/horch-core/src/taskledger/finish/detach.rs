@@ -17,6 +17,8 @@ pub const FINISH_WAIT: &str = "background";
 
 const RECORD_WAIT: Duration = Duration::from_secs(10);
 
+const END_POLL: Duration = Duration::from_millis(200);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunFile {
     pub pid: u32,
@@ -81,6 +83,12 @@ pub fn wait_for_record(path: &Path) -> bool {
         std::thread::sleep(Duration::from_millis(20));
     }
     true
+}
+
+pub fn wait_for_end(path: &Path) {
+    while let Detached::Running(_) = state(path) {
+        std::thread::sleep(END_POLL);
+    }
 }
 
 pub fn clear(path: &Path) {

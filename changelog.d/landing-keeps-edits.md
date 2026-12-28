@@ -14,3 +14,5 @@
   watchdog pass. `horch ledger` records the reason on that worktree.
 - A lost finish that horch cannot report to its worker is recorded 1 time, and
   not again in each watchdog pass.
+- `horch ledger finish --wait` and `--json` wait for a detached finish that
+  runs. They then run the steps that are left and print the result.
