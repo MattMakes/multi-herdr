@@ -7,6 +7,7 @@ pub mod evidence;
 pub mod facts;
 pub mod finish;
 pub mod gates;
+pub mod gh;
 pub mod git;
 pub mod group;
 pub mod handoffs;

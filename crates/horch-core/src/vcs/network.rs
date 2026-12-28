@@ -108,7 +108,7 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
         command.arg("-c").arg(c);
     }
     let strict_args: Vec<&str> = strict_args.iter().map(String::as_str).collect();
-    bounded(command, &strict_args).map_err(|e| match e.downcast::<Timeout>() {
+    bounded(&runner, command, &strict_args).map_err(|e| match e.downcast::<Timeout>() {
         Ok(timeout) => Timeout {
             command: format!("git {}", args.join(" ")),
             ..timeout
@@ -140,8 +140,12 @@ fn did_not_run(refused: GitError) -> anyhow::Result<GitOutput> {
     }
 }
 
-pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
-    if let Err(refused) = GitRunner::new("git").give_options_to(&mut cmd) {
+pub(crate) fn bounded(
+    git: &GitRunner,
+    mut cmd: Command,
+    args: &[&str],
+) -> anyhow::Result<GitOutput> {
+    if let Err(refused) = git.give_options_to(&mut cmd) {
         return did_not_run(refused);
     }
     cmd.args(args)
@@ -312,7 +316,7 @@ mod tests {
         let mut cmd = Command::new(&gh);
         cmd.current_dir(&r.root);
 
-        let out = bounded(cmd, &["pr", "create"]).unwrap();
+        let out = bounded(&GitRunner::new("git"), cmd, &["pr", "create"]).unwrap();
 
         assert_eq!(out.stdout_text(), "A  a.txt\n/dev/null");
         assert!(!ran.exists());
@@ -329,7 +333,7 @@ mod tests {
         let mut cmd = Command::new(r.program("gh", "git status --porcelain"));
         cmd.current_dir(&r.root);
 
-        let out = bounded(cmd, &["pr", "create"]).unwrap();
+        let out = bounded(&GitRunner::new("git"), cmd, &["pr", "create"]).unwrap();
 
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains("clean filter 'x' failed"), "{stderr}");

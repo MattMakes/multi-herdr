@@ -727,6 +727,10 @@ impl Git {
         }
     }
 
+    pub(super) fn runner(&self) -> &GitRunner {
+        &self.runner
+    }
+
     pub fn hardened(
         bin: impl Into<PathBuf>,
         root: &Path,

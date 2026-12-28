@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::finish::{self, codesweep, Tools};
+use super::gh;
 use super::model::{Actor, EventKind, MergeOutcome, RunStatus, StepName, StepStatus, TaskStatus};
 use super::runs::{self, Gate, Run};
 use super::store::Store;
@@ -323,22 +323,8 @@ fn pull_request(tools: &Tools, run: &Run) -> Result<PullRequest> {
 }
 
 fn gh(tools: &Tools, run: &Run, args: &[&str]) -> Result<String> {
-    let mut cmd = Command::new(&tools.gh);
-    cmd.args(args)
-        .current_dir(&run.project_root)
-        .stdin(Stdio::null());
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = cmd
-        .output()
-        .with_context(|| format!("running {}", tools.gh.display()))?;
-    if !out.status.success() {
-        bail!(
-            "gh {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let answer = gh::run(&tools.git, &tools.gh, Path::new(&run.project_root), args)?;
+    Ok(answer)
 }
 
 fn open_questions(conn: &Connection, state_root: &Path, run: &Run) -> Result<Vec<String>> {
@@ -715,5 +701,55 @@ impl MergeAttempt {
             .filter(|c| !c.ok)
             .map(|c| format!("- {}: {}", c.name, c.detail))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::taskledger::finish::land::tests::World;
+
+    fn merge_past_the_limit(state_after: &str) -> MergeAttempt {
+        let w = World::new("true");
+        let script = format!(
+            r#"#!/bin/sh
+case "$1 $2" in
+"pr merge") exec sleep 20;;
+"pr view") printf '{{"state":"{state_after}","mergeCommit":{{"oid":"abc"}}}}';;
+esac
+"#
+        );
+        let warm = crate::test_support::write_warmed(&w.tools.gh, &script, &["warm"]);
+        assert!(warm.status.success());
+        crate::vcs::network::set_test_bound(std::time::Duration::from_secs(3));
+        let mut attempt = MergeAttempt {
+            run: w.run.slug.clone(),
+            outcome: MergeOutcome::Failed,
+            pr_number: Some(7),
+            pr_tip_sha: Some("tip".into()),
+            merge_commit: None,
+            failure: None,
+            conditions: Vec::new(),
+        };
+        merge_pull_request(&w.tools, &w.run, "--squash", &mut attempt);
+        attempt
+    }
+
+    #[test]
+    fn a_merge_past_the_limit_that_did_not_merge_fails_and_names_the_command() {
+        let attempt = merge_past_the_limit("OPEN");
+        assert_eq!(attempt.outcome, MergeOutcome::Failed);
+        let why = attempt.failure.unwrap();
+        assert!(
+            why.contains("gh pr merge 7 ran past its limit of 3 s"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_merge_past_the_limit_that_merged_is_a_merge() {
+        let attempt = merge_past_the_limit("MERGED");
+        assert_eq!(attempt.outcome, MergeOutcome::Merged, "{attempt:?}");
+        assert_eq!(attempt.merge_commit.as_deref(), Some("abc"));
     }
 }

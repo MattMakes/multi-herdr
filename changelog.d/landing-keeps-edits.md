@@ -16,3 +16,6 @@
   not again in each watchdog pass.
 - `horch ledger finish --wait` and `--json` wait for a detached finish that
   runs. They then run the steps that are left and print the result.
+- horch stops a `gh` command that runs for more than 3 minutes. The finish, merge
+  or triage step then fails and names the command. A pull request that such a
+  command did create is used, and is not created again.

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -7,6 +6,8 @@ use serde::Deserialize;
 use super::group::Part;
 use super::prnote::{self, PrNote, PrText};
 use super::{land, locks, worktree_of, Ctx, Outcome};
+use crate::taskledger::gh::{self, Fault};
+use crate::taskledger::git::Git;
 use crate::taskledger::model::{Actor, EventKind};
 use crate::taskledger::runs;
 use crate::taskledger::store::Store;
@@ -14,30 +15,18 @@ use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::Worker;
 
-fn gh(bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
-    let mut cmd = Command::new(bin);
-    cmd.args(args).current_dir(dir);
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = cmd
-        .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                anyhow::anyhow!(
-                    "gh is not installed ({}): install GitHub CLI and run gh auth login, then run horch ledger finish again",
-                    bin.display()
-                )
-            } else {
-                anyhow::Error::new(e).context("running gh")
-            }
-        })?;
-    if !out.status.success() {
-        bail!(
-            "gh {} failed: {}. Check gh auth status, then run horch ledger finish again",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+fn gh(git: &Git, bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
+    gh::run(git, bin, dir, args).map_err(|fault| advise(fault, "horch ledger finish"))
+}
+
+fn advise(fault: Fault, again: &str) -> anyhow::Error {
+    let first = match fault {
+        Fault::Missing(_) => ": install GitHub CLI and run gh auth login, then",
+        Fault::Failed { .. } => ". Check gh auth status, then",
+        Fault::TimedOut { .. } => ". Check the network, then",
+        Fault::NotRun(e) => return e.context("running gh"),
+    };
+    anyhow::anyhow!("{fault}{first} run {again} again")
 }
 
 fn markers(short: &str) -> (String, String) {
@@ -133,22 +122,15 @@ fn create_pr(
     let summary = notes.first().map_or("", String::as_str);
     let body = with_sections(summary, cx, sections);
     let title = prnote::public_title(run.title.as_deref().unwrap_or(&cx.task.title));
-    let url = gh(
+    let url = gh::create_pr(
+        &cx.tools.git,
         &cx.tools.gh,
         &cx.root,
-        &[
-            "pr",
-            "create",
-            "--base",
-            &branches.base,
-            "--head",
-            &branches.run,
-            "--title",
-            &title,
-            "--body",
-            &body,
-        ],
-    )?;
+        &branches.run,
+        Some(&branches.base),
+        &["--title", &title, "--body", &body],
+    )
+    .map_err(|fault| advise(fault, "horch ledger finish"))?;
     let url = url.lines().last().unwrap_or_default().trim().to_string();
     let n: i64 = url
         .rsplit('/')
@@ -183,6 +165,7 @@ fn sync_pr_body(
     let n = pr_number(store, cx, branches, sections)?.to_string();
     let n = n.as_str();
     let view: PrView = serde_json::from_str(&gh(
+        &cx.tools.git,
         &cx.tools.gh,
         &cx.root,
         &["pr", "view", n, "--json", "body,headRefOid"],
@@ -193,6 +176,7 @@ fn sync_pr_body(
         let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
         std::fs::write(&file, &body)?;
         gh(
+            &cx.tools.git,
             &cx.tools.gh,
             &cx.root,
             &["pr", "edit", n, "--body-file", &file.to_string_lossy()],
@@ -286,6 +270,7 @@ impl Heads<'_> {
             head: String,
         }
         let out = gh(
+            self.git,
             self.gh,
             self.root,
             &["pr", "view", n, "--json", "headRefOid"],
@@ -499,32 +484,18 @@ pub fn pr_check(
     };
     let n_text = n.to_string();
     let args = ["pr", "view", n_text.as_str(), "--json", "state"];
-    let mut cmd = Command::new(gh_bin);
-    cmd.args(args).current_dir(root);
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = match cmd.output() {
-        Ok(out) => out,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PrCheck::NotApplicable(format!(
-                "gh is not installed ({})",
-                gh_bin.display()
-            )))
+    let text = match gh::run(git, gh_bin, root, &args) {
+        Ok(text) => text,
+        Err(missing @ Fault::Missing(_)) => {
+            return Ok(PrCheck::NotApplicable(missing.to_string()));
         }
-        Err(e) => return Err(anyhow::Error::new(e).context("running gh")),
+        Err(fault) => return Err(advise(fault, "horch ledger run close")),
     };
-    if !out.status.success() {
-        bail!(
-            "gh {} failed: {}. Check gh auth status, then run horch ledger run close again",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
     #[derive(Deserialize)]
     struct State {
         state: String,
     }
-    let st: State =
-        serde_json::from_slice(&out.stdout).context("reading gh pr view --json state")?;
+    let st: State = serde_json::from_str(&text).context("reading gh pr view --json state")?;
     Ok(if st.state.eq_ignore_ascii_case("MERGED") {
         PrCheck::Merged(n)
     } else {
@@ -765,5 +736,41 @@ printf '{"headRefOid":"%s"}' "$h"
             "{text}"
         );
         assert_eq!(w.gh_reads(), 0, "no wait when the push is missing");
+    }
+
+    fn world_with_a_hung_gh() -> land::tests::World {
+        let mut w = land::tests::World::new("true");
+        w.run.remote = Some("origin".into());
+        w.run.pr_number = Some(7);
+        let hung = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nexec sleep 20\n";
+        let warm = crate::test_support::write_warmed(&w.tools.gh, hung, &["warm"]);
+        assert!(warm.status.success());
+        crate::vcs::network::set_test_bound(std::time::Duration::from_secs(3));
+        w
+    }
+
+    #[test]
+    fn a_hung_gh_fails_the_read_of_the_pull_request() {
+        let w = world_with_a_hung_gh();
+        let heads = Heads {
+            git: &w.tools.git,
+            gh: &w.tools.gh,
+            root: &w.root,
+            remote: "origin",
+            run_branch: "fleet/r1",
+            landed: "HEAD",
+        };
+        let e = format!("{:#}", heads.pr_head("7").unwrap_err());
+        assert!(e.contains("gh pr view 7 ran past its limit of 3 s"), "{e}");
+        assert!(e.contains("run horch ledger finish again"), "{e}");
+    }
+
+    #[test]
+    fn a_hung_gh_does_not_count_as_a_run_without_a_pull_request() {
+        let w = world_with_a_hung_gh();
+        let e = pr_check(&w.tools.gh, &w.tools.git, &w.run).unwrap_err();
+        let e = format!("{e:#}");
+        assert!(e.contains("gh pr view 7 ran past its limit of 3 s"), "{e}");
+        assert!(e.contains("run horch ledger run close again"), "{e}");
     }
 }

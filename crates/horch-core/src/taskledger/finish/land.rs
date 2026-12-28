@@ -1206,4 +1206,4 @@ fn land_shared(store: &mut Store, cx: &Ctx<'_>, run_branch: &str, log: &Path) ->
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
