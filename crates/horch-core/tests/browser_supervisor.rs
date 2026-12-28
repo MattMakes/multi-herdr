@@ -56,6 +56,7 @@ struct Fake {
     events: Mutex<Vec<(Duration, Event)>>,
     under_lock: Mutex<Option<Event>>,
     stubborn: Mutex<Vec<u32>>,
+    not_of_horch: Mutex<Vec<u32>>,
 }
 
 impl Fake {
@@ -191,6 +192,18 @@ impl BrowserRuntime for Fake {
         self.is_same(process.pid, process.started)
     }
 
+    fn group_commands(&self, process: Process) -> std::io::Result<Vec<String>> {
+        let profile = self.paths.profile();
+        let command = if self.not_of_horch.lock().unwrap().contains(&process.pid) {
+            format!("editor --user-data-dir={}-2 notes", profile.display())
+        } else if process == CHROME {
+            format!("chrome --user-data-dir={} --mute-audio", profile.display())
+        } else {
+            "horch browser supervise --idle-timeout 42".to_string()
+        };
+        Ok(vec![command])
+    }
+
     fn kill_group(&self, process: Process) -> bool {
         if !self.group_alive(process) {
             return false;
@@ -268,6 +281,7 @@ impl World {
             events: Mutex::default(),
             under_lock: Mutex::default(),
             stubborn: Mutex::default(),
+            not_of_horch: Mutex::default(),
         };
         World {
             ctx: RuntimeContext::from_env(&env).unwrap(),
@@ -831,6 +845,45 @@ fn stop_never_signals_a_recycled_pid() {
         assert_eq!(w.fake.start_time(CHROME.pid), Some(1));
         w.assert_cleared();
     }
+}
+
+#[test]
+fn stop_signals_no_recorded_process_that_is_not_of_this_browser() {
+    for force in [false, true] {
+        let w = World::with_chrome();
+        w.supervised_by(OLD_SUPERVISOR);
+        w.fake.set(|c| c.answers = false);
+        let others = [CHROME.pid, OLD_SUPERVISOR.pid];
+        w.fake.not_of_horch.lock().unwrap().extend(others);
+
+        assert_eq!(w.stop(force).unwrap(), Stopped::WasStopped);
+
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        for pid in others {
+            assert!(w.fake.start_time(pid).is_some(), "{pid}");
+        }
+    }
+}
+
+#[test]
+fn a_chrome_that_answers_is_closed_when_its_recorded_process_is_another() {
+    let w = World::with_chrome();
+    w.fake.not_of_horch.lock().unwrap().push(CHROME.pid);
+    assert_eq!(w.stop(true).unwrap(), Stopped::Stopped);
+    assert_eq!(w.fake.sent(), ["Browser.close"]);
+}
+
+#[test]
+fn endpoint_signals_no_holder_of_the_lock_that_is_not_a_supervisor() {
+    let w = World::with_chrome();
+    w.supervised_by(OLD_SUPERVISOR);
+    std::fs::write(w._tmp.path().join("running-horch"), b"v2 is longer").unwrap();
+    w.fake.not_of_horch.lock().unwrap().push(OLD_SUPERVISOR.pid);
+
+    assert_eq!(w.endpoint(), ws_url());
+
+    assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+    assert_eq!(w.fake.spawned(), 0);
 }
 
 #[test]

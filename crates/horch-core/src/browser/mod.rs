@@ -238,6 +238,10 @@ pub trait BrowserRuntime {
         self.is_same(process.pid, process.started)
     }
 
+    fn group_commands(&self, _process: Process) -> std::io::Result<Vec<String>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
     fn kill_group(&self, _process: Process) -> bool {
         false
     }
@@ -271,6 +275,28 @@ impl BrowserRuntime for OsRuntime {
     #[cfg(unix)]
     fn group_alive(&self, process: Process) -> bool {
         procid::is_same_group(process.pid, process.started)
+    }
+
+    #[cfg(unix)]
+    fn group_commands(&self, process: Process) -> std::io::Result<Vec<String>> {
+        let ran = Command::new("ps")
+            .args(["axww", "-o", "pid=,pgid=,command="])
+            .stdin(Stdio::null())
+            .output()?;
+        if !ran.status.success() {
+            return Err(std::io::Error::other(format!(
+                "ps exited with {}",
+                ran.status
+            )));
+        }
+        let listed = String::from_utf8_lossy(&ran.stdout);
+        let of_the_group = |line: &str| {
+            let (pid, rest) = line.trim_start().split_once(' ')?;
+            let (group, command) = rest.trim_start().split_once(' ')?;
+            let leader = process.pid.to_string();
+            (pid == leader || group == leader).then(|| command.trim_start().to_string())
+        };
+        Ok(listed.lines().filter_map(of_the_group).collect())
     }
 
     #[cfg(unix)]
@@ -384,6 +410,30 @@ mod tests {
         let found = std::fs::symlink_metadata(&log).unwrap();
         assert!(found.is_file());
         assert_eq!(found.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn the_commands_of_a_group_are_those_of_its_leader_and_its_children() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 47 & wait", "leader-of-this-test"]);
+        let mut leader = process::spawn_detached(&mut command).unwrap();
+        let group = Process {
+            pid: leader.id(),
+            started: procid::start_time(leader.id()).unwrap(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut found = Vec::new();
+        while found.len() < 2 && Instant::now() < deadline {
+            found = OsRuntime.group_commands(group).unwrap();
+        }
+        process::kill_group(&mut leader);
+        let _ = leader.wait();
+        found.sort();
+        let [shell, child] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        assert!(shell.ends_with("leader-of-this-test"), "{shell}");
+        assert_eq!(child, "sleep 47");
     }
 
     #[test]

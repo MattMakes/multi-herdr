@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -257,6 +257,12 @@ impl Browser<'_> {
             return Ok(());
         };
         if let Some(process) = process_of(&holder) {
+            ensure!(
+                self.is_a_supervisor(process),
+                "the lock of the supervisor names pid {}, which is no supervisor of horch. Remove {}",
+                process.pid,
+                self.paths.supervisor_lock().display()
+            );
             self.runtime.signal(process, Stop::Term);
             if !self.wait(|| !self.is_running(process)) {
                 bail!("the old supervisor (pid {}) did not stop", process.pid);
@@ -269,8 +275,30 @@ impl Browser<'_> {
         let recorded = self.state().and_then(|s| s.supervisor);
         let mut found = Vec::from_iter(self.known_supervisor());
         found.extend(recorded.filter(|p| !found.contains(p)));
-        found.retain(|p| self.is_running(*p));
+        found.retain(|p| self.is_running(*p) && self.is_a_supervisor(*p));
         found
+    }
+
+    fn is_a_supervisor(&self, process: Process) -> bool {
+        self.group_has(process, |command| command.contains(" browser supervise"))
+    }
+
+    fn is_the_chrome(&self, process: Process) -> bool {
+        let state_root = &self.ctx.paths.state_root;
+        let profile = self.paths.profile();
+        let profile = profile.strip_prefix(state_root).unwrap_or(&profile);
+        self.group_has(process, |command| {
+            let rest = command.split_once("--user-data-dir=").map(|(_, rest)| rest);
+            let folder = rest.and_then(|rest| rest.split(" --").next());
+            folder.is_some_and(|folder| Path::new(folder.trim()).ends_with(profile))
+        })
+    }
+
+    fn group_has(&self, process: Process, is_ours: impl Fn(&str) -> bool) -> bool {
+        match self.runtime.group_commands(process) {
+            Ok(commands) => commands.iter().any(|command| is_ours(command)),
+            Err(_) => cfg!(not(unix)),
+        }
     }
 
     fn running_holder(&self, lock: &Path) -> Option<LockHolder> {
@@ -305,7 +333,8 @@ impl Browser<'_> {
             Some(live) => self.state_of(live),
             None => self.state(),
         };
-        let process = state.and_then(|s| s.chrome.process());
+        let recorded = state.and_then(|s| s.chrome.process());
+        let process = recorded.filter(|p| self.is_the_chrome(*p));
         let ended = || match process {
             Some(process) => !self.runtime.group_alive(process),
             None => self.live().is_none(),
