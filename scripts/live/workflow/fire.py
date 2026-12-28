@@ -17,6 +17,7 @@ from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
 NEEDED = ("claude", "git", "herdr", "ruby")
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 NO_PUSH_WORKFLOWS = ("wf-security-audit",)
 DEFAULT_LIMIT_MINUTES = 240
 EXIT_SKIP = 3
@@ -172,8 +173,15 @@ def script_for(job: Job, stage: Stage, tester: str) -> Script:
     return Script(stage.spec, operator, tester, pace_of(job.places))
 
 
+def go_on(*_) -> None:
+    pass
+
+
 def stop_fire(host: Host, stage: Stage, fire: dict) -> None:
+    before = {sent: signal.signal(sent, go_on) for sent in STOP_SIGNALS}
     fire["stopped_pids"] = host.stop(Ledger(stage.run.ledger))
+    for sent, handler in before.items():
+        signal.signal(sent, handler)
 
 
 def observe(job: Job, stage: Stage, fire: dict, host: Host) -> None:

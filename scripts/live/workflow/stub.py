@@ -12,7 +12,7 @@ from pathlib import Path
 from ledger import Ledger, append_text, jsonl
 from runfolder import require_below
 
-LIFE_SECS = 150
+LIFE_SECS = 420
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."

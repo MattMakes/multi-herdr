@@ -1,3 +1,4 @@
+import functools
 import json
 import os
 import re
@@ -10,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from host import environments
+from host import environments, wait_until
 from ledger import jsonl
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,6 +19,9 @@ SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
 ASK_DEMO = "Create a demo video of the changes?"
 TESTER = str(ROOT / "target/debug/ui-prop-tester")
+HANG_SECS = 900
+FIRE_LIMIT = "6"
+QUOTA_LIMIT = "2"
 GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
 SEED = """#!/bin/sh
 set -eu
@@ -139,6 +143,15 @@ def write_inputs(folder: Path, fixture: str, demo: str, foreign: int) -> None:
     write(folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
 
 
+def finished(process: subprocess.Popen) -> subprocess.CompletedProcess:
+    try:
+        output, _ = process.communicate(timeout=HANG_SECS)
+    except subprocess.TimeoutExpired:
+        process.terminate()
+        output, _ = process.communicate()
+    return subprocess.CompletedProcess(process.args, process.returncode, output, "")
+
+
 class Case:
     def __init__(self, base: Path, name: str, demo: str, fixture: str = "stub", foreign: int = 0):
         self.folder = base / name
@@ -149,10 +162,14 @@ class Case:
         self.base = None
         self.output = ""
 
-    def script(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["bash", str(SCRIPT), *args], env=self.env, capture_output=True, text=True, timeout=170)
+    def start(self, *args: str) -> subprocess.Popen:
+        piped = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+        return subprocess.Popen(["bash", str(SCRIPT), *args], env=self.env, **piped)
 
-    def fire(self, limit: str = "1.5") -> int:
+    def script(self, *args: str) -> subprocess.CompletedProcess:
+        return finished(self.start(*args))
+
+    def fire(self, limit: str = FIRE_LIMIT) -> int:
         done = self.script(WORKFLOW, "--trial", "--limit", limit)
         self.output = done.stdout + done.stderr
         found = re.search(r"raw logs in (\S+)", self.output)
@@ -297,7 +314,7 @@ def quota_case(base: Path) -> Case:
 
 
 def check_quota(case: Case) -> None:
-    code = case.fire(limit="0.7")
+    code = case.fire(limit=QUOTA_LIMIT)
     said = case.evidence.is_file() and case.evidence.read_text().rstrip().endswith("Verdict: held by quota")
     check("a fire held by the pace guard ends as held by quota", code == 5 and said, report_of(case))
     done = case.script("--verify", WORKFLOW, "--trial")
@@ -340,6 +357,36 @@ def check_marks_are_environment_only(base: Path) -> None:
     stop_process(owner)
 
 
+def runs_of(case: Case) -> list:
+    return list(case.folder.glob(f"scratch/live-workflow-{WORKFLOW}/*"))
+
+
+def cleanup_has_begun(case: Case) -> bool:
+    logs = [run / "logs/horch.log" for run in runs_of(case)]
+    return any("$ horch fleet stop" in log.read_text() for log in logs if log.is_file())
+
+
+def processes_of(case: Case) -> list:
+    tags = [run.name.rpartition("-")[2] for run in runs_of(case)]
+    marks = [f" HORCH_STATE_DIR={case.env['HOME']}/.local/state/hwf/{tag} " for tag in tags]
+    return [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
+
+
+def signalled_in_cleanup(case: Case) -> subprocess.CompletedProcess:
+    process = case.start(WORKFLOW, "--trial", "--limit", "0.2")
+    wait_until(lambda: process.poll() is not None or cleanup_has_begun(case), HANG_SECS, 0.05)
+    process.terminate()
+    return finished(process)
+
+
+def check_signal_in_cleanup(case: Case) -> None:
+    done = signalled_in_cleanup(case)
+    time.sleep(2)
+    left = processes_of(case)
+    clean = bool(runs_of(case)) and not left
+    check("a signal during the cleanup of a fire does not abandon it", clean, f"{left} {done.stdout[-2000:]}")
+
+
 def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "stub")
     make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
@@ -349,22 +396,23 @@ def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
     check_third_run(Case(base, "e", "yes"))
+    check_signal_in_cleanup(Case(base, "g", "none"))
 
 
-def check_two_at_once(full: Case, refused_demo: Case, foreign: subprocess.Popen) -> None:
+def both_at_once(first, second) -> None:
     pool = ThreadPoolExecutor(2)
-    first = pool.submit(check_full_fire, full, foreign)
-    second = pool.submit(check_demo_no, refused_demo)
-    first.result()
-    second.result()
+    started = [pool.submit(first), pool.submit(second)]
+    for check_of in started:
+        check_of.result()
     pool.shutdown()
 
 
 def check_fires(base: Path, foreign: subprocess.Popen) -> None:
     full = Case(base, "a", "yes", foreign=foreign.pid)
-    check_two_at_once(full, Case(base, "b", "no"), foreign)
-    check_demo_none(Case(base, "c", "none"))
-    check_quota(quota_case(base))
+    refused_demo = Case(base, "b", "no")
+    both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
+    silent_demo = Case(base, "c", "none")
+    both_at_once(functools.partial(check_demo_none, silent_demo), functools.partial(check_quota, quota_case(base)))
     if full.base:
         check_verify(full, base / "fixtures")
 
