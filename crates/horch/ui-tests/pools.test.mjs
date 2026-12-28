@@ -322,6 +322,39 @@ test('the history table drops manual entries of an unselected pool', () => {
   assert.doesNotMatch(table, /Mark exhausted/);
 });
 
+const minutesAgo = minutes => new Date(NOW - minutes * 60000).toISOString();
+const manyRefusals = count => Array.from({ length: count }, (_, i) => refusal(minutesAgo(i), 'claude'));
+
+function historyOf(refusals, expanded = []) {
+  const { ctx } = fakeContext();
+  ctx.state = { ...ctx.state, expanded };
+  return pools.render({ ...DATA, refusals }, ctx).split('Override and refusal history')[1];
+}
+
+const refusedCount = table => table.match(/<td>Refused<\/td>/g).length;
+
+test('a history of more than 30 rows says how many it shows and offers all of them', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 40 });
+  assert.match(table, /Showing 30 of 42 rows <button class="text-button" data-expand="quota-history">Show all 42<\/button>/);
+});
+
+test('an expanded history shows every row and no note', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 40 }, ['quota-history']);
+  assert.equal(refusedCount(table), 40);
+  assert.doesNotMatch(table, /Showing|are loaded/);
+});
+
+test('a history with more refusals than the server sends says that older ones are not loaded', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 1203 });
+  assert.match(table, /Only the newest 40 of 1203 refusals are loaded\./);
+});
+
+test('the refusal route asks for as many rows as the server sends', async () => {
+  const { ctx, log } = fakeContext();
+  await pools.load(ctx, SIGNAL);
+  assert.equal(paramsOf(log, 'invocations').limit, 1000);
+});
+
 test('every value is escaped', () => {
   const hostile = { [HOSTILE]: { state: HOSTILE, windows: [{ ...window5h, name: HOSTILE, scope_model: HOSTILE }], reason: HOSTILE } };
   assertClean(renderPools({ pools: hostile }));

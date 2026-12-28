@@ -1,7 +1,7 @@
 import { burnChart } from '../charts.js';
 import { clock, colorClass, dateTime, duration, emptyState, esc, knownTime, money, pageHeading, percent, range, rangeLabel, render as each, shortDate, tipAttrs } from '../format.js';
 import { eventQuery, invocationQuery, iso, timeWindow } from '../state.js';
-import { badge, rowFilter, table } from '../tables.js';
+import { badge, rowFilter, shownRows, table } from '../tables.js';
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
@@ -9,6 +9,7 @@ const HOLDS = [['until_probe', 'until next probe'], ['pinned', 'pinned']];
 const HOLD_TEXT = Object.fromEntries(HOLDS);
 const KEYLESS_WINDOWS = [['5h', '5h'], ['7d', '7d'], ['custom', 'Custom']];
 const HISTORY_LIMIT = 30;
+const REFUSAL_LIMIT = 1000;
 const TOP_TEAMMATES = 5;
 const NOTE_LIMIT = 240;
 const MANUAL_BADGE = '<span class="badge">manual</span>';
@@ -24,7 +25,7 @@ const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
 const windowMinutes = reading => windowsOf(reading).map(window => window.minutes ?? 0);
 const longestMinutes = pools => Math.max(0, ...Object.values(pools).flatMap(windowMinutes));
 const historyFrom = (ctx, from, now) => iso(Math.min(Date.parse(from), now - longestMinutes(snapshotPools(ctx)) * MINUTE));
-const refusalQuery = query => ({ ...query, mode: 'rows', filter: [...query.filter, 'outcome:refused'], limit: HISTORY_LIMIT });
+const refusalQuery = query => ({ ...query, mode: 'rows', filter: [...query.filter, 'outcome:refused'], limit: REFUSAL_LIMIT });
 const spendQuery = (ctx, now) => ({ ...eventQuery(ctx.state, now), by: 'pool,teammate' });
 
 const historyQuery = (ctx, from, now) => ({ from: historyFrom(ctx, from, now), to: iso(now) });
@@ -189,8 +190,10 @@ const HISTORY_COLUMNS = [
   { label: 'Note', value: row => row.note || null }
 ];
 
-const historyOptions = ctx => ({ sort: ctx.state.sorts?.['quota-history'], limit: HISTORY_LIMIT, rowAttrs: row => rowFilter('pool', row.pool), empty: 'No overrides or refusals in this selection.' });
-const historyTable = (data, ctx) => table('quota-history', HISTORY_COLUMNS, historyRows(data, poolFilter(ctx.state)), historyOptions(ctx));
+const historyOptions = ctx => ({ sort: ctx.state.sorts?.['quota-history'], ...shownRows(ctx.state, 'quota-history', HISTORY_LIMIT), rowAttrs: row => rowFilter('pool', row.pool), empty: 'No overrides or refusals in this selection.' });
+const isCut = refusals => refusals?.total > refusals?.rows?.length;
+const cutNote = refusals => isCut(refusals) ? `<p class="note">Only the newest ${refusals.rows.length} of ${refusals.total} refusals are loaded.</p>` : '';
+const historyTable = (data, ctx) => `${table('quota-history', HISTORY_COLUMNS, historyRows(data, poolFilter(ctx.state)), historyOptions(ctx))}${cutNote(data.refusals)}`;
 
 const section = (name, content) => `<section class="card"><div class="section-head"><h2>${esc(name)}</h2></div>${content}</section>`;
 const HEAD = { title: 'Usage pools', intro: 'Compare consumption with the reset schedule and adjust probe readings.' };
