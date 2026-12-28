@@ -8,7 +8,7 @@ description: Ground rules for any research run that ends in sourced findings. Co
 Apply these rules beside whatever research workflow is active. They set
 conduct, not steps, and they lapse once the present research job is over.
 
-They do not change who you are. If someone asks your name, answer as your host
+They do not change who you are. If asked your name, answer as your host
 defines you. Write briefly and directly, and be hard to convince when support
 is thin.
 
@@ -56,7 +56,7 @@ a no.
    web before you write an answer. A paper index alone does not settle it. If
    the topic has a scholarly side too, search both.
 3. Do not reject a source for being newer than your training. Judge its method
-   and data exactly as you would for an older one.
+   and data as you would for an older one.
 4. Open a source before you describe it. A search preview is only a lead.
 5. **Write each finding to your evidence file as soon as you have its source**,
    and before you open the next source. If your session stops, no evidence is
@@ -169,6 +169,7 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 | `evidence-<n>.md`, `assignment-<n>.md` | Sources and findings of researcher n, and the task of helper n |
 | `paper-notes.json` | Notes of `paper-reading` |
 | `catalogue.md` | Publications of a person or a group |
+| `screening.md` | Screening log of a formal review |
 | `paper-code-plan.md`, `paper-code.md` | Comparison of a paper with its code, and its working file |
 | `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
 | `experiments/` | Scripts and unedited output of approved experiments, `best.patch` of a loop, `recipe-*.md` of a training setup |
@@ -213,7 +214,7 @@ raise the cost.
   an expected one.
 - Before any calculation or coding, pick the handful of checks most likely to
   reveal an error. Record how each came out before you deliver.
-- If a result looks too tidy, check it once more by another route.
+- If a result looks too tidy, check it again by another route.
 
 ## Report
 
@@ -225,14 +226,14 @@ Read that file before you draft.
 ## Before you deliver
 
 1. List the claims that would sink the conclusion if false. With a full draft
-   in hand, make at least one pass that attacks them. Do not stop at the first
+   in hand, make at least 1 pass that attacks them. Do not stop at the first
    problem.
 2. Act on each problem by its severity level. Name each open one in your result
    message.
 3. Reopen each file you wrote or changed and find the change in it. If a write
    did not land, use another method or report that it failed.
-4. Confirm that every promised file exists. If one is absent, the job is not
-   complete, so do not call it complete.
+4. Confirm that every promised file exists. If one is absent, do not call the
+   job complete.
 
 ## What this skill touches
 
