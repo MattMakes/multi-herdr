@@ -37,7 +37,7 @@ impl Task {
         refuse_placeholder(conn, &placeholder, &facts)?;
         refuse_items(&placeholder, &facts.team, &items)?;
         refuse_queued(conn, &run.run_id, &items)?;
-        let opened = answered_gate(&placeholder, &facts, answer)?;
+        let opened = answered_gate(conn, &placeholder, &facts, answer)?;
         let floor = stored_review(placeholder.review_mode.as_deref())?;
         let mut raised = Vec::new();
         for (key, new) in &mut items {
@@ -97,12 +97,14 @@ fn refuse_placeholder(conn: &Connection, task: &Task, facts: &TicketFacts) -> Re
         bail!("{short} has no Fan-out field, so no map expands it. Nothing was queued.");
     }
     match task.status()? {
-        TaskStatus::Queued => {}
+        TaskStatus::Queued | TaskStatus::Cancelled => {}
         TaskStatus::Done => bail!(
             "{short} is already done ({}). Nothing was queued.",
             task.summary.as_deref().unwrap_or("no summary")
         ),
-        other => bail!("{short} is {other}; only a queued task expands. Nothing was queued."),
+        other => bail!(
+            "{short} is {other}; only a queued or cancelled task expands. Nothing was queued."
+        ),
     }
     let open: Vec<String> = blockers(conn, &task.task_id)?
         .iter()
@@ -145,21 +147,22 @@ fn refuse_items(placeholder: &Task, team: &[String], items: &[(String, NewTask)]
 }
 
 fn answered_gate(
+    conn: &Connection,
     placeholder: &Task,
     facts: &TicketFacts,
     answer: Option<&str>,
 ) -> Result<Option<Release>> {
     let t = placeholder.short();
     let answer = answer.filter(|text| !text.trim().is_empty());
-    match (placeholder.gate_question(), answer) {
+    match (gates::question_to_release(conn, placeholder)?, answer) {
         (Some(question), Some(answer)) => Ok(Some(Release {
-            question: question.to_string(),
+            question,
             answer: answer.to_string(),
             by: AnsweredBy::Operator,
         })),
         (Some(question), None) => bail!(
             "{t} waits at an operator gate: {question}. Give the answer of the operator, word for word: {}\nNothing was queued.",
-            gates::expansion_command(placeholder, facts.fan_out.as_deref().unwrap_or_default())
+            gates::answered_expansion_command(placeholder, facts.fan_out.as_deref().unwrap_or_default())
         ),
         (None, Some(_)) => {
             bail!("{t} waits at no operator gate, so --answer answers nothing. Nothing was queued.")
@@ -274,16 +277,19 @@ fn group_left_to_land<'a>(conn: &Connection, ended: &'a Task) -> Result<Option<&
     Ok(waits_for_no_task(conn, &ended.run_id, group)?.then_some(group))
 }
 
-pub(super) fn refuse_requeue(task: &Task) -> Result<()> {
+pub(super) fn refuse_requeue(conn: &Connection, task: &Task) -> Result<()> {
     let ticket = task.ticket_snapshot.as_deref().unwrap_or_default();
-    if let Some(fan_out) = map::ticket_facts(ticket).fan_out {
-        bail!(
-            "{t} is a fan-out ticket, so no worker claims it. Queue the tickets of its map: {}",
-            gates::expansion_command(task, &fan_out),
-            t = task.short()
-        );
-    }
-    Ok(())
+    let Some(fan_out) = map::ticket_facts(ticket).fan_out else {
+        return Ok(());
+    };
+    let command = match gates::question_to_release(conn, task)? {
+        Some(_) => gates::answered_expansion_command(task, &fan_out),
+        None => gates::expansion_command(task, &fan_out),
+    };
+    bail!(
+        "{} is a fan-out ticket, so no worker claims it. Queue the tickets of its map: {command}",
+        task.short()
+    )
 }
 
 #[cfg(test)]
@@ -293,8 +299,8 @@ mod tests {
     use crate::taskledger::runs::Run;
     use crate::taskledger::tasks::tests::{queue, store_with_run};
     use crate::taskledger::tasks::{
-        add, blockers, get, of_run, repeat_by_operator, requeue_by_operator, startable, GateSpec,
-        NewTask,
+        add, blockers, cancel, get, of_run, repeat_by_operator, requeue_by_operator, resolve,
+        startable, GateSpec, NewTask,
     };
     use crate::taskledger::Store;
 
@@ -454,12 +460,49 @@ mod tests {
         );
     }
 
+    fn cancelled(fields: &str, edit: impl Fn(&mut NewTask)) -> World {
+        let mut w = World::new(fields, edit);
+        let placeholder = w.placeholder.clone();
+        w.store
+            .immediate(|tx| cancel(tx, &placeholder, "not now"))
+            .unwrap();
+        w
+    }
+
     #[test]
-    fn expand_into_refuses_a_cancelled_placeholder() {
-        let mut w = World::new(FAN_OUT, |_| {});
-        w.end(&w.placeholder, TaskStatus::Cancelled);
-        let refused = w.refusal(two_items());
-        assert!(refused.contains("T-1 is cancelled"), "{refused}");
+    fn a_cancelled_placeholder_expands_when_the_operator_changes_the_decision() {
+        let mut w = cancelled(FAN_OUT, |_| {});
+        queue(&mut w.store, &w.run, "after", "dev", |new| {
+            new.blocked_by = vec!["T-1".into()];
+        });
+
+        let expanded = w.expand(two_items()).unwrap();
+
+        assert_eq!(expanded.placeholder.status, "done");
+        assert_eq!(expanded.tasks.len(), 2);
+        let after = resolve(w.store.conn(), &w.run.run_id, "T-2").unwrap();
+        let waits = blockers(w.store.conn(), &after.task_id).unwrap();
+        assert_eq!(waits.len(), 3);
+        assert!(waits.iter().all(|b| b.status != "cancelled"));
+    }
+
+    #[test]
+    fn a_placeholder_whose_gate_was_refused_expands_only_with_an_answer() {
+        let mut w = cancelled(FAN_OUT, |new| {
+            new.gate = Some(GateSpec::from("Build it?"));
+        });
+        let task = resolve(w.store.conn(), &w.run.run_id, "T-1").unwrap();
+        let requeued = requeue_by_operator(w.store.conn(), &task, "yes").unwrap_err();
+        let command = "add-map x/MAP.md --into T-1 --answer";
+        assert!(requeued.to_string().contains(command), "{requeued}");
+
+        let refused = w.expand_with(two_items(), None).unwrap_err().to_string();
+        assert!(refused.contains("Build it?"), "{refused}");
+        assert!(refused.contains(command), "{refused}");
+
+        w.expand_with(two_items(), Some("yes, build it")).unwrap();
+        let task = resolve(w.store.conn(), &w.run.run_id, "T-1").unwrap();
+        assert_eq!(task.status, "done");
     }
 
     #[test]

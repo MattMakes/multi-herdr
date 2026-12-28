@@ -535,7 +535,7 @@ fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
 }
 
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
-    refuse_requeue(task)?;
+    refuse_requeue(conn, task)?;
     if task.is_held_for_failed_attempts() && !changed_since_last_attempt(conn, task)? {
         bail!(needs_a_change(task, task.reads_run_branch(conn)?));
     }
@@ -543,7 +543,7 @@ pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Resu
 }
 
 pub fn repeat_by_operator(conn: &Connection, task: &Task, why: &str) -> Result<Task> {
-    refuse_requeue(task)?;
+    refuse_requeue(conn, task)?;
     if why.trim().is_empty() {
         bail!("horch ledger requeue --same needs a reason");
     }

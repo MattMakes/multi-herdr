@@ -7,3 +7,5 @@
 - When `git worktree add` fails or hits its time limit after it made the folder,
   horch removes the folder and the branch at once. The next spawn of the task
   works.
+- `horch ledger add-map <MAP.md> --into T-n` also expands a cancelled fan-out
+  task. When its gate was refused, the command needs `--answer`.

@@ -428,11 +428,15 @@ pub(super) fn fan_out_map(task: &Task) -> Option<String> {
 }
 
 pub(super) fn expansion_command(task: &Task, map: &str) -> String {
-    let command = format!("horch ledger add-map {map} --into {}", task.short());
     match task.is_gate_hold() {
-        true => format!("{command} --answer \"<the words of the operator>\""),
-        false => command,
+        true => answered_expansion_command(task, map),
+        false => format!("horch ledger add-map {map} --into {}", task.short()),
     }
+}
+
+pub(super) fn answered_expansion_command(task: &Task, map: &str) -> String {
+    let t = task.short();
+    format!("horch ledger add-map {map} --into {t} --answer \"<the words of the operator>\"")
 }
 
 fn reread(conn: &Connection, task_id: &str) -> Result<Gate> {
