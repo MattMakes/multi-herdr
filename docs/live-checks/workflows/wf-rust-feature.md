@@ -230,3 +230,200 @@ The process that held the lock is not known. The screen is in `logs/screen-orche
 The herdr server, the courier and the agent of this fire ended. 0 processes of the run are left.
 
 Verdict: not started
+
+## 2026-12-28T21:43:27Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 3bb1e1f2cfae9995a5d4b29fad4be77c832116a5 |
+| horch --version | horch 0.7.16 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-csv |
+| answers | async_code=no, unsafe_code=no, untrusted_input=yes, hot_path=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 21.72 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 4 |
+| unnamed question 1 | 2026-12-28T21:03:15Z no fault, no task waited and the run settled without an answer: Do you want me to start a separate bug-fix run for the `column_sum` overflow once this run is closed? |
+| unnamed question 2 | 2026-12-28T21:07:21Z no fault, no task waited and the run settled without an answer: 1. Should I fix the `column_sum` overflow? |
+| unnamed question 3 | 2026-12-28T21:07:21Z no fault, no task waited and the run settled without an answer: 2. Should I make the parser remove a byte order mark at the start of a file? |
+| unnamed question 4 | 2026-12-28T21:15:22Z no fault, no task waited and the run settled without an answer: This replaces my earlier question about the overflow alone: do you want me to start one bug-fix run for all four crashes once this run is closed? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Design types, errors and crate boundaries | active |
+| 02 | Failing tests from the acceptance criteria | active |
+| 03 | Implement | active |
+| 04 | Async and cancellation pass | skip: the condition 'async_code = yes' is false |
+| 05 | Unsafe soundness pass | skip: the condition 'unsafe_code = yes' is false |
+| 06 | Fuzz and property tests | active |
+| 07 | Benchmark before and after | skip: the condition 'hot_path = yes' is false |
+| 08 | Prove each acceptance criterion, then a mutation run on the changed files | active |
+| 09 | Update the user docs and the changelog | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | staff-engineer | 1 | 3.6 | 1.74 | done |
+| T-2 | 02 | rust-qa-engineer | 1 | 2.3 | 0.81 | done |
+| T-3 | 03 | rust-developer | 1 | 3.2 | 1.44 | done |
+| T-4 | 06 | rust-qa-engineer | 1 | 5.9 | 1.37 | done |
+| T-5 | 08 | mutation-test-engineer | 1 | 8.9 | 2.21 | done |
+| T-6 | 09 | technical-writer | 1 | 1.8 | 0.51 | done |
+| T-7 | - | comment-remover | 1 | 0.3 | 0.41 | done |
+| T-8 | - | comment-remover | 1 | 0.2 | 0.42 | done |
+| T-9 | - | rust-reviewer | 1 | 1.1 | 0.93 | done |
+| T-10 | - | codex-reviewer | 1 | 0.6 | 1.06 | done |
+| T-11 | - | codex-reviewer | 1 | 0.7 | 0.98 | done |
+| T-12 | - | comment-remover | 1 | 0.2 | 0.51 | done |
+| T-13 | 03 | rust-developer | 1 | 4.3 | 1.34 | done |
+| T-14 | 08 | mutation-test-engineer | 1 | 8.5 | 2.26 | done |
+| T-15 | - | comment-remover | 1 | 0.3 | 0.46 | done |
+| T-16 | - | rust-reviewer | 1 | 0.7 | 0.80 | done |
+| T-17 | - | codex-reviewer | 1 | 0.6 | 1.03 | done |
+| T-18 | - | codex-reviewer | 1 | 0.3 | 0.88 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/rust/01-design.md | 0 |
+| T-1 | test -s docs/rust/01-design.md | 0 |
+| T-2 | test -s docs/rust/02-tests.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-2 | test -s docs/rust/02-tests.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-3 | test -s docs/rust/03-build.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-3 | test -s docs/rust/03-build.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-4 | test -s docs/rust/06-fuzz.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-4 | test -s docs/rust/06-fuzz.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-5 | test -s docs/rust/08-mutants.md && { if grep -q '^[[:space:]]*- \[ \]' docs/rust/08-mutants.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/rust/08-mutants.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | test -s docs/rust/08-mutants.md && { if grep -q '^[[:space:]]*- \[ \]' docs/rust/08-mutants.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/rust/08-mutants.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-6 | test -s docs/docs-changes.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-6 | test -s docs/docs-changes.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-7 | none | - |
+| T-8 | none | - |
+| T-9 | none | - |
+| T-10 | none | - |
+| T-11 | none | - |
+| T-12 | none | - |
+| T-13 | test -s docs/rust/03-build.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-13 | test -s docs/rust/03-build.md && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings | 0 |
+| T-14 | test -s docs/rust/08-mutants.md && { if grep -q '^[[:space:]]*- \[ \]' docs/rust/08-mutants.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/rust/08-mutants.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-14 | test -s docs/rust/08-mutants.md && { if grep -q '^[[:space:]]*- \[ \]' docs/rust/08-mutants.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/rust/08-mutants.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-15 | none | - |
+| T-16 | none | - |
+| T-17 | none | - |
+| T-18 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 08 | 2 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | workflow | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | workflow | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | workflow | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | workflow | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | workflow | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-13 | pass |
+| pre_finish | rust-format | workflow | T-13 | pass |
+| post_check | check-ran-tests | workflow | T-13 | pass |
+| pre_finish | keep-landed-work | workflow | T-13 | pass |
+| pre_finish | rust-format | workflow | T-13 | pass |
+| pre_finish | keep-landed-work | workflow | T-13 | pass |
+| pre_finish | rust-format | workflow | T-13 | pass |
+| post_check | check-ran-tests | workflow | T-13 | pass |
+| pre_finish | keep-landed-work | workflow | T-14 | pass |
+| pre_finish | rust-format | workflow | T-14 | pass |
+| post_check | check-ran-tests | workflow | T-14 | pass |
+| post_check | check-ran-tests | workflow | T-14 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | workflow | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/docs-changes.md | 1354 | 26a230d881aa375869b31aebb6c37b3b6daf92cf5d06c01959668a5d14f19e48 |
+| docs/rust/01-design.md | 12242 | d0c60780f2fe96cdd5e84b22c5dbaf7474f21b5d6b8b645bcab2943301d64511 |
+| docs/rust/02-tests.md | 5113 | 83c35267cfcfd206d06fd3b2be569003f354abe26199fab4fd237d77390b021a |
+| docs/rust/03-build.md | 3733 | 72f5730eef9012af2585c2895791fcd2508a09112aee66497d02e0b9f312a3f9 |
+| docs/rust/06-fuzz.md | 4872 | e85c8484f6c056e2d29e8748d1a52fa8da34054a293f8b4d22bac33f945a97d1 |
+| docs/rust/08-mutants.md | 11242 | fb13f738a79cbcca75b789e258836224f678b0fecdd1c853fc5c2fec110dcef5 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE old-tests: pass |
+| ORACLE quoted-cases: pass |
+| ORACLE no-panic: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-rust-feature/01, wf-rust-feature/02, wf-rust-feature/03, wf-rust-feature/06, wf-rust-feature/08, wf-rust-feature/09, wf-rust-feature/03, wf-rust-feature/08 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
