@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Result;
 
@@ -9,7 +10,7 @@ use crate::taskledger::runs::{self, NewRun};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask};
 use crate::taskledger::workers::{self, NewWorker};
-use crate::taskledger::worktree_ops::{create, drop_worktree};
+use crate::taskledger::worktree_ops::{create, drop_worktree, take_over};
 use crate::test_support::{self, another_writer, git_wrapper};
 use crate::vcs::outside_root::PaneRoots;
 
@@ -278,6 +279,28 @@ fn a_slow_git_command_does_not_block_another_writer() {
         assert!(written.is_ok(), "{op:?}: {:#}", written.unwrap_err());
         s.assert_done(op, &row);
     });
+}
+
+#[test]
+fn a_command_that_waited_for_a_drop_of_its_worktree_fails() {
+    let s = scene(Op::Drop);
+    let row = s.row();
+    let drops = s.git_that(TREE_COMMANDS, "sleep 1");
+    std::thread::scope(|scope| {
+        let dropping = scope.spawn(|| perform(&s.top, &drops, &s.worker, Op::Drop));
+        while !super::is_pending(&finish::worktree(s.store.conn(), &row.worktree_id).unwrap()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut store = Store::open(&s.top.join("ledger.sqlite3")).unwrap();
+        let taken = take_over(&mut store, &Git::new("git"), &row, &s.worker, None);
+        dropping.join().unwrap().unwrap();
+        let why = taken.unwrap_err().to_string();
+        assert!(why.contains("was dropped"), "{why}");
+    });
+    s.assert_whole(
+        &s.next(Op::First).unwrap(),
+        &s.wt.with_file_name("T1-feat-2"),
+    );
 }
 
 #[test]

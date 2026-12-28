@@ -216,6 +216,12 @@ pub(crate) fn take_over(
     outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
     let (_lock, existing) = intent::hold(store, git, &existing.worktree_id)?;
+    if intent::is_gone(&existing) {
+        bail!(
+            "the worktree {} was dropped while this command waited; run the command again",
+            existing.path
+        );
+    }
     let to = moved_to(&existing, outside)?;
     store.conn().execute(
         "UPDATE worktrees SET worker_id = ?2 WHERE worktree_id = ?1",

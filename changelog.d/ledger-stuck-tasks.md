@@ -11,3 +11,5 @@
   task. When its gate was refused, the command needs `--answer`.
 - `horch ledger add-map <MAP.md> --into T-n` refuses a task on an operator hold
   and names `horch ledger requeue`, which now releases a held fan-out task.
+- `horch ledger worktree new` fails when it waited for a drop of the same
+  worktree. Before, it printed a folder that was gone.

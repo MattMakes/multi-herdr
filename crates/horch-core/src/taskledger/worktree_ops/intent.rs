@@ -67,7 +67,7 @@ pub(crate) fn settle(
     Ok(settled.filter(|row| !is_gone(row)))
 }
 
-fn is_gone(row: &WorktreeRow) -> bool {
+pub(super) fn is_gone(row: &WorktreeRow) -> bool {
     sql_words::WORKTREES_GONE
         .iter()
         .any(|gone| gone.as_str() == row.status)

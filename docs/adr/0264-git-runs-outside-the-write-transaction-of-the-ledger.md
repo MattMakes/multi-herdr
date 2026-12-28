@@ -44,6 +44,9 @@ commit in the intent (`leftover_branch_at`) and not deleted. A claim or a spawn
 that finds an intent on the worktree of its task waits for the lock and repairs
 it first, so a claim during a removal never gets the folder that goes away.
 
+A `worktree new` that waited for a running drop of the same worktree fails and
+asks for a second run, because its row is `abandoned` when it gets the lock.
+
 An import and the watchdog only read git, the disk or Herdr, but the ledger
 decides what they must read. They run the transaction with the facts they have,
 roll back or change nothing when a fact is missing, read it with no transaction
