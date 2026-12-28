@@ -52,6 +52,15 @@ const REPOSITORY_CONFIG: [&str; 2] = ["core.attributesFile=/dev/null", "maintena
 
 const USER_KEYS: &str = r"^((user|author|committer)\.(name|email)|core\.excludesfile)$";
 
+const SUBMODULE_PATHS: [&str; 6] = [
+    "config",
+    "-z",
+    "--file",
+    ".gitmodules",
+    "--get-regexp",
+    r"^submodule\..*\.path$",
+];
+
 const PUSH_CONFIG: [&str; 4] = [
     "protocol.ext.allow=never",
     "protocol.file.allow=always",
@@ -327,7 +336,7 @@ struct Place {
     work_tree: PathBuf,
 }
 
-fn read_pointer(path: &Path) -> Result<String> {
+pub(crate) fn read_pointer(path: &Path) -> Result<String> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
     if !meta.is_file() {
@@ -339,6 +348,23 @@ fn read_pointer(path: &Path) -> Result<String> {
         .read_to_string(&mut text)
         .with_context(|| format!("reading {}", path.display()))?;
     Ok(text.trim_end().to_string())
+}
+
+pub fn git_folder(root: &Path) -> Result<PathBuf> {
+    let real = root
+        .canonicalize()
+        .with_context(|| format!("resolving {}", root.display()))?;
+    let dot = real.join(".git");
+    if std::fs::symlink_metadata(&dot).is_ok_and(|m| m.is_dir()) {
+        return Ok(dot);
+    }
+    let text = read_pointer(&dot)?;
+    let named = text
+        .strip_prefix("gitdir: ")
+        .and_then(|target| real.join(target).canonicalize().ok());
+    named
+        .filter(|folder| folder.is_dir() && !folder.join("commondir").exists())
+        .with_context(|| format!("{} is not a main checkout", root.display()))
 }
 
 fn names_dot_git_of(pointer: &Path, work_tree: &Path) -> bool {
@@ -357,36 +383,66 @@ fn config_pairs(listed: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn submodule_git_folder(bin: &Path, root: &Path) -> Result<Option<PathBuf>> {
+    let around = root.ancestors().skip(1);
+    let Some(outer) = around.into_iter().find(|dir| dir.join(".git").exists()) else {
+        return Ok(None);
+    };
+    if !outer.join(".gitmodules").is_file() {
+        return Ok(None);
+    }
+    let Ok(outer_folder) = git_folder(outer) else {
+        return Ok(None);
+    };
+    let is_certain = outer_folder == outer.join(".git")
+        || submodule_git_folder(bin, outer)?.as_ref() == Some(&outer_folder);
+    let Some(name) = submodule_name(bin, outer, root)?.filter(|_| is_certain) else {
+        return Ok(None);
+    };
+    let modules = outer_folder.join("modules");
+    let folder = modules.join(name).canonicalize().ok();
+    Ok(folder.filter(|folder| folder.starts_with(&modules)))
+}
+
+fn submodule_name(bin: &Path, outer: &Path, root: &Path) -> Result<Option<String>> {
+    let listed = Git::new(bin).try_run(outer, &SUBMODULE_PATHS)?;
+    if !listed.ok && !listed.stderr.is_empty() {
+        bail!("git config failed: {}", listed.stderr);
+    }
+    let mut entries = listed.stdout.split('\0');
+    Ok(entries.find_map(|entry| {
+        let (key, path) = entry.split_once('\n')?;
+        let name = key.strip_prefix("submodule.")?.strip_suffix(".path")?;
+        (outer.join(path) == root).then(|| name.to_string())
+    }))
+}
+
 impl Hardened {
     fn new(
         bin: &Path,
         root: &Path,
+        common: PathBuf,
         hooks: &Path,
         env: &dyn EnvSource,
         stop: Stop,
     ) -> Result<Hardened> {
-        let mut made = Hardened::with_the_repository_only(root, hooks, env)?;
+        let mut made = Hardened::with_the_repository_only(root, common, hooks, env)?;
         made.stop = stop;
+        made.require_own_work_tree(bin)?;
         made.carried = made.user_values(bin)?;
         Ok(made)
     }
 
     fn with_the_repository_only(
         root: &Path,
+        common: PathBuf,
         hooks: &Path,
         env: &dyn EnvSource,
     ) -> Result<Hardened> {
-        let real = root
-            .canonicalize()
-            .with_context(|| format!("resolving {}", root.display()))?;
-        let common = real.join(".git");
-        if !std::fs::symlink_metadata(&common).is_ok_and(|m| m.is_dir()) {
-            bail!("{} is not a main checkout", root.display());
-        }
         crate::fsx::ensure_private_dir(hooks)?;
         Ok(Hardened {
             given_root: root.to_path_buf(),
-            root: real,
+            root: root.canonicalize()?,
             common,
             hooks: hooks.to_path_buf(),
             env: HARDENED_ENV
@@ -399,13 +455,39 @@ impl Hardened {
         })
     }
 
-    fn user_values(&self, bin: &Path) -> Result<Vec<String>> {
-        let main = Place {
+    fn main(&self) -> Place {
+        Place {
             git_dir: self.common.clone(),
             work_tree: self.root.clone(),
-        };
+        }
+    }
+
+    fn require_own_work_tree(&self, bin: &Path) -> Result<()> {
+        if self.common == self.root.join(".git") {
+            return Ok(());
+        }
+        let args = ["config", "--get", "core.worktree"];
+        let named = self.spawn(self.command(bin, &self.main())?, &args)?;
+        if !named.ok && !named.stderr.is_empty() {
+            bail!("git config failed: {}", named.stderr);
+        }
+        if named.ok {
+            let work_tree = self.common.join(&named.stdout).canonicalize().ok();
+            if work_tree.as_ref() != Some(&self.root) {
+                bail!("{} names another work tree", self.common.display());
+            }
+        } else if submodule_git_folder(bin, &self.root)?.is_some() {
+            bail!(
+                "{} is the git folder of a submodule and names no work tree",
+                self.common.display()
+            );
+        }
+        Ok(())
+    }
+
+    fn user_values(&self, bin: &Path) -> Result<Vec<String>> {
         let args = ["config", "-z", "--get-regexp", USER_KEYS];
-        let listed = self.spawn(self.user_command(bin, &main)?, &args)?;
+        let listed = self.spawn(self.user_command(bin, &self.main())?, &args)?;
         if !listed.ok && !listed.stderr.is_empty() {
             bail!("git config failed: {}", listed.stderr);
         }
@@ -738,9 +820,35 @@ impl Git {
         env: &dyn EnvSource,
         stop: Stop,
     ) -> Result<Git> {
+        let folder = git_folder(root)?;
+        if folder.parent() != Some(root.canonicalize()?.as_path()) {
+            bail!("{} is not a main checkout", root.display());
+        }
+        Git::hardened_in(bin, root, &folder, hooks, env, stop)
+    }
+
+    pub fn hardened_in(
+        bin: impl Into<PathBuf>,
+        root: &Path,
+        recorded: &Path,
+        hooks: &Path,
+        env: &dyn EnvSource,
+        stop: Stop,
+    ) -> Result<Git> {
+        let common = git_folder(root)?;
+        if common != recorded {
+            bail!(
+                "{} does not use the recorded git folder {}",
+                root.display(),
+                recorded.display()
+            );
+        }
         let runner = GitRunner::new(bin);
-        let hardened = Some(Hardened::new(runner.bin(), root, hooks, env, stop)?);
-        Ok(Git { runner, hardened })
+        let hardened = Hardened::new(runner.bin(), root, common, hooks, env, stop)?;
+        Ok(Git {
+            runner,
+            hardened: Some(hardened),
+        })
     }
 
     pub fn with_outside(mut self, folder: &Path) -> Result<Git> {

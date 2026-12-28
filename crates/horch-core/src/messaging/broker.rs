@@ -2,8 +2,12 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use super::private;
+use crate::digest::sha256_bytes;
+use crate::fsx;
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
@@ -11,11 +15,11 @@ use crate::taskledger::finish::clean_copy::{CopyOf, Place};
 use crate::taskledger::finish::group::{self as finish_group, MemberWork};
 use crate::taskledger::finish::land::{self, Advance, Rebased};
 use crate::taskledger::finish::{self, cleanup, WorktreeRow};
-use crate::taskledger::git::{Git, Stop};
+use crate::taskledger::git::{self, Git, Stop};
 use crate::taskledger::group;
-use crate::taskledger::model::{FileMode, StepStatus, TaskStatus, WorktreeStatus};
+use crate::taskledger::model::{FileMode, StepStatus, TaskStatus, WorkerKind, WorktreeStatus};
 use crate::taskledger::runs::{self, Run};
-use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
+use crate::taskledger::sql_words::{word, TASKS_ENDED, WORKTREES_LANDED};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::About;
@@ -30,6 +34,8 @@ pub const MAX_REQUEST: usize = super::report::MAX_REQUEST;
 const MAX_TEXT: usize = 4096;
 
 const MAX_PATHS: usize = 1000;
+
+const GIT_FOLDER_RECORDS: &str = "git-folders";
 
 fn socket_path(state_root: &Path, record_id: &str) -> Option<PathBuf> {
     let mut root = state_root.file_name()?.to_os_string();
@@ -70,6 +76,7 @@ pub fn serve(
     identity: Identity,
     exec: Box<dyn Executor>,
 ) -> Result<super::report::Server> {
+    exec.before_the_worker_starts(&identity)?;
     super::report::Server::serve(
         path,
         Box::new(move |line, stop| {
@@ -159,6 +166,10 @@ pub struct Claim {
 pub trait Executor: Send + Sync {
     fn claim(&self, identity: &Identity) -> Result<Claim>;
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply>;
+
+    fn before_the_worker_starts(&self, _identity: &Identity) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl Reply {
@@ -383,6 +394,69 @@ pub struct LedgerExecutor {
     pub env: Arc<dyn EnvSource + Send + Sync>,
 }
 
+impl LedgerExecutor {
+    fn git_folder_record(&self, root: &Path) -> PathBuf {
+        let name = sha256_bytes(runs::root_key(root).as_bytes()).hex();
+        self.hooks.with_file_name(GIT_FOLDER_RECORDS).join(name)
+    }
+
+    fn git_in(&self, root: &Path, folder: &Path, stop: &Stop) -> Result<Git> {
+        let env = self.env.as_ref();
+        Git::hardened_in(&self.git, root, folder, &self.hooks, env, stop.clone())
+    }
+
+    fn git_of(&self, root: &Path, stop: &Stop) -> Result<Git> {
+        if self.worktrees.is_none() {
+            let env = self.env.as_ref();
+            return Git::hardened(&self.git, root, &self.hooks, env, stop.clone());
+        }
+        let record = self.git_folder_record(root);
+        let recorded = recorded_git_folder(&record).with_context(|| {
+            format!(
+                "horch has no record of the git folder of {} from before its workers ran, so the \
+                 broker does not use it; the operator writes the path of that folder to {}",
+                root.display(),
+                record.display()
+            )
+        })?;
+        self.git_in(root, &recorded, stop)
+    }
+
+    fn certain_git_folder(&self, conn: &Connection, root: &Path) -> Result<PathBuf> {
+        let root = root.canonicalize()?;
+        let folder = git::git_folder(&root)?;
+        let certain = match git::submodule_git_folder(&self.git, &root)? {
+            Some(named) => folder == named,
+            None => folder == root.join(".git") || !a_worker_ran_around(conn, &root)?,
+        };
+        if !certain {
+            bail!("an earlier worker can have changed the git folder");
+        }
+        self.git_in(&root, &folder, &Stop::default())?;
+        Ok(folder)
+    }
+}
+
+fn recorded_git_folder(record: &Path) -> Result<PathBuf> {
+    let folder = record.parent().context("the record has no folder")?;
+    private::check_shared(folder)?;
+    git::read_pointer(record).map(PathBuf::from)
+}
+
+fn a_worker_ran_around(conn: &Connection, root: &Path) -> Result<bool> {
+    let sql = format!(
+        "SELECT DISTINCT p.root FROM workers w
+         JOIN runs r ON r.run_id = w.run_id
+         JOIN projects p ON p.project_id = r.project_id
+         WHERE w.kind = {worker} AND (w.agent_pid IS NOT NULL OR w.claimed_at IS NOT NULL)",
+        worker = word(WorkerKind::Worker)
+    );
+    let mut projects = conn.prepare(&sql)?;
+    let roots = projects.query_map([], |row| row.get::<_, String>(0))?;
+    let roots = roots.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(roots.iter().any(|project| root.starts_with(project)))
+}
+
 struct Held<'a> {
     exec: &'a LedgerExecutor,
     store: Store,
@@ -398,12 +472,31 @@ impl Executor for LedgerExecutor {
         Ok(Held::open(self, identity)?.claim())
     }
 
+    fn before_the_worker_starts(&self, identity: &Identity) -> Result<()> {
+        let store = Store::open(&self.ledger)?;
+        let worker = workers::find(store.conn(), &identity.worker_id)?;
+        let Some(run_id) = worker.and_then(|worker| worker.run_id) else {
+            return Ok(());
+        };
+        let root = PathBuf::from(runs::get(store.conn(), &run_id)?.project_root);
+        let record = self.git_folder_record(&root);
+        let records = record.parent().context("the record has no folder")?;
+        private::ensure_dir(records)?;
+        private::check_shared(records)?;
+        if std::fs::symlink_metadata(&record).is_ok() {
+            return Ok(());
+        }
+        if let Ok(folder) = self.certain_git_folder(store.conn(), &root) {
+            let path = folder.to_str().context("the git folder is not UTF-8")?;
+            fsx::create_immutable(&record, path.as_bytes(), fsx::PRIVATE_FILE)?;
+        }
+        Ok(())
+    }
+
     fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply> {
         let mut held = Held::open(self, identity)?;
         require_owner(identity, &held.claim())?;
-        let root = PathBuf::from(&held.run.project_root);
-        let env = self.env.as_ref();
-        let mut git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
+        let mut git = self.git_of(Path::new(&held.run.project_root), stop)?;
         for folder in held.outside() {
             open_outside(&folder)?;
             git = git.with_outside(&folder)?;
@@ -740,10 +833,7 @@ mod ledger_tests {
         me: Identity,
     }
 
-    fn make_repo(root: &Path) -> Git {
-        let git = Git::new("git");
-        std::fs::create_dir(root).unwrap();
-        git.run(root, &["init", "-q", "-b", "main"]).unwrap();
+    fn set_identity(git: &Git, root: &Path) {
         for (k, v) in [
             ("user.name", "t"),
             ("user.email", "t@example.com"),
@@ -751,12 +841,17 @@ mod ledger_tests {
         ] {
             git.run(root, &["config", k, v]).unwrap();
         }
+    }
+
+    fn make_repo(git: &Git, root: &Path) {
+        std::fs::create_dir(root).unwrap();
+        git.run(root, &["init", "-q", "-b", "main"]).unwrap();
+        set_identity(git, root);
         std::fs::write(root.join("README.md"), "x\n").unwrap();
         std::fs::write(root.join(".gitignore"), ".worktrees/\n").unwrap();
         git.run(root, &["add", "."]).unwrap();
         git.run(root, &["commit", "-q", "-m", "init"]).unwrap();
         git.run(root, &["branch", RUN_BRANCH]).unwrap();
-        git
     }
 
     fn make_run(store: &mut Store, root: &Path) -> Run {
@@ -776,7 +871,7 @@ mod ledger_tests {
             .unwrap()
     }
 
-    fn add_worker(store: &mut Store, run: &Run, role: &str) -> Identity {
+    fn insert_worker(store: &mut Store, run: &Run, role: &str) -> Identity {
         let worker_id = store
             .immediate(|tx| {
                 tasks::add(
@@ -785,7 +880,7 @@ mod ledger_tests {
                     &NewTask::work("feature", &format!("{role}.md"), "opus"),
                     Actor::Orchestrator,
                 )?;
-                let id = workers::insert(
+                workers::insert(
                     tx,
                     &NewWorker {
                         run_id: run.run_id.clone(),
@@ -793,25 +888,48 @@ mod ledger_tests {
                         role: Some(role.into()),
                         ..Default::default()
                     },
-                )?;
-                workers::supervisor_started(tx, &id, 4242, Some(1))?;
-                workers::agent_started(tx, &id, 4243, Some(2))?;
-                tasks::claim(tx, &id)?;
-                Ok(id)
+                )
             })
             .unwrap();
         Identity { worker_id }
     }
 
+    fn claim_task(store: &mut Store, worker: &Identity) {
+        let id = &worker.worker_id;
+        store
+            .immediate(|tx| {
+                workers::supervisor_started(tx, id, 4242, Some(1))?;
+                workers::agent_started(tx, id, 4243, Some(2))?;
+                tasks::claim(tx, id)
+            })
+            .unwrap();
+    }
+
+    fn add_worker(store: &mut Store, run: &Run, role: &str) -> Identity {
+        let worker = insert_worker(store, run, role);
+        claim_task(store, &worker);
+        worker
+    }
+
+    fn start_worker(store: &mut Store, run: &Run, exec: &LedgerExecutor, role: &str) -> Identity {
+        let worker = insert_worker(store, run, role);
+        exec.before_the_worker_starts(&worker).unwrap();
+        claim_task(store, &worker);
+        worker
+    }
+
     fn world() -> World {
+        world_in(plain_checkout)
+    }
+
+    fn world_in(layout: Layout) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let top = tmp.path().canonicalize().unwrap();
-        let root = top.join("repo");
-        let git = make_repo(&root);
+        let git = Git::new("git");
+        let root = layout(&top, &git);
         let ledger = top.join("ledger.sqlite3");
         let mut store = Store::open(&ledger).unwrap();
         let run = make_run(&mut store, &root);
-        let me = add_worker(&mut store, &run, "opus-1");
         let env = MapEnv::default()
             .with("PATH", &std::env::var("PATH").unwrap())
             .with("HOME", &top.join("home").to_string_lossy());
@@ -823,6 +941,7 @@ mod ledger_tests {
             worktrees: Some(top.join(OUTSIDE).into()),
             env: Arc::new(env),
         };
+        let me = start_worker(&mut store, &run, &exec, "opus-1");
         World {
             _tmp: tmp,
             top,
@@ -2054,6 +2173,290 @@ fi",
         assert!(!w.root.join(".worktrees").exists());
         assert!(!refused.ok && refused.error.is_some(), "{refused:?}");
         assert!(!w.root.join("x").exists());
+    }
+
+    type Layout = fn(&Path, &Git) -> PathBuf;
+
+    const POINTER_LAYOUTS: [Layout; 2] = [submodule, separate_git_folder];
+
+    const COMMIT: &str = r#"{"verb": "commit", "message": "m", "paths": ["README.md"]}"#;
+
+    fn plain_checkout(top: &Path, git: &Git) -> PathBuf {
+        let root = top.join("repo");
+        make_repo(git, &root);
+        root
+    }
+
+    fn with_run_branch(git: &Git, root: PathBuf) -> PathBuf {
+        set_identity(git, &root);
+        git.run(&root, &["branch", RUN_BRANCH]).unwrap();
+        root
+    }
+
+    fn submodule(top: &Path, git: &Git) -> PathBuf {
+        let (source, outer) = (top.join("source"), top.join("outer"));
+        make_repo(git, &source);
+        make_repo(git, &outer);
+        let source = source.to_string_lossy();
+        let allow = "protocol.file.allow=always";
+        let args = ["-c", allow, "submodule", "add", "-q", &source, "app"];
+        git.run(&outer, &args).unwrap();
+        with_run_branch(git, outer.join("app"))
+    }
+
+    fn separate_git_folder(top: &Path, git: &Git) -> PathBuf {
+        make_repo(git, &top.join("source"));
+        let store = format!("--separate-git-dir={}", top.join("store.git").display());
+        git.run(top, &["clone", "-q", &store, "source", "separate"])
+            .unwrap();
+        with_run_branch(git, top.join("separate"))
+    }
+
+    struct Forged {
+        folder: PathBuf,
+        marker: PathBuf,
+    }
+
+    impl World {
+        fn forged(&self) -> Forged {
+            let (folder, marker) = (self.top.join("forged.git"), self.top.join("marker"));
+            let source = self.root.to_string_lossy().into_owned();
+            let bare = folder.to_string_lossy().into_owned();
+            let clone = ["clone", "-q", "--bare", &source, &bare];
+            self.git.run(&self.top, &clone).unwrap();
+            let monitor = program(self, "monitor", &format!("touch '{}'", marker.display()));
+            for (key, value) in [
+                ("core.bare", "false"),
+                ("core.worktree", &source),
+                ("core.fsmonitor", &monitor),
+                ("filter.forged.clean", &monitor),
+            ] {
+                self.git.run(&folder, &["config", key, value]).unwrap();
+            }
+            Forged { folder, marker }
+        }
+
+        fn point_at(&self, work_tree: &Path, folder: &Path) {
+            let pointer = format!("gitdir: {}\n", folder.display());
+            std::fs::write(work_tree.join(".git"), pointer).unwrap();
+        }
+
+        fn record(&self) -> PathBuf {
+            self.exec.git_folder_record(&self.root)
+        }
+
+        fn git_folder(&self) -> PathBuf {
+            crate::taskledger::git::git_folder(&self.root).unwrap()
+        }
+
+        fn next_worker(&mut self) -> Identity {
+            start_worker(&mut self.store, &self.run, &self.exec, "opus-2")
+        }
+
+        fn forget_the_record(&self) {
+            std::fs::remove_file(self.record()).unwrap();
+        }
+
+        fn new_worktree_of(&self, who: &Identity) -> Reply {
+            self.ask_as(who, json!({"verb": "worktree_new", "name": "next"}))
+        }
+
+        fn assert_refused_for(&self, who: &Identity, reason: &str) {
+            let reply = self.new_worktree_of(who);
+            let why = reply.error.unwrap_or_default();
+            assert!(why.contains(reason), "{}: {why}", self.root.display());
+            assert_eq!(reply.path, None);
+        }
+    }
+
+    #[test]
+    fn a_worker_in_a_submodule_or_with_a_separate_git_folder_commits_and_lands() {
+        for layout in POINTER_LAYOUTS {
+            let w = world_in(layout);
+            let wt = w.open();
+
+            let commit = w.commit(&wt, "a.txt");
+            assert_eq!(
+                w.ok(json!({"verb": "land_rebase"})).head,
+                Some(commit.clone())
+            );
+            w.ok(json!({"verb": "land_advance", "tested": commit}));
+            w.ok(json!({"verb": "worktree_remove"}));
+
+            assert_eq!(w.head_of(RUN_BRANCH), commit);
+            assert!(!wt.exists());
+        }
+    }
+
+    #[test]
+    fn a_checkout_whose_git_pointer_changed_after_the_start_is_refused_and_runs_nothing() {
+        for layout in POINTER_LAYOUTS {
+            let w = world_in(layout);
+            let wt = w.open();
+            let before = w.head_of(RUN_BRANCH);
+            let genuine = w.git_folder();
+            let forged = w.forged();
+            w.point_at(&w.root, &forged.folder);
+
+            for verb in [COMMIT, r#"{"verb": "land_rebase"}"#] {
+                let why = w.refusal(serde_json::from_str(verb).unwrap());
+                assert!(why.contains("the recorded git folder"), "{why}");
+            }
+
+            assert!(!forged.marker.exists());
+            w.point_at(&w.root, &genuine);
+            assert_eq!(w.head_of(RUN_BRANCH), before);
+            w.commit(&wt, "a.txt");
+        }
+    }
+
+    #[test]
+    fn a_git_folder_put_in_the_place_of_the_pointer_is_refused() {
+        for layout in POINTER_LAYOUTS {
+            let w = world_in(layout);
+            w.open();
+            let forged = w.forged();
+            std::fs::remove_file(w.root.join(".git")).unwrap();
+            std::fs::rename(&forged.folder, w.root.join(".git")).unwrap();
+
+            let why = w.refusal(serde_json::from_str(COMMIT).unwrap());
+
+            assert!(why.contains("the recorded git folder"), "{why}");
+            assert!(!forged.marker.exists());
+        }
+    }
+
+    #[test]
+    fn a_forged_pointer_in_a_linked_worktree_of_each_layout_is_refused() {
+        for layout in POINTER_LAYOUTS {
+            let w = world_in(layout);
+            let wt = w.open();
+            let forged = w.forged();
+            w.point_at(&wt, &forged.folder);
+
+            let why = w.refusal(serde_json::from_str(COMMIT).unwrap());
+
+            assert!(why.contains("does not point at"), "{why}");
+            assert!(!forged.marker.exists());
+        }
+    }
+
+    #[test]
+    fn a_later_worker_keeps_the_first_record_and_a_changed_pointer_stays_refused() {
+        for layout in POINTER_LAYOUTS {
+            let mut w = world_in(layout);
+            let first = std::fs::read(w.record()).unwrap();
+            w.point_at(&w.root, &w.forged().folder);
+
+            let next = w.next_worker();
+
+            assert_eq!(std::fs::read(w.record()).unwrap(), first);
+            w.assert_refused_for(&next, "the recorded git folder");
+        }
+    }
+
+    #[test]
+    fn after_an_earlier_worker_the_first_record_of_a_submodule_is_the_folder_its_super_project_names(
+    ) {
+        let mut w = world_in(submodule);
+        w.forget_the_record();
+        let genuine = w.git_folder();
+        w.point_at(&w.root, &w.forged().folder);
+        let after_a_change = w.next_worker();
+        w.assert_refused_for(&after_a_change, "has no record");
+        assert!(!w.record().exists());
+
+        w.point_at(&w.root, &genuine);
+        let after_the_repair = start_worker(&mut w.store, &w.run, &w.exec, "opus-3");
+
+        assert!(w.new_worktree_of(&after_the_repair).ok);
+    }
+
+    #[test]
+    fn after_an_earlier_worker_a_separate_git_folder_needs_the_record_of_the_operator() {
+        let mut w = world_in(separate_git_folder);
+        w.forget_the_record();
+
+        let next = w.next_worker();
+
+        w.assert_refused_for(&next, "has no record");
+        w.assert_refused_for(&next, &w.record().to_string_lossy());
+        let folder = format!("{}\n", w.git_folder().display());
+        std::fs::write(w.record(), folder).unwrap();
+        assert!(w.new_worktree_of(&next).ok);
+    }
+
+    #[test]
+    fn a_worker_of_a_project_around_a_checkout_counts_as_an_earlier_worker_of_it() {
+        let w = world();
+        let ran = |root: PathBuf| a_worker_ran_around(w.store.conn(), &root).unwrap();
+
+        assert!(ran(w.root.join("inner")));
+        assert!(!ran(w.top.join("repo-2")));
+        assert!(!ran(w.top.clone()));
+    }
+
+    #[test]
+    fn a_record_that_is_missing_or_not_a_plain_file_is_refused_in_each_layout() {
+        for layout in [plain_checkout, submodule, separate_git_folder] {
+            let w = world_in(layout);
+            let kept = w.top.join("kept");
+            std::fs::rename(w.record(), &kept).unwrap();
+            w.assert_refused_for(&w.me, "has no record");
+
+            std::os::unix::fs::symlink(&kept, w.record()).unwrap();
+            w.assert_refused_for(&w.me, "is not a plain file");
+        }
+    }
+
+    #[test]
+    fn a_folder_of_records_that_is_a_link_is_refused() {
+        let w = world();
+        let folder = w.record().parent().unwrap().to_path_buf();
+        let moved = w.top.join("moved");
+        std::fs::rename(&folder, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &folder).unwrap();
+
+        w.assert_refused_for(&w.me, "is a link");
+        assert!(w.exec.before_the_worker_starts(&w.me).is_err());
+    }
+
+    #[test]
+    fn a_submodule_whose_git_folder_names_no_work_tree_is_refused() {
+        let w = world_in(submodule);
+        let unset = ["config", "--unset", "core.worktree"];
+        w.git.run(&w.git_folder(), &unset).unwrap();
+
+        w.assert_refused_for(&w.me, "names no work tree");
+    }
+
+    #[test]
+    fn a_git_folder_that_names_another_work_tree_is_refused() {
+        for layout in POINTER_LAYOUTS {
+            let w = world_in(layout);
+            let other = w.top.join("source");
+            let set = ["config", "core.worktree", &other.to_string_lossy()];
+            w.git.run(&w.git_folder(), &set).unwrap();
+
+            w.assert_refused_for(&w.me, "names another work tree");
+        }
+    }
+
+    #[test]
+    fn no_sandbox_of_a_harness_can_write_the_records() {
+        let state = Path::new("/state/horch");
+        let socket = socket_path(state, "r1").unwrap();
+        let mut w = world();
+        w.exec.hooks = hooks_dir(&socket).unwrap();
+        let record = w.record();
+
+        assert!(record.starts_with(socket.parent().unwrap()));
+        assert!(!record.starts_with(state));
+        let codex = crate::harness::codex::sandbox_args(state, &w.root).join("\n");
+        let mut quoted = codex.split('"').skip(1).step_by(2);
+        assert!(quoted.any(|path| path == "/state/horch"), "{codex}");
+        let opened = quoted.find(|path| path.starts_with('/') && record.starts_with(path));
+        assert_eq!(opened, None, "{codex}");
     }
 }
 
