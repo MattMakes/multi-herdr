@@ -210,12 +210,56 @@ test('an older answer never overwrites a newer one', async () => {
   assert.doesNotMatch(root.box.innerHTML, /data-group="idle"/);
 });
 
-test('a failed reload keeps what is shown', async () => {
+const refused = () => Promise.reject(new Error('HTTP 503'));
+const STALE_NOTE = 'Could not refresh: the present state is not known. Last read at 18:00Z.';
+
+async function failedReload(t, options) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { view, ctx } = await loaded(options);
+  const root = fakeRoot();
+  const agentsRoute = ctx.api.agents;
+  ctx.api.agents = refused;
+  t.mock.timers.tick(5 * 60000);
+  await view.live(ctx, root);
+  return { view, ctx, root, agentsRoute };
+}
+
+test('a failed reload keeps the rows and says that the present state is not known', async t => {
+  const { root } = await failedReload(t);
+  assert.ok(root.box.innerHTML.includes(STALE_NOTE), root.box.innerHTML);
+  assert.match(root.box.innerHTML, /data-record="p3"/);
+});
+
+test('a failed reload with no row says only that the state is not known', async t => {
+  const { root } = await failedReload(t, { rows: [] });
+  assert.ok(root.box.innerHTML.includes(STALE_NOTE), root.box.innerHTML);
+  assert.doesNotMatch(root.box.innerHTML, /No live panes|0 need input/);
+});
+
+test('the note of a failed reload stays through a repaint and goes with the next answer', async t => {
+  const { view, ctx, root, agentsRoute } = await failedReload(t);
+  assert.ok(view.render(undefined, ctx).includes(STALE_NOTE));
+  ctx.api.agents = agentsRoute;
+  await view.live(ctx, root);
+  assert.doesNotMatch(root.box.innerHTML, /not known/);
+});
+
+function holdReject(pending, resolve, reject) {
+  pending.push(reject);
+}
+
+test('a reload that fails after a newer load does not call the new rows old', async () => {
   const { view, ctx } = await loaded();
   const root = fakeRoot();
-  ctx.api.agents = () => Promise.reject(new Error('HTTP 503'));
-  await view.live(ctx, root);
-  assert.equal(root.box.innerHTML, '');
+  const agentsRoute = ctx.api.agents;
+  const pending = [];
+  ctx.api.agents = () => new Promise(holdReject.bind(null, pending));
+  const refresh = view.live(ctx, root);
+  ctx.api.agents = agentsRoute;
+  await view.load(ctx, undefined);
+  pending[0](new Error('HTTP 503'));
+  await refresh;
+  assert.doesNotMatch(view.render(undefined, ctx), /not known/);
 });
 
 const okText = () => Promise.resolve('{"ok":true,"rows":[]}');

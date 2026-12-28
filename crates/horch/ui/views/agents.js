@@ -1,4 +1,4 @@
-import { colorClass, duration, esc, knownTime, money, pageHeading, projectNames } from '../format.js';
+import { clock, colorClass, duration, esc, knownTime, money, pageHeading, projectNames } from '../format.js';
 import { matchesFilters } from '../live.js';
 import { table } from '../tables.js';
 
@@ -87,15 +87,21 @@ const summary = rows => `<p class="agent-summary" role="status">${GROUPS.map(cou
 const emptyCard = () => `<section class="card"><p class="note">${esc(EMPTY)}</p></section>`;
 const groups = (rows, ctx, now) => rows.length ? GROUPS.map(groupOf(rows, ctx, now)).join('') : emptyCard();
 
-const body = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(rowsOf(data, ctx), ctx, now)}</div>`;
+const rowsPart = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(rowsOf(data, ctx), ctx, now)}</div>`;
+const staleNote = readAt => `<p class="form-error" role="status">Could not refresh: the present state is not known. Last read at ${clock(readAt)}Z.</p>`;
+const staleRows = (data, ctx, now) => rowsOf(data, ctx).length ? rowsPart(data, ctx, now) : '';
+const body = (store, data, ctx, now) => store.stale ? `${staleNote(store.readAt)}${staleRows(data, ctx, now)}` : rowsPart(data, ctx, now);
+
+const keepRead = (store, data) => Object.assign(store, { data, readAt: Date.now(), stale: false });
 
 async function load(store, { api }, signal) {
-  store.data = await api.agents(signal);
+  store.seq += 1;
+  keepRead(store, await api.agents(signal));
   return store.data;
 }
 
 function render(store, data, ctx) {
-  store.markup = body(store.data ?? data, ctx, Date.now());
+  store.markup = body(store, store.data ?? data, ctx, Date.now());
   return `${pageHeading(HEAD.title, HEAD.intro)}<div data-part="agents">${store.markup}</div>`;
 }
 
@@ -112,18 +118,26 @@ function rewrite(store, box, markup) {
   refocus(box, record);
 }
 
-function show(store, seq, ctx, root, data) {
-  if (seq !== store.seq) return;
-  store.data = data;
+function repaint(store, ctx, root) {
   const box = root.querySelector('[data-part="agents"]');
-  rewrite(store, box, body(data, ctx, Date.now()));
+  rewrite(store, box, body(store, store.data, ctx, Date.now()));
 }
 
-const keepShown = () => undefined;
+function show(store, seq, ctx, root, data) {
+  if (seq !== store.seq) return;
+  keepRead(store, data);
+  repaint(store, ctx, root);
+}
+
+function showFailed(store, seq, ctx, root) {
+  if (seq !== store.seq) return;
+  store.stale = true;
+  repaint(store, ctx, root);
+}
 
 function live(store, ctx, root) {
   store.seq += 1;
-  return ctx.api.agents().then(show.bind(null, store, store.seq, ctx, root), keepShown);
+  return ctx.api.agents().then(show.bind(null, store, store.seq, ctx, root), showFailed.bind(null, store, store.seq, ctx, root));
 }
 
 const jumped = (ctx, answer) => ctx.toast(`Herdr focused pane ${answer.pane_id}. Switch to your terminal window.`);
@@ -135,7 +149,7 @@ const diveOf = dataset => dataset.task ? [`task:${dataset.task}`] : [];
 const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: diveOf(element.dataset) });
 
 export function createAgentsView() {
-  const store = { data: null, markup: '', seq: 0 };
+  const store = { data: null, markup: '', seq: 0, readAt: null, stale: false };
   return {
     ...HEAD,
     load: load.bind(null, store),
