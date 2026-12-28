@@ -1219,11 +1219,11 @@ mod tests {
         let state = tmp.path().join("state");
         let bin = tmp.path().join("horch");
         std::fs::write(&bin, b"new build").unwrap();
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe(&bin)
-                .with("HORCH_STATE_DIR", &state.to_string_lossy()),
-        )
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(bin.clone()),
+            ..horch_core::runtime::MapEnv::new("/")
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        })
         .unwrap();
         let herdr = crate::test_support::herdr_at(&tmp.path().join("no-herdr"));
         restart_if_stale(&ctx, &herdr, &bin).expect("none live: nothing to do");
@@ -1267,11 +1267,11 @@ mod tests {
         let state = tmp.path().join("state");
         let bin = tmp.path().join("horch");
         std::fs::write(&bin, b"new build").unwrap();
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe(&bin)
-                .with("HORCH_STATE_DIR", &state.to_string_lossy()),
-        )
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(bin.clone()),
+            ..horch_core::runtime::MapEnv::new("/")
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        })
         .unwrap();
         let herdr = crate::test_support::herdr_at(&tmp.path().join("no-herdr"));
         let (pid, ended) = fake_collector(&state, None);
@@ -1370,17 +1370,17 @@ mod tests {
         .status
         .success());
 
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe(&bin)
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(bin.clone()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HOME", &tmp.path().to_string_lossy())
                 .with("HORCH_STATE_DIR", &state.to_string_lossy())
                 .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
                 .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
                 .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
                 .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy())
-                .with("HC_TERMINAL_ID", "t2"),
-        )
+                .with("HC_TERMINAL_ID", "t2")
+        })
         .unwrap();
         assert_eq!(ctx.herdr.backend, horch_core::runtime::Backend::Hc);
 
@@ -1431,17 +1431,17 @@ mod tests {
                 .status
                 .success());
         }
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe(&herdr_bin)
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(herdr_bin.clone()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HOME", &tmp.path().to_string_lossy())
                 .with("HORCH_STATE_DIR", &state.to_string_lossy())
                 .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
                 .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
                 .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
                 .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy())
-                .with("HC_TERMINAL_ID", "t2"),
-        )
+                .with("HC_TERMINAL_ID", "t2")
+        })
         .unwrap();
         let (_, ended) = fake_collector(&state, None);
         let path = horch_core::telemetry::dir(&state).join("collector.json");
@@ -1481,14 +1481,14 @@ mod tests {
         )
         .status
         .success());
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe(&herdr_bin)
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(herdr_bin.clone()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HOME", &tmp.path().to_string_lossy())
                 .with("HORCH_STATE_DIR", &state.to_string_lossy())
                 .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy())
-                .with("HORCH_HC_BIN", &tmp.path().join("no-hc").to_string_lossy()),
-        )
+                .with("HORCH_HC_BIN", &tmp.path().join("no-hc").to_string_lossy())
+        })
         .unwrap();
 
         assert!(matches!(

@@ -320,15 +320,17 @@ mod tests {
             let root = home.path().canonicalize().unwrap().join("repo");
             std::fs::create_dir_all(root.join("docs/specs")).unwrap();
             let ledger = home.path().join("ledger.sqlite3");
-            let mut env = MapEnv::new(&root)
-                .with_exe("/usr/bin/true")
-                .with("HORCH_HERDR_BIN", "/usr/bin/false")
-                .with("HOME", home.path().to_str().unwrap())
-                .with(
-                    "HORCH_STATE_DIR",
-                    home.path().join("state").to_str().unwrap(),
-                )
-                .with("HORCH_LEDGER_DB", ledger.to_str().unwrap());
+            let mut env = MapEnv {
+                exe: Some("/usr/bin/true".into()),
+                ..MapEnv::new(&root)
+                    .with("HORCH_HERDR_BIN", "/usr/bin/false")
+                    .with("HOME", home.path().to_str().unwrap())
+                    .with(
+                        "HORCH_STATE_DIR",
+                        home.path().join("state").to_str().unwrap(),
+                    )
+                    .with("HORCH_LEDGER_DB", ledger.to_str().unwrap())
+            };
             if let Some(workspace) = workspace {
                 env = env.with("HORCH_WORKSPACE_ID", workspace);
             }
