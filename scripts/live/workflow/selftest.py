@@ -18,7 +18,8 @@ from pathlib import Path
 import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from host import environments, wait_until
-from ledger import Ledger, jsonl
+from ledger import Ledger, Transcript, jsonl
+from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input
 from runfolder import Places, RunFolder, git
@@ -77,6 +78,29 @@ HANGS = "time.sleep(600)\n"
 HANGS_WITH_A_CHILD = f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n{HANGS}"
 HUNG_LIMIT_SECS = 3
 HUNG_STOP_SECS = 60
+CODEX_QUESTIONS = (
+    "Will you sign in to Codex, or should I switch the three reviews to Claude?",
+    "Will you sign in with `! codex login`, or should I switch the three reviews to Claude?",
+)
+SWITCH_REVIEWS = "Switch them to Claude."
+OTHER_QUESTIONS = ("Should I switch the model to Claude?", "Is Codex signed in?")
+TRUST_QUESTION = "Trust this folder?"
+TRUST_SCREEN = f"{TRUST_QUESTION}\n\n\u276f No, exit\n  Yes, I trust this folder"
+UNSTARTED_CLAUDE = """#!{python}
+import os, subprocess, sys, time
+if "--session-id" not in sys.argv:
+    print("2.1.284 (Claude Code)")
+    sys.exit()
+pane = [os.environ["HORCH_HERDR_BIN"], "pane", "test-state", os.environ["HERDR_PANE_ID"]]
+for shown in {shown!r}:
+    subprocess.run([*pane, *shown], check=True, capture_output=True)
+time.sleep(600)
+"""
+UNSTARTED_LIMIT = "1.5"
+NOT_STARTED_EXIT = 6
+IDLE_LIMIT = "120"
+SHORT_IDLE_LIMIT = "20"
+NEVER_CLOSED_SECS = 600
 failures = []
 
 
@@ -156,6 +180,7 @@ def live_variables(base: Path, folder: Path) -> dict:
         "LIVE_WORKFLOW_QUIET": "3",
         "LIVE_WORKFLOW_PROMPT_LIMIT": PROMPT_LIMIT,
         "LIVE_WORKFLOW_WAIT_LIMIT": WAIT_LIMIT_SECS,
+        "LIVE_WORKFLOW_IDLE_LIMIT": IDLE_LIMIT,
         "HORCH_QUOTA_FILE": str(folder / "quota.json"),
     }
 
@@ -236,6 +261,9 @@ class Case:
         found = re.search(r"raw logs in (\S+)", self.output)
         self.base = Path(found[1]) if found else None
         return done.returncode
+
+    def record(self) -> str:
+        return self.evidence.read_text() if self.evidence.is_file() else ""
 
     def log(self, name: str) -> str:
         path = self.folder / name
@@ -319,6 +347,8 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_prompt_listed(case)
     check_long_launch(case)
     check_named_request(case)
+    said = "Codex: not available" in case.record()
+    check("a fire with a Codex login says nothing about Codex", not said, report_of(case))
 
 
 def typed_texts(case: Case) -> list:
@@ -497,6 +527,135 @@ def check_quota(case: Case) -> None:
     check("a fire held by the pace guard ends as held by quota", code == 5 and said, report_of(case))
     done = case.script("--verify", WORKFLOW, "--trial")
     check("--verify does not accept a held fire", done.returncode == 5, done.stdout + done.stderr)
+
+
+def unstarted_case(base: Path, name: str, shown: list, start_limit: str) -> Case:
+    case = Case(base, name, "none")
+    claude = case.folder / "claude"
+    write(claude, UNSTARTED_CLAUDE.format(python=sys.executable, shown=shown), 0o755)
+    case.env["HORCH_CLAUDE_BIN"] = str(claude)
+    case.env["LIVE_WORKFLOW_START_LIMIT"] = start_limit
+    return case
+
+
+def silent_start_case(base: Path) -> Case:
+    return unstarted_case(base, "q", [["--text", TRUST_SCREEN]], "5")
+
+
+def blocked_start_case(base: Path) -> Case:
+    return unstarted_case(base, "r", [["--text", TRUST_SCREEN], ["--status", "blocked"]], "600")
+
+
+def typed_keys(case: Case) -> list:
+    calls = jsonl(case.folder / "fake.log")
+    return [call["argv"] for call in calls if call.get("argv", [])[:2] == ["pane", "send-keys"]]
+
+
+def check_not_started(case: Case, name: str) -> None:
+    code = case.fire(limit=UNSTARTED_LIMIT)
+    ended = code == NOT_STARTED_EXIT and case.record().rstrip().endswith("Verdict: not started")
+    check(f"{name}: the fire ends as not started", ended, f"exit {code} {report_of(case)}")
+    check(f"{name}: the record holds the screen", TRUST_QUESTION in case.record(), report_of(case))
+    answered = typed_keys(case) + typed_texts(case)
+    check(f"{name}: the script answers nothing", not answered, str(answered))
+    done = case.script("--verify", WORKFLOW, "--trial")
+    check(f"{name}: --verify does not accept it", done.returncode == NOT_STARTED_EXIT, done.stdout + done.stderr)
+
+
+def codex_case(base: Path) -> Case:
+    case = Case(base, "s", "none")
+    quota = roomy_quota()
+    quota["pools"]["codex"]["error"] = "account/rateLimits/read error: 401 Unauthorized token_expired"
+    write(case.folder / "quota.json", json.dumps(quota))
+    return change_plan(case, "none", extra_question=CODEX_QUESTIONS[1])
+
+
+def check_codex(case: Case) -> None:
+    code = case.fire()
+    typed = typed_texts(case)
+    check("the player answers the Codex sign-in question", typed.count(SWITCH_REVIEWS) == 1, str(typed))
+    said = code == 0 and "\nCodex: not available\n" in case.record()
+    check("a fire without a Codex login says so and passes", said, f"exit {code} {report_of(case)}")
+
+
+def idle_case(base: Path) -> Case:
+    case = Case(base, "t", "none")
+    case.env["LIVE_WORKFLOW_IDLE_LIMIT"] = SHORT_IDLE_LIMIT
+    return change_plan(case, "none", prompts={"01": [NEVER_CLOSED_SECS]}, extra_question=EXTRA_QUESTION)
+
+
+def check_idle(case: Case) -> None:
+    started = time.monotonic()
+    code = case.fire(limit=WAITING_FIRE_LIMIT)
+    early = time.monotonic() - started < float(WAITING_FIRE_LIMIT) * 60
+    row = f"| end of the run | no progress for {SHORT_IDLE_LIMIT} s, last question: {EXTRA_QUESTION} |"
+    stopped = code == 1 and early and row in case.record()
+    check("a fire with no new event and no answer stops", stopped, f"exit {code} {report_of(case)}")
+    fault = f"the fire waited for an answer to: {EXTRA_QUESTION}"
+    named = fault in case.record() and EXTRA_QUESTION in case.output
+    check("the verdict of a stopped fire names the last question", named, report_of(case))
+
+
+class Pane:
+    pane = "p1"
+    workspace = "w1"
+
+    def __init__(self, status: str):
+        self.status = status
+        self.sent = []
+
+    def answers(self, *args: str) -> bool:
+        return True
+
+    def result(self, *args: str) -> dict:
+        return {"panes": [{"pane_id": self.pane, "agent_status": self.status}]}
+
+    def transcript(self):
+        return Transcript(Path("/nonexistent"), "")
+
+    def send(self, text: str) -> bool:
+        self.sent.append(text)
+        return True
+
+
+def player_at(folder: Path, pane: Pane) -> Player:
+    folder.mkdir(parents=True)
+    run = RunFolder(base=folder, state=folder / "state", session="unit")
+    asked = {"demo": "yes", "answers": {}, "phases": []}
+    return Player(pane, run, Script(asked, folder, "", Pace()))
+
+
+def answers_to(folder: Path, message: str) -> list:
+    pane = Pane("idle")
+    player_at(folder, pane).listen(message)
+    return pane.sent
+
+
+def check_codex_wordings(folder: Path) -> None:
+    for number, question in enumerate(CODEX_QUESTIONS):
+        sent = answers_to(folder / f"codex-{number}", f"The reviews cannot start.\n{question}")
+        check(f"the player knows Codex sign-in wording {number + 1}", sent == [SWITCH_REVIEWS], str(sent))
+    others = [answers_to(folder / f"other-{n}", question) for n, question in enumerate(OTHER_QUESTIONS)]
+    check("the player does not answer another question about Codex or Claude", not any(others), str(others))
+
+
+def check_blocked_pane(folder: Path) -> None:
+    pane = Pane("blocked")
+    player = player_at(folder / "blocked", pane)
+    player.answer_demo([{"task_id": "t1"}])
+    check("the player types no answer into a blocked pane", not pane.sent, str(pane.sent))
+    pane.status = "idle"
+    player.answer_demo([{"task_id": "t1"}])
+    check("the player answers when the pane is free again", pane.sent == [ACCEPT_DEMO], str(pane.sent))
+
+
+def check_no_long_waits(base: Path) -> None:
+    check_codex_wordings(base / "unit")
+    check_blocked_pane(base / "unit")
+    silent = functools.partial(check_not_started, silent_start_case(base), "a start with no transcript")
+    blocked = functools.partial(check_not_started, blocked_start_case(base), "a start in a blocked pane")
+    both_at_once(silent, blocked)
+    both_at_once(functools.partial(check_codex, codex_case(base)), functools.partial(check_idle, idle_case(base)))
 
 
 def check_remote(case: Case) -> None:
@@ -957,6 +1116,7 @@ def run_cases(base: Path) -> None:
     check_hung_cleanup(base)
     make_fixtures(base)
     check_refusals(base)
+    check_no_long_waits(base)
     foreign = idle_process(str(base / "other-fleet"))
     try:
         check_fires(base, foreign)

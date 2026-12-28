@@ -14,11 +14,17 @@ from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
 WAIT_LIMIT_SECS = 1200.0
+START_LIMIT_SECS = 180.0
+IDLE_LIMIT_SECS = 1200.0
 SETTLED = "settled"
 UNANSWERED = "unanswered question"
+IDLE = "no progress"
+NOT_STARTED = "not started"
 ACCEPT_DEMO = "Yes. Create the demo video."
 REFUSE_DEMO = "No. Do not create the demo video."
 NO_ANSWERS = "Yes. Use your recommendation and go on."
+SWITCH_REVIEWS = "Switch them to Claude."
+CODEX_SIGN_IN = re.compile(r"(?i)(?=.*\bcodex\b)(?=.*\bsign(?:ed)? in\b)(?=.*\bswitch\b)(?=.*\bclaude\b)")
 
 
 @dataclass(frozen=True)
@@ -27,6 +33,8 @@ class Pace:
     quiet: float = 30.0
     prompt: float = PROMPT_LIMIT_SECS
     waiting: float = WAIT_LIMIT_SECS
+    start: float = START_LIMIT_SECS
+    idle: float = IDLE_LIMIT_SECS
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,11 @@ class Memory:
         self.since = {}
         self.awaited = ""
         self.ending = ""
+        self.asked = ""
+        self.said = 0
+        self.launched = 0.0
+        self.progress = None
+        self.moved = 0.0
 
     def once(self, *key) -> bool:
         fresh = key not in self.done
@@ -118,6 +131,7 @@ class Player:
         self.memory.seen_turn = turn[0] if turn else self.memory.seen_turn
         self.prompts.typed_into(self.host.pane)
         delivered = self.host.send(text)
+        self.memory.said += 1
         self.log(kind, text=text, delivered=delivered, **fields)
 
     def is_ready(self) -> bool:
@@ -145,28 +159,62 @@ class Player:
         return bool(self.memory.ending)
 
     def ending_now(self) -> str:
-        found = {SETTLED: self.is_settled(), UNANSWERED: self.waited_too_long()}
+        found = {SETTLED: self.is_settled(), UNANSWERED: self.waited_too_long(), IDLE: self.is_idle_too_long()}
         return next((ending for ending, holds in found.items() if holds), "")
 
     def outcome_of(self, ending: str) -> str:
         self.log_prompts(self.prompts.close_all())
+        if ending == NOT_STARTED:
+            self.log(NOT_STARTED, screen=self.host.screen(self.host.pane))
+            return NOT_STARTED
         return SETTLED if ending == SETTLED else self.unsettled_outcome(ending)
 
     def unsettled_outcome(self, ending: str) -> str:
-        waited = ending == UNANSWERED
-        asked = {"question": self.memory.awaited} if waited else {}
-        self.log("waited" if waited else "stuck", screen=self.host.screen(self.host.pane), **asked)
+        question = {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
+        asked = {"question": question} if question else {}
+        self.log("waited" if question else "stuck", screen=self.host.screen(self.host.pane), **asked)
         if self.ledger.held_by_quota():
             return HELD_BY_QUOTA
-        return UNANSWERED if waited else "time limit"
+        return self.words_for(ending, question)
+
+    def words_for(self, ending: str, question: str) -> str:
+        if ending == IDLE:
+            return f"no progress for {self.script.pace.idle:.0f} s, last question: {question or 'none'}"
+        return UNANSWERED if ending == UNANSWERED else "time limit"
+
+    def last_question(self) -> str:
+        held = [task["held_reason"] for task in self.ledger.held_gates()]
+        return self.memory.asked or (held[-1] if held else "")
 
     def play(self, limit_secs: float) -> str:
-        deadline = time.monotonic() + limit_secs
-        ready = self.until(deadline, self.is_ready)
-        if ready:
+        self.memory.launched = time.monotonic()
+        deadline = self.memory.launched + limit_secs
+        if self.until(deadline, self.start_step) and not self.memory.ending:
             self.say("request", self.script.spec["request"])
-        ended = ready and self.until(deadline, self.step)
-        return self.outcome_of(self.memory.ending if ended else "")
+            self.until(deadline, self.step)
+        return self.outcome_of(self.memory.ending)
+
+    def start_step(self) -> bool:
+        ready = self.is_ready()
+        self.memory.ending = "" if ready else self.start_failure()
+        return ready or bool(self.memory.ending)
+
+    def start_failure(self) -> str:
+        waited = time.monotonic() - self.memory.launched
+        silent = waited >= self.script.pace.start and not self.host.transcript().messages()
+        blocked = self.lasted("blocked", self.is_blocked()) >= self.script.pace.quiet
+        return NOT_STARTED if silent or blocked or self.is_idle_too_long() else ""
+
+    def is_blocked(self) -> bool:
+        own = [pane for pane in self.panes() if pane["pane_id"] == self.host.pane]
+        return any(pane.get("agent_status") == "blocked" for pane in own)
+
+    def is_idle_too_long(self) -> bool:
+        newest = self.ledger.rows("SELECT max(event_id) AS event FROM events")
+        progress = (self.memory.said, *(row["event"] for row in newest))
+        if progress != self.memory.progress:
+            self.memory.progress, self.memory.moved = progress, time.monotonic()
+        return time.monotonic() - self.memory.moved >= self.script.pace.idle
 
     def tick(self) -> None:
         self.watch_workers()
@@ -187,7 +235,8 @@ class Player:
     def answer_demo(self, open_defaults: list) -> None:
         text = {"yes": ACCEPT_DEMO, "no": REFUSE_DEMO}.get(self.script.spec["demo"])
         gates = [gate["task_id"] for gate in open_defaults if text]
-        for task in [task for task in gates if self.memory.once("demo", task)]:
+        free = gates if gates and not self.is_blocked() else []
+        for task in [task for task in free if self.memory.once("demo", task)]:
             self.say("demo", text, task=task)
 
     def copy_file(self, source: Path, relative: Path, phase: str) -> None:
@@ -233,12 +282,11 @@ class Player:
         self.write_log({"kind": "unnamed-question", "text": asked} for asked in unnamed)
         self.memory.awaited = unnamed[-1] if unnamed else self.memory.awaited
 
-    def interview(self, message: str) -> None:
+    def reply(self, kind: str, text: str, question: str) -> None:
         within_limit = self.memory.replies < MAX_REPLIES
         self.memory.replies += 1
-        answers = answers_text(self.script.spec["answers"])
         if within_limit:
-            self.say("answers", answers, question=message)
+            self.say(kind, text, question=question)
 
     def hear_orchestrator(self) -> None:
         turn = self.new_turn()
@@ -252,8 +300,14 @@ class Player:
         interviewing = not self.ledger.tasks()
         named = [line for line in lines if interviewing and names_input(line, self.script.spec)]
         if named:
-            self.interview(message)
-        self.log_unnamed("\n".join(line for line in lines if line not in named))
+            self.reply("answers", answers_text(self.script.spec["answers"]), message)
+        asked = questions_in(message)
+        sign_in = [question for question in asked if CODEX_SIGN_IN.search(question)]
+        if sign_in:
+            self.reply("codex", SWITCH_REVIEWS, sign_in[-1])
+        self.memory.asked = asked[-1] if asked else self.memory.asked
+        others = [line for line in lines if line not in named and not CODEX_SIGN_IN.search(line)]
+        self.log_unnamed("\n".join(others))
 
     def unchecked_workers(self) -> list:
         live = self.ledger.live_workers()

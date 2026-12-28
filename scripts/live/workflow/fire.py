@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,8 +13,9 @@ import runfolder
 from evidence import Facts, append, collect_logs, newest_section, save_cost, section, verify_section
 from host import Host
 from ledger import HELD_BY_QUOTA, Ledger
-from player import WAIT_LIMIT_SECS, Pace, Player, Script
-from quota import claude_hold
+from player import IDLE_LIMIT_SECS, NOT_STARTED, SETTLED, START_LIMIT_SECS, WAIT_LIMIT_SECS
+from player import Pace, Player, Script, operator_log
+from quota import answer, claude_hold
 from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, naming_the_workflow, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,7 +26,13 @@ DEFAULT_LIMIT_MINUTES = 240
 EXIT_SKIP = 3
 EXIT_BUSY = 4
 EXIT_HELD = 5
-VERDICTS = {"pass": ("PASS", 0), "fail": ("FAIL", 1), HELD_BY_QUOTA: ("HELD", EXIT_HELD)}
+EXIT_NOT_STARTED = 6
+VERDICTS = {
+    "pass": ("PASS", 0),
+    "fail": ("FAIL", 1),
+    HELD_BY_QUOTA: ("HELD", EXIT_HELD),
+    NOT_STARTED: ("NOT STARTED", EXIT_NOT_STARTED),
+}
 USAGE = "usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>] | --verify <id> | --self-test"
 STOPS = {
     runfolder.Skip: ("SKIP", EXIT_SKIP),
@@ -121,8 +129,13 @@ def pace_of(places: runfolder.Places) -> Pace:
         return Pace()
     given = os.environ.get
     timing = {"poll": float(given("LIVE_WORKFLOW_POLL", "5")), "quiet": float(given("LIVE_WORKFLOW_QUIET", "30"))}
-    waiting = float(given("LIVE_WORKFLOW_WAIT_LIMIT", WAIT_LIMIT_SECS))
-    return Pace(**timing, prompt=float(given("LIVE_WORKFLOW_PROMPT_LIMIT", "300")), waiting=waiting)
+    limits = {
+        "prompt": float(given("LIVE_WORKFLOW_PROMPT_LIMIT", "300")),
+        "waiting": float(given("LIVE_WORKFLOW_WAIT_LIMIT", WAIT_LIMIT_SECS)),
+        "start": float(given("LIVE_WORKFLOW_START_LIMIT", START_LIMIT_SECS)),
+        "idle": float(given("LIVE_WORKFLOW_IDLE_LIMIT", IDLE_LIMIT_SECS)),
+    }
+    return Pace(**timing, **limits)
 
 
 def version_of(command: list, env: dict) -> str:
@@ -143,8 +156,14 @@ def versions_of(stage: Stage) -> dict:
     }
 
 
+def codex_is_available(stage: Stage) -> bool:
+    pools = answer(cli_of(stage.run, stage.env), "quota", "--refresh")["pools"]
+    return not pools.get("codex", {}).get("error")
+
+
 def facts_of_run(job: Job, stage: Stage) -> dict:
     return {
+        "codex": codex_is_available(stage),
         "commit": commit_of(job.places.root),
         **versions_of(stage),
         "base": str(stage.run.base),
@@ -217,19 +236,39 @@ def verdict_of(text: str) -> str:
     return text.rstrip().rpartition("Verdict: ")[2]
 
 
-def announce(job: Job, stage: Stage, text: str) -> int:
+def announce(job: Job, stage: Stage, fire: dict, text: str) -> int:
     word, code = VERDICTS[verdict_of(text)]
-    print(f"{word} {job.args.workflow}: {evidence_file(job)}; raw logs in {stage.run.base}")
+    ended = "" if fire["outcome"] == SETTLED else f"{fire['outcome']}; "
+    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}; raw logs in {stage.run.base}")
     return code
+
+
+def not_started_section(stage: Stage) -> str:
+    screens = [entry["screen"] for entry in operator_log(stage.run) if entry["kind"] == NOT_STARTED]
+    shown = textwrap.indent(screens[-1].strip("\n"), "    ", lambda line: True)
+    parts = [f"## {runfolder.now()}", "### Screen of the orchestrator", shown, f"Verdict: {NOT_STARTED}"]
+    return "\n\n".join(parts) + "\n"
+
+
+def section_of(job: Job, stage: Stage, fire: dict) -> str:
+    if fire["outcome"] == NOT_STARTED:
+        return not_started_section(stage)
+    return section(Facts(fire), job.places.oracle(stage.spec["fixture"]) / "verify.sh")
+
+
+def with_codex_note(text: str, fire: dict) -> str:
+    body, mark, verdict = text.rpartition("Verdict: ")
+    note = "" if fire["codex"] else "Codex: not available\n\n"
+    return f"{body}{note}{mark}{verdict}"
 
 
 def record(job: Job, stage: Stage, fire: dict) -> int:
     collect_logs(stage.run.base, stage.run.state)
     save_cost(stage.run, stage.env, fire["started"])
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
-    text = section(Facts(fire), job.places.oracle(stage.spec["fixture"]) / "verify.sh")
+    text = with_codex_note(section_of(job, stage, fire), fire)
     append(evidence_file(job), job.args.workflow, text)
-    return announce(job, stage, text)
+    return announce(job, stage, fire, text)
 
 
 def fired(job: Job, stage: Stage) -> int:
@@ -259,10 +298,15 @@ def checked_answer(job: Job) -> int:
     return 1 if found else 0
 
 
+def not_started_answer(job: Job) -> int:
+    print(f"NOT STARTED {job.args.workflow}: the newest fire of {evidence_file(job)} did not start; run it again")
+    return EXIT_NOT_STARTED
+
+
 def verify_workflow(job: Job) -> int:
-    held = verdict_of(newest_section(evidence_file(job))) == HELD_BY_QUOTA
-    answer = held_answer if held else checked_answer
-    return answer(job)
+    verdict = verdict_of(newest_section(evidence_file(job)))
+    answers = {HELD_BY_QUOTA: held_answer, NOT_STARTED: not_started_answer}
+    return answers.get(verdict, checked_answer)(job)
 
 
 def self_test() -> int:
