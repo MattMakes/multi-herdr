@@ -4,6 +4,8 @@
   of 0.5 percent. Before, the browser refused the form.
 - In the telemetry page, a sort, a page or a day no longer drops a Sessions
   search or a day that is still loading.
+- In the telemetry page, Sessions says "1 session" and "1 live pane", not the
+  plural.
 - In the telemetry page, a filter from a drawer on Runs opens Overview with that
   filter, and Back returns to Runs. Before, nothing showed the filter.
 - On the review page, "Find in the document" finds a word in a heading, and the
