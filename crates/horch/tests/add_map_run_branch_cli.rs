@@ -443,6 +443,15 @@ const PLAN_MAP: &str = "ai_docs/plans/r1/MAP.md";
 
 const PLAN_TICKET: &str = "ai_docs/plans/r1/a.md";
 
+fn refused_by_the_dry_run_and_by_the_command(w: &World, map: &str, why: &str) {
+    let dry = w.refused(&["ledger", "add-map", "--dry-run", map, "--into", "T-1"]);
+    let said = format!("{}{}", dry.out, dry.err);
+    assert!(said.contains(why), "{why}: {said}");
+    let real = w.refused(&["ledger", "add-map", map, "--into", "T-1"]);
+    assert!(real.err.contains(why), "{why}: {}", real.err);
+    assert_eq!(w.tasks(), [queued("Build")]);
+}
+
 fn newest_spec(w: &World) -> (PathBuf, Option<PathBuf>) {
     let ledger = w.ok(&["ledger", "path"]);
     let db = rusqlite::Connection::open(ledger.trim()).unwrap();
@@ -483,4 +492,22 @@ fn into_reads_an_absolute_spec_of_the_project_from_the_run_branch() {
     assert_eq!(original, spec);
     let kept = std::fs::read_to_string(kept.unwrap()).unwrap();
     assert_eq!(kept, "the landed spec\n");
+}
+
+#[test]
+fn into_refuses_a_ticket_link_that_leaves_the_run_branch() {
+    let w = World::with_fan_out();
+    w.write("plans/parts/a.md", &part("Do the stale work."));
+    let ticket = w.project().join("plans/parts/a.md");
+    let map = map_of(&[("A", ticket.to_str().unwrap())]);
+    w.git(&["checkout", "-q", BRANCH]);
+    w.write(PARTS, &map);
+    w.git(&["add", PARTS]);
+    w.git(&["commit", "-q", "-m", "land"]);
+    w.git(&["checkout", "-q", "main"]);
+    let why = format!(
+        "ticket 1 links {}, which is not a file of",
+        ticket.display()
+    );
+    refused_by_the_dry_run_and_by_the_command(&w, PARTS, &why);
 }

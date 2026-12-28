@@ -89,6 +89,7 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
     };
     let (parsed, mut problems, report) =
         map::check_with_history(&source.path, &source.root, &selector, &history)?;
+    problems.extend(source.tickets_outside(&parsed.items));
     if let (Some((store, run)), true) = (&expansion, problems.is_empty()) {
         let map = map::read_with_history(&source.path, &source.root, &selector, &history)?;
         problems = expansion_problems(store, run, args, &source, map)?;
@@ -337,6 +338,9 @@ pub(super) fn add_map(
         None => MapSource::in_folder(cwd_or_root(ctx, &root).join(&args.map), &root),
     };
     let mut parsed = map::read_with_history(&source.path, &source.root, &selector, &history)?;
+    if let Some(outside) = source.tickets_outside(&parsed.items).first() {
+        bail!("{outside}. Nothing was queued.");
+    }
     let isolated = isolate_review_loops(&mut parsed.items);
     let report = report::analyze_map(&parsed, &history);
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
@@ -579,6 +583,26 @@ impl MapSource {
             line: Some(format!("Read {shown} from the project folder: {why}.")),
             ..MapSource::in_folder(path.clone(), root)
         })
+    }
+
+    fn tickets_outside(&self, items: &[map::MapItem]) -> Vec<map::Problem> {
+        let Some(copy) = &self.copy else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter(|item| Path::new(&item.task.task_file).is_absolute())
+            .map(|item| map::Problem {
+                file: self.path.display().to_string(),
+                line: 1,
+                problem: format!(
+                    "ticket {} links {}, which is not a file of {}. Link it relative to the map",
+                    item.key,
+                    item.task.task_file,
+                    copy.place()
+                ),
+            })
+            .collect()
     }
 
     fn spec_file(&self, spec_ref: &str, run: &Run) -> String {

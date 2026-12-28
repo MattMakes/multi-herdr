@@ -6,3 +6,5 @@
 - The telemetry reads a project folder again when it could not read it before.
   Its sessions no longer stay at `no transcript found`.
 - `horch ledger add-map <MAP.md> --into T-n` accepts an absolute `Spec:` path.
+- `horch ledger add-map <MAP.md> --into T-n` refuses a map of the run branch that
+  links a ticket outside that branch. The dry run gives the same refusal.
