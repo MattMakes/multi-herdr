@@ -348,11 +348,10 @@ fn ledger_records(h: &Harness) -> Vec<horch_core::execution::legacy::Record> {
 
 #[test]
 fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
-    let mut h = fleet("g54-services", "");
-    let roster = h.root.join("roster");
+    let h = fleet("g54-services", "");
+    let roster = h.home.join(".config/horch/teammates");
     std::fs::create_dir_all(&roster).unwrap();
     std::fs::write(roster.join("service-test.md"),"---\nname: service-test\nbrief_description: Service check\ncategories: [general]\nagent: claude\nmodel: sonnet\ndisallowed_tools: [Agent]\nrequires: [docker]\nmcp_servers:\n  absent-service:\n    command: definitely-not-installed\n  remote-http:\n    type: http\n    url: https://example.invalid/mcp\n    command: remote-command-must-not-be-checked\n---\nservice worker\n").unwrap();
-    h.set("HORCH_TEAMMATES_DIR", roster.to_string_lossy());
     h.write_bin(
         "docker",
         b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nexec /bin/sleep 600\n",
