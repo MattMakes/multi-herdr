@@ -7,6 +7,7 @@ use horch_core::fsx;
 use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::SkillCatalog;
+use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::RunStatus;
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
@@ -56,7 +57,7 @@ pub enum WorkflowCommand {
     },
     /// Print the questions and phases of a workflow, or write its MAP.md and
     /// 1 ticket per phase with --out and --request.
-    Plan(PlanArgs),
+    Plan(Box<PlanArgs>),
 }
 
 #[derive(clap::Args)]
@@ -98,6 +99,11 @@ pub struct PlanArgs {
     /// Leave out these phases (comma-separated, or repeat the flag).
     #[arg(long, value_name = "IDS", value_delimiter = ',')]
     skip: Vec<String>,
+    /// Keep this old output of a planned phase. Without the flag, --out stops
+    /// when an output exists already, because a phase can pass its Check with
+    /// the report of an earlier run. Repeat the flag.
+    #[arg(long, value_name = "PATH")]
+    keep_report: Vec<String>,
     /// Print the plan and write nothing, also with --out.
     #[arg(long)]
     dry_run: bool,
@@ -129,6 +135,7 @@ impl PlanArgs {
         add("--check", self.check.iter().cloned().collect());
         add("--include", self.include.clone());
         add("--skip", self.skip.clone());
+        add("--keep-report", self.keep_report.clone());
         add("--dir", self.from.dir.iter().map(|p| path(p)).collect());
         add("--out", vec![path(out)]);
         add("--request", vec!["<request>".into()]);
@@ -539,8 +546,14 @@ impl Planning<'_> {
             return self.next(&workflow, &steps, answers);
         }
         let request = self.request()?;
-        let planned = plan::plan(&workflow, &steps, &self.options(answers))?;
-        for warning in plan::gate_warnings(&workflow, &planned) {
+        let options = self.options(answers);
+        let planned = plan::plan(&workflow, &steps, &options)?;
+        let git = Git::new(&self.ctx.bins.harness.git);
+        let earlier = plan::earlier_reports(&workflow, &planned, &options, &git, &self.repo);
+        let refusal = earlier.refusal(&self.repo);
+        let mut warnings = plan::gate_warnings(&workflow, &planned);
+        warnings.extend(earlier.warnings());
+        for warning in warnings {
             eprintln!("warning: {warning}");
         }
         for tool in toolchain::absent(&planned.toolchain) {
@@ -548,11 +561,19 @@ impl Planning<'_> {
         }
         match (self.out(), request) {
             (Some(out), Some(request)) => {
+                if let Some(refusal) = refusal {
+                    bail!(refusal);
+                }
                 let files = plan_files(&planned, &absolute(self.ctx, out)?, request);
                 self.write(out, &files, &notes(&planned))
             }
             (Some(out), None) => Err(self.request_is_absent(out)),
-            (None, _) => self.dry_run(&workflow, &planned),
+            (None, _) => {
+                if let Some(refusal) = refusal {
+                    eprintln!("warning: {refusal}");
+                }
+                self.dry_run(&workflow, &planned)
+            }
         }
     }
 
@@ -588,6 +609,7 @@ impl Planning<'_> {
             include: self.args.include.clone(),
             skip: self.args.skip.clone(),
             scope: self.args.scope.clone(),
+            keep_reports: self.args.keep_report.clone(),
             repo_check: self.repo_check.clone(),
             answers,
             allow_missing_answers: self.args.next,

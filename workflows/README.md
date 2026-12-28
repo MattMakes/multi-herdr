@@ -21,6 +21,18 @@ workflows/
 - A workflow that never ran for real has `not_fired: true`. `horch workflow list` hides it. `show`, `check` and `plan` read it.
 - A web workflow ends with the step `demo` of `_final.yaml`.
 
+## Reports of an earlier run
+
+A second run writes the same files as the first one, and the check `artifacts` proves only that a file is there. So `horch workflow plan --out` stops when an output of a planned phase exists already in the repository, on disk or in the last commit of the branch that is checked out. An output in `ai_docs/` counts too, although git does not have it.
+
+- The message names each file and prints the commands that move the old reports to `<top folder>/earlier-runs/<workflow id>-<n>/`. Run them, then plan again.
+- To continue a workflow, leave each complete phase out with `--skip <id>`. Its outputs are then no error.
+- To keep an old file on purpose, such as a `docs/ARCHITECTURE.md` that a phase updates, pass `--keep-report <path>` for each file. The Check of that phase can then pass with the old text.
+- `--force` replaces the map only. It does not accept an old report.
+- An old report of a phase that an answer switches off gives a warning.
+- A plan without `--out`, or with `--dry-run`, prints the same message as a warning.
+- The rule applies only when horch writes the plan. A review loop or a fix writes its report again in the same run.
+
 ## guide.md
 
 The guide has these sections. It repeats no table of the YAML and points to `horch workflow show <id>`.

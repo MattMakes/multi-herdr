@@ -96,6 +96,8 @@ mod w4_145_usage_pins;
 mod w4_145_worktree_list_pins;
 #[path = "workflow_cli.rs"]
 mod workflow_cli;
+#[path = "workflow_old_reports_cli.rs"]
+mod workflow_old_reports_cli;
 
 #[test]
 fn every_test_file_is_built() {

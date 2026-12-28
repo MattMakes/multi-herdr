@@ -12,11 +12,13 @@ use super::schema::{
 use super::text::{dedup, named_phases, names_path, normalize, slug};
 use super::when::WhenError;
 
+mod earlier_reports;
 mod progress;
 mod render;
 #[cfg(test)]
 mod tests;
 
+pub use earlier_reports::{earlier_reports, EarlierReports};
 pub use progress::{progress, PhaseProgress};
 pub use render::{render_map, render_ticket, written_by_plan};
 
@@ -25,6 +27,7 @@ pub struct PlanOptions {
     pub include: Vec<String>,
     pub skip: Vec<String>,
     pub scope: Vec<String>,
+    pub keep_reports: Vec<String>,
     pub repo_check: Option<String>,
     pub answers: Answers,
     pub allow_missing_answers: bool,
