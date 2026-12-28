@@ -846,9 +846,30 @@ pub fn digest_line(messages: &[Message]) -> String {
     )
 }
 
-pub const LOGIN_PROMPTS: &[&str] = &["Please run /login"];
+const LOGIN_NOTICES: [&str; 3] = [
+    "Please run /login",
+    "Session expired. Please run /login",
+    "Your session has expired. Please run /login",
+];
+const MESSAGE_MARKS: [char; 3] = ['\u{23fa}', '\u{25cf}', '\u{23bf}'];
+
 pub fn needs_login(screen: &str) -> bool {
-    LOGIN_PROMPTS.iter().any(|prompt| screen.contains(prompt))
+    let newest_message = screen
+        .lines()
+        .rev()
+        .find_map(|line| line.trim_start().strip_prefix(MESSAGE_MARKS));
+    match newest_message {
+        Some(first_line) => is_login_notice(first_line),
+        None => screen.lines().any(is_login_notice),
+    }
+}
+
+fn is_login_notice(line: &str) -> bool {
+    line.split(" \u{b7} ").any(|part| {
+        LOGIN_NOTICES
+            .iter()
+            .any(|notice| part.trim_start().starts_with(notice))
+    })
 }
 
 pub fn redelivery_due(created_at: SystemTime, attempt: usize) -> Option<SystemTime> {
@@ -1316,6 +1337,40 @@ mod tests {
     fn g62_login_matcher_has_a_saved_current_screen() {
         assert!(needs_login(include_str!("fixtures/claude-login.txt")));
         assert!(!needs_login("Ready to work"));
+    }
+
+    #[test]
+    fn a_login_error_that_is_the_newest_message_needs_a_login() {
+        for screen in [
+            "\u{276f} [sonnet-1] DONE: all\n  \u{23bf}  Not logged in \u{b7} Please run /login\n\n\u{276f} \n",
+            "\u{23fa} All tests pass.\n\n\u{23fa} Please run /login \u{b7} API Error: 401 {}\n\u{276f} \n",
+            "\u{25cf} Read(a.rs)\n\u{25cf} API Error: 401 {} \u{b7} Please run /login\n\u{276f} /login\n",
+            "\u{23fa} Session expired. Please run /login to sign in again.\n",
+        ] {
+            assert!(needs_login(screen), "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_login_error_above_a_newer_message_needs_no_login() {
+        for screen in [
+            "  \u{23bf}  Not logged in \u{b7} Please run /login\n\n\u{276f} /login\n  \u{23bf}  Login successful\n\n\u{276f} \n",
+            "\u{23fa} Please run /login \u{b7} API Error: 401 {}\n\n\u{276f} go on\n\n\u{23fa} All 3 tasks run.\n\u{276f} \n",
+        ] {
+            assert!(!needs_login(screen), "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_quotes_the_login_text_needs_no_login() {
+        for screen in [
+            "\u{23fa} The worker asks: the text `Please run /login` stops the courier.\n\u{276f} \n",
+            "\u{23fa} The screen of the pane shows:\n\n  Please run /login\n\n\u{276f} \n",
+            "\u{23fa} Bash(horch peek sonnet-1)\n  \u{23bf}  Working\n     Please run /login\n",
+            "[sonnet-1] NOTE: Please run /login is old text",
+        ] {
+            assert!(!needs_login(screen), "{screen}");
+        }
     }
 
     #[test]
