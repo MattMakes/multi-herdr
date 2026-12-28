@@ -326,6 +326,6 @@ fn fu_a04_status_keeps_queued_names_the_hold_and_the_run_does_not_close() {
         Some("held by the operator: wait. Release it with horch ledger requeue T-1 \"<reason>\"")
     );
     assert!(!report.complete);
-    let err = runs::close_run(w.store.conn(), &w.git, &run, None).unwrap_err();
+    let err = runs::close_run(w.store.conn(), &run, None).unwrap_err();
     assert!(err.to_string().contains("T-1"), "{err}");
 }

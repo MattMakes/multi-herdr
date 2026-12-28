@@ -436,7 +436,6 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::git::Git;
     use crate::taskledger::model::Actor;
     use crate::taskledger::outbox::Written;
     use crate::taskledger::runs::{self, NewRun};
@@ -520,7 +519,7 @@ mod tests {
             assert_eq!(note.is_some(), settled, "{case:?}");
             let board = status::report(store.conn(), &run).unwrap();
             assert_eq!(board.complete, settled, "{case:?}");
-            let closed = runs::close_run(store.conn(), &Git::new("git"), &run, None);
+            let closed = runs::close_run(store.conn(), &run, None);
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
     }

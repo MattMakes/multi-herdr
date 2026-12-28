@@ -802,6 +802,29 @@ pub fn drop_worktree(
     finish::worktree(store.conn(), &wt.worktree_id)
 }
 
+pub fn remove_gate_folder(store: &mut Store, git: &Git, run: &Run) -> Result<()> {
+    let Some(id) = runs::open_gate_folder(store.conn(), run)? else {
+        return Ok(());
+    };
+    let (_lock, gate) = intent::hold(store, git, &id)?;
+    if intent::is_gone(&gate) {
+        return Ok(());
+    }
+    if Path::new(&gate.path).exists() {
+        let intent = Intent::Drop {
+            why: "the run was closed".into(),
+            keep_branch: true,
+            earlier_reason: gate.reason.clone(),
+        };
+        intent::record(store.conn(), &gate, &intent)?;
+        if let Err(failed) = remove_folder(git, &gate) {
+            let undone = intent::undo_drop(store.conn(), git, &gate, gate.reason.as_deref());
+            return Err(with_undo_errors(failed, [undone.err()]));
+        }
+    }
+    runs::record_gate_folder_removed(store.conn(), &gate.worktree_id)
+}
+
 fn droppable_head(git: &Git, wt: &WorktreeRow, keep_branch: bool) -> Result<String> {
     let root = Path::new(&wt.repo_root);
     let path = Path::new(&wt.path);
@@ -843,10 +866,7 @@ fn remove_from_git(
         bail!("worktree HEAD changed during the drop checks; nothing removed");
     }
     if Path::new(&wt.path).exists() {
-        let out = git.remove_worktree(root, &wt.path)?;
-        if !out.ok {
-            bail!("git worktree remove: {}", out.stderr);
-        }
+        remove_folder(git, wt)?;
     } else if let Some(why) = remove_stale_entry(git, root, &wt.path)? {
         bail!(why);
     }
@@ -854,6 +874,14 @@ fn remove_from_git(
         return Ok(None);
     }
     delete_branch(git, root, &wt.branch, head)
+}
+
+fn remove_folder(git: &Git, wt: &WorktreeRow) -> Result<()> {
+    let out = git.remove_worktree(Path::new(&wt.repo_root), &wt.path)?;
+    if !out.ok {
+        bail!("git worktree remove: {}", out.stderr);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -47,8 +47,13 @@ it first, so a claim during a removal never gets the folder that goes away.
 A `worktree new` that waited for a running drop of the same worktree fails and
 asks for a second run, because its row is `abandoned` when it gets the lock.
 
-An import and the watchdog only read git, the disk or Herdr, but the ledger
-decides what they must read. They run the transaction with the facts they have,
+The close of a run commits first, and then removes the gate folder with a
+`drop` intent. The run stays closed when the removal fails or dies. The gate
+row stays open then, and a second `run close` repairs the folder and removes
+it, because no `worktree` command runs in a closed run.
+
+An import, the watchdog and a claim of a run only read git, the disk or Herdr,
+but the ledger decides what they must read. They run the transaction with the facts they have,
 roll back or change nothing when a fact is missing, read it with no transaction
 and run again. An intent has no use there.
 
@@ -63,7 +68,6 @@ and run again. An intent has no use there.
   removes the file.
 - `verified_head` runs again right before the removal, after the intent. The
   removal of the branch still names the commit that the checks proved.
-- The close of a run still removes its gate folder inside the transaction.
 - For the time of the git command, a reader sees an open row whose folder is
   not there yet, or is at its old path.
 - When `horch` dies and its git child lives on, the child can finish a folder

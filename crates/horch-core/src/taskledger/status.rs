@@ -893,12 +893,7 @@ mod trf_15_tests {
                 !settled,
                 "{case:?}"
             );
-            let closed = runs::close_run(
-                store.conn(),
-                &crate::taskledger::git::Git::new("git"),
-                &run,
-                None,
-            );
+            let closed = runs::close_run(store.conn(), &run, None);
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
     }
@@ -919,13 +914,7 @@ mod trf_15_tests {
             ["T-1 (held: two failures)"]
         );
         assert!(!report(store.conn(), &run).unwrap().complete);
-        let err = runs::close_run(
-            store.conn(),
-            &crate::taskledger::git::Git::new("git"),
-            &run,
-            None,
-        )
-        .unwrap_err();
+        let err = runs::close_run(store.conn(), &run, None).unwrap_err();
         assert!(
             err.to_string().contains("T-1 (held: two failures)"),
             "{err}"

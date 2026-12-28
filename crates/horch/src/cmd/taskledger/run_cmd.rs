@@ -9,7 +9,7 @@ use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
-    MergeOutcome, RunFileKind, StepName, VerifyProfile, WorkerKind, WorkerStatus,
+    MergeOutcome, RunFileKind, RunStatus, StepName, VerifyProfile, WorkerKind, WorkerStatus,
 };
 use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::run_merge;
@@ -18,7 +18,7 @@ use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
 use horch_core::taskledger::workers::{self, NewWorker};
-use horch_core::taskledger::{self, Store};
+use horch_core::taskledger::{self, worktree_ops, Store};
 use horch_core::workspace::paneshell::shell_word;
 
 use super::finish_cmd::{stop_holders, tools, Stopper};
@@ -206,6 +206,9 @@ fn close_run_cmd(
     pr_declined: Option<String>,
     s: &Stopper,
 ) -> Result<ExitCode> {
+    if r.status != RunStatus::Active.as_str() {
+        remove_gate_folder(t, store, r);
+    }
     let settled = status::unsettled(store.conn(), &r.run_id)?.is_empty();
     let guards = match abandon {
         None if settled => Some(close_guards(t, r, pr_declined)?),
@@ -213,8 +216,8 @@ fn close_run_cmd(
     };
     let closed = store.immediate(|tx| {
         let closed = match &guards {
-            Some(guards) => runs::close_run_with(tx, &t.git, r, None, guards)?,
-            None => runs::close_run(tx, &t.git, r, abandon)?,
+            Some(guards) => runs::close_run_with(tx, r, None, guards)?,
+            None => runs::close_run(tx, r, abandon)?,
         };
         if closed.parked.is_empty() {
             run_state::close_open(tx, &r.run_id, &horch_core::clock::now_stamp())?;
@@ -240,6 +243,7 @@ fn close_run_cmd(
             runs::parked_message(r, &closed.parked)
         );
     }
+    remove_gate_folder(t, store, r);
     if let Err(e) = keep_decisions(store.conn(), &t.evidence_root, r) {
         eprintln!(
             "horch ledger: warning: run {} has no copy of its decisions file: {e:#}",
@@ -248,6 +252,16 @@ fn close_run_cmd(
     }
     output::println(&format!("Run {} closed as {}.", r.slug, closed.status));
     Ok(ExitCode::SUCCESS)
+}
+
+fn remove_gate_folder(t: &finish::Tools, store: &mut Store, r: &Run) {
+    if let Err(why) = worktree_ops::remove_gate_folder(store, &t.git, r) {
+        output::println(&format!(
+            "NOTE: the gate folder {} stays: {why:#}. Remove the cause, then run horch ledger run close --run {} again.",
+            runs::gate_dir(r).display(),
+            r.run_id
+        ));
+    }
 }
 
 fn keep_decisions(conn: &rusqlite::Connection, evidence_root: &Path, r: &Run) -> Result<()> {
@@ -696,8 +710,9 @@ pub(super) const READS: &[&str] = &["run list", "run notices"];
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::ExitCode;
+    use std::time::{Duration, Instant};
 
     use horch_core::runtime::{MapEnv, RuntimeContext};
     use horch_core::taskledger::finish;
@@ -1015,6 +1030,83 @@ mod tests {
             ExitCode::SUCCESS
         );
         assert_eq!(status_of(&store, &run), "done");
+    }
+
+    fn settled_run_with_a_gate_folder(dir: &Path) -> (finish::Tools, Store, Run, PathBuf) {
+        let (t, mut store, run) = gated_world(dir, "MERGED");
+        let gated = super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
+        assert_eq!(gated, ExitCode::SUCCESS);
+        let folder = runs::gate_dir(&run);
+        assert!(folder.join("b").is_file());
+        (t, store, run, folder)
+    }
+
+    #[cfg(unix)]
+    fn git_whose_removal_first(dir: &Path, does: &str) -> Git {
+        let bin = dir.join("git-stand-in");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+             case \" $* \" in *' worktree remove '*) {does} ;; esac\nexec git \"$@\"\n"
+        );
+        let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
+        assert!(warm.status.success());
+        Git::new(bin)
+    }
+
+    #[cfg(unix)]
+    fn write_once_it_exists(asked: &Path, ledger: &Path) -> anyhow::Result<()> {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !asked.exists() {
+            anyhow::ensure!(Instant::now() < end, "horch never removed the gate folder");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut other = Store::open(ledger)?;
+        other.wait_for_lock(Duration::from_secs(1))?;
+        other.immediate(|_| Ok(()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_writer_does_not_wait_while_a_run_close_removes_its_gate_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut t, mut store, run, folder) = settled_run_with_a_gate_folder(dir.path());
+        let (asked, go) = (dir.path().join("asked"), dir.path().join("go"));
+        let waits = format!(
+            ": > '{}'; n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.01; n=$((n+1)); done",
+            asked.display(),
+            go.display()
+        );
+        t.git = git_whose_removal_first(dir.path(), &waits);
+        let ledger = store.path().to_path_buf();
+        let written = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                let written = write_once_it_exists(&asked, &ledger);
+                std::fs::write(&go, "").unwrap();
+                written
+            });
+            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+            writer.join().unwrap()
+        });
+        written.unwrap();
+        assert!(!folder.exists());
+        assert_eq!(status_of(&store, &run), "done");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_run_close_removes_the_gate_folder_that_the_first_one_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut t, mut store, run, folder) = settled_run_with_a_gate_folder(dir.path());
+        t.git = git_whose_removal_first(dir.path(), "echo 'not today' >&2; exit 1");
+        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        assert!(folder.exists());
+
+        t.git = Git::new("git");
+        let closed = runs::get(store.conn(), &run.run_id).unwrap();
+        let again = super::close_run_cmd(&t, &mut store, &closed, None, None, &no_stops());
+        let refused = again.unwrap_err().to_string();
+        assert_eq!(refused, "run r1 is already done");
+        assert!(!folder.exists());
     }
 
     #[test]

@@ -1478,14 +1478,7 @@ mod tests {
         let now = crate::clock::now_stamp();
         let run = runs::get(store.conn(), &run_id).unwrap();
         store
-            .immediate(|tx| {
-                runs::close_run(
-                    tx,
-                    &crate::taskledger::git::Git::new("git"),
-                    &run,
-                    Some("test"),
-                )
-            })
+            .immediate(|tx| runs::close_run(tx, &run, Some("test")))
             .unwrap();
         assert!(guard(store.conn(), &run_id).unwrap().stopped_at.is_some());
         store
