@@ -285,9 +285,10 @@ fn new_worker(h: &Harness, persona: &str) -> String {
         .to_string()
 }
 
-fn claim(h: &Harness, worker: &str, task: &str) {
+fn claim(h: &Harness, worker: &str, task: &str) -> String {
     let claimed = ok_as(h, worker, &["ledger", "claim"]);
     assert!(claimed.contains(&format!("Claimed {task}")), "{claimed}");
+    claimed
 }
 
 fn finish(h: &Harness, worker: &str) {
@@ -318,7 +319,11 @@ fn land(h: &Harness, persona: &str, task: &str, name: &str, files: &[(&str, &str
 fn deliver(h: &Harness, persona: &str, task: &str, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let w = new_worker(h, persona);
     claim(h, &w, task);
-    let wt = ok_as(h, &w, &["ledger", "worktree", "new", name]);
+    deliver_as(h, &w, name, files)
+}
+
+fn deliver_as(h: &Harness, w: &str, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let wt = ok_as(h, w, &["ledger", "worktree", "new", name]);
     let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
     write_files(&path, files);
     git_in(h, &path, &["add", "."]);
@@ -333,9 +338,9 @@ fn deliver(h: &Harness, persona: &str, task: &str, name: &str, files: &[(&str, &
         "## What changes\nA phase.\n## Why\nThe workflow asks.\n## Gotchas\nnone\n",
     )
     .unwrap();
-    ok_as(h, &w, &["ledger", "pr-note", &note.to_string_lossy()]);
-    finish(h, &w);
-    ok_as(h, &w, &["ledger", "done", &format!("{name} landed.")]);
+    ok_as(h, w, &["ledger", "pr-note", &note.to_string_lossy()]);
+    finish(h, w);
+    ok_as(h, w, &["ledger", "done", &format!("{name} landed.")]);
     path
 }
 
@@ -1106,10 +1111,28 @@ fn land_the_tickets_of_the_fan_out(h: &Harness) {
     land(h, "opus", "T-1", "tickets", &files);
 }
 
-fn expand(h: &Harness) -> Output {
+const FAN_ANSWER: &str = "Yes, build both slices, and keep each slice in its own file.";
+
+fn expand(h: &Harness, answer: &[&str]) -> Output {
     let map = "docs/fan/tickets/MAP.md";
     git_in(h, &h.project, &["checkout", "fleet/flow", "--", "docs/fan"]);
-    h.run(&["ledger", "add-map", map, "--into", "T-2"])
+    h.run(&[&["ledger", "add-map", map, "--into", "T-2"], answer].concat())
+}
+
+fn assert_no_expansion_without_an_answer(h: &Harness) {
+    let recorded = || {
+        let events = json_of(h, &["ledger", "events", "--json"]);
+        (task_count(h), task(h, "T-2"), events)
+    };
+    let before = recorded();
+    let refused = expand(h, &[]);
+    let said = text(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("T-2 waits at an operator gate: Approve the tickets in docs/fan/tickets/?"),
+        "{said}"
+    );
+    assert_eq!(recorded(), before);
 }
 
 #[test]
@@ -1119,7 +1142,8 @@ fn fan_out_into() {
     land_the_tickets_of_the_fan_out(&h);
     assert_eq!(startable_personas(&h), Vec::<String>::new());
 
-    let expanded = expand(&h);
+    assert_no_expansion_without_an_answer(&h);
+    let expanded = expand(&h, &["--answer", FAN_ANSWER]);
 
     let said = out(&expanded);
     assert!(expanded.status.success(), "{}", text(&expanded));
@@ -1128,10 +1152,14 @@ fn fan_out_into() {
         "{said}"
     );
     assert_eq!(status_of(&h, "T-2"), "done");
-    let again = expand(&h);
+    let again = expand(&h, &["--answer", FAN_ANSWER]);
     assert!(!again.status.success(), "{}", text(&again));
+    let worker = new_worker(&h, "backend-developer");
+    let claimed = claim(&h, &worker, "T-4");
+    let answer = format!("  Answer: {FAN_ANSWER}\n");
+    assert!(claimed.contains(&answer), "{claimed}");
     let first = ("src/slice-1.txt", "1\n");
-    let shared = deliver(&h, "backend-developer", "T-4", "slice-1", &[first]);
+    let shared = deliver_as(&h, &worker, "slice-1", &[first]);
     assert!(shared.exists(), "the group waits for its last slice");
     assert_eq!(startable_personas(&h), ["frontend-developer"]);
     let second = ("src/slice-2.txt", "2\n");
@@ -1296,7 +1324,18 @@ fn expand_with_1_ticket(h: &Harness, task: &str, map: &str, team: &[String]) {
         &h.project,
         &[(map, rows), (&ticket, &inner_ticket(1, &team[0]))],
     );
-    ok(h, &["ledger", "add-map", map, "--into", task]);
+    ok(
+        h,
+        &[
+            "ledger",
+            "add-map",
+            map,
+            "--into",
+            task,
+            "--answer",
+            "Yes, build the slice.",
+        ],
+    );
 }
 
 fn pass_a_gate(h: &Harness, workflow: &Workflow) {
