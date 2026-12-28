@@ -46,17 +46,23 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
     }
     answer_reviews_in(ctx, store, &wid)?;
     if let Some(run) = run.as_deref().filter(|_| how.is_foreground()) {
-        wait_for_detached(run);
+        wait_for_running(run);
     }
     let running = |run| still_running(store, &wid, run, how.is_foreground());
     if let Some(r) = run.as_deref().and_then(running) {
-        output::println(&runs_line(r.pid));
+        let line = match is_detached(store, &wid) {
+            true => runs_line(r.pid),
+            false => foreground_runs_line(r.pid),
+        };
+        output::println(&line);
         return Ok(ExitCode::SUCCESS);
     }
+    let run = run.as_deref();
     match run.filter(|_| detaches(ctx, store, &wid, &how)) {
-        Some(run) => start_detached(ctx, store, &wid, &run, how.rereview),
+        Some(run) => start_detached(ctx, store, &wid, run, how.rereview),
         None => {
             let ctx = &patient(ctx, store)?;
+            let _own_run = run.map(OwnRun::record).transpose()?;
             foreground(ctx, store, &wid, how.as_json, how.rereview)
         }
     }
@@ -103,10 +109,37 @@ fn runs_line(pid: u32) -> String {
     format!("finish runs (PID {pid}); horch tells you the result. End your turn now")
 }
 
-fn wait_for_detached(run: &Path) {
+fn foreground_runs_line(pid: u32) -> String {
+    format!(
+        "finish runs in another command (PID {pid}), and only the output of that command shows \
+         the result. To wait for it, run horch ledger finish --wait"
+    )
+}
+
+fn is_detached(store: &Store, wid: &str) -> bool {
+    workers::waiting(store.conn(), wid)
+        .is_ok_and(|waits| waits.iter().any(|w| w.kind == detach::FINISH_WAIT))
+}
+
+struct OwnRun<'a>(&'a Path);
+
+impl<'a> OwnRun<'a> {
+    fn record(run: &'a Path) -> Result<Self> {
+        detach::record(run, std::process::id())?;
+        Ok(Self(run))
+    }
+}
+
+impl Drop for OwnRun<'_> {
+    fn drop(&mut self) {
+        detach::clear(self.0);
+    }
+}
+
+fn wait_for_running(run: &Path) {
     if let detach::Detached::Running(r) = detach::state(run) {
         eprintln!(
-            "horch ledger: a detached finish runs (PID {}); this finish waits until it ends",
+            "horch ledger: another finish runs (PID {}); this finish waits until it ends",
             r.pid
         );
         detach::wait_for_end(run);
@@ -122,8 +155,12 @@ fn still_running(
     match detach::state(run) {
         detach::Detached::Running(r) => Some(r),
         detach::Detached::Lost(r) => {
+            let kind = match is_detached(store, wid) {
+                true => "detached",
+                false => "foreground",
+            };
             let line = format!(
-                "the detached finish (PID {}) ended without a result; finish runs again",
+                "the {kind} finish (PID {}) ended without a result; finish runs again",
                 r.pid
             );
             if foreground {
@@ -471,15 +508,15 @@ fn print_finish(report: &finish::FinishReport, as_json: bool) -> Result<ExitCode
 mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::path::{Path, PathBuf};
-    use std::process::{Child, Command};
+    use std::process::{Child, Command, ExitCode};
     use std::time::Duration;
 
     use horch_core::messaging::mail::Mail;
     use horch_core::procid;
     use horch_core::runtime::{MapEnv, RuntimeContext};
     use horch_core::taskledger::finish::detach::{self, Detached};
-    use horch_core::taskledger::model::Actor;
-    use horch_core::taskledger::runs::{self, NewRun};
+    use horch_core::taskledger::model::{Actor, StepName, WorktreeMode};
+    use horch_core::taskledger::runs::{self, NewRun, Run};
     use horch_core::taskledger::tasks::{self, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
     use horch_core::taskledger::{self, Store};
@@ -572,20 +609,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_watchdog_tells_a_worker_1_time_that_its_finish_is_gone() {
-        let dir = tempfile::tempdir().unwrap();
-        let (ctx, mut store, _) = detached_finish(dir.path(), Some("w1"));
-        let (mut child, _) = reviewer_process();
-        let (run, task, worker) = store
+    fn working(store: &mut Store, root: &Path, check: Option<String>) -> (Run, String, String) {
+        store
             .immediate(|tx| {
                 let new = NewRun {
                     slug: "r1".into(),
                     workspace_id: Some("w1".into()),
+                    finish_steps: vec![StepName::Check],
                     ..Default::default()
                 };
-                let run = runs::create(tx, dir.path(), &new)?;
-                let task = NewTask::work("feature", "t.md", "opus");
+                let run = runs::create(tx, root, &new)?;
+                let task = NewTask {
+                    land_check: check,
+                    worktree_mode: WorktreeMode::Shared,
+                    ..NewTask::work("feature", "t.md", "opus")
+                };
                 let task = tasks::add(tx, &run, &task, Actor::Orchestrator)?;
                 let worker = NewWorker {
                     run_id: run.run_id.clone(),
@@ -597,7 +635,63 @@ mod tests {
                 tasks::claim(tx, &worker)?;
                 Ok((run, task.task_id, worker))
             })
-            .unwrap();
+            .unwrap()
+    }
+
+    fn commit_in_new_repository(root: &Path) {
+        let author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let commit = ["commit", "-q", "--allow-empty", "-m", "init"];
+        for args in [vec!["init", "-q"], [&author[..], &commit[..]].concat()] {
+            let git = Command::new("git").arg("-C").arg(root).args(args).status();
+            assert!(git.unwrap().success());
+        }
+    }
+
+    #[test]
+    fn a_foreground_finish_has_a_run_file_only_while_its_steps_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ctx, mut store, _) = detached_finish(dir.path(), Some("w1"));
+        let evidence = super::tools(&ctx).evidence_root;
+        let seen = dir.path().join("seen.json");
+        let any = detach::run_path(&evidence, "*", "*");
+        commit_in_new_repository(dir.path());
+        let check = format!("/bin/cp {} {}", any.display(), seen.display());
+        let (_, task, worker) = working(&mut store, dir.path(), Some(check));
+        ctx.worker.get_or_insert_default().worker_id = Some(worker.clone());
+        let how = super::How {
+            as_json: false,
+            rereview: false,
+            wait: true,
+            run_steps: false,
+        };
+
+        let ended = super::finish_cmd(&ctx, &mut store, how).unwrap();
+        assert_eq!(ended, ExitCode::SUCCESS, "the check copies the run file");
+
+        assert!(
+            matches!(detach::state(&seen), Detached::Running(r) if r.pid == std::process::id()),
+            "the check found no run file of this process"
+        );
+        let run = detach::run_path(&evidence, &task, &worker);
+        assert_eq!(detach::state(&run), Detached::Idle);
+    }
+
+    #[test]
+    fn only_a_finish_with_a_live_finish_wait_counts_as_detached() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, mut store, _) = detached_finish(dir.path(), Some("w1"));
+        let (_, _, worker) = working(&mut store, dir.path(), None);
+        assert!(!super::is_detached(&store, &worker));
+        workers::set_wait(store.conn(), &worker, detach::FINISH_WAIT, "runs", &[], 60).unwrap();
+        assert!(super::is_detached(&store, &worker));
+    }
+
+    #[test]
+    fn the_watchdog_tells_a_worker_1_time_that_its_finish_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, _) = detached_finish(dir.path(), Some("w1"));
+        let (mut child, _) = reviewer_process();
+        let (run, task, worker) = working(&mut store, dir.path(), None);
         let evidence = super::tools(&ctx).evidence_root;
         let file = detach::run_path(&evidence, &task, &worker);
         detach::record(&file, child.id()).unwrap();

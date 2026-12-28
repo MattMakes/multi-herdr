@@ -797,8 +797,11 @@ whose verdict is not `waiting` to `failed`, ends the wait, tells the
 worker 1 time to run `finish` again, and removes the run file. It records the
 lost run 1 time, also when it cannot reach the worker. Outside the
 worker's pane, and with `--wait` or `--json`, the steps run in the
-foreground; without a flag, 1 line on stderr says why. A foreground run has
-no run file, so the watchdog does not see it die.
+foreground; without a flag, 1 line on stderr says why. A foreground run
+writes the same run file with its own PID and removes it when it ends, so the
+watchdog finds a dead one too. Its result goes only to its own output: a
+`finish` while it is alive says so, starts nothing and names
+`horch ledger finish --wait`.
 
 A step before `land` fails with verdict `worktree gone` when the worktree
 folder is gone. It never judges the main checkout for a worktree task.
