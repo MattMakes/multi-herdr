@@ -10,9 +10,15 @@ triggers:
   - create a marketing page
 not_for:
   - { case: the site is live and converts poorly, use: wf-improve-website }
+  - { case: the site exists and only its look must change, use: wf-redesign }
   - { case: the product is an application and not a site, use: wf-create-app }
-toolchain: []
-web: false
+toolchain: [node, chrome]
+web: true
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
 
 questions:
   - id: offer
@@ -34,7 +40,7 @@ questions:
     ask: Is it 1 landing page or a site with several pages?
     type: text
     required: true
-    informs: ["02", "06"]
+    informs: ["01", "02", "03", "06"]
   - id: stack
     ask: Which stack does the site use, and which folder holds its code?
     type: text
@@ -44,7 +50,7 @@ questions:
     ask: "What real proof exists: reviews, results, client logos or guarantees?"
     type: text
     required: true
-    informs: ["03", "08"]
+    informs: ["01", "03", "08"]
   - id: visual_craft
     ask: How much does visual craft matter for this site?
     type: text
@@ -54,15 +60,17 @@ questions:
     ask: Must search engines and AI crawlers find the site, and which pages?
     type: text
     required: true
-    informs: ["10"]
+    informs: ["01", "10"]
   - id: lead_quiz
     ask: Is the conversion goal a quiz lead, or do you want a lead quiz?
     type: yes_no
     default: no
+    informs: ["01", "03", "08", "11"]
   - id: must_be_found
     ask: Must search engines or AI crawlers find the site?
     type: yes_no
     default: no
+    informs: ["01"]
 
 checks:
   marketing_written: |-
@@ -81,10 +89,18 @@ phases:
     inputs: []
     artifact: [docs/CUSTOMER.md, docs/MARKETING.md]
     edits: artifact
-    checks: [marketing_written]
+    checks: [artifacts, marketing_written]
     goal: Score 2 or 3 customer segments, describe the best-fit customer, write the differentiator and give each page exactly 1 job.
-    rule: Every claim is true and the operator can prove it.
-    done_when: "`docs/MARKETING.md` holds the segment, the customer profile, the differentiator and the conversion goal, and `docs/CUSTOMER.md` holds the scored segments."
+    rule: >-
+      Every claim is true and the operator can prove it. Take each fact from the request, from a file that it names, from the answers of this ticket or from the repository.
+      Ask the operator, with 1 QUESTION to the orchestrator and your recommended answers, for each fact that no source gives and that the site needs. Do not invent a customer, a number or a quote, and do not finish before the reply.
+      When earlier documents exist, start from them, keep their decisions, and mark each addition "(added)".
+      Put each claim under the heading "Claims" with its exact words and its source, because each later phase uses only this list. Copy a limit that the operator gives for the text, for example "no other number".
+      Put the names that the request or the repository gives under "Names": an address, a folder, a label or an element id.
+      Name the 1 main action of the site with its label and its address.
+      Compare lead_quiz with conversion_goal, and must_be_found with findable_pages. When 2 answers do not agree, send the right one as a QUESTION, because lead_quiz and must_be_found switch phases on or off.
+      Write no secret and no personal data of a customer, because horch can push this file.
+    done_when: "`docs/MARKETING.md` holds the segment, the customer profile, the differentiator, the conversion goal, the main action, the job of each page, \"Claims\" with a source for each one and \"Names\", and `docs/CUSTOMER.md` holds the scored segments."
   - id: "02"
     title: Core site message
     category: web
@@ -97,7 +113,10 @@ phases:
     checks: [artifacts]
     gate: { ask: "Confirm the target audience, positioning and true factual claims in docs/MARKETING.md?" }
     goal: Write 1 narrative with the visitor as the hero and the brand as the guide, and choose a pitch sentence a visitor can repeat.
-    rule: No section opens with the brand talking about itself.
+    rule: >-
+      No section opens with the brand talking about itself.
+      When the operator approved with a condition, follow it, and write it word for word at the start of the file, because the later phases do not see the reply.
+      Use only the facts under "Claims" of docs/MARKETING.md. Write no code and build no page.
     done_when: "`docs/POSITIONING.md` holds the narrative, the chosen pitch and the messages per surface."
   - id: "03"
     title: Memorable copy and verified proof
@@ -105,96 +124,143 @@ phases:
     teammate: { primary: landing-page-builder, fallback: sonnet }
     skills: [book-made-to-stick, landing-page]
     after: ["02"]
-    inputs: [docs/POSITIONING.md]
+    inputs: [docs/MARKETING.md, docs/POSITIONING.md]
     artifact: docs/site/03-copy.md
     edits: artifact
     checks: [artifacts]
     goal: Make the copy simple, concrete and credible, with real customer stories and real figures.
-    rule: Publish only figures the operator can vouch for.
-    done_when: "`docs/site/03-copy.md` holds the revised copy and the source of each figure."
+    rule: >-
+      Publish only figures the operator can vouch for. Keep each claim of docs/MARKETING.md word for word, and use no other figure, customer, quote or logo.
+      This holds for each text that a visitor or a crawler reads: the headings, the footer, the title, the description and the text for an image.
+      When no real customer story exists, use none, and say so. Leave out a section that has no proof. Never write a placeholder.
+      Write the whole text of each page in the order of its sections, with the label of each link and button. Use the names under "Names" of docs/MARKETING.md.
+      Give each page 1 main action, with the same label each time. When lead_quiz is yes, leave the text of the quiz to phase 09.
+      Write no code and build no page.
+    done_when: "`docs/site/03-copy.md` holds the whole text of each page with its title and description, and the source of each figure."
   - id: "04"
     title: Visual direction contract
     category: design
     teammate: { primary: design-director, fallback: opus }
     skills: [art-direction, ui-taste]
     after: ["03"]
-    inputs: [docs/site/03-copy.md]
+    inputs: [docs/MARKETING.md, docs/site/03-copy.md]
     artifact: docs/DESIGN.md
     edits: artifact
     checks: [artifacts]
     goal: Set the look of the site, starting from the screen that must make the biggest impression.
-    rule: Animate only transform and opacity, and keep the native pointer by default.
-    done_when: "`docs/DESIGN.md` holds the visual direction, the color system and the rated qualities."
+    rule: >-
+      Animate only transform and opacity, and keep the native pointer by default.
+      Write only this 1 file, with the storyboard in it. Compare 2 or more directions that differ in more than colour, choose 1, and say why it fits the customer. Do not wait for a pick.
+      Follow a brand that the request or the repository gives.
+      Give exact values for the colours, the space, the radius and the borders, and the contrast ratio of each pair of text and background.
+      Give the layout of each section of 03-copy.md at 390, 768 and 1440 px, and say what changes with prefers-reduced-motion.
+      Leave the fonts and the type scale to phase 05. Add no section, claim or text.
+      Show no drawn product screen and no logo that does not exist. Name each image that must be made, and its licence when it comes from another person.
+    done_when: "`docs/DESIGN.md` holds the visual direction, the color system with its contrast ratios, the layout of each section at 3 widths and the rated qualities."
   - id: "05"
     title: Web typography system
     category: design
     teammate: { primary: designer, fallback: sonnet }
     skills: [book-web-typography]
     after: ["04"]
-    inputs: [docs/DESIGN.md]
+    inputs: [docs/site/03-copy.md, docs/DESIGN.md]
     artifact: docs/site/05-typography.md
     edits: artifact
     checks: [artifacts]
     goal: Choose at most 2 font families, a fluid type scale and a font loading plan.
-    rule: Font loading causes no layout shift.
-    done_when: "`docs/site/05-typography.md` holds the families, the scale and the loading plan."
+    rule: >-
+      Font loading causes no layout shift. The site serves each font file itself and loads none from another host.
+      Use a font only when its licence permits that, and name the licence and the source of the file. A font of the system is a valid choice.
+      Send a QUESTION before you choose a font that costs money.
+      Test the scale with the longest heading of 03-copy.md at 320 px. Write no code.
+    done_when: "`docs/site/05-typography.md` holds the families with their licence, the scale, the line lengths and the loading plan."
   - id: "06"
     title: Systematic UI and component kit
     category: design
     teammate: { primary: design-system-engineer, fallback: opus }
     skills: [book-refactoring-ui, design-system]
     after: ["05"]
-    inputs: [docs/site/05-typography.md]
+    inputs: [docs/MARKETING.md, docs/site/03-copy.md, docs/DESIGN.md, docs/site/05-typography.md]
     artifact: docs/site/06-ui-system.md
     edits: scope
-    review: none
-    checks: [repo]
-    goal: Define the spacing, color, type and shadow tokens and the components built from them.
-    rule: Each section has at most 1 primary action.
-    done_when: "`docs/site/06-ui-system.md` holds the tokens and the components, and `{repo_check}` passes."
+    review: light
+    checks: [artifacts, repo]
+    goal: Define the spacing, color, type and shadow tokens and the components built from them, and build each page from these components with the text of 03-copy.md.
+    rule: >-
+      Each section has at most 1 primary action.
+      This is the first phase that writes code. This ticket permits you to build the pages, and each later phase changes these pages.
+      Use the stack and the folder that the answers and "Names" of docs/MARKETING.md give. When they give no folder, put the site into its own folder and not into docs/, because the records in docs/ must not be published with it.
+      Keep the text of 03-copy.md word for word. Take each value from docs/DESIGN.md and 05-typography.md. When they give no value, choose 1 and record it.
+      When the repository has no check, write the file that the check of this ticket runs. When it has one, keep it and add to it.
+      The check needs no browser, no network and no fixed port. It fails when a page or a file that a page names is absent, when a claim of docs/MARKETING.md is not on the site word for word, and when a page does not have its main action.
+      It tests only what exists now, so that it passes, and a later phase adds its own files to it.
+      Load nothing from another host. Add packages, build output and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
+      Give each component its default, hover, focus and active state. Build no component that no page needs.
+      Look at each page in a browser at 390, 768 and 1440 px, with a local server on a free port that you stop by its process id. Save the screenshots in the folder 06-ui-system/ beside the request file, and not in the repository.
+    done_when: "`docs/site/06-ui-system.md` holds the tokens, the components, the path of each page, and the command that serves the site on this computer. Each page has the whole text of 03-copy.md, and `{repo_check}` passes."
   - id: "07"
     title: Usability and WCAG 2.2 accessibility
     category: web
     teammate: { primary: frontend-developer, fallback: sonnet }
     skills: [book-ux-heuristics, web-accessibility-audit]
     after: ["03", "06"]
-    inputs: [docs/site/03-copy.md, docs/site/06-ui-system.md]
+    inputs: [docs/site/03-copy.md, docs/DESIGN.md, docs/site/06-ui-system.md]
     artifact: docs/site/07-a11y.md
     edits: scope
-    review: none
-    checks: [repo]
+    review: light
+    checks: [artifacts, repo]
     goal: Audit each page against usability heuristics and every applicable WCAG 2.2 level AA criterion, 2.5.8 Target Size (Minimum) included, and fix what blocks or confuses visitors.
-    rule: Fix the issues of severity 4 first.
-    done_when: "`docs/site/07-a11y.md` rates each issue from 0 to 4 with its fix, and `{repo_check}` passes."
+    rule: >-
+      Fix the issues of severity 4 first. This ticket permits you to correct the code.
+      Fix each failure of WCAG 2.2 AA and each issue of severity 3 or 4. For an issue of severity 1 or 2 that you leave, give the reason.
+      Use the served site with the keyboard only, at 200 % text size, at 320 px width, with prefers-reduced-motion, and with the accessibility tree of the browser. A scan by a program is not enough.
+      Fix a fault in the component when more than 1 page has it.
+      Keep the claims, the names and the visible text. When only another text closes an issue, change the text in 03-copy.md too, and list it.
+      When you cannot close a failure, send a QUESTION with its criterion.
+      Put a test that needs no browser into the check, and give the command of each other test in the report.
+    done_when: "`docs/site/07-a11y.md` rates each issue from 0 to 4 with its criterion, its fix and its proof, gives the result of each page for each of the 5 ways of use, and `{repo_check}` passes."
   - id: "08"
     title: Conversion flow and instrumentation
     category: web
     teammate: { primary: landing-page-builder, fallback: sonnet }
     skills: [book-cro-methodology, landing-page]
     after: ["07"]
-    inputs: [docs/site/07-a11y.md]
+    inputs: [docs/CUSTOMER.md, docs/MARKETING.md, docs/POSITIONING.md, docs/site/06-ui-system.md, docs/site/07-a11y.md]
     artifact: docs/WEBSITE.md
     edits: scope
-    review: none
-    checks: [repo]
+    review: light
+    checks: [artifacts, repo]
     goal: Answer the common purchase objections with real proof, and track the conversion goal.
-    rule: Never answer an objection with invented proof, fake scarcity or fake reviews.
-    done_when: "`docs/WEBSITE.md` holds the objection table and the tracked events, and `{repo_check}` passes."
+    rule: >-
+      Never answer an objection with invented proof, fake scarcity or fake reviews.
+      Use only the facts under "Claims" of docs/MARKETING.md, and add no other figure. An objection with no true answer goes into the table as open, and not on the site.
+      Use the components of 06-ui-system.md, and keep each result of 07-a11y.md for each element that you add.
+      Give each step to the main action an event with a name and the moment when it occurs. When the request names a tool for analytics, use it with the consent that it needs.
+      When it names none, send nothing to another host and ask for no account. Mark the element in the page with the name of its event, so that a tool can read it later, and say so.
+      Send no personal data in an event. When lead_quiz is yes, leave the quiz to phase 09.
+    done_when: "`docs/WEBSITE.md` holds the objection table with the source of each answer, the path to the main action and the tracked events with their place in the page, and `{repo_check}` passes."
   - id: "09"
     title: Lead quiz, consent and follow-up
     category: web
     teammate: { primary: landing-page-builder, fallback: sonnet }
-    skills: [landing-page, book-cro-methodology]
+    skills: [landing-page, book-cro-methodology, security-review]
     after: ["08"]
     when: lead_quiz = yes
-    inputs: [docs/WEBSITE.md]
+    inputs: [docs/MARKETING.md, docs/POSITIONING.md, docs/site/06-ui-system.md, docs/site/07-a11y.md, docs/WEBSITE.md]
     artifact: docs/site/09-lead-quiz.md
     edits: scope
-    review: none
-    checks: [repo]
-    goal: "Build the scored lead quiz: an entry page, the email field before question 1, the scored questions, 3 result levels with their own copy and call to action, and a follow-up email series per level."
-    rule: The email field has a consent notice and a privacy policy link beside it. The entry page promises only what the quiz gives.
-    done_when: "`docs/site/09-lead-quiz.md` holds the quiz design, the consent text and the follow-up series, and `{repo_check}` passes."
+    review: light
+    checks: [artifacts, repo]
+    goal: "Build the scored lead quiz: an entry page, the email field before question 1, the scored questions, 3 result levels with their own copy and call to action, and a follow-up email series per level. The code review must confirm that no address reaches a place that the consent text does not name."
+    rule: >-
+      The email field has a consent notice and a privacy policy link beside it. The entry page promises only what the quiz gives.
+      Ask with a QUESTION which service keeps the addresses and sends the emails, when no source names it, and which privacy policy the link opens. Do not write a legal text of your own, and do not choose a paid service.
+      Use a test address and a local stand-in for the service. Send no email, and make no account.
+      Then do a security review of the quiz with the skill security-review. Cover the check of each input on the server or in the service, script in a typed value, an address in a URL, a log or an event, a request from another site, many requests in a short time, and a key in the page or in git.
+      Fix each confirmed finding. This ticket permits that. Send a QUESTION for a finding that you cannot close.
+      Give each attack with its exact input and its result, so that another session can run it again. Never write the value of a secret, because horch can push this file.
+      Keep the results of 07-a11y.md for each new page, and add the quiz events to docs/WEBSITE.md.
+    done_when: "`docs/site/09-lead-quiz.md` holds the quiz design, the consent text, the follow-up series, the place of each address, and the security review with the result of each attack and no open finding, and `{repo_check}` passes."
   - id: "10"
     title: Discoverability, robots, sitemap, llms.txt
     category: web
@@ -202,58 +268,142 @@ phases:
     skills: [web-discoverability, book-cro-methodology]
     after: ["09"]
     when: must_be_found = yes
-    inputs: [docs/site/09-lead-quiz.md]
+    inputs: [docs/MARKETING.md, docs/site/06-ui-system.md, docs/WEBSITE.md, docs/site/09-lead-quiz.md]
     artifact: docs/site/10-discoverability.md
     edits: scope
-    review: none
-    checks: [repo]
+    review: light
+    checks: [artifacts, repo]
     goal: Make the site findable by search engines and AI crawlers.
-    rule: Every page that should be found is in the sitemap and is allowed by the robots rules.
-    done_when: "`docs/site/10-discoverability.md` lists the robots rules, the sitemap and the llms.txt file, and `{repo_check}` passes."
+    rule: >-
+      Every page that should be found is in the sitemap and is allowed by the robots rules.
+      The site is not published yet, so test the files of the local server and not an address on the internet.
+      The operator decides which crawlers can read the site. When findable_pages does not say if AI companies can train on the text, send a QUESTION with the 2 choices and your recommendation.
+      Use the public address under "Names" of docs/MARKETING.md in the sitemap and in each absolute link. When it is absent, ask for it. Never invent one.
+      Give each page its title, its description, 1 main heading and the text without JavaScript. Use only facts under "Claims" in these files and in the structured data.
+      Leave a result page and a private page of a quiz out of the sitemap.
+      Add robots.txt, sitemap.xml and llms.txt to the check of the repository. Say in the report that llms.txt is a convention and not a standard.
+    done_when: "`docs/site/10-discoverability.md` lists the robots rules with the decision of the operator, the sitemap and the llms.txt file, and `{repo_check}` passes."
   - id: "11"
     title: Finish-gate design review
     category: design
     teammate: { primary: design-critic, fallback: opus }
     skills: [finish-gate-review]
     after: ["10"]
-    inputs: [docs/site/10-discoverability.md]
+    inputs:
+      - docs/MARKETING.md
+      - docs/site/03-copy.md
+      - docs/DESIGN.md
+      - docs/site/06-ui-system.md
+      - docs/WEBSITE.md
+      - docs/site/09-lead-quiz.md
+      - docs/site/10-discoverability.md
     artifact: docs/site/11-finish-gate.md
     edits: artifact
     checks: [review_verdict, verdict]
     goal: Review the site as a first-time visitor and give a PASS or HOLD verdict.
-    rule: "The verdict is 1 line, `Verdict: PASS` or `Verdict: HOLD`. List the cuts before the fixes, and mark each fix that blocks publishing."
-    done_when: "`docs/site/11-finish-gate.md` holds the verdict line, the ranked cuts and the blocking fixes."
+    rule: >-
+      The verdict is 1 line, `Verdict: PASS` or `Verdict: HOLD`. List the cuts before the fixes, and mark each fix that blocks publishing.
+      Change no code. Serve the site with the command of 06-ui-system.md on a free port, and stop it by its process id.
+      Walk each page at 390, 768 and 1440 px and with the keyboard. When lead_quiz is yes, walk the quiz with a test address.
+      Judge the site against docs/MARKETING.md and docs/DESIGN.md, and not against your own taste. The product behind the main action, the payment and the emails after a purchase are out of scope.
+      Compare each claim, number and name on the site with "Claims". One that is not there blocks publishing.
+      Give each cut and each fix an id, C1 or B1, that stays the same in the later phases, with its page, its width, its element and what closes it.
+      A cut is a normal list line, because the operator decides on it. Only a fix that blocks publishing is an open line.
+      When no change of the site can close a blocker, send a QUESTION before you write the verdict.
+      Give each command, and save the screenshots in the folder 11-finish-gate/ beside the request file, and not in the repository.
+    done_when: "`docs/site/11-finish-gate.md` holds the score, the ranked cuts and the blocking fixes. Each blocking fix is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
   - id: "12"
     title: Apply cuts and release check
     category: web
     teammate: { primary: frontend-developer, fallback: opus }
     skills: [finish-gate-review, landing-page]
     after: ["11"]
-    inputs: [docs/site/11-finish-gate.md]
+    inputs:
+      - docs/MARKETING.md
+      - docs/site/03-copy.md
+      - docs/DESIGN.md
+      - docs/site/06-ui-system.md
+      - docs/site/07-a11y.md
+      - docs/WEBSITE.md
+      - docs/site/09-lead-quiz.md
+      - docs/site/10-discoverability.md
+      - docs/site/11-finish-gate.md
     artifact: docs/site/12-release.md
     edits: scope
-    review: none
-    checks: [repo, release_verdict]
+    review: light
+    checks: [artifacts, repo, release_verdict]
     gate: { ask: "Approve the cuts and blocking fixes of the phase 11 review for release?" }
     goal: Apply the approved cuts and blocking fixes of phase 11, then review the site again as a first-time visitor.
-    rule: "List each cut and blocking fix as a checkbox and check it only when it is applied. Write `Verdict: PASS` only when every box is checked and the second review finds no blocker."
-    done_when: "`docs/site/12-release.md` has every box checked and `Verdict: PASS`, and `{repo_check}` passes."
+    rule: >-
+      List each cut and blocking fix as a checkbox and check it only when it is applied. Write `Verdict: PASS` only when every box is checked and the second review finds no blocker.
+      Write the answer of the operator word for word at the start of the file, because phase 13 judges the site against it.
+      Keep the ids of phase 11. Put a cut that the operator refused under "Not approved", with no checkbox.
+      Give each box the changed file and the command or the screenshot that proves it.
+      Change nothing that no approved item needs. Keep the claims, the main action, the events and the results of 07-a11y.md, and check them again on each page that you change.
+      When a cut removes a text, remove it from 03-copy.md too. When it removes a page, remove it from the sitemap too. Never weaken a test of the check to make it pass.
+      When you cannot close an item, send a QUESTION and do not finish before the reply.
+      Publish nothing.
+    done_when: "`docs/site/12-release.md` has the answer of the operator, every box checked with its proof and `Verdict: PASS`, and `{repo_check}` passes."
+  - id: "13"
+    title: Confirm that each blocker of phase 11 is closed
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [finish-gate-review, check]
+    after: ["12"]
+    inputs:
+      - docs/MARKETING.md
+      - docs/site/03-copy.md
+      - docs/DESIGN.md
+      - docs/site/06-ui-system.md
+      - docs/site/07-a11y.md
+      - docs/WEBSITE.md
+      - docs/site/09-lead-quiz.md
+      - docs/site/10-discoverability.md
+      - docs/site/11-finish-gate.md
+      - docs/site/12-release.md
+    artifact: docs/site/13-confirm.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["12", "06", "07", "08", "09", "10"], max_rounds: 2 }
+    goal: Prove on the served site that each approved cut and each blocking fix of phase 11 is done, and that the last changes broke nothing.
+    rule: >-
+      Change no code. A checked box in 12-release.md is a claim of the builder and not a proof. Look at the site for each one.
+      Take the list of items from 11-finish-gate.md and the answer of the operator at the start of 12-release.md. An item that is in the first file and not in the second is a finding.
+      Then run the check of the repository, and test the whole site again: each claim, number and name against docs/MARKETING.md, the main action, each link, each event of docs/WEBSITE.md, the keyboard, and horizontal scroll at 320, 390, 768 and 1440 px.
+      When 09-lead-quiz.md is in step 1 of this ticket, repeat its attacks and look at the consent text and the privacy policy link. When 10-discoverability.md is there, compare its files with the pages that exist.
+      Read the diff since the commit of 11-finish-gate.md. A test of the check that became weaker is a finding.
+      These are open findings: an approved item that is not done, a claim or a number that has no source, a failed check, a failure of WCAG 2.2 AA, horizontal scroll, an attack that works, and a new fault that stops a visitor.
+      Another idea is a note under "Ideas for later", because the operator approved the list of phase 11 and not a new one.
+      Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION before you write the verdict.
+      The fix task sees only the open lines. So each one names the id, the page, the width, the element, the fault, its evidence and what closes it.
+      Give each command, because a new session does round 2. In round 2, run each command again and do not copy an old result.
+      Serve the site on a free port and stop it by its process id. Save the screenshots in the folder 13-confirm/ beside the request file, and not in the repository.
+    done_when: "`docs/site/13-confirm.md` has 1 row for each item of phase 11 with its proof, and the result of `{repo_check}` and of each test of the whole site. Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
 
-final_review: "11"
-deliverables: [docs/site/12-release.md, docs/site/11-finish-gate.md]
-final: []
+final_review: "13"
+deliverables: [docs/site/13-confirm.md]
+final:
+  - docs
+  - release-check
+  - demo
+  - run-gate
+  - run-pr
 
 fire:
   fixture: green-website
-  request: Make 1 landing page for tiny-notes. Use only the 3 true claims in the facts file.
+  request: >-
+    Make 1 landing page for tiny-notes, for people who run their own small tools at home.
+    Use only the 3 true claims in docs/facts.md, word for word, and follow the limits of that file for each other number.
+    README.md has the names to use and the check command.
   answers:
     offer: "tiny-notes, a small notes application. Nobody pays yet."
-    earlier_documents: "No."
-    conversion_goal: "Start using tiny-notes. No lead quiz."
+    earlier_documents: "No. The facts are in docs/facts.md."
+    conversion_goal: "A visitor opens tiny-notes with the main action. No lead quiz."
     site_size: "1 landing page."
-    stack: "Static HTML and CSS in this repository."
-    proof: "The 3 claims in the facts file. No reviews and no logos."
+    stack: "Static HTML and CSS in the folder site/ of this repository, with no package."
+    proof: "The 3 claims in docs/facts.md. No reviews and no logos."
     visual_craft: "It matters: the page must look made for this product."
-    findable_pages: "Yes, the landing page."
+    findable_pages: "Yes, the landing page. Search engines and all AI crawlers can read it, also for training."
     lead_quiz: no
     must_be_found: yes
+  demo: none
