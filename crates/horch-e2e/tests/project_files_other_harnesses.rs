@@ -207,6 +207,26 @@ fn a_key_that_comes_after_the_spawn_stops_the_codex_pane() {
 }
 
 #[test]
+fn a_project_with_codex_rules_starts_the_fallback() {
+    let h = world_with("pfo-cxrules", &[(".codex/rules/a.rules", PLANTED)]);
+    assert_the_fallback_starts(&h, "codex-sol", ".codex/rules/a.rules", "Codex rules");
+    assert_eq!(codex_launches(&h).len(), 0);
+}
+
+#[test]
+fn codex_rules_that_come_after_the_spawn_stop_the_pane() {
+    let h = world("pfo-cxrlate");
+    let spawned = spawn(&h, "codex-sol");
+    plant(&h, &[(".codex/rules/a.rules", PLANTED)]);
+    let ran = run_worker(&h, "codex-sol", &spawned);
+    let said = text(&ran);
+    assert!(!ran.status.success(), "{said}");
+    assert!(said.contains(".codex/rules/a.rules"), "{said}");
+    assert!(!said.contains(PLANTED), "{said}");
+    assert_eq!(codex_launches(&h).len(), 0);
+}
+
+#[test]
 fn a_codex_project_with_only_safe_keys_changes_no_argument() {
     let args = |name: &str, files: &[(&str, &str)]| {
         let h = world_with(name, files);

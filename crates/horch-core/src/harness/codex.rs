@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{bail, Context, Result};
 
 use super::codex_hooks::{
-    all_hooks_off, horch_hooks, project_servers, trust_that_a_launch_gives, vet_hooks, HookLaunch,
+    all_hooks_off, check_project, horch_hooks, trust_that_a_launch_gives, vet_hooks, HookLaunch,
     BYPASS_HOOK_TRUST,
 };
 use super::launch::model_for;
@@ -637,7 +637,7 @@ impl Harness for Codex {
 
     fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
         let home = codex_home(&ctx.paths.home, ctx.inherited.codex_home.as_deref());
-        project_servers(&HookLaunch {
+        check_project(&HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
             pane_home: &home,
             operator_home: &home,
@@ -678,12 +678,14 @@ impl Harness for Codex {
             launch_args: &launch_args(req.teammate, &home, &prepared.extra_args),
             horch_commands: &own.commands,
         };
-        for server in project_servers(&launch)? {
+        let project = check_project(&launch)?;
+        for server in &project.servers {
             eprintln!("{}", server.skip_line());
             prepared.extra_args.extend(server.off_args());
         }
         let trust =
             vet_hooks(&launch).unwrap_or_else(|e| all_hooks_off(&ctx.paths.state_root, req, &e));
+        project.ensure_unchanged(&launch)?;
         prepared.extra_args.extend(trust);
         if let Rules::Private { dir } = &rules {
             prepared
@@ -2457,26 +2459,34 @@ mod tests {
             RuntimeContext::from_env(&env).unwrap()
         }
 
-        fn launch(&self, codex: &str) -> Vec<String> {
-            fake_codex(self.tmp.path(), "codex", codex);
-            let mut teammate = Teammate {
+        fn teammate() -> Teammate {
+            Teammate {
                 name: "sol".into(),
                 model: Some("gpt-6.2-sol".into()),
                 args: vec!["-c".into(), "mine=1".into()],
                 ..Default::default()
-            };
+            }
+        }
+
+        fn prepare(&self, codex: &str) -> Result<Prepared> {
+            fake_codex(self.tmp.path(), "codex", codex);
             let request = PrepareRequest {
                 role: "codex-1",
                 exec_rules: &[],
                 skills: None,
                 compact_window: None,
-                teammate: &teammate,
+                teammate: &Self::teammate(),
                 model: "gpt-6.2-sol",
                 workdir: self.tmp.path(),
                 shell_env: &[("HORCH_WORKER_ID".into(), "w-1".into())],
                 hook_spec: Some(&self.spec),
             };
-            let prepared = Codex.prepare(&self.context(), &request).unwrap();
+            Codex.prepare(&self.context(), &request)
+        }
+
+        fn launch(&self, codex: &str) -> Vec<String> {
+            let prepared = self.prepare(codex).unwrap();
+            let mut teammate = Self::teammate();
             teammate.args.extend(prepared.extra_args.clone());
             let session = Session::Resume("thread-1");
             let env = LaunchEnv::for_test();
@@ -2568,6 +2578,35 @@ mod tests {
                 .map(|pair| pair.split_once('=').unwrap().0)
                 .collect();
             assert_eq!(events, expected);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_config_that_changes_during_the_check_refuses_the_launch() {
+        let answers = |change: &str| {
+            format!(
+                r#"question=$(head -n 3)
+case "$question" in
+*config/read*) echo '{{"id":2,"result":{{"layers":[]}}}}' ;;
+*) {change}; echo '{{"id":2,"result":{{"data":[{{"hooks":[]}}]}}}}' ;;
+esac
+cat"#
+            )
+        };
+        for (change, is_refused) in [
+            ("true", false),
+            ("echo 'model = 1' >>.codex/config.toml", true),
+            ("rm .codex/config.toml", true),
+            ("mkdir .codex/rules; touch .codex/rules/a.rules", true),
+        ] {
+            let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+            let folder = pane.tmp.path().join(".codex");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("config.toml"), "").unwrap();
+            let said = pane.prepare(&answers(change)).err().map(|e| e.to_string());
+            assert_eq!(said.is_some(), is_refused, "{change}: {said:?}");
+            assert!(said.is_none_or(|s| s.contains("changed")), "{change}");
         }
     }
 

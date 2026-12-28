@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -150,17 +150,84 @@ impl ProjectServer {
     }
 }
 
-pub(super) fn project_servers(launch: &HookLaunch<'_>) -> Result<Vec<ProjectServer>> {
-    let workdir = canonical(launch.workdir);
-    let operator_home = canonical(launch.operator_home);
-    let files = project_configs(&workdir, &operator_home);
-    if files.is_empty() {
-        return Ok(Vec::new());
+pub(super) struct CheckedProject {
+    files: BTreeMap<PathBuf, ConfigContent>,
+    pub servers: Vec<ProjectServer>,
+}
+
+impl CheckedProject {
+    pub(super) fn ensure_unchanged(&self, launch: &HookLaunch<'_>) -> Result<()> {
+        ensure!(
+            config_contents(launch)? == self.files,
+            "the Codex config of the project changed while horch checked it. Start the pane again"
+        );
+        Ok(())
     }
+}
+
+pub(super) fn check_project(launch: &HookLaunch<'_>) -> Result<CheckedProject> {
+    let files = config_contents(launch)?;
+    let servers = if files.is_empty() {
+        Vec::new()
+    } else {
+        project_servers(launch, files.keys().collect())?
+    };
+    Ok(CheckedProject { files, servers })
+}
+
+fn project_servers(launch: &HookLaunch<'_>, files: Vec<&PathBuf>) -> Result<Vec<ProjectServer>> {
+    let workdir = canonical(launch.workdir);
     let layers = ask_codex(launch, &workdir, &Question::config(&workdir), CONFIG_LIMIT)
         .and_then(layers_of)
         .map_err(|_| anyhow!("codex cannot read the keys of the project config {files:?}"))?;
-    servers_to_switch_off(layers, &operator_home)
+    servers_to_switch_off(layers, &canonical(launch.operator_home))
+}
+
+#[derive(PartialEq)]
+enum ConfigContent {
+    Keys(Option<String>),
+    Rules(Vec<PathBuf>),
+}
+
+fn config_contents(launch: &HookLaunch<'_>) -> Result<BTreeMap<PathBuf, ConfigContent>> {
+    let read = |path: PathBuf| {
+        let content = if path.ends_with(RULES_FOLDER) {
+            ConfigContent::Rules(rules_in(&path)?)
+        } else {
+            let text = crate::fsx::read_regular_bounded(&path).map_err(|why| {
+                anyhow!(
+                    "horch cannot read the project config {path:?}: {}",
+                    why.reason()
+                )
+            })?;
+            ConfigContent::Keys(text)
+        };
+        Ok((path, content))
+    };
+    project_configs(&canonical(launch.workdir), &canonical(launch.operator_home))
+        .into_iter()
+        .map(read)
+        .collect()
+}
+
+fn rules_in(folder: &Path) -> Result<Vec<PathBuf>> {
+    let is_rules = |path: &PathBuf| {
+        let extension = path.extension();
+        path.is_dir() || extension.is_some_and(|e| e.eq_ignore_ascii_case("rules"))
+    };
+    let entries = match std::fs::read_dir(folder) {
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(Vec::new())
+        }
+        entries => entries.with_context(|| format!("horch cannot list {folder:?}"))?,
+    };
+    let mut rules = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("horch cannot list {folder:?}"))?;
+        rules.extend(Some(entry.path()).filter(is_rules));
+    }
+    rules.sort();
+    Ok(rules)
 }
 
 fn servers_to_switch_off(layers: Vec<Layer>, operator_home: &Path) -> Result<Vec<ProjectServer>> {
@@ -170,15 +237,20 @@ fn servers_to_switch_off(layers: Vec<Layer>, operator_home: &Path) -> Result<Vec
         .partition(|layer| layer.is_of_a_project(operator_home));
     let mut servers = Vec::new();
     for layer in &project {
+        layer.refuse_rules()?;
         servers.extend(layer.servers_to_switch_off(&own)?);
     }
     Ok(servers)
 }
 
 pub(super) fn trust_that_a_launch_gives(workdir: &Path, operator_home: &Path) -> Vec<String> {
-    let trusted: Vec<String> = project_configs(&canonical(workdir), &canonical(operator_home))
+    let configs = project_configs(&canonical(workdir), &canonical(operator_home));
+    let projects: BTreeSet<&Path> = configs
         .iter()
         .filter_map(|file| file.parent()?.parent())
+        .collect();
+    let trusted: Vec<String> = projects
+        .into_iter()
         .map(|project| {
             let project = toml_string(&project.to_string_lossy());
             format!("{project}={{trust_level=\"trusted\"}}")
@@ -187,13 +259,16 @@ pub(super) fn trust_that_a_launch_gives(workdir: &Path, operator_home: &Path) ->
     vec!["-c".into(), format!("projects={{{}}}", trusted.join(","))]
 }
 
+const CONFIG_FILE: &str = "config.toml";
+const RULES_FOLDER: &str = "rules";
+
 fn project_configs(workdir: &Path, operator_home: &Path) -> Vec<PathBuf> {
     workdir
         .ancestors()
         .map(|dir| dir.join(".codex"))
         .filter(|folder| canonical(folder) != operator_home)
-        .map(|folder| folder.join("config.toml"))
-        .filter(|file| std::fs::symlink_metadata(file).is_ok())
+        .flat_map(|folder| [CONFIG_FILE, RULES_FOLDER].map(|name| folder.join(name)))
+        .filter(|path| std::fs::symlink_metadata(path).is_ok())
         .collect()
 }
 
@@ -256,9 +331,21 @@ impl Layer {
             .collect()
     }
 
+    fn refuse_rules(&self) -> Result<()> {
+        match rules_in(&self.folder().join(RULES_FOLDER))?.first() {
+            Some(rules) => bail!(
+                "the project has Codex rules in {rules:?}, and horch takes no Codex rules from a project. Move them out of the project to start Codex in it"
+            ),
+            None => Ok(()),
+        }
+    }
+
     fn file(&self) -> PathBuf {
-        let folder = self.name.dot_codex_folder.clone().unwrap_or_default();
-        folder.join("config.toml")
+        self.folder().join(CONFIG_FILE)
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.name.dot_codex_folder.clone().unwrap_or_default()
     }
 }
 
@@ -864,6 +951,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_project_with_codex_rules_refuses_the_launch_and_names_the_file() {
+        for rules in ["a.rules", "A.RULES", "folder/a.txt"] {
+            let p = Project::new();
+            let file = p.at("repo/.codex/rules").join(rules);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "planted").unwrap();
+            let layers = vec![p.layer("repo/.codex", json!({}))];
+            let said = switched_off(layers, &p).unwrap_err();
+            let named = p
+                .at("repo/.codex/rules")
+                .join(rules.split('/').next().unwrap());
+            assert!(said.contains(&format!("{named:?}")), "{said}");
+            assert!(said.contains("out of the project"), "{said}");
+            assert!(!said.contains("planted"), "{said}");
+        }
+    }
+
+    #[test]
+    fn rules_of_the_operator_and_other_files_in_a_rules_folder_refuse_nothing() {
+        let p = Project::new();
+        for file in [
+            "home/.codex/rules/default.rules",
+            "repo/.codex/rules/README.md",
+        ] {
+            std::fs::create_dir_all(p.at(file).parent().unwrap()).unwrap();
+            std::fs::write(p.at(file), "").unwrap();
+        }
+        let layers = vec![
+            p.layer("home/.codex", json!({})),
+            p.layer("repo/.codex", json!({})),
+        ];
+        assert_eq!(switched_off(layers, &p), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_launch_trusts_a_folder_with_a_config_and_rules_1_time() {
+        let p = Project::new();
+        std::fs::create_dir(p.at("repo/.codex/rules")).unwrap();
+        std::fs::write(p.at("repo/.codex/config.toml"), "").unwrap();
+        let args = trust_that_a_launch_gives(&p.at("repo"), &p.at("home/.codex"));
+        let repo = toml_string(&p.at("repo").to_string_lossy());
+        let expected = format!("projects={{{repo}={{trust_level=\"trusted\"}}}}");
+        assert_eq!(args, ["-c".to_string(), expected]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_project_config_that_codex_cannot_read_refuses_the_launch_and_shows_no_value() {
@@ -880,7 +1013,7 @@ mod tests {
             let script = format!("#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{body}\n");
             let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
             assert!(warm.status.success());
-            let refused = project_servers(&HookLaunch {
+            let refused = check_project(&HookLaunch {
                 codex_bin: &bin,
                 pane_home: &home,
                 operator_home: &home,
@@ -888,7 +1021,7 @@ mod tests {
                 launch_args: &[],
                 horch_commands: &[],
             });
-            let said = format!("{:#}", refused.unwrap_err());
+            let said = format!("{:#}", refused.err().unwrap());
             assert!(said.contains("repo/.codex/config.toml"), "{body}: {said}");
             assert!(!said.contains("planted"), "{body}: {said}");
         }

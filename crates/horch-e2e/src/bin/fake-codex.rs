@@ -140,9 +140,10 @@ fn config_layers(project: &Path, argv: &[String]) -> Value {
     let folder = project.join(".codex");
     let disabled = (!is_trusted(project, argv)).then_some("not a trusted project");
     let user = json!({"name": {"type": "user", "file": "/fake/config.toml"}, "config": {}});
-    let Ok(text) = std::fs::read_to_string(folder.join("config.toml")) else {
+    if !folder.is_dir() {
         return json!({"result": {"layers": [user]}});
-    };
+    }
+    let text = std::fs::read_to_string(folder.join("config.toml")).unwrap_or_default();
     match toml_tables(&text) {
         Ok(config) => json!({"result": {"layers": [
             {"name": {"type": "project", "dotCodexFolder": folder}, "config": config,
