@@ -62,13 +62,14 @@ Status: <draft | place chosen: ... | plan only, nothing was run>
 ## Recipe table
 
 Fill one in for each number under test. Label every cell `confirmed`,
-`inferred` or `missing`.
+`inferred` or `missing`. Write "not reported" for a value that the source does
+not give.
 
 | Item | What to record |
 | --- | --- |
 | Data | Name, version or revision, split, filtering, sample count |
 | Technique | Method, model and starting checkpoint |
-| Hyperparameters | Optimizer, learning rate and schedule, batch size, steps, regularization, seeds |
+| Hyperparameters | Training objective (loss), optimizer, learning rate and schedule, batch size, steps, regularization, seeds |
 | Compute | Device type and count, precision, wall time or device hours |
 | Metric | Exact definition, evaluation script, best or last checkpoint, averaging |
 | Producing code | Repository, commit, file, config and command behind the number |

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: experiment-reproduction
-source_digest: "sha256:117f4c8108adbbbac94807b7fd226c201fe9a33937204be0a530b9bf1bd22bc8"
+source_digest: "sha256:3efdb7e246874a1e84b76b81987ec68956b3ab063b8cb32afffeea0d37fd3c19"
 kind: procedure
 category: general
 intent: >-

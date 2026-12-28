@@ -1,6 +1,6 @@
 schema_version: 1
 skill: training-recipe-finder
-source_digest: "sha256:ae2089046b14a0662c9d64d3276a9af526963ed5ce6d5ba5572b7fd9d8da0848"
+source_digest: "sha256:033f3fa1331b6dfb375d97a4ee8f294291b85c6940f8ce42c0298a5c80712da5"
 kind: procedure
 category: general
 intent: >-

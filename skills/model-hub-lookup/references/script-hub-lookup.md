@@ -50,7 +50,7 @@ TEXT_APPLICATION = re.compile(
 MEDIA_TYPE = re.compile(r"[\w.+-]+/[\w.+-]+", re.ASCII)
 NAME_PART = re.compile(r"[A-Za-z0-9._-]+")
 TOKEN = re.compile(r"[A-Za-z0-9._-]+")
-TOKEN_SETTINGS = ("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN")
+TOKEN_SETTINGS = ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_HUB_TOKEN")
 WINDOW_END = re.compile(r";\s*t=(\d+)")
 HIDDEN_CONTROLS = {
     code: 0xFFFD
@@ -94,7 +94,7 @@ def hub_token():
     setting = token_setting()
     if setting is None:
         raise Refusal(
-            "HF_TOKEN is not set, and HUGGINGFACE_HUB_TOKEN is not set either, "
+            "HF_TOKEN is not set, and neither HUGGING_FACE_HUB_TOKEN nor HUGGINGFACE_HUB_TOKEN is set, "
             "so --use-token cannot work. Nothing was sent."
         )
     token = os.environ[setting].strip()
@@ -307,8 +307,8 @@ def no_access(status, token):
         )
     return Refusal(
         f"The hub gave no access (status {status}). The item does not exist, or it is "
-        "private or gated. No token was sent. --use-token sends the one in HF_TOKEN "
-        "or HUGGINGFACE_HUB_TOKEN."
+        "private or gated. No token was sent. --use-token sends the one in HF_TOKEN, "
+        "HUGGING_FACE_HUB_TOKEN or HUGGINGFACE_HUB_TOKEN."
     )
 
 
@@ -539,7 +539,7 @@ def parse(arguments):
     for command in (dataset, listing, reading):
         command.add_argument(
             "--use-token", action="store_true",
-            help="send the token of HF_TOKEN or HUGGINGFACE_HUB_TOKEN to read a private or gated repository",
+            help="send the token of HF_TOKEN, HUGGING_FACE_HUB_TOKEN or HUGGINGFACE_HUB_TOKEN to read a private or gated repository",
         )
     listing.add_argument("folder", nargs="?", default="")
     listing.add_argument("--nested", action="store_true")

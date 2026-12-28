@@ -47,7 +47,7 @@ Repeat the candidate block for each one, dropped ones too.
 - Run behind the score: <row or experiment name>
 - Data: <names, sizes, links> - <status>
 - Method: <name>
-- Settings: <base model, learning rate, batch, epochs, other>
+- Settings: <base model, training objective (loss), optimizer, learning rate, learning-rate schedule, batch, epochs, other; "not reported" for each one the source omits>
 - Values from another experiment: <none | value, and both experiments>
 - Hardware: <as reported | not reported>
 - Code: <repository, version, path, functions or classes> - <status>

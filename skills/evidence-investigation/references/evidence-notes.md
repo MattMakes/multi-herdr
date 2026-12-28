@@ -68,7 +68,7 @@ Source and date: [n], <date>
 Reported score: <metric, value, test set>
 Data and licence: <dataset, size, licence>
 Dataset access: <checked: access and format, how> or <not checked>
-Training settings: <base model, learning rate, batch size, steps, other>
+Training settings: <base model, training objective (loss), optimizer, learning rate, learning-rate schedule, batch size, steps, other>
 Hardware: <type, memory, time>
 Implementation: <link to code or model page>
 Check state: <source read / confirmed by a second source / not checked>, <what was checked>

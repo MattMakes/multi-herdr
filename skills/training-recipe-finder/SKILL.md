@@ -91,8 +91,9 @@ whichever comes first. Say in the brief if this cut the search short.
    - benchmark, split, metric and score
    - training data and how much of it
    - method
-   - key settings: base model, learning rate, batch size, epochs or steps,
-     adapter or precision options
+   - key settings: base model, training objective (loss), optimizer, learning
+     rate and its schedule, batch size, epochs or steps, adapter or precision
+     options
    - hardware
    - code location and current documentation
 4. Keep score and settings from the same run. If you must fill a gap from
@@ -173,7 +174,7 @@ status label, the largest gap and the four paths.
 
 When the Hub refuses anonymous access:
 
-1. Stay signed out. Finding `HF_TOKEN` (or its old name `HUGGING_FACE_HUB_TOKEN`) in the environment is not permission.
+1. Stay signed out. Finding `HF_TOKEN` (or its other names `HUGGING_FACE_HUB_TOKEN` and `HUGGINGFACE_HUB_TOKEN`) in the environment is not permission.
 2. Message the orchestrator. Name the resource, say that you would read it with
    the user's access token, and warn that private content may end up in the
    saved notes. Ask for the user's consent. Recommend refusal if public facts
@@ -202,7 +203,7 @@ One consent covers one named resource. Ask again for the next.
 | Network, read-only | `huggingface.co` | dataset, model and paper pages, and public metadata |
 | Network, read-only | public sites of the papers, repositories and docs that the search turns up | scores, settings, code locations |
 | Reads | material that came with the request, and this run's own files | the goal, and the notes behind the brief |
-| Reads, after consent | the Hub token, from `HF_TOKEN` or its old name `HUGGING_FACE_HUB_TOKEN` | to open the single restricted item that the user agreed to |
+| Reads, after consent | the Hub token, from `HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN` (its old name) or `HUGGINGFACE_HUB_TOKEN` | to open the single restricted item that the user agreed to |
 | Writes | the four `recipe-*.md` files in `ai_docs/research/<slug>/experiments/` | the deliverables |
 
 It runs no programs of its own. Use the web search and page reading tools that

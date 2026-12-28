@@ -51,6 +51,7 @@ class HubLookup(unittest.TestCase):
         environment = mock.patch.dict(os.environ, {"HF_TOKEN": self.TOKEN})
         environment.start()
         self.addCleanup(environment.stop)
+        os.environ.pop("HUGGING_FACE_HUB_TOKEN", None)
         os.environ.pop("HUGGINGFACE_HUB_TOKEN", None)
         self.pauses = []
         self.addCleanup(setattr, hub.time, "sleep", hub.time.sleep)
@@ -325,6 +326,25 @@ class HubLookup(unittest.TestCase):
             request = self.stub.requests[0]
             self.assertEqual(request.get_header("Authorization"), f"Bearer {sent}")
             self.assertNotIn(sent, out)
+
+    def test_old_official_name_is_read_after_hf_token_and_before_the_other_name(self):
+        os.environ["HUGGING_FACE_HUB_TOKEN"] = "hf_OldOfficial789"
+        os.environ["HUGGINGFACE_HUB_TOKEN"] = "hf_OtherName456"
+        for first, sent in ((self.TOKEN, self.TOKEN), ("", "hf_OldOfficial789")):
+            with self.subTest(sent=sent), mock.patch.dict(os.environ, {"HF_TOKEN": first}):
+                code, out, err = self.run_hub(
+                    ["dataset", "a/b", "--use-token"], record({"id": "a/b"})
+                )
+                self.assertEqual((code, err), (0, ""))
+                request = self.stub.requests[0]
+                self.assertEqual(request.get_header("Authorization"), f"Bearer {sent}")
+                self.assertNotIn(sent, out)
+
+    def test_refusals_without_a_token_name_each_setting_in_reading_order(self):
+        in_order = r"(?s)\bHF_TOKEN\b.*\bHUGGING_FACE_HUB_TOKEN\b.*\bHUGGINGFACE_HUB_TOKEN\b"
+        self.assertRegex(self.refused(["dataset", "a/b"], reply(status=401), requests=1), in_order)
+        os.environ["HF_TOKEN"] = ""
+        self.assertRegex(self.refused(["dataset", "a/b", "--use-token"]), in_order)
 
     def test_second_setting_is_not_sent_without_the_flag(self):
         with mock.patch.dict(os.environ, {"HUGGINGFACE_HUB_TOKEN": "hf_SecondToken456"}):
