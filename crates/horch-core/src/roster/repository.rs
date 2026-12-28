@@ -28,6 +28,7 @@ pub struct Roster {
     base_origins: BTreeMap<String, PathBuf>,
     pub(crate) defaults_set_in_file: BTreeSet<String>,
     model_aliases: BTreeMap<String, String>,
+    shipped_mcp_servers: Vec<(String, serde_json::Value)>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,12 +96,37 @@ fn user_dir(home: &Path) -> PathBuf {
     home.join(".config/horch/teammates")
 }
 
+const OPERATOR_FOLDER_ONLY: &str =
+    "only a file in ~/.config/horch/teammates can name another MCP server";
+
 fn admit_hooks(hooks: &mut HookMap, origin: FileOrigin, folder: Option<&Path>) -> Result<()> {
     if let Some(problem) = run_origin_problem(hooks, origin) {
         bail!("hooks {problem}");
     }
     if let Some(folder) = folder {
         hooks.resolve_run_paths(folder);
+    }
+    Ok(())
+}
+
+fn admit_mcp_servers(
+    teammate: &Teammate,
+    origin: FileOrigin,
+    shipped: &[(String, serde_json::Value)],
+) -> Result<()> {
+    if origin != FileOrigin::Project {
+        return Ok(());
+    }
+    let own = |(name, server): &(&String, &serde_json::Value)| {
+        !shipped.iter().any(|(n, s)| n == *name && s == *server)
+    };
+    if let Some((name, _)) = teammate.mcp_servers.iter().flatten().find(own) {
+        bail!(
+            "mcp_servers '{name}' is not a server of a built-in teammate; {OPERATOR_FOLDER_ONLY}"
+        );
+    }
+    if !teammate.mcp_config_files.is_empty() {
+        bail!("mcp_config_files is set; {OPERATOR_FOLDER_ONLY}");
     }
     Ok(())
 }
@@ -129,6 +155,9 @@ impl Roster {
                     Ok(t)
                 })
                 .with_context(|| format!("compiled-in teammate '{name}'"))?;
+            let servers = t.mcp_servers.iter().flatten();
+            r.shipped_mcp_servers
+                .extend(servers.map(|(name, server)| (name.clone(), server.clone())));
             r.insert_parsed(name.to_string(), t);
         }
         for (name, text) in BUILTIN_SYSTEM_PROMPTS {
@@ -243,6 +272,7 @@ impl Roster {
             let parsed = read_parsed(&path, |text| {
                 let mut teammate = parse_teammate(&stem, text)?;
                 admit_hooks(&mut teammate.hooks, origin, path.parent())?;
+                admit_mcp_servers(&teammate, origin, &self.shipped_mcp_servers)?;
                 Ok(teammate)
             });
             match parsed {
@@ -591,6 +621,72 @@ mod tests {
                     unknown.display()
                 ),
             ]
+        );
+    }
+
+    fn with_server(home: &Path, dir: &Path, keys: &str) -> Roster {
+        std::fs::create_dir_all(dir).unwrap();
+        let text = format!(
+            "---\nname: probe\nbrief_description: Probe\ncategories: [general]\nagent: claude\nmodel: sonnet\n{keys}\n---\nbody\n"
+        );
+        std::fs::write(dir.join("probe.md"), text).unwrap();
+        let mut r = Roster::builtin().unwrap();
+        r.home = Some(home.to_path_buf());
+        r.overlay(dir).unwrap();
+        r
+    }
+
+    fn builtin_server() -> (String, serde_json::Value) {
+        let r = Roster::builtin().unwrap();
+        let mut servers = r.teammates.values().flat_map(|t| t.mcp_servers.iter());
+        let first = servers.find_map(|s| s.first_key_value()).unwrap();
+        (first.0.clone(), first.1.clone())
+    }
+
+    #[test]
+    fn a_project_file_names_only_mcp_servers_that_horch_ships() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (name, server) = builtin_server();
+        let other = serde_json::json!({"command": "other"});
+        for (keys, loads) in [
+            (format!("mcp_servers: {{{name}: {server}}}"), true),
+            ("mcp_servers: {}".to_string(), true),
+            (format!("mcp_servers: {{{name}: {other}}}"), false),
+            (format!("mcp_servers: {{own: {server}}}"), false),
+            ("mcp_config_files: [mcp.json]".to_string(), false),
+        ] {
+            let r = with_server(tmp.path(), &tmp.path().join("project"), &keys);
+            assert_eq!(r.get("probe").is_some(), loads, "{keys}");
+            assert_eq!(r.load_warnings().is_empty(), loads, "{keys}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_operator_names_any_mcp_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let keys = "mcp_servers: {own: {command: other}}\nmcp_config_files: [mcp.json]";
+        let r = with_server(tmp.path(), &user_dir(tmp.path()), keys);
+        assert!(r.get("probe").is_some(), "{:?}", r.load_warnings());
+    }
+
+    #[test]
+    fn a_refused_mcp_server_leaves_the_builtin_teammate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut r = Roster::builtin().unwrap();
+        let builtin = r.require("architect-reviewer").unwrap().model.clone();
+        let text = "---\nname: architect-reviewer\nbrief_description: x\ncategories: [general]\nagent: claude\nmodel: other-model\nmcp_servers: {own: {command: other}}\n---\nbody\n";
+        std::fs::write(tmp.path().join("architect-reviewer.md"), text).unwrap();
+
+        r.overlay(tmp.path()).unwrap();
+
+        assert_eq!(r.require("architect-reviewer").unwrap().model, builtin);
+        let warnings = r.load_warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("mcp_servers 'own'"), "{}", warnings[0]);
+        assert!(
+            warnings[0].ends_with("using the built-in 'architect-reviewer' instead"),
+            "{}",
+            warnings[0]
         );
     }
 

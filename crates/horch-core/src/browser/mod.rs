@@ -14,10 +14,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::fsx::PRIVATE_FILE;
 use crate::ids::WorkspaceId;
 use crate::procid::{self, Stop};
 use crate::runtime::{process, RuntimeContext};
@@ -303,8 +305,35 @@ impl BrowserRuntime for OsRuntime {
     }
 }
 
+fn npx_command(ctx: &RuntimeContext) -> Result<Command> {
+    let dir = std::path::absolute(ctx.paths.data_root.join("npx"))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let inherited = &ctx.inherited;
+    let (path, pathext) = (inherited.path.as_deref(), inherited.pathext.as_deref());
+    let set = ctx.settings.browser.mcp_npx.clone();
+    let npx = set.or_else(|| process::which(path, pathext, "npx"));
+    let mut prefix = OsString::from("--prefix=");
+    prefix.push(&dir);
+    let mut command = Command::new(npx.unwrap_or_else(|| PathBuf::from("npx")));
+    command.arg("-y").arg(prefix).current_dir(dir);
+    process::scrub_child_env(&mut command);
+    Ok(command)
+}
+
+fn new_log(path: &Path) -> std::io::Result<std::fs::File> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE);
+    options.open(path)
+}
+
 fn logged_command(spec: &LaunchSpec) -> std::io::Result<Command> {
-    let log = std::fs::File::create(&spec.log)?;
+    let log = new_log(&spec.log)?;
     let mut command = Command::new(&spec.bin);
     command
         .args(&spec.args)
@@ -335,6 +364,28 @@ impl ChromeProcess for OsProcess {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_is_a_new_private_file_and_leaves_the_target_of_a_link_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (other, log) = (dir.path().join("other"), dir.path().join("chrome.log"));
+        std::fs::write(&other, "kept").unwrap();
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+        let spec = LaunchSpec {
+            bin: "/bin/sh".into(),
+            args: vec!["-c".into(), "echo started >&2".into()],
+            log: log.clone(),
+        };
+
+        assert!(logged_command(&spec).unwrap().status().unwrap().success());
+
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "kept");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "started\n");
+        let found = std::fs::symlink_metadata(&log).unwrap();
+        assert!(found.is_file());
+        assert_eq!(found.permissions().mode() & 0o777, 0o600);
+    }
 
     #[test]
     fn a_supervisor_that_ends_at_once_leaves_no_defunct_child() {

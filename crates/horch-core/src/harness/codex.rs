@@ -552,7 +552,10 @@ fn profile_form_args(ctx: &RuntimeContext, role: &str, prepared: &mut Prepared) 
     if let Some(dir) = skipped {
         eprintln!("horch: codex ledger folder {dir:?} is not granted");
     }
-    prepared.extra_args = fleet_write_profile_args(&roots);
+    for dir in read_only_state_dirs(&ctx.paths.state_root) {
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    prepared.extra_args = fleet_write_profile_args(&ctx.paths.state_root, &roots);
     let value = serde_json::to_string(&tmpdir.to_string_lossy()).context("encoding TMPDIR")?;
     prepared.extra_args.push("-c".into());
     prepared
@@ -1058,8 +1061,27 @@ fn resolve_missing_path(path: &Path, links_left: usize) -> Option<PathBuf> {
     }
 }
 
-fn fleet_write_profile_args(roots: &[String]) -> Vec<String> {
+const READ_ONLY_STATE_DIRS: [&str; 7] = [
+    "skill-bundles",
+    "pi",
+    "prime",
+    "claude",
+    "codex",
+    "broker-hooks",
+    "browser-bin",
+];
+
+fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    READ_ONLY_STATE_DIRS
+        .iter()
+        .map(|name| state_root.join(name))
+}
+
+fn fleet_write_profile_args(state_root: &Path, roots: &[String]) -> Vec<String> {
     let p = FLEET_WRITE_PROFILE;
+    let read_only = read_only_state_dirs(state_root)
+        .map(|dir| format!(",{}=\"read\"", toml_string(&dir.to_string_lossy())))
+        .collect::<String>();
     let roots = roots
         .iter()
         .map(|r| format!("{}=true", toml_string(r)))
@@ -1070,7 +1092,7 @@ fn fleet_write_profile_args(roots: &[String]) -> Vec<String> {
         format!(
             "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"write\",\
              \".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
-             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"}}"
+             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
         format!("permissions.{p}.network.enabled=true"),
@@ -1083,7 +1105,7 @@ fn fleet_write_profile_args(roots: &[String]) -> Vec<String> {
 pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
     let state = state_root.to_string_lossy().into_owned();
-    args.extend(fleet_write_profile_args(&[state]));
+    args.extend(fleet_write_profile_args(state_root, &[state]));
     args.extend([
         "-P".into(),
         FLEET_WRITE_PROFILE.into(),
@@ -2718,6 +2740,34 @@ mod tests {
         (ctx.paths.state_root.to_string_lossy().into_owned(), pairs)
     }
 
+    fn read_only_entries(state: &str) -> String {
+        [
+            "skill-bundles",
+            "pi",
+            "prime",
+            "claude",
+            "codex",
+            "broker-hooks",
+            "browser-bin",
+        ]
+        .map(|name| format!("\"{state}/{name}\"=\"read\""))
+        .join(",")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_launch_makes_the_read_only_state_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let teammate = Teammate {
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Default::default()
+        };
+        let (ctx, _prepared) = prepare_in(tmp.path(), &teammate);
+        for name in ["skill-bundles", "broker-hooks", "pi", "claude"] {
+            assert!(ctx.paths.state_root.join(name).is_dir(), "{name}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn write_and_plan_launches_define_the_fleet_write_profile() {
@@ -2739,10 +2789,12 @@ mod tests {
                 got,
                 vec![
                     "permissions.fleet_write.extends=\":workspace\"".to_string(),
-                    "permissions.fleet_write.filesystem={\":project_roots\"={\".\"=\"write\",\
-                     \".git\"=\"write\",\".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"},\
-                     \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"}"
-                        .to_string(),
+                    format!(
+                        "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
+                         \".git\"=\"write\",\".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
+                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{}}}",
+                        read_only_entries(&state)
+                    ),
                     format!(
                         "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{ledger}\"=true}}"
                     ),
@@ -2815,6 +2867,14 @@ mod tests {
         let args = sandbox_args(Path::new("/s/horch"), Path::new("/w"));
         let roots = "permissions.fleet_write.workspace_roots={\"/s/horch\"=true}";
         assert!(args.iter().any(|a| a == roots), "{args:?}");
+        let filesystem = args
+            .iter()
+            .find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+            .unwrap();
+        assert!(
+            filesystem.contains(&read_only_entries("/s/horch")),
+            "{filesystem}"
+        );
     }
 
     #[cfg(unix)]

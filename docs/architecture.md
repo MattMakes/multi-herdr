@@ -69,7 +69,7 @@ open first.
 | `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, the walkthrough sidecar, and the store of drafts and question threads | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/walk.rs`, `crates/horch-core/src/review/store.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
-| `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<state root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
+| `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<data root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
@@ -160,7 +160,7 @@ of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 | telemetry: collector lock, snapshot, server address, invocation log, hook run log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `hook-runs-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `telemetry/hook_runs.rs`, `routing/snapshot.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
 | shared headless Chrome of each fleet | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
-| `chrome-headless-shell` binary | `<state root>/browser-bin/` | `browser/install.rs` |
+| `chrome-headless-shell` binary | `<data root>/browser-bin/` | `browser/install.rs` |
 
 `horch ledger legacy path` prints the old JSON session ledger path for the current project.
 `horch ledger path` prints the task ledger path.
@@ -188,7 +188,14 @@ operator's Google Chrome. The state lives under `<state root>/browser/`
 | `browser/local/` | the instance of a caller with no workspace id, with the files below |
 | `browser/exclusive.lock` | machine-wide, held by `horch browser run-exclusive`. Its file `holder` names the worker, the command and the time (`browser/holder.rs`) |
 | `browser/exclusive.queue/` | 1 file for each process that waits for `exclusive.lock`, in the order they came ([ADR 0265](adr/0265-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md)) |
-| `browser-bin/` | the `chrome-headless-shell` binary, installed by `horch browser binary` |
+
+The programs live in the data root, which no sandboxed worker can write
+([ADR 0267](adr/0267-programs-that-horch-installs-live-in-the-data-root.md)):
+
+| path | what |
+|---|---|
+| `<data root>/browser-bin/` | the pinned `chrome-headless-shell`, installed by `horch browser binary` |
+| `<data root>/npx/` | the folder that `npx` runs in, for the install and for the MCP servers |
 
 A workspace id becomes a folder name: each character other than a letter,
 a digit, `-` or `_` becomes `_`. Each instance folder holds:
@@ -209,8 +216,9 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
 `HORCH_WORKSPACE_ID`, or on `browser/local/` without it:
 
 - `binary` prints the path of `chrome-headless-shell`. It resolves
-  `HORCH_BROWSER_CHROME`, then `browser-bin/`, then installs with `npx`
-  (300 s limit). It exits 1 with 1 line on failure.
+  `HORCH_BROWSER_CHROME`, then `browser-bin/`, then installs the pinned
+  version with `npx` (300 s limit) and checks the SHA-256 of its files. It
+  exits 1 with 1 line on failure.
 - `endpoint` prints the WebSocket URL, and starts the binary when none
   answers. `--chrome` overrides the binary.
 - `status` starts nothing. It shows the fleet, health, pages, contexts, idle

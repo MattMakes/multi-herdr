@@ -445,6 +445,9 @@ spawn_only: []
 #
 # NO SECRETS. These files are committed. A server that needs an API key goes in
 # mcp_config_files, pointing at a file the operator owns and gitignores.
+#
+# A file outside ~/.config/horch/teammates can name only the servers of a
+# built-in teammate, with the same value, and no mcp_config_files.
 mcp_servers:
 mcp_config_files: []
 

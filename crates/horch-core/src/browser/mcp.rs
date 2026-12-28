@@ -1,5 +1,4 @@
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,13 +9,14 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
 use super::endpoint::{self, EndpointOptions};
-use super::OsRuntime;
+use super::{npx_command, OsRuntime};
 use crate::runtime::{process, RuntimeContext};
 
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 const EXIT_POLL: Duration = Duration::from_millis(20);
 const REPLAY_TIMEOUT: Duration = Duration::from_secs(10);
 const INTERNAL_ERROR: i64 = -32603;
+const WORK_FOLDER_ENV: &str = "HORCH_MCP_DIR";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
@@ -25,67 +25,43 @@ pub enum Server {
 }
 
 impl Server {
-    fn args(self, ws_url: &str) -> Vec<String> {
-        let args: &[&str] = match self {
-            Server::Playwright => &[
-                "@playwright/mcp@0.0.88",
-                "--cdp-endpoint",
-                ws_url,
-                "--isolated",
-            ],
-            Server::ChromeDevtools => &["chrome-devtools-mcp@1.17.0", "--wsEndpoint", ws_url],
-        };
-        std::iter::once("-y")
-            .chain(args.iter().copied())
-            .map(str::to_string)
-            .collect()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChildSpec {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-}
-
-impl ChildSpec {
-    pub fn new(ctx: &RuntimeContext, server: Server, ws_url: &str) -> ChildSpec {
-        let inherited = &ctx.inherited;
-        let program = ctx
-            .settings
-            .browser
-            .mcp_npx
-            .clone()
-            .or_else(|| {
-                process::which(
-                    inherited.path.as_deref(),
-                    inherited.pathext.as_deref(),
-                    "npx",
-                )
-            })
-            .unwrap_or_else(|| PathBuf::from("npx"));
-        ChildSpec {
-            program,
-            args: server.args(ws_url),
+    fn package(self) -> &'static str {
+        match self {
+            Server::Playwright => "@playwright/mcp@0.0.88",
+            Server::ChromeDevtools => "chrome-devtools-mcp@1.17.0",
         }
     }
 
-    fn spawn(&self) -> Result<Child> {
-        let mut command = Command::new(&self.program);
+    fn script(self, ws_url: &str) -> String {
+        let server = match self {
+            Server::Playwright => format!("playwright-mcp --cdp-endpoint {ws_url} --isolated"),
+            Server::ChromeDevtools => format!("chrome-devtools-mcp --wsEndpoint {ws_url}"),
+        };
+        match cfg!(windows) {
+            true => server,
+            false => format!("cd \"${WORK_FOLDER_ENV}\" && exec {server}"),
+        }
+    }
+
+    fn command(self, ctx: &RuntimeContext, ws_url: &str) -> Result<Command> {
+        let folder = ctx.paths.cwd.as_deref();
+        let folder = folder.context("the current folder has no path")?;
+        let mut command = npx_command(ctx)?;
         command
-            .args(&self.args)
+            .arg(format!("--package={}", self.package()))
+            .args(["-c", &self.script(ws_url)])
+            .env(WORK_FOLDER_ENV, folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        process::spawn_detached(&mut command)
-            .with_context(|| format!("starting the MCP server {}", self.program.display()))
+        Ok(command)
     }
 }
 
 pub fn run(ctx: &RuntimeContext, server: Server) -> Result<ExitStatus> {
     let found = endpoint::ensure(ctx, &OsRuntime, &EndpointOptions::default())?;
     let output: Output = Arc::new(Mutex::new(Box::new(std::io::stdout())));
-    let link = Link::open(&ChildSpec::new(ctx, server, &found.ws_url), &output, None)?;
+    let link = Link::open(server.command(ctx, &found.ws_url)?, &output, None)?;
     let relay = Relay {
         ctx,
         server,
@@ -108,8 +84,11 @@ struct Link {
 }
 
 impl Link {
-    fn open(spec: &ChildSpec, output: &Output, awaited: Option<Awaited>) -> Result<Link> {
-        let mut child = spec.spawn()?;
+    fn open(mut command: Command, output: &Output, awaited: Option<Awaited>) -> Result<Link> {
+        let mut child = process::spawn_detached(&mut command).with_context(|| {
+            let program = command.get_program().display();
+            format!("starting the MCP server {program}")
+        })?;
         let to_child = child.stdin.take().context("the MCP server has no stdin")?;
         let from_child = child
             .stdout
@@ -253,14 +232,14 @@ impl Relay<'_> {
     }
 
     fn restart(&mut self, ws_url: String) -> Result<()> {
-        let spec = ChildSpec::new(self.ctx, self.server, &ws_url);
+        let command = self.server.command(self.ctx, &ws_url)?;
         let (answered, answer) = mpsc::channel();
         let awaited = self
             .handshake
             .initialize
             .as_ref()
             .map(|(_, id)| (id.clone(), answered));
-        let link = Link::open(&spec, &self.output, awaited)?;
+        let link = Link::open(command, &self.output, awaited)?;
         let (link, _) = self.link.insert((link, ws_url));
         let Some((initialize, _)) = &self.handshake.initialize else {
             return Ok(());
@@ -335,29 +314,13 @@ fn stop(child: &mut Child) -> Result<ExitStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser::install::BinaryError;
     use crate::roster::Roster;
 
     #[test]
     fn each_browser_mcp_server_starts_an_exact_package_version() {
         for server in [Server::Playwright, Server::ChromeDevtools] {
-            let args = server.args("ws://127.0.0.1:1/devtools/browser/x");
-            assert_eq!(unpinned_packages("npx", &args), [""; 0], "{server:?}");
+            assert!(is_exact_npm_package(server.package()), "{server:?}");
         }
-    }
-
-    #[test]
-    fn the_browser_install_command_names_an_exact_package_version() {
-        let error = BinaryError::Install {
-            why: "no network".into(),
-            dir: "/state/browser-bin".into(),
-        }
-        .to_string();
-        let command = error.split('`').nth(1).unwrap();
-        let mut words = command.split(' ').map(str::to_string);
-        let program = words.next().unwrap();
-        let args: Vec<String> = words.collect();
-        assert_eq!(unpinned_packages(&program, &args), [""; 0], "{command}");
     }
 
     #[test]

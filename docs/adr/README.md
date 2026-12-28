@@ -54,6 +54,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0012](0012-the-ledger-owns-its-stored-window-type.md) The ledger owns its stored window type
 - [0013](0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md) Unix socket paths stay under the macOS 104-byte limit
 - [0014](0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md) Values reach a herdr pane explicitly, never through the environment
+- [0267](0267-programs-that-horch-installs-live-in-the-data-root.md) Programs that horch installs live in the data root
 - [0265](0265-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md) The line for the exclusive browser lock gives an order and never the lock
 
 ## Application recreation

@@ -701,21 +701,17 @@ fn endpoint_does_not_take_a_recycled_pid_for_a_supervisor() {
 }
 
 #[test]
-fn endpoint_replaces_a_supervisor_whose_binary_changed() {
+fn endpoint_replaces_a_changed_supervisor_with_the_horch_that_runs() {
     let w = World::with_chrome();
     w.supervised_by(OLD_SUPERVISOR);
-    let exe = w._tmp.path().join("running-horch");
-    std::fs::write(&exe, b"v2 is longer").unwrap();
+    let recorded = w._tmp.path().join("running-horch");
+    std::fs::write(&recorded, b"v2 is longer").unwrap();
 
     w.endpoint();
 
     assert_eq!(w.fake.sent(), ["Term 88"]);
     let specs = w.fake.supervisors.lock().unwrap();
-    assert_eq!(
-        specs[0].bin,
-        exe.canonicalize().unwrap(),
-        "the file it ran from"
-    );
+    assert_eq!(specs[0].bin, w._tmp.path().join("horch"));
 }
 
 #[test]

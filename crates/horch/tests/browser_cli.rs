@@ -417,29 +417,38 @@ fn binary_prints_only_the_override_path() {
 }
 
 #[test]
-fn binary_installs_the_headless_shell_and_prints_only_its_path() {
+fn binary_prints_only_the_path_of_the_installed_shell() {
     let w = World::new();
-    let out = w.binary_without_override(
-        "bin=\"$6/chrome-headless-shell/linux-200.0.1/chrome-headless-shell-linux64/chrome-headless-shell\"\n\
-         mkdir -p \"$(dirname \"$bin\")\"\ntouch \"$bin\"\necho progress >&2\n\
-         echo \"chrome-headless-shell@200.0.1 $bin\"",
-    );
+    let shell = w
+        .root
+        .join("data/horch/browser-bin/chrome-headless-shell-159.0.8154.112/chrome-headless-shell");
+    std::fs::create_dir_all(shell.parent().unwrap()).unwrap();
+    std::fs::write(&shell, "").unwrap();
 
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let shell = w.root.join(
-        "state/browser-bin/chrome-headless-shell/linux-200.0.1/chrome-headless-shell-linux64/chrome-headless-shell",
-    );
+    let out = w.binary_without_override("exit 1");
+
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "{stderr}");
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
         format!("{}\n", shell.display())
     );
+}
+
+#[test]
+fn binary_refuses_a_download_that_is_not_the_pinned_one() {
+    let w = World::new();
+    let out = w.binary_without_override(
+        "bin=\"$7/chrome-headless-shell/linux-1/chrome-headless-shell-linux64/chrome-headless-shell\"\n\
+         mkdir -p \"$(dirname \"$bin\")\"\ntouch \"$bin\"\n\
+         echo \"chrome-headless-shell@159.0.8154.112 $bin\"",
+    );
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
     let stderr = String::from_utf8(out.stderr).unwrap();
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
-    assert!(stderr.contains("chrome-headless-shell"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 2, "{stderr}");
+    assert!(stderr.contains("not the pinned files"), "{stderr}");
 }
 
 #[test]
@@ -453,12 +462,7 @@ fn binary_fails_with_one_line_when_the_install_fails() {
     let last = stderr.lines().last().unwrap_or_default();
     assert!(last.starts_with("horch: "), "{stderr}");
     assert!(last.contains("HORCH_BROWSER_CHROME"), "{stderr}");
-    assert!(
-        last.contains(
-            "npx -y @puppeteer/browsers@3.3.3 install chrome-headless-shell@stable --path"
-        ),
-        "{stderr}"
-    );
+    assert!(last.contains("`horch browser binary`"), "{stderr}");
 }
 
 #[test]

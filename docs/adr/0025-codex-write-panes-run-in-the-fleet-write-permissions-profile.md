@@ -11,7 +11,9 @@ Everything else stays read-only, `/tmp` and the system temp dir as well.
 write the ledger in it, and the pane's `TMPDIR` lives under it. The network
 is on. The sandbox itself keeps processes apart: a sandboxed command can
 signal only processes in its own sandbox (Seatbelt `signal (target
-same-sandbox)`, a PID namespace on Linux).
+same-sandbox)`, a PID namespace on Linux). The folders of the state root in
+`READ_ONLY_STATE_DIRS` stay read-only in the profile
+([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)).
 
 ## Consequences
 

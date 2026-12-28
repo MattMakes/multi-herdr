@@ -6,7 +6,10 @@ lock and replace the ledger directly in it, and `horch tell` spools long
 messages there. An execpolicy `allow` lifts the sandbox only for a command
 that matches its prefix, so `horch note x 2>&1; echo $?` ran sandboxed and
 failed on the lock (live check B2). A write or plan pane gets the root
-inside `FLEET_WRITE_PROFILE`. Otherwise how the root is passed depends on
+inside `FLEET_WRITE_PROFILE`, which keeps the folders of
+`READ_ONLY_STATE_DIRS` read-only
+([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)).
+Otherwise how the root is passed depends on
 the launch sandbox, chosen by `launch_sandbox_args`.
 
 ## Consequences

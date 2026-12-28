@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -230,7 +230,7 @@ impl Browser<'_> {
     fn start_supervisor(&self, live: &DevTools) -> Result<()> {
         let recorded = self.state_of(live);
         let mut state = recorded.unwrap_or_else(|| self.new_state(live, None, None));
-        let bin = self.end_replaced_supervisor()?;
+        self.end_replaced_supervisor()?;
         let timeout = state.chrome.idle_timeout_secs.to_string();
         let mut args: Vec<OsString> = ["browser", "supervise", "--idle-timeout", &timeout]
             .map(Into::into)
@@ -239,7 +239,7 @@ impl Browser<'_> {
             args.extend(["--workspace", fleet.as_str()].map(OsString::from));
         }
         let spec = LaunchSpec {
-            bin: bin.map_or_else(|| self.ctx.bins.exe(), Ok)?,
+            bin: self.ctx.bins.exe()?,
             args,
             log: self.paths.supervisor_log(),
         };
@@ -252,9 +252,9 @@ impl Browser<'_> {
         self.record(&state)
     }
 
-    fn end_replaced_supervisor(&self) -> Result<Option<PathBuf>> {
+    fn end_replaced_supervisor(&self) -> Result<()> {
         let Some(holder) = self.running_holder(&self.paths.supervisor_lock()) else {
-            return Ok(None);
+            return Ok(());
         };
         if let Some(process) = process_of(&holder) {
             self.runtime.signal(process, Stop::Term);
@@ -262,8 +262,7 @@ impl Browser<'_> {
                 bail!("the old supervisor (pid {}) did not stop", process.pid);
             }
         }
-        let exe = holder.exe.map(|exe| PathBuf::from(exe.path));
-        Ok(exe.filter(|path| path.is_file()))
+        Ok(())
     }
 
     fn supervisors(&self) -> Vec<Process> {

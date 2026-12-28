@@ -925,10 +925,7 @@ fn close_after_claim(
     request: &start::Request,
     started_for: Option<&str>,
 ) {
-    let herdr = match request.backend {
-        Backend::Herdr => PaneHost::herdr_bin(&request.herdr),
-        backend => PaneHost::for_backend(ctx, backend),
-    };
+    let herdr = PaneHost::for_backend(ctx, request.backend);
     let Ok(mut others) = herdr.workspace_list() else {
         return;
     };
@@ -958,6 +955,8 @@ fn collector_command(ctx: &RuntimeContext, exe: &Path, id: &str) -> String {
         (start::START_ENV, id),
     ];
     env.extend(port.as_deref().map(|p| ("HORCH_TELEMETRY_PORT", p)));
+    let herdr = super::path_text(ctx.bins.overrides.herdr.as_deref());
+    env.extend(herdr.as_deref().map(|bin| ("HORCH_HERDR_BIN", bin)));
     horch_core::workspace::paneshell::PaneShell::host().command_line_with_env(exe, &env, &args)
 }
 
@@ -977,6 +976,19 @@ mod tests {
         let set = command(env.with("HORCH_TELEMETRY_PORT", "0"));
         assert!(set.contains("HORCH_TELEMETRY_PORT"), "{set}");
         assert!(set.contains("id-1"), "{set}");
+    }
+
+    #[test]
+    fn the_collector_command_passes_a_set_herdr_only() {
+        let command = |env: horch_core::runtime::MapEnv| {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            collector_command(&ctx, Path::new("/bin/horch"), "id-1")
+        };
+        let env = horch_core::runtime::MapEnv::new("/");
+        let unset = command(env.clone());
+        assert!(!unset.contains("HORCH_HERDR_BIN"), "{unset}");
+        let set = command(env.with("HORCH_HERDR_BIN", "/opt/own-herdr"));
+        assert!(set.contains("/opt/own-herdr"), "{set}");
     }
 
     #[test]
@@ -1503,22 +1515,28 @@ mod tests {
         )
         .status
         .success());
+        let recorded = tmp.path().join("recorded");
+        std::fs::create_dir(&recorded).unwrap();
+        let recorded_bin = recorded.join("herdr");
+        std::fs::copy(&herdr_bin, &recorded_bin).unwrap();
         let ctx = RuntimeContext::from_env(
             &horch_core::runtime::MapEnv::new("/")
-                .with("HORCH_STATE_DIR", &state.to_string_lossy()),
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+                .with("HORCH_HERDR_BIN", &herdr_bin.to_string_lossy()),
         )
         .unwrap();
         let request = start::Request {
             id: "a".into(),
             workspace_id: "w2".into(),
             pane_id: "w2:p1".into(),
-            herdr: herdr_bin,
+            herdr: recorded_bin,
             ..start::Request::default()
         };
         let closed_for = |started_for: Option<&str>| {
             let calls = tmp.path().join("calls");
             let _ = std::fs::remove_file(&calls);
             close_after_claim(&ctx, &state, &request, started_for);
+            assert!(!recorded.join("calls").exists(), "the recorded herdr ran");
             let calls = std::fs::read_to_string(&calls).unwrap();
             calls
                 .lines()
