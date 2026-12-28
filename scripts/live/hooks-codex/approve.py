@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import signal
@@ -34,11 +35,14 @@ def listed_hooks(folder):
     limit = threading.Timer(LIMIT_SECS, os.killpg, [server.pid, signal.SIGKILL])
     limit.daemon = True
     limit.start()
-    listed = ask(server, folder)
-    limit.cancel()
+    try:
+        listed = ask(server, folder)
+    finally:
+        limit.cancel()
+        with contextlib.suppress(OSError):
+            os.killpg(server.pid, signal.SIGKILL)
     if listed is None:
         sys.exit(f"approve.py: codex app-server gives no hook list in {LIMIT_SECS} s")
-    os.killpg(server.pid, signal.SIGKILL)
     return listed
 
 
