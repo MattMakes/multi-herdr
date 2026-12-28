@@ -53,14 +53,13 @@ const FIXED_ENV: [(&str, &str); 3] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
-const FIXED_CONFIG: [(&str, &str); 7] = [
+const FIXED_CONFIG: [(&str, &str); 6] = [
     ("core.hooksPath", "/dev/null"),
     ("core.fsmonitor", "false"),
     ("maintenance.auto", "false"),
     ("gc.auto", "0"),
     ("protocol.ext.allow", "never"),
     ("submodule.recurse", "false"),
-    ("push.recurseSubmodules", "no"),
 ];
 
 const COMMANDS_THAT_READ_NESTED_REPOSITORIES: [&str; 4] = ["status", "diff", "add", "commit"];
@@ -596,7 +595,7 @@ impl GitRunner {
         if matches!(subcommand, "diff" | "log" | "show") {
             flags.extend(["--no-ext-diff".to_owned(), "--no-textconv".to_owned()]);
         }
-        if subcommand == "fetch" {
+        if matches!(subcommand, "fetch" | "push") {
             flags.push("--no-recurse-submodules".to_owned());
         }
         if matches!(subcommand, "fetch" | "ls-remote") && found.has(FirstValueWins::UploadPack) {
@@ -1388,7 +1387,7 @@ mod tests {
     fn with_a_nested_repository(s: &StandIn) -> PathBuf {
         let nested = s.w.root.join("nested");
         std::fs::create_dir_all(nested.join("sub")).unwrap();
-        assert!(s.plain(&nested, &["init", "-q"]));
+        assert!(s.plain(&nested, &["init", "-q", "-b", "main"]));
         for (key, value) in [("user.name", "t"), ("user.email", "t@example.com")] {
             assert!(s.plain(&nested, &["config", key, value]));
         }
@@ -1426,6 +1425,25 @@ mod tests {
         let refused = s.git.output(&below, &status).unwrap_err();
         assert!(refused.to_string().contains("the filter \"x\""));
         assert!(!s.ran());
+    }
+
+    #[test]
+    fn a_push_starts_no_push_in_a_nested_repository() {
+        let s = StandIn::new();
+        let nested = with_a_nested_repository(&s);
+        let bare = with_a_bare_remote(&s).display().to_string();
+        s.repository_sets("push.recurseSubmodules", "on-demand");
+        for (key, value) in [("url", &bare), ("receivepack", &s.program)] {
+            let key = format!("remote.o.{key}");
+            assert!(s.plain(&nested, &["config", &key, value]));
+        }
+        assert!(s.plain(&nested, &["update-ref", "refs/remotes/o/main", "HEAD"]));
+        s.change_with_the_same_size(&nested);
+        for dir in [&nested, &s.w.root] {
+            assert!(s.plain(dir, &["add", "-A"]));
+            assert!(s.plain(dir, &["commit", "-qm", "next"]));
+        }
+        s.starts_only_without_the_runner(&["push", "o", "main:main"]);
     }
 
     #[test]

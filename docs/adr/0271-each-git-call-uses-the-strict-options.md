@@ -16,8 +16,8 @@ builds.
   includes and the config of a worktree. When the repository names a program,
   horch puts the value of the operator over it, or the default of git, or
   nothing. `program_key` holds the list of these settings.
-- `diff`, `log` and `show` get `--no-ext-diff --no-textconv`. `fetch` gets
-  `--no-recurse-submodules`.
+- `diff`, `log` and `show` get `--no-ext-diff --no-textconv`. `fetch` and `push`
+  get `--no-recurse-submodules`.
 - `status`, `diff`, `add` and `commit` make git run in each submodule. The same
   rule then holds for the configuration of each submodule.
 - A filter changes what a commit stores, so horch never leaves one out without a
