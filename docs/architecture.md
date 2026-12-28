@@ -186,7 +186,7 @@ operator's Google Chrome. The state lives under `<state root>/browser/`
 |---|---|
 | `browser/fleets/<workspace id>/` | the instance of 1 fleet, with the files below |
 | `browser/local/` | the instance of a caller with no workspace id, with the files below |
-| `browser/exclusive.lock` | machine-wide, held by `horch browser run-exclusive` |
+| `browser/exclusive.lock` | machine-wide, held by `horch browser run-exclusive`. Its file `holder` names the worker, the command and the time (`browser/holder.rs`) |
 | `browser/exclusive.queue/` | 1 file for each process that waits for `exclusive.lock`, in the order they came ([ADR 0265](adr/0265-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md)) |
 | `browser-bin/` | the `chrome-headless-shell` binary, installed by `horch browser binary` |
 
@@ -220,8 +220,9 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
 - `stop` stops Chrome and its supervisor. It succeeds when Chrome is not
   running. `stop --all` stops every instance.
 - `run-exclusive -- <command>` runs a command that starts its own Chrome
-  while it holds `exclusive.lock`. `--hold` keeps the lock until stdin
-  closes. It sets `HORCH_EXCLUSIVE_HELD` in the child. A nested
+  while it holds `exclusive.lock`. After 900 s, or `--limit <seconds>`, it
+  ends the command and exits 124. `--hold` keeps the lock until stdin
+  closes, and has a limit only with `--limit`. It sets `HORCH_EXCLUSIVE_HELD` in the child. A nested
   `run-exclusive` call sees that variable, prints a message and exits 2.
 - `mcp <server>` runs the Playwright or the Chrome DevTools MCP server on
   stdio, attached to the shared Chrome.

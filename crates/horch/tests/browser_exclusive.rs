@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 const LIMIT: Duration = Duration::from_secs(120);
+const LIMIT_REACHED: i32 = 124;
 
 struct World {
     _tmp: tempfile::TempDir,
@@ -113,9 +114,25 @@ impl World {
     }
 
     fn owner_pid(&self) -> Option<u64> {
-        let raw = std::fs::read(self.lock().join("owner")).ok()?;
-        let owner: serde_json::Value = serde_json::from_slice(&raw).ok()?;
-        owner["pid"].as_u64()
+        self.pid_in("owner")
+    }
+
+    fn command_pid(&self) -> u64 {
+        let mut pid = None;
+        until(
+            || {
+                pid = self.pid_in("command");
+                pid.is_some()
+            },
+            "the lock names the command",
+        );
+        pid.unwrap()
+    }
+
+    fn pid_in(&self, record: &str) -> Option<u64> {
+        let raw = std::fs::read(self.lock().join(record)).ok()?;
+        let record: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+        record["pid"].as_u64()
     }
 }
 
@@ -174,12 +191,13 @@ impl Running {
         status.unwrap()
     }
 
-    fn assert_exits(&mut self, code: i32) {
+    fn assert_exits(&mut self, code: i32) -> String {
         let status = self.wait();
         let mut stderr = String::new();
         let mut pipe = self.child.stderr.take().unwrap();
         pipe.read_to_string(&mut stderr).unwrap();
         assert_eq!(status.code(), Some(code), "{status}: {stderr}");
+        stderr
     }
 }
 
@@ -199,6 +217,11 @@ fn until(mut done: impl FnMut() -> bool, what: &str) {
         assert!(Instant::now() < deadline, "too late: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn is_running(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 fn stderr(out: &Output) -> String {
@@ -312,6 +335,15 @@ fn it_needs_a_command_or_hold_and_not_both() {
         assert!(!stderr(&out).contains("unrecognized"), "{}", stderr(&out));
         assert!(!w.lock().exists());
     }
+}
+
+#[test]
+fn a_limit_of_0_seconds_is_refused() {
+    let w = World::new();
+    let out = w.run(&["--limit", "0", "--", "true"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    let said = stderr(&out);
+    assert!(said.contains("invalid value '0' for '--limit"), "{said}");
 }
 
 #[test]
@@ -546,4 +578,144 @@ fn an_old_lock_of_a_live_holder_is_not_broken() {
     first.close_stdin();
     first.assert_exits(0);
     assert_eq!(second.line(), "ACQUIRED\n");
+}
+
+#[test]
+fn a_command_that_never_ends_gives_the_lock_to_the_next_one_at_its_limit() {
+    let w = World::new();
+    let hang = "echo ready; while :; do sleep 0.05; done";
+    let mut hung = w.start(&["--limit", "5", "--", "/bin/sh", "-c", hang]);
+    assert_eq!(hung.line(), "ready\n");
+    let command = w.command_pid();
+    let mut next = w.start_shell("echo ran");
+    next.assert_waits();
+
+    assert_eq!(next.line(), "ran\n");
+    next.assert_exits(0);
+
+    let said = hung.assert_exits(LIMIT_REACHED);
+    assert_eq!(said.lines().count(), 1, "{said}");
+    for part in [
+        "limit of 5 s",
+        &format!("pid {command}"),
+        "/bin/sh -c echo ready",
+        "--limit <seconds>",
+    ] {
+        assert!(said.contains(part), "no {part:?} in: {said}");
+    }
+}
+
+#[test]
+fn a_command_at_its_limit_can_stop_its_own_work_first() {
+    let w = World::new();
+    let mut run = w.start(&[
+        "--limit",
+        "3",
+        "--",
+        "/bin/sh",
+        "-c",
+        "trap 'echo stopped >> got; exit 0' TERM; while :; do sleep 0.05; done",
+    ]);
+
+    run.assert_exits(LIMIT_REACHED);
+
+    assert_eq!(w.read("got"), "stopped\n");
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn a_child_that_ignores_sigterm_does_not_outlive_the_limit() {
+    let w = World::new();
+    let mut run = w.start(&[
+        "--limit",
+        "3",
+        "--",
+        "/bin/sh",
+        "-c",
+        "/bin/sh -c 'trap \"\" TERM; echo $$; while :; do sleep 0.05; done' & \
+         trap 'exit 0' TERM; while :; do sleep 0.05; done",
+    ]);
+    let child: libc::pid_t = run.line().trim().parse().unwrap();
+
+    run.assert_exits(LIMIT_REACHED);
+
+    until(|| !is_running(child), "the child of the command ends");
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn the_limit_counts_no_time_in_line() {
+    let w = World::new();
+    let mut holder = w.hold();
+    let mut run = w.start(&["--limit", "3", "--", "/bin/sh", "-c", "echo ran"]);
+    until(|| w.queued() == 1, "the command waits in line");
+    std::thread::sleep(Duration::from_millis(3200));
+
+    holder.close_stdin();
+
+    assert_eq!(run.line(), "ran\n");
+    run.assert_exits(0);
+}
+
+#[test]
+fn a_hold_with_a_limit_releases_the_lock_and_tells_its_caller() {
+    let w = World::new();
+    let mut holder = w.start(&["--hold", "--limit", "1"]);
+    assert_eq!(holder.line(), "ACQUIRED\n");
+
+    let said = holder.assert_exits(LIMIT_REACHED);
+
+    assert!(said.contains("limit of 1 s"), "{said}");
+    assert!(
+        said.contains(&format!("pid {}", std::process::id())),
+        "{said}"
+    );
+    assert!(said.contains("--hold --limit <seconds>"), "{said}");
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn a_waiting_command_names_the_worker_and_the_command_that_hold_the_lock() {
+    let w = World::new();
+    let script = "echo ready; while [ ! -e go ]; do sleep 0.02; done";
+    let mut command = w.command(&["--", "env", "API_TOKEN=hunter2", "/bin/sh", "-c", script]);
+    command.env("HORCH_ROLE", "sonnet-7").stdin(Stdio::piped());
+    let mut holder = Running::of(&mut command);
+    assert_eq!(holder.line(), "ready\n");
+    let mut waiting = w.start_in_line("true");
+    waiting.assert_waits();
+
+    std::fs::write(w.file("go"), "").unwrap();
+
+    let said = waiting.assert_exits(0);
+    let pid = holder.child.id();
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(
+        said.contains(&format!("held by pid {pid} (sonnet-7) for ")),
+        "{said}"
+    );
+    assert!(
+        said.contains("env API_TOKEN=... /bin/sh -c echo ready"),
+        "{said}"
+    );
+    assert!(!said.contains("hunter2"), "{said}");
+}
+
+#[test]
+fn a_waiting_command_names_the_caller_of_a_hold() {
+    let w = World::new();
+    let mut command = w.command(&["--hold"]);
+    command.env("HORCH_ROLE", "sonnet-7").stdin(Stdio::piped());
+    let mut holder = Running::of(&mut command);
+    assert_eq!(holder.line(), "ACQUIRED\n");
+    let mut waiting = w.start_in_line("true");
+    waiting.assert_waits();
+
+    holder.close_stdin();
+
+    let said = waiting.assert_exits(0);
+    let held_by = format!("held by pid {} (sonnet-7) for ", holder.child.id());
+    let caller = format!("--hold for pid {}", std::process::id());
+    assert!(said.contains(&held_by), "{said}");
+    assert!(said.contains(&caller), "{said}");
 }

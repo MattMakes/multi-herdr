@@ -4,20 +4,24 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions, LeftBehind};
 use horch_core::browser::exclusive::{self, Turn};
+use horch_core::browser::holder;
 use horch_core::browser::install;
 use horch_core::browser::mcp;
 use horch_core::browser::supervisor::{self, Stopped};
 use horch_core::browser::{self, OsRuntime};
 use horch_core::ids::WorkspaceId;
+use horch_core::procid;
 use horch_core::runtime::RuntimeContext;
 
 use crate::output;
+
+const COMMAND_LIMIT: Duration = Duration::from_secs(900);
 
 #[derive(Subcommand)]
 pub enum BrowserCommand {
@@ -66,6 +70,12 @@ pub enum BrowserCommand {
         /// closes or SIGTERM or SIGINT arrives.
         #[arg(long, conflicts_with = "command")]
         hold: bool,
+        /// Seconds that the lock can be held. At the limit, horch ends the
+        /// command and its process group, releases the lock and exits 124.
+        /// The time in line does not count. A command has a limit of 900 s
+        /// by default, and `--hold` has none.
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
+        limit: Option<u64>,
         /// The command and its arguments, after `--`.
         #[arg(last = true, required_unless_present = "hold", value_name = "COMMAND")]
         command: Vec<OsString>,
@@ -126,8 +136,17 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
             );
             return Ok(ExitCode::from(2));
         }
-        BrowserCommand::RunExclusive { hold: true, .. } => return hold(ctx),
-        BrowserCommand::RunExclusive { command, .. } => return run_exclusive(ctx, &command),
+        BrowserCommand::RunExclusive {
+            hold: is_hold,
+            limit,
+            command,
+        } => {
+            let limit = limit.map(Duration::from_secs);
+            return match is_hold {
+                true => hold(ctx, limit),
+                false => run_exclusive(ctx, limit.unwrap_or(COMMAND_LIMIT), &command),
+            };
+        }
         BrowserCommand::Mcp { server } => {
             let status = mcp::run(ctx, server.into())?;
             return Ok(exit_code(status.code().unwrap_or(1)));
@@ -267,32 +286,45 @@ fn exit_code(code: i32) -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-fn run_exclusive(ctx: &RuntimeContext, command: &[OsString]) -> Result<ExitCode> {
+fn run_exclusive(ctx: &RuntimeContext, limit: Duration, command: &[OsString]) -> Result<ExitCode> {
     catch_term_and_int();
-    let lock = match exclusive::acquire(ctx, &|| Ok(stopped_by_signal()))? {
+    let work = holder::shown_command(command);
+    let lock = match exclusive::acquire(ctx, &work, &|| Ok(stopped_by_signal()))? {
         Turn::Held(lock) => lock,
         Turn::Stopped { code } => return Ok(exit_code(code)),
     };
-    Ok(exit_code(exclusive::run(&lock, command, &next_signal)?))
+    let code = exclusive::run(&lock, command, limit, &next_signal)?;
+    Ok(exit_code(code))
 }
 
-fn hold(ctx: &RuntimeContext) -> Result<ExitCode> {
+fn hold(ctx: &RuntimeContext, limit: Option<Duration>) -> Result<ExitCode> {
     catch_term_and_int();
+    let caller = procid::parent(std::process::id())
+        .map_or("an unknown process".to_string(), |pid| format!("pid {pid}"));
     let input = watch_stdin();
     let closed = || match input.try_recv() {
         Err(TryRecvError::Disconnected) => bail!("stdin closed before the lock was free"),
         _ => Ok(stopped_by_signal()),
     };
-    let _lock = match exclusive::acquire(ctx, &closed)? {
+    let _lock = match exclusive::acquire(ctx, &format!("--hold for {caller}"), &closed)? {
         Turn::Held(lock) => lock,
         Turn::Stopped { code } => return Ok(exit_code(code)),
     };
+    let started = Instant::now();
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(b"ACQUIRED\n")?;
     stdout.flush()?;
     while next_signal().is_none()
         && input.recv_timeout(exclusive::POLL) != Err(RecvTimeoutError::Disconnected)
-    {}
+    {
+        if let Some(limit) = limit.filter(|limit| started.elapsed() >= *limit) {
+            exclusive::say(&format!(
+                "releasing the exclusive browser lock, because {caller} held it for its limit of {} s. horch did not end {caller}, and its browser can now run together with another one. Stop that work, or give it a longer limit: horch browser run-exclusive --hold --limit <seconds>",
+                limit.as_secs()
+            ));
+            return Ok(exit_code(exclusive::EXIT_AT_LIMIT));
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 

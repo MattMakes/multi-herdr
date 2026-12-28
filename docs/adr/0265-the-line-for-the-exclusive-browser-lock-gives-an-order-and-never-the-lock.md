@@ -11,6 +11,12 @@ with no order.
 does not know the line, and an old and a new one run on the same machine. So a
 wrong order can cost time, and it can never let 2 commands run together.
 
+An order does not help when the first command hangs. On 2026-12-27 a test run
+at 0% CPU held the lock for 30 minutes while 4 commands waited. So a command has
+a limit of 900 s, and `--limit <seconds>` changes it. `horch` ends only the
+process group that it started. `--hold` starts nothing, and its caller can record
+for 20 minutes, so it has no limit by default.
+
 ## Consequences
 
 - The name holds the whole record, so a process that is killed leaves no half
@@ -25,3 +31,19 @@ wrong order can cost time, and it can never let 2 commands run together.
   does not read that name and does not wait. `horch` writes the name some
   milliseconds after the command starts. A kill in that time still lets the next
   command start too early.
+- At the limit, `horch` first prints which command it ends and how to give it
+  more time. It then sends SIGTERM to the group, and SIGKILL to what is left
+  after 5 s. It exits 124. A command that exits 124 itself gives the same code,
+  and only the line on stderr tells them apart.
+- A command whose stdin is a terminal gets no group of its own. At the limit,
+  `horch` then ends only the command, and its children can live on. A child that
+  left the group also lives on.
+- `--hold --limit` releases the lock at the limit and ends no process. The
+  browser of its caller can then run together with the next one.
+- The limit is in the `horch` process that started the command. When that `horch`
+  is killed, its command has no limit.
+- The lock folder has a record of its holder: the worker, the command and the
+  time. A waiting process prints it at the start and then each minute. The value
+  of each `NAME=value` in the command is cut before the record is written, so no
+  environment is stored or printed. An older `horch` writes no record, and the
+  line then has only the pid.

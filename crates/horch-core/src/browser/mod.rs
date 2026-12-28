@@ -2,6 +2,7 @@ pub mod cdp;
 pub mod endpoint;
 pub mod exclusive;
 pub mod guard;
+pub mod holder;
 pub mod http;
 pub mod install;
 pub mod mcp;
