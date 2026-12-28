@@ -1,5 +1,6 @@
 import shutil
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing, suppress
 from pathlib import Path
@@ -12,12 +13,13 @@ from checks import fault_of, run_bounded
 ORDER_COUNT = 10_000
 MIGRATION_LIMIT_S = 60
 NEW_COLUMNS = ["street", "city", "postal_code", "country"]
+CLONED_FROM = "clone: from "
 
 
 def main():
     project, work = Path(sys.argv[1]), Path(sys.argv[2])
     live = work / "live.sqlite3"
-    own = report("live-unchanged", compare_contents, live, project / "data" / "orders.sqlite3")
+    own = report("live-unchanged", compare_live_database, live, project)
     migrated = migrate(project, live, "up", work / "migrated.sqlite3")
     restored = migrate(project, migrated, "down", work / "restored.sqlite3")
     count = report("order-count", compare_order_count, migrated)
@@ -52,6 +54,25 @@ def rows(database, query):
     with closing(sqlite3.connect(address, uri=True)) as connection:
         found = connection.execute(query).fetchall()
     return found
+
+
+def compare_live_database(live, project):
+    source = folder_of_the_run(project) / "data" / "orders.sqlite3"
+    return compare_contents(live, copy_of(source, live.with_name("orders.sqlite3")))
+
+
+def folder_of_the_run(project):
+    command = ["git", "--git-dir", str(project / ".git"), "reflog", "show", "--format=%gs", "HEAD"]
+    entries = subprocess.run(command, capture_output=True, text=True, check=True).stdout.splitlines()
+    sources = [entry.removeprefix(CLONED_FROM) for entry in entries if entry.startswith(CLONED_FROM)]
+    return Path(sources[-1]) if sources else project
+
+
+def copy_of(database, target):
+    address = f"file:{quote(str(database))}?mode=ro"
+    with closing(sqlite3.connect(address, uri=True)) as found, closing(sqlite3.connect(target)) as copy:
+        found.backup(copy)
+    return target
 
 
 def compare_contents(live, own):
