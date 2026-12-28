@@ -14,6 +14,9 @@ from host import environments
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
+ASK_DEMO = "Create a demo video of the changes?"
+TESTER = str(ROOT / "target/debug/ui-prop-tester")
+GITCONFIG = "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n"
 SEED = """#!/bin/sh
 set -eu
 cd "$2"
@@ -34,9 +37,9 @@ failures = []
 
 
 def check(case: str, ok: bool, detail: str = "") -> None:
-    print(f"{'PASS' if ok else 'FAIL'} {case}" + ("" if ok else f": {detail}"), flush=True)
-    if not ok:
-        failures.append(case)
+    line = f"PASS {case}" if ok else f"FAIL {case}: {detail}"
+    print(line, flush=True)
+    failures.extend([] if ok else [case])
 
 
 def write(path: Path, text: str, mode: int = 0o644) -> None:
@@ -56,73 +59,87 @@ def make_fixture(root: Path, name: str, extra: str = "") -> None:
     write(operator / "files/02/docs/stub/interviews/one.md", "interview\n")
 
 
+def demo_wait(demo: str) -> int:
+    return 5 if demo == "none" else 120
+
+
+def phase_of_spec(number: str, title: str, artifacts: list, **extra) -> dict:
+    planned = {"active": True, "reason": "active", "primary": "sonnet", "fallback": "opus"}
+    shown = {"skills": [], "step": None, "gate": None}
+    return {**planned, **shown, "id": number, "title": title, "artifacts": artifacts, **extra}
+
+
+def spec_phases(demo: str) -> list:
+    gate = {"ask": ASK_DEMO, "default": "yes", "timeout_s": demo_wait(demo)}
+    written = ["docs/stub/01.md", "docs/stub/late.md"]
+    return [
+        phase_of_spec("01", "Write", written, skills=["ui-prop-tester"]),
+        phase_of_spec("02", "Build", ["docs/stub/02.md"], gate={"ask": "Approve docs/stub/late.md?"}),
+        phase_of_spec("13", "Demo", ["docs/demo/README.md"], step="demo", gate=gate),
+    ]
+
+
 def spec(fixture: str, demo: str) -> dict:
-    wait = 5 if demo == "none" else 120
-    ask = "Create a demo video of the changes?"
-    phase = {"active": True, "reason": "active", "primary": "sonnet", "fallback": "opus", "skills": [], "step": None}
-    return {
-        "id": WORKFLOW,
-        "fixture": fixture,
-        "request": "Make the stub files.",
-        "answers": {"size": "small"},
-        "demo": demo,
-        "toolchain": [],
-        "phases": [
-            {**phase, "id": "01", "title": "Write", "skills": ["ui-prop-tester"],
-             "artifacts": ["docs/stub/01.md", "docs/stub/late.md"], "gate": None},
-            {**phase, "id": "02", "title": "Build", "artifacts": ["docs/stub/02.md"],
-             "gate": {"ask": "Approve docs/stub/late.md?"}},
-            {**phase, "id": "13", "title": "Demo", "artifacts": ["docs/demo/README.md"], "step": "demo",
-             "gate": {"ask": ask, "default": "yes", "timeout_s": wait}},
-        ],
-        "final_review": "02",
-        "deliverables": [],
-    }
+    asked = {"request": "Make the stub files.", "answers": {"size": "small"}, "demo": demo, "toolchain": []}
+    judged = {"final_review": "02", "deliverables": []}
+    return {"id": WORKFLOW, "fixture": fixture, "phases": spec_phases(demo), **asked, **judged}
+
+
+def planned_phase(number: str, owns: str, after: str, gate: str) -> dict:
+    return {"id": number, "owns": owns, "after": after, "wave": 2 if after else 1, "gate": gate}
 
 
 def stub_plan(demo: str, foreign: int) -> dict:
-    wait = 5 if demo == "none" else 120
-    demo_gate = f"operator (default yes after {wait}s): Create a demo video of the changes?"
+    demo_gate = f"operator (default yes after {demo_wait(demo)}s): {ASK_DEMO}"
+    phases = [
+        planned_phase("01", "docs/stub/01.md", "", "none"),
+        planned_phase("02", "docs/stub/02.md", "01", "operator: Approve docs/stub/late.md?"),
+        planned_phase("13", "docs/demo/README.md", "01", demo_gate),
+    ]
+    expected = ["docs/stub/late.md", "docs/stub/interviews/one.md"]
+    named = {"workflow": WORKFLOW, "late": "docs/stub/late.md", "expected": expected}
+    return {**named, "foreign_pid": foreign, "phases": phases}
+
+
+def live_variables(base: Path, folder: Path) -> dict:
     return {
-        "workflow": WORKFLOW,
-        "late": "docs/stub/late.md",
-        "expected": ["docs/stub/late.md", "docs/stub/interviews/one.md"],
-        "foreign_pid": foreign,
-        "phases": [
-            {"id": "01", "owns": "docs/stub/01.md", "after": "", "wave": 1, "gate": "none"},
-            {"id": "02", "owns": "docs/stub/02.md", "after": "01", "wave": 2,
-             "gate": "operator: Approve docs/stub/late.md?"},
-            {"id": "13", "owns": "docs/demo/README.md", "after": "01", "wave": 2, "gate": demo_gate},
-        ],
+        "LIVE_WORKFLOW_SPEC": str(folder / "spec.json"),
+        "LIVE_WORKFLOW_FIXTURES": str(base / "fixtures"),
+        "LIVE_WORKFLOW_SCRATCH": str(folder / "scratch"),
+        "LIVE_WORKFLOW_EVIDENCE": str(folder / "evidence"),
+        "LIVE_WORKFLOW_POLL": "0.5",
+        "LIVE_WORKFLOW_QUIET": "3",
+    }
+
+
+def fake_variables(folder: Path) -> dict:
+    return {
+        "HORCH_HERDR_BIN": str(ROOT / "target/debug/fake-herdr"),
+        "HORCH_CLAUDE_BIN": str(ROOT / "scripts/live/workflow/stub.py"),
+        "HORCH_FAKE_LOG": str(folder / "fake.log"),
+        "HORCH_FAKE_SCENARIO": "exec",
+        "CLAUDE_CONFIG_DIR": str(folder / "h/.claude"),
+        "STUB_PLAN": str(folder / "plan.json"),
+    }
+
+
+def home_variables(folder: Path) -> dict:
+    real = Path.home()
+    return {
+        "HOME": str(folder / "h"),
+        "CARGO_HOME": os.environ.get("CARGO_HOME") or str(real / ".cargo"),
+        "RUSTUP_HOME": os.environ.get("RUSTUP_HOME") or str(real / ".rustup"),
     }
 
 
 class Case:
     def __init__(self, base: Path, name: str, demo: str, fixture: str = "stub", foreign: int = 0):
         self.folder = base / name
-        self.home = self.folder / "h"
-        write(self.home / ".gitconfig", "[user]\n\tname = stub\n\temail = stub@example.invalid\n[commit]\n\tgpgsign = false\n")
+        write(self.folder / "h/.gitconfig", GITCONFIG)
         write(self.folder / "spec.json", json.dumps(spec(fixture, demo)))
         write(self.folder / "plan.json", json.dumps(stub_plan(demo, foreign)))
-        real = Path.home()
-        self.env = {
-            **os.environ,
-            "HOME": str(self.home),
-            "CARGO_HOME": os.environ.get("CARGO_HOME") or str(real / ".cargo"),
-            "RUSTUP_HOME": os.environ.get("RUSTUP_HOME") or str(real / ".rustup"),
-            "LIVE_WORKFLOW_SPEC": str(self.folder / "spec.json"),
-            "LIVE_WORKFLOW_FIXTURES": str(base / "fixtures"),
-            "LIVE_WORKFLOW_SCRATCH": str(self.folder / "scratch"),
-            "LIVE_WORKFLOW_EVIDENCE": str(self.folder / "evidence"),
-            "LIVE_WORKFLOW_POLL": "0.5",
-            "LIVE_WORKFLOW_QUIET": "3",
-            "HORCH_HERDR_BIN": str(ROOT / "target/debug/fake-herdr"),
-            "HORCH_CLAUDE_BIN": str(ROOT / "scripts/live/workflow/stub.py"),
-            "HORCH_FAKE_LOG": str(self.folder / "fake.log"),
-            "HORCH_FAKE_SCENARIO": "exec",
-            "CLAUDE_CONFIG_DIR": str(self.home / ".claude"),
-            "STUB_PLAN": str(self.folder / "plan.json"),
-        }
+        given = {**home_variables(self.folder), **live_variables(base, self.folder)}
+        self.env = {**os.environ, **given, **fake_variables(self.folder)}
         self.evidence = self.folder / "evidence/trial.md"
         self.base = None
         self.output = ""
@@ -148,6 +165,9 @@ class Case:
     def kinds(self) -> list:
         return [entry["kind"] for entry in self.operator()]
 
+    def variables_seen(self) -> list:
+        return [entry["value"] for entry in self.operator() if entry["kind"] == "env"]
+
     def left_processes(self) -> list:
         state = json.loads((self.base / "fire.json").read_text())["state"]
         return [pid for pid, env in environments().items() if f" HORCH_STATE_DIR={state} " in env]
@@ -158,25 +178,37 @@ def report_of(case: Case) -> str:
     return f"{case.output[-2000:]}\n{text[-3000:]}\n{case.log('stub.log')}"
 
 
-def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
-    code = case.fire()
-    check("a fire with a stub ends with Verdict: pass", code == 0, report_of(case))
-    if not case.base:
-        return
+def check_answers(case: Case) -> None:
     log = case.log("stub.log")
     check("a question is answered from fire.answers", "answers: My answers to your questions. size: small." in log, log)
     check("demo: yes is answered yes", "demo answer: Yes." in log, log)
+
+
+def check_gate(case: Case) -> None:
+    log = case.log("stub.log")
     reply = re.search(r"gate answer: (.*) files: (\{.*\})", log)
     check("a gate with no default gets the line of replies.txt", bool(reply) and reply[1] == "yes, build it", log)
     present = json.loads(reply[2]) if reply else {}
     check("the gate is answered only after its file exists", present.get("docs/stub/late.md") is True, log)
     check("a supplied file in a sub-folder is copied first", present.get("docs/stub/interviews/one.md") is True, log)
-    seen = [entry["value"] for entry in case.operator() if entry["kind"] == "env"]
-    tester = str(ROOT / "target/debug/ui-prop-tester")
-    check("each worker sees UI_PROP_TESTER_BIN", bool(seen) and set(seen) == {tester}, str(seen))
+
+
+def check_processes(case: Case, foreign: subprocess.Popen) -> None:
+    seen = case.variables_seen()
+    check("each worker sees UI_PROP_TESTER_BIN", bool(seen) and set(seen) == {TESTER}, str(seen))
     check("a live process of another fleet is not stopped", foreign.poll() is None, "the process ended")
     left = case.left_processes()
     check("no process of the fire is left", not left, str(left))
+
+
+def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
+    code = case.fire()
+    check("a fire with a stub ends with Verdict: pass", code == 0, report_of(case))
+    if not case.base:
+        return
+    check_answers(case)
+    check_gate(case)
+    check_processes(case, foreign)
 
 
 def verify_fails(case: Case, name: str, text: str, says: str) -> None:
@@ -187,9 +219,7 @@ def verify_fails(case: Case, name: str, text: str, says: str) -> None:
     check(name, done.returncode == 1 and says in done.stdout, done.stdout + done.stderr)
 
 
-def check_verify(case: Case, fixtures: Path) -> None:
-    done = case.script("--verify", WORKFLOW, "--trial")
-    check("--verify accepts the true evidence", done.returncode == 0, done.stdout + done.stderr)
+def check_changed_evidence(case: Case) -> None:
     true_text = case.evidence.read_text()
     typed = true_text + "\n## 2030-01-01T00:00:00Z\n\nVerdict: pass\n"
     verify_fails(case, "--verify fails on a typed verdict only", typed, "names no run folder")
@@ -197,9 +227,15 @@ def check_verify(case: Case, fixtures: Path) -> None:
     verify_fails(case, "--verify fails on a changed row", changed, "Tasks is not equal")
     absent = re.sub(r"(?s)### \d+\. Hooks.*?(?=### )", "", true_text)
     verify_fails(case, "--verify fails on an absent table", absent, "Hooks is absent")
+
+
+def check_verify(case: Case, fixtures: Path) -> None:
+    done = case.script("--verify", WORKFLOW, "--trial")
+    check("--verify accepts the true evidence", done.returncode == 0, done.stdout + done.stderr)
+    check_changed_evidence(case)
     oracle = fixtures / "stub.oracle/verify.sh"
     oracle.write_text("#!/bin/sh\necho 'ORACLE made: fail planted'\nexit 1\n")
-    verify_fails(case, "--verify fails on a failing oracle", true_text, "verify.sh fails")
+    verify_fails(case, "--verify fails on a failing oracle", case.evidence.read_text(), "verify.sh fails")
     oracle.write_text(VERIFY)
 
 
@@ -238,6 +274,11 @@ def idle_process(state: str) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], env=env)
 
 
+def stop_process(process: subprocess.Popen) -> None:
+    process.terminate()
+    process.wait()
+
+
 def check_marks_are_environment_only(base: Path) -> None:
     mark = f"HORCH_STATE_DIR={base}/probe"
     named = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", mark])
@@ -245,9 +286,8 @@ def check_marks_are_environment_only(base: Path) -> None:
     time.sleep(0.5)
     found = {pid for pid, env in environments().items() if f" {mark} " in env}
     check("the stop mark matches the environment, not the arguments", found == {owner.pid}, f"{found}")
-    for process in (named, owner):
-        process.terminate()
-        process.wait()
+    stop_process(named)
+    stop_process(owner)
 
 
 def make_fixtures(base: Path) -> None:
@@ -255,25 +295,37 @@ def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "remote", "git remote add origin https://example.invalid/stub.git\n")
 
 
+def check_refusals(base: Path) -> None:
+    check_marks_are_environment_only(base)
+    check_remote(Case(base, "d", "yes", fixture="remote"))
+    check_third_run(Case(base, "e", "yes"))
+
+
+def check_two_at_once(full: Case, refused_demo: Case, foreign: subprocess.Popen) -> None:
+    pool = ThreadPoolExecutor(2)
+    first = pool.submit(check_full_fire, full, foreign)
+    second = pool.submit(check_demo_no, refused_demo)
+    first.result()
+    second.result()
+    pool.shutdown()
+
+
+def check_fires(base: Path, foreign: subprocess.Popen) -> None:
+    full = Case(base, "a", "yes", foreign=foreign.pid)
+    check_two_at_once(full, Case(base, "b", "no"), foreign)
+    check_demo_none(Case(base, "c", "none"))
+    if full.base:
+        check_verify(full, base / "fixtures")
+
+
 def run_cases(base: Path) -> None:
     make_fixtures(base)
-    check_marks_are_environment_only(base)
+    check_refusals(base)
     foreign = idle_process(str(base / "other-fleet"))
     try:
-        full = Case(base, "a", "yes", foreign=foreign.pid)
-        check_remote(Case(base, "d", "yes", fixture="remote"))
-        check_third_run(Case(base, "e", "yes"))
-        with ThreadPoolExecutor(2) as pool:
-            first = pool.submit(check_full_fire, full, foreign)
-            second = pool.submit(check_demo_no, Case(base, "b", "no"))
-            first.result()
-            second.result()
-        check_demo_none(Case(base, "c", "none"))
-        if full.base:
-            check_verify(full, base / "fixtures")
+        check_fires(base, foreign)
     finally:
-        foreign.terminate()
-        foreign.wait()
+        stop_process(foreign)
 
 
 def main() -> int:

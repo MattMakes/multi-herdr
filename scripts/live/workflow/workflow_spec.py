@@ -40,10 +40,13 @@ def answers_of(found: dict) -> dict:
     return {key: word(value) for key, value in found["fire"].get("answers", {}).items()}
 
 
+def answer_flags(found: dict) -> list:
+    return [flag for key, value in answers_of(found).items() for flag in ("--answer", f"{key}={value}")]
+
+
 def planned(cli: Cli, workflow: str, found: dict, repo) -> dict:
-    flags = [flag for key, value in answers_of(found).items() for flag in ("--answer", f"{key}={value}")]
     fixed = ["workflow", "plan", workflow, "--repo", str(repo), "--check", "true", "--json"]
-    return json.loads(cli.output(*fixed, *flags))
+    return json.loads(cli.output(*fixed, *answer_flags(found)))
 
 
 def phase_row(phase: dict, active: dict) -> dict:

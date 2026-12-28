@@ -2,20 +2,20 @@
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
-from ledger import Ledger, jsonl
+from ledger import Ledger, append_text, jsonl
 
 LIFE_SECS = 150
 WORK_SECS = 3
 QUESTION = "Which size do you want?"
 WAITING = "The workers run. I wait for them."
 DIALOG = "Loading development channels\nChannels: server:horch\n\u276f 1. I am using this for local development"
+MAP_HEAD = ["# Map", "", "| # | Title | Blocked by | Wave | Gate |", "|---|---|---|---|---|"]
 
 
 def option(name: str) -> str:
@@ -31,14 +31,17 @@ def role() -> str:
     return Path(os.environ.get("HORCH_HANDOFF", "")).name.partition("-whats-next")[0]
 
 
+def scratch_ledger() -> Ledger:
+    return Ledger(Path(os.environ["HORCH_LEDGER_DB"]))
+
+
 class Session:
     def __init__(self):
         self.path = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects/stub" / f"{option('--session-id')}.jsonl"
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def write(self, entry: dict) -> None:
-        with open(self.path, "a") as out:
-            out.write(json.dumps(entry) + "\n")
+        append_text(self.path, json.dumps(entry) + "\n")
 
     def user(self, text: str) -> None:
         self.write({"type": "user", "message": {"role": "user", "content": text}})
@@ -58,18 +61,66 @@ def project() -> Path:
     return Path(os.environ["HORCH_PROJECT_DIR"])
 
 
+def write_file(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
 def report(text: str) -> None:
-    with open(Path(os.environ["STUB_PLAN"]).with_name("stub.log"), "a") as out:
-        out.write(text + "\n")
+    append_text(Path(os.environ["STUB_PLAN"]).with_name("stub.log"), text + "\n")
 
 
 def ticket(number: int, phase: dict, workflow: str) -> str:
-    return (
-        f"# {number:02}: Write phase {phase['id']}\n\n<!-- horch-ticket: 1 -->\n"
-        f"**Persona:** primary `sonnet` · **Parallel:** yes\n**Kind:** feature\n**Category:** general\n"
-        f"**Check:** `true`\n**Own:** `{phase['owns']}`\n**Phase:** `{workflow}/{phase['id']}`\n\n"
-        f"## Goal\n\nWrite `{phase['owns']}`.\n"
-    )
+    head = f"# {number:02}: Write phase {phase['id']}\n\n<!-- horch-ticket: 1 -->\n"
+    persona = "**Persona:** primary `sonnet` · **Parallel:** yes\n**Kind:** feature\n**Category:** general\n"
+    checked = f"**Check:** `true`\n**Own:** `{phase['owns']}`\n**Phase:** `{workflow}/{phase['id']}`\n\n"
+    return f"{head}{persona}{checked}## Goal\n\nWrite `{phase['owns']}`.\n"
+
+
+def map_row(folder: Path, number: int, phase: dict, workflow: str) -> str:
+    name = f"{number:02}-{phase['id']}.md"
+    write_file(folder / name, ticket(number, phase, workflow))
+    title = f"[Phase {phase['id']}]({name})"
+    return f"| {number:02} | {title} | {phase['after']} | {phase['wave']} | {phase['gate']} |"
+
+
+def write_tickets(found: dict) -> None:
+    folder = project() / "tickets"
+    numbered = enumerate(found["phases"], 1)
+    rows = [map_row(folder, number, phase, found["workflow"]) for number, phase in numbered]
+    write_file(folder / "MAP.md", "\n".join(MAP_HEAD + rows) + "\n")
+
+
+def first_task(ledger: Ledger, ids: set) -> dict:
+    return next((task for task in ledger.tasks() if task["task_id"] in ids), {})
+
+
+def default_gate(ledger: Ledger) -> dict:
+    return first_task(ledger, {row["task_id"] for row in ledger.open_default_gates()})
+
+
+def held_gate(ledger: Ledger) -> dict:
+    return first_task(ledger, {row["task_id"] for row in ledger.held_gates()})
+
+
+def ready_tasks(ledger: Ledger) -> list:
+    gated = {gate["task_id"] for gate in ledger.default_gates().values() if not gate["answer"]}
+    waiting = ledger.blocked_tasks() | gated
+    queued = [task for task in ledger.tasks() if task["status"] == "queued" and not task["held_reason"]]
+    return [task["task_id"] for task in queued if task["task_id"] not in waiting]
+
+
+def answer_demo(text: str) -> None:
+    task = default_gate(scratch_ledger())
+    report(f"demo answer: {text}")
+    horch("ledger", "gate", "answer", task.get("name", "T-0"), "yes" if text.startswith("Yes") else "no")
+
+
+def answer_gate(text: str, expected: list) -> None:
+    task = held_gate(scratch_ledger())
+    present = {path: (project() / path).is_file() for path in expected}
+    report(f"gate answer: {text} files: {json.dumps(present)}")
+    horch("ledger", "requeue", task.get("name", "T-0"), text)
 
 
 class Orchestrator:
@@ -80,101 +131,62 @@ class Orchestrator:
         self.typed = 0
         self.spawned = set()
         self.late_due = 0.0
-        self.asked = False
-        self.queued = False
+        self.heard = 0
+
+    def fake_calls(self) -> list:
+        return jsonl(Path(os.environ["HORCH_FAKE_LOG"]))
 
     def messages(self) -> list:
-        lines = [
-            entry["argv"][3]
-            for entry in jsonl(Path(os.environ["HORCH_FAKE_LOG"]))
-            if entry.get("fake") == "herdr" and entry.get("argv", [])[:3] == ["pane", "send-text", self.pane]
-        ]
+        sent = ["pane", "send-text", self.pane]
+        calls = [entry.get("argv", []) for entry in self.fake_calls() if entry.get("fake") == "herdr"]
+        lines = [argv[3] for argv in calls if argv[:3] == sent]
         fresh, self.typed = lines[self.typed :], len(lines)
         return [line for line in fresh if not line.startswith("[")]
 
-    def queue(self) -> None:
-        folder = project() / "tickets"
-        folder.mkdir(exist_ok=True)
-        rows = ["# Map", "", "| # | Title | Blocked by | Wave | Gate |", "|---|---|---|---|---|"]
-        for number, phase in enumerate(self.plan["phases"], 1):
-            name = f"{number:02}-{phase['id']}.md"
-            (folder / name).write_text(ticket(number, phase, self.plan["workflow"]))
-            title = f"[Phase {phase['id']}]({name})"
-            rows.append(f"| {number:02} | {title} | {phase['after']} | {phase['wave']} | {phase['gate']} |")
-        (folder / "MAP.md").write_text("\n".join(rows) + "\n")
+    def queue(self, text: str) -> None:
+        report(f"answers: {text}")
+        write_tickets(self.plan)
         horch("ledger", "run", "new", "stub", "--no-push", "--steps", "check,land,cleanup")
         horch("ledger", "auto-spawn", "pause")
         horch("ledger", "add-map", "tickets/MAP.md")
-        self.queued = True
 
-    def phase_of(self, task: dict) -> str:
-        return (task["phase"] or "").rpartition("/")[2]
-
-    def open_gate(self, ledger: Ledger, defaulted: bool) -> dict:
-        found = ledger.open_default_gates() if defaulted else ledger.held_gates()
-        ids = {row["task_id"] for row in found}
-        return next((task for task in ledger.tasks() if task["task_id"] in ids), {})
-
-    def answer_demo(self, text: str) -> None:
-        task = self.open_gate(Ledger(Path(os.environ["HORCH_LEDGER_DB"])), True)
-        report(f"demo answer: {text}")
-        horch("ledger", "gate", "answer", task.get("name", "T-0"), "yes" if text.startswith("Yes") else "no")
-
-    def answer_gate(self, text: str) -> None:
-        task = self.open_gate(Ledger(Path(os.environ["HORCH_LEDGER_DB"])), False)
-        present = {path: (project() / path).is_file() for path in self.plan["expected"]}
-        report(f"gate answer: {text} files: {json.dumps(present)}")
-        horch("ledger", "requeue", task.get("name", "T-0"), text)
+    def act(self, text: str) -> None:
+        if self.heard == 2:
+            self.queue(text)
+        elif "demo video" in text:
+            answer_demo(text)
+        else:
+            answer_gate(text, self.plan["expected"])
 
     def hear(self, text: str) -> None:
         self.session.user(text)
-        if not self.asked:
-            self.asked = True
-            self.session.reply(QUESTION)
-            return
-        if not self.queued:
-            report(f"answers: {text}")
-            self.queue()
-        elif "demo video" in text:
-            self.answer_demo(text)
-        else:
-            self.answer_gate(text)
-        self.session.reply(WAITING)
+        self.heard += 1
+        if self.heard > 1:
+            self.act(text)
+        self.session.reply(WAITING if self.heard > 1 else QUESTION)
 
     def write_late_file(self, ledger: Ledger) -> None:
-        late = self.plan.get("late")
-        if not late or (project() / late).is_file() or not self.open_gate(ledger, False):
+        late = project() / self.plan["late"]
+        if late.is_file() or not held_gate(ledger):
             return
         self.late_due = self.late_due or time.monotonic() + WORK_SECS
         if time.monotonic() >= self.late_due:
-            (project() / late).parent.mkdir(parents=True, exist_ok=True)
-            (project() / late).write_text("late\n")
+            write_file(late, "late\n")
             report("late file written")
 
     def spawn_ready(self, ledger: Ledger) -> None:
-        tasks = ledger.tasks()
-        done = {task["task_id"] for task in tasks if task["status"] == "done"}
-        waiting = {
-            edge["task_id"]
-            for edge in ledger.rows("SELECT task_id, blocked_by FROM task_deps")
-            if edge["blocked_by"] not in done
-        }
-        gated = {gate["task_id"] for gate in ledger.default_gates().values() if not gate["answer"]}
-        for task in tasks:
-            ready = task["status"] == "queued" and not task["held_reason"] and task["task_id"] not in waiting | gated
-            if ready and task["task_id"] not in self.spawned:
-                self.spawned.add(task["task_id"])
-                horch("spawn", "sonnet", "--exact", "--force")
+        fresh = [task for task in ready_tasks(ledger) if task not in self.spawned]
+        self.spawned.update(fresh)
+        for _ in fresh:
+            horch("spawn", "sonnet", "--exact", "--force")
 
     def show(self, text: str) -> None:
         command = [os.environ["HORCH_HERDR_BIN"], "pane", "test-state", self.pane, "--text", text]
         subprocess.run(command, check=True, capture_output=True)
 
     def confirmed(self) -> bool:
-        return any(
-            entry.get("argv") == ["pane", "send-keys", self.pane, "enter"]
-            for entry in jsonl(Path(os.environ["HORCH_FAKE_LOG"]))
-        )
+        enter = ["pane", "send-keys", self.pane, "enter"]
+        return any(entry.get("argv") == enter for entry in self.fake_calls())
 
     def wait_for_confirmation(self, deadline: float) -> None:
         self.show(DIALOG)
@@ -182,23 +194,22 @@ class Orchestrator:
             time.sleep(0.3)
         self.show("")
 
+    def turn(self) -> None:
+        for text in self.messages():
+            self.hear(text)
+        if self.heard > 1:
+            ledger = scratch_ledger()
+            self.write_late_file(ledger)
+            self.spawn_ready(ledger)
+        time.sleep(0.3)
+
     def run(self) -> None:
         deadline = time.monotonic() + LIFE_SECS
         self.wait_for_confirmation(deadline)
         self.session.user("briefing")
         self.session.reply("Ready.")
         while time.monotonic() < deadline:
-            for text in self.messages():
-                self.hear(text)
-            if self.queued:
-                ledger = Ledger(Path(os.environ["HORCH_LEDGER_DB"]))
-                self.write_late_file(ledger)
-                self.spawn_ready(ledger)
-            time.sleep(0.3)
-
-
-def body_for(phase: str) -> str:
-    return f"# Phase {phase}\n\nVerdict: accept\n"
+            self.turn()
 
 
 def make_video() -> None:
@@ -210,53 +221,67 @@ def make_video() -> None:
 
 
 def claim_foreign(pid: int) -> None:
-    conn = sqlite3.connect(os.environ["HORCH_LEDGER_DB"], timeout=30)
-    with conn:
-        conn.execute(
-            "UPDATE workers SET supervisor_pid = ?1 WHERE status = 'done' AND kind = 'worker' AND rowid = "
-            "(SELECT min(rowid) FROM workers WHERE kind = 'worker')",
-            [pid],
-        )
-    conn.close()
+    first = "(SELECT min(rowid) FROM workers WHERE kind = 'worker')"
+    update = f"UPDATE workers SET supervisor_pid = {int(pid)} WHERE status = 'done' AND rowid = {first}"
+    subprocess.run(["sqlite3", "-cmd", ".timeout 30000", os.environ["HORCH_LEDGER_DB"], update], check=True)
+
+
+def claimed_phase() -> str:
+    claimed = re.search(r"Claimed (T-\d+)", horch("ledger", "claim"))
+    if not claimed:
+        return ""
+    task = next(task for task in scratch_ledger().tasks() if task["name"] == claimed[1])
+    return task["phase"].rpartition("/")[2]
+
+
+def committed_worktree(phase: str, owned: str) -> Path:
+    made = horch("ledger", "worktree", "new", f"stub-{phase}")
+    worktree = Path(re.search(r"(?m)^path: (.+)$", made)[1])
+    write_file(worktree / owned, f"# Phase {phase}\n\nVerdict: accept\n")
+    subprocess.run(["git", "-C", str(worktree), "add", owned], check=True)
+    subprocess.run(["git", "-C", str(worktree), "commit", "--quiet", "-m", f"phase {phase}"], check=True)
+    return worktree
+
+
+def finish_in(worktree: Path) -> None:
+    os.chdir(worktree)
+    horch("ledger", "finish", "--wait")
+    horch("ledger", "done", "The stub wrote its file.")
+    foreign = plan().get("foreign_pid")
+    if foreign:
+        claim_foreign(foreign)
+
+
+def deliver(phase: str) -> None:
+    owned = next(found["owns"] for found in plan()["phases"] if found["id"] == phase)
+    time.sleep(WORK_SECS)
+    worktree = committed_worktree(phase, owned)
+    if owned.startswith("docs/demo/"):
+        make_video()
+    finish_in(worktree)
 
 
 def work(session: Session) -> None:
     session.user("briefing")
-    claimed = re.search(r"Claimed (T-\d+)", horch("ledger", "claim"))
-    if not claimed:
-        return
-    ledger = Ledger(Path(os.environ["HORCH_LEDGER_DB"]))
-    task = next(task for task in ledger.tasks() if task["name"] == claimed[1])
-    phase = task["phase"].rpartition("/")[2]
-    owned = next(found["owns"] for found in plan()["phases"] if found["id"] == phase)
-    time.sleep(WORK_SECS)
-    made = horch("ledger", "worktree", "new", f"stub-{phase}")
-    worktree = Path(re.search(r"(?m)^path: (.+)$", made)[1])
-    (worktree / owned).parent.mkdir(parents=True, exist_ok=True)
-    (worktree / owned).write_text(body_for(phase))
-    subprocess.run(["git", "-C", str(worktree), "add", owned], check=True)
-    subprocess.run(["git", "-C", str(worktree), "commit", "--quiet", "-m", f"phase {phase}"], check=True)
-    if owned.startswith("docs/demo/"):
-        make_video()
-    os.chdir(worktree)
-    horch("ledger", "finish", "--wait")
-    horch("ledger", "done", "The stub wrote its file.")
-    if plan().get("foreign_pid"):
-        claim_foreign(plan()["foreign_pid"])
-    session.reply("Done.")
+    phase = claimed_phase()
+    if phase:
+        deliver(phase)
+        session.reply("Done.")
 
 
-def main() -> None:
-    if "--version" in sys.argv:
-        print("2.1.284 (Claude Code)")
-        return
-    if not option("--session-id"):
-        return
+def start_session() -> None:
     session = Session()
     if role() == "orchestrator":
         Orchestrator(session).run()
     else:
         work(session)
+
+
+def main() -> None:
+    if "--version" in sys.argv:
+        print("2.1.284 (Claude Code)")
+    elif option("--session-id"):
+        start_session()
 
 
 if __name__ == "__main__":
