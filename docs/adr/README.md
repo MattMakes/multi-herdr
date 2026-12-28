@@ -223,6 +223,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0106](0106-the-collector-reads-only-inputs-whose-stamp-changed.md) The telemetry collector reads only inputs whose stamp changed
 - [0107](0107-token-classes-are-priced-without-double-counting-or-guessing.md) Token classes are priced without double counting or guessing
 - [0207](0207-the-telemetry-server-serves-each-connection-on-its-own-thread.md) The telemetry server serves each connection on its own thread
+- [0280](0280-a-page-gets-its-write-token-only-from-a-link-that-works-1-time.md) A page gets its write token only from a link that works 1 time
 - [0210](0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md) The collector focuses a pane only when the operator clicks Jump
 - [0263](0263-an-idle-collector-tick-checks-no-settled-session.md) An idle collector tick checks no settled session
 - [0232](0232-the-run-board-is-read-only-and-serves-only-run-referenced-files.md) The run board is read-only and serves only files that the run names

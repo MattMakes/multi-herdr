@@ -159,6 +159,7 @@ of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 | hooks of 1 pane | `<data root>/hooks/<record id>/` (`spec.json` from the launch, `task.json` from the claim) | `hooks/spec.rs` |
 | hook off switch | `~/.config/horch/hooks.yaml` | `hooks/switch.rs` |
 | telemetry: collector lock, snapshot, server address, invocation log, hook run log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `hook-runs-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `telemetry/hook_runs.rs`, `routing/snapshot.rs` |
+| write token of the telemetry server, closed to each sandboxed pane | `<state root>-broker/page-key/telemetry.json` (`server.json` holds no token) | `harness/codex.rs` `page_key_dir`, `crates/horch/src/cmd/telemetry/server.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
 | shared headless Chrome of each fleet | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
 | `chrome-headless-shell` binary | `<data root>/browser-bin/` | `browser/install.rs` |
