@@ -27,7 +27,7 @@
     {
       "description": "Use when a design or requirements are settled and need executable implementation tasks with verification.",
       "name": "create-plan",
-      "skill_file_bytes": 3036
+      "skill_file_bytes": 3038
     },
     {
       "description": "Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom.",
