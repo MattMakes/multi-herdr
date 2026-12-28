@@ -229,7 +229,7 @@ function render(data, ctx) {
 }
 
 const percentValue = used => Number.isFinite(used) ? Math.round(used * 1000) / 10 : 0;
-const pairAttrs = (i, value) => `min="0" max="100" step="0.5" data-action="sync" data-pair="${i}" value="${value}"`;
+const pairAttrs = (i, value) => `min="0" max="100" step="0.1" data-action="sync" data-pair="${i}" value="${value}"`;
 const sliderInput = (label, i, value) => `<label>${esc(label)} used (%)<input type="range" name="slider-${i}" ${pairAttrs(i, value)}></label>`;
 const numberInput = (label, i, value) =>
   `<label><input type="number" name="used-${i}" required aria-label="${esc(label)} percent" ${pairAttrs(i, value)}></label>`;

@@ -74,6 +74,71 @@ test('the masthead clock advances during a quiet stream and displays the live fl
   assert.equal(summary.textContent, '2 fleets · 3 live panes · 18:01Z');
 });
 
+const DIALOG = { showModal: ignore, querySelector: () => null, querySelectorAll: () => [] };
+
+function shellHistory(location, entries) {
+  const moveTo = url => Object.assign(location, { search: url.slice(location.pathname.length) }).search;
+  return {
+    pushState: (data, title, url) => entries.push(moveTo(url)),
+    replaceState: (data, title, url) => entries.splice(-1, 1, moveTo(url))
+  };
+}
+
+const clickOn = (handlers, dataset) => {
+  const element = { dataset, matches: falseValue, closest: () => element };
+  handlers.get('click')({ target: element });
+};
+
+function goBack(handlers, location, entries) {
+  entries.pop();
+  location.search = entries.at(-1);
+  handlers.get('popstate')({});
+}
+
+let shellCount = 0;
+
+async function startShellAt(t, search) {
+  const doc = shellDocument();
+  const handlers = new Map();
+  const entries = [search];
+  const location = { pathname: '/', search, origin: 'http://localhost' };
+  const { promise, resolve } = Promise.withResolvers();
+  const listen = handlers.set.bind(handlers);
+  Object.assign(doc.getElementById('drawer'), DIALOG);
+  globalThis.document = Object.assign(doc, { addEventListener: listen });
+  globalThis.window = { ...shellWindow(new FakeTimers(), resolve), location, history: shellHistory(location, entries), addEventListener: listen };
+  t.after(restoreShellGlobals);
+  shellCount += 1;
+  await import(`../ui/app.js?shell=${shellCount}`);
+  await promise;
+  return { doc, entries, location, click: clickOn.bind(null, handlers), back: goBack.bind(null, handlers, location, entries) };
+}
+
+const RUNS_DIVE = '?view=runs&run=run-board&board=map&dive=task%3AT-9';
+
+test('the filter button of the Teammate drawer on Runs opens the Overview with that filter', async t => {
+  const { doc, location, click } = await startShellAt(t, RUNS_DIVE);
+  click({ teammateDrawer: 'opus' });
+  click({ action: 'filterTeammate', teammate: 'opus' });
+  assert.equal(location.search, '?filter=teammate%3Aopus');
+  assert.equal(doc.getElementById('filters').hidden, false);
+});
+
+test('Back after a filter from Runs returns to Runs with its tab and its dive', async t => {
+  const { doc, entries, location, click, back } = await startShellAt(t, RUNS_DIVE);
+  click({ filter: 'model', value: 'claude-opus-5' });
+  assert.deepEqual(entries, [RUNS_DIVE, '?filter=model%3Aclaude-opus-5']);
+  back();
+  assert.equal(location.search, RUNS_DIVE);
+  assert.equal(doc.getElementById('filters').hidden, true);
+});
+
+test('a filter set on the Overview replaces its history entry and adds none', async t => {
+  const { entries, click } = await startShellAt(t, '');
+  click({ filter: 'teammate', value: 'opus' });
+  assert.deepEqual(entries, ['?filter=teammate%3Aopus']);
+});
+
 const roundTrip = value => state.decode(state.encode(value));
 
 test('the default state encodes to an empty query', () => {

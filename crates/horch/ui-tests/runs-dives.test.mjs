@@ -287,6 +287,15 @@ test('Open fetches the file with its task and source and writes the viewer into 
   assert.ok(fileViewer.panel('run-board', 'T-9').includes(ESCAPED));
 });
 
+test('Open asks for the run on the screen when the URL names no run', async () => {
+  const ctx = fakeContext({ runFile: () => Promise.resolve({ path: 'a.md', kind: 'ticket', source: 'disk', content: 'the ticket', truncated: false, total_bytes: 10 }) });
+  ctx.state.runs.run = '';
+  dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), ctx);
+  await fileViewer.actions['run-file-open'](fakeElement({ path: 'a.md', task: 'T-9', source: '' }), ctx);
+  assert.deepEqual(ctx.calls[0].slice(0, 2), ['runFile', 'run-board']);
+  assert.match(fileViewer.panel('run-board', 'T-9'), /the ticket/);
+});
+
 test('Open shows a refusal from the server in the panel', async () => {
   const ctx = fakeContext({ runFile: () => Promise.reject(new ApiError('file kind is not allowed on the run board', 403)) });
   const element = fakeElement({ path: '/etc/passwd', task: 'T-9', source: '' });

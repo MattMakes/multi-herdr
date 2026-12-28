@@ -190,6 +190,61 @@ test('the page action patches only the records part and keeps the focus on its b
   assert.ok(root.nodes.get('[data-page="next"]').focused);
 });
 
+const laneRows = count => page(pageRows(count, 0));
+const answerAll = calls => calls.forEach(call => call.resolve(isTimeline(call) ? laneRows(3) : page(pageRows(2, 0))));
+const sortByCost = searching => searching.view.actions.sortRecords(fakeElement(searching.root, '', { index: '9' }), searching.ctx);
+const changeDay = searching => searching.view.actions.day(fakeElement(searching.root, '2026-11-28'), searching.ctx);
+
+async function held(t) {
+  const searching = await searchPage(t);
+  searching.ctx.api = fakeApi(searching.ctx.calls, null);
+  searching.ctx.calls.length = 0;
+  return searching;
+}
+
+async function settleAll(searching) {
+  answerAll(searching.ctx.calls);
+  await flush();
+}
+
+test('a sort during a search still shows the searched sessions on the timeline', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  sortByCost(searching);
+  await settleAll(searching);
+  assert.equal(timelineCalls(searching.ctx.calls).at(-1).params.q, 'opus');
+  assert.match(part(searching.root, 'timeline-note'), /^3 sessions/);
+});
+
+test('a sort during a day change still loads the new day', async t => {
+  const searching = await held(t);
+  changeDay(searching);
+  sortByCost(searching);
+  await settleAll(searching);
+  assert.equal(timelineCalls(searching.ctx.calls).at(-1).signal.aborted, false);
+  assert.match(part(searching.root, 'timeline-note'), /^3 sessions/);
+});
+
+test('a sort after the search arrived fetches only the records', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  await settleAll(searching);
+  searching.ctx.calls.length = 0;
+  sortByCost(searching);
+  assert.deepEqual(searching.ctx.calls.map(isTimeline), [false]);
+});
+
+test('a sort after a reload fetches only the records', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  const reloading = searching.view.load(searching.ctx, SIGNAL);
+  await settleAll(searching);
+  await reloading;
+  searching.ctx.calls.length = 0;
+  sortByCost(searching);
+  assert.deepEqual(searching.ctx.calls.map(isTimeline), [false]);
+});
+
 test('a header click sorts on the server and restarts at offset 0', async () => {
   const { view, ctx } = await loaded({ records: page(pageRows(200, 0), 412) });
   const root = fakeRoot();

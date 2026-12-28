@@ -94,6 +94,7 @@ function startRequest(store) {
 
 async function load(store, ctx, signal) {
   startRequest(store);
+  store.pending = null;
   const request = requestOf(ctx, { ...store.query, offset: 0 });
   store.query = request.query;
   const parts = await fetchParts(ctx, request, signal, ['records', 'timeline']);
@@ -183,6 +184,7 @@ const paint = (data, ctx, root, names) => names.flatMap(name => PAINTS[name](dat
 const focusAfter = (root, selector) => selector && root.querySelector(selector)?.focus({ preventScroll: true });
 
 function applied(store, plan, data) {
+  store.pending = null;
   Object.assign(store.data, { query: plan.request.query }, data);
   paint(store.data, plan.ctx, plan.root, plan.paints);
   focusAfter(plan.root, plan.focus);
@@ -199,9 +201,13 @@ function run(store, plan) {
   return settle(fetched).then(show.bind(null, store, seq, plan));
 }
 
+const union = (before = [], after) => [...new Set([...before, ...after])];
+const withPending = (pending, edit) => ({ fetch: union(pending?.fetch, edit.fetch), paints: union(pending?.paints, edit.paints) });
+
 function change(store, ctx, element, edit) {
   store.query = { ...store.query, ...edit.query };
-  const plan = { ...edit, ctx, root: element.closest('#view'), request: requestOf(ctx, store.query) };
+  store.pending = withPending(store.pending, edit);
+  const plan = { ...edit, ...store.pending, ctx, root: element.closest('#view'), request: requestOf(ctx, store.query) };
   store.query = plan.request.query;
   return run(store, plan);
 }
@@ -244,7 +250,7 @@ const bindEntry = store => ([name, handle]) => [name, handle.bind(null, store)];
 const bindAll = (actions, store) => Object.fromEntries(Object.entries(actions).map(bindEntry(store)));
 
 export function createSessionsView() {
-  const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null };
+  const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null, pending: null };
   const actions = { search, sortRecords, page, day };
   return { ...HEAD, load: load.bind(null, store), render, live: live.bind(null, store), actions: bindAll(actions, store) };
 }

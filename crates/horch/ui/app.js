@@ -284,9 +284,13 @@ function apply(app, next, push) {
 const commit = (app, next, { push = false } = {}) => next === app.state || apply(app, next, push);
 const applyPair = (state, [key, value]) => model.setFilter(state, key, value);
 
+const filterTarget = state => state.view === 'runs' ? model.setView(state, 'overview') : state;
+
 function crossFilter(app, pairs) {
   app.dialogs.closeDrawer();
-  commit(app, pairs.reduce(applyPair, app.state));
+  const leaving = app.state.view === 'runs';
+  app.focusHeading ||= leaving;
+  commit(app, pairs.reduce(applyPair, filterTarget(app.state)), { push: leaving });
 }
 
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });

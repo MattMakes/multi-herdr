@@ -767,9 +767,23 @@ class PageNode {
   }
 }
 
+const FULL_PART = /<(h[3-6]) id="(L\d+)">([^<]*)<\/h[3-6]>|<div class="blk" id="(L\d+)"><p>([^<]*)<\/p>/g;
+
+function fullPart(seen, [, tag = 'blk', headingId, headingText, blockId, blockText]) {
+  const id = headingId ?? blockId;
+  return { tag, id, textContent: headingText ?? blockText, hidden: false, scrollIntoView: scrollToPart };
+  function scrollToPart() {
+    seen.scrolled = this.hidden ? seen.scrolled : this.id;
+  }
+}
+
+const fullPartsIn = (seen, html) => [...html.matchAll(FULL_PART)].map(match => fullPart(seen, match));
+const tagsOf = selector => selector.split(', ').map(part => part.replace(/^#full \.?/, ''));
+
 class MainNode {
   className = '';
   askBox = null;
+  fullParts = [];
   #html = '';
   constructor(seen) {
     this.seen = seen;
@@ -780,6 +794,7 @@ class MainNode {
   set innerHTML(next) {
     this.#html = next;
     this.askBox = askBoxIn(next);
+    this.fullParts = fullPartsIn(this.seen, next);
   }
   focus() {
     this.seen.moves += 1;
@@ -810,6 +825,7 @@ class PageDocument {
     this.nodes.set('#main', this.main);
   }
   querySelector(selector) {
+    if (selector.startsWith('#L')) return this.main.fullParts.find(part => `#${part.id}` === selector) ?? null;
     const found = selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
     return selector === '#aq' ? this.main.askBox : found;
   }
@@ -819,8 +835,9 @@ class PageDocument {
   noteBox(selector) {
     return this.main.innerHTML.includes(selector.slice(1, -1)) ? new NoteBox(this.seen, selector) : null;
   }
-  querySelectorAll() {
-    return [];
+  querySelectorAll(selector) {
+    const tags = tagsOf(selector);
+    return this.main.fullParts.filter(part => tags.includes(part.tag));
   }
   createElement() {
     return new PageNode();
@@ -882,6 +899,12 @@ class PageDriver {
   }
   goStep(index) {
     this.click({ go: String(index) });
+  }
+  find(query) {
+    this.emit('input', { id: 'find', value: query, dataset: {} });
+  }
+  shownText() {
+    return this.main.fullParts.filter(part => !part.hidden).map(part => part.textContent);
   }
   typeQuestion(text) {
     this.type(this.askBox().dataset, text, this.askBox());
@@ -1065,4 +1088,29 @@ test('Edit on a note inside a step opens the step with its document text and tha
   assert.match(page.main.innerHTML, /<h2>One<\/h2>/);
   assert.match(page.main.innerHTML, /<details class="spec" id="spx" open>/);
   assert.equal(page.seen.focused, `[data-lt="${STEP_ONE_LINE}"]`);
+});
+
+async function findInDocument(t, query) {
+  const page = await openPage(t);
+  page.click({}, 't-full');
+  page.find(query);
+  return page;
+}
+
+test('a word that is only in a heading finds that heading', async t => {
+  const page = await findInDocument(t, 'tail');
+  assert.deepEqual(page.shownText(), ['Tail']);
+});
+
+test('an emptied find box shows the whole document again', async t => {
+  const page = await findInDocument(t, 'tail');
+  page.find('');
+  assert.deepEqual(page.shownText(), ['Plan', 'One', 'Text one.', 'Two', 'Text two.', 'Tail', 'Outside.']);
+});
+
+test('a heading button moves the page to its heading while a query hides it', async t => {
+  const page = await findInDocument(t, 'text two');
+  page.click({ jump: '11' });
+  assert.equal(page.seen.scrolled, 'L11');
+  assert.deepEqual(page.shownText(), ['Text two.', 'Tail']);
 });

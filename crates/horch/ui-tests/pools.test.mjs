@@ -373,6 +373,18 @@ test('Set usage opens a modal with an equal slider and number for each window', 
   assert.doesNotMatch(html, /name="window"/);
 });
 
+const stepAndValue = markup => [...markup.matchAll(/step="([^"]*)"[^>]* value="([^"]*)"/g)].map(([, step, value]) => [Number(step), Number(value)]);
+const isOffStep = ([step, value]) => Math.abs(value / step - Math.round(value / step)) > 1e-9;
+
+test('Set usage fills each percent with a value that its field accepts', () => {
+  const windows = [{ ...window5h, used: 0.333 }, { ...window7d, used: 0.0071 }];
+  const { ctx, log } = fakeContext({ pools: { claude: { state: 'ok', windows } } });
+  pools.actions.setUsage(button('claude', 'setUsage'), ctx);
+  const filled = stepAndValue(log.dialogs[0][0]);
+  assert.deepEqual(filled.map(([, value]) => value), [33.3, 33.3, 0.7, 0.7]);
+  assert.deepEqual(filled.filter(isOffStep), []);
+});
+
 test('Set usage on a keyless pool offers a window selector', () => {
   const { ctx, log } = fakeContext();
   pools.actions.setUsage(button('opencode-zen', 'setUsage'), ctx);

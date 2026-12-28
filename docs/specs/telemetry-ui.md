@@ -1012,7 +1012,7 @@ Answers: *How close is each limit, when does it run out, and what overrides are 
     Columns: `Time (UTC)`, `Pool`, `Action` (`Set usage` / `Mark exhausted` / `Clear override` / `Refused`), `Note`. Clicking a row cross-filters by `pool`.
 - **Set usage modal (`<dialog id="override">`)**:
   - Opened by `Set usage` button on a pool card.
-  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.5` or `1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
+  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
   - For windowless pools (e.g. `opencode-zen`): includes an optional `Window` selector (`5h`, `7d`, `custom`) + slider/number input so the operator can create a manual window.
   - `Reset time (UTC)` (`datetime-local`, optional — blank keeps probe reset time).
   - `Duration` select: `until next probe` (`until_probe`, default) or `pinned` (`pinned`).
@@ -1132,7 +1132,7 @@ Both drawers use 1 order: header with the primary action, a stat strip, the main
 
 #### Fly-out B: Teammate detail drawer
 Backed by `/api/invocations` + `/api/breakdown` + `/api/sessions` filtered to `<teammate>` within the current global time window and filters.
-- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button.
+- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button. The `Runs` view has no filters, so a filter from a drawer there opens `Overview` with that filter as a new history entry, and Back returns to `Runs`.
 - **Summary strip (`.card.stats.drawer-stats`, 6 tiles in 3×2)**:
   `Invocations`, `Invocation share`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median minutes` (`N.N` below 60, else a duration). Values align when a label wraps.
 - **Invocation trend** card:

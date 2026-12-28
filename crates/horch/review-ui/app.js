@@ -280,7 +280,15 @@ function addNote(target, data) {
   focusBy(`[data-lt="${start}"]`);
 }
 
-const jump = (target, data) => $(`#L${CSS.escape(data.jump)}`)?.scrollIntoView();
+function showHeading(heading) {
+  heading.hidden = false;
+  heading.scrollIntoView();
+}
+
+function jump(target, data) {
+  const heading = $(`#L${CSS.escape(data.jump)}`);
+  return heading && showHeading(heading);
+}
 
 function dismissOlder() {
   app.draft.older = '';
@@ -363,15 +371,12 @@ const followRow = note => {
   note.hidden = note.previousElementSibling.hidden;
 };
 
-const hideWhen = hidden => heading => {
-  heading.hidden = hidden;
-};
+const FOUND_PARTS = '#full .blk, #full tr[id], #full h3, #full h4, #full h5, #full h6';
 
 function find(target) {
   const query = target.value.trim().toLowerCase();
-  document.querySelectorAll('#full .blk, #full tr[id]').forEach(matchesFind(query));
+  document.querySelectorAll(FOUND_PARTS).forEach(matchesFind(query));
   document.querySelectorAll('#full .blk + .inl, #full tr[id] + tr:not([id])').forEach(followRow);
-  document.querySelectorAll('#full h3, #full h4, #full h5, #full h6').forEach(hideWhen(!!query));
 }
 
 function setComment(target) {
