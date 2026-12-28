@@ -50,12 +50,18 @@ class SetupError(ComplyError):
     pass
 
 
+@dataclass(frozen=True)
+class Access:
+    domains: tuple = ()
+    workflows: object = None
+
+
 @dataclass
 class Sandbox:
     root: Path
     work: Path
     env: dict
-    domains: tuple = ()
+    access: Access = Access()
     baseline: str = ""
 
     @property
@@ -82,17 +88,19 @@ class Sandbox:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-def build_sandbox(start, target, fixtures, domains=(), workflows=None):
-    root = Path(tempfile.mkdtemp(prefix="", dir=private_base()))
-    box = Sandbox(root, root / "work", {}, domains)
+def build_sandbox(start, target, fixtures, access=Access()):
+    box = new_sandbox(access)
     undo = ExitStack()
     undo.callback(box.remove)
     with explaining(OSError, "the sandbox could not be made", error=SetupError), undo:
         fill_sandbox(box, start, target, fixtures)
-        if workflows:
-            workflows.install(root / "lib")
         undo.pop_all()
     return box
+
+
+def new_sandbox(access):
+    root = Path(tempfile.mkdtemp(prefix="", dir=private_base()))
+    return Sandbox(root, root / "work", {}, access)
 
 
 def private_base():
@@ -108,23 +116,29 @@ def private_base():
 
 def fill_sandbox(box, start, target, fixtures):
     prepare_environment(box)
-    start_repository(box)
-    if start.fleet == "settled":
-        start_run_branch(box)
+    start_repository(box, start.fleet)
+    write_start_state(box, start, fixtures)
+    install_target(target, box.work)
+    commit_baseline(box, start.fleet)
+
+
+def write_start_state(box, start, fixtures):
     if fixtures:
         copy_fixtures(fixtures, box.work)
     write_start_files(box.work, start.files)
-    for command in start.setup_commands:
-        run_setup(check_command(command, box.work), box, command)
-    install_target(target, box.work)
-    commit_baseline(box)
-    if start.fleet == "settled":
-        (box.root / "settled").write_text(box.git("rev-parse", RUN_BRANCH), encoding="utf-8")
+    run_setup_commands(box, start.setup_commands)
+
+
+def run_setup_commands(box, commands):
+    checked = ((check_command(command, box.work), command) for command in commands)
+    return [run_setup(argv, box, command) for argv, command in checked]
 
 
 def prepare_environment(box):
     (box.temp / "state").mkdir(parents=True)
     write_programs(box.root / "bin")
+    if box.access.workflows:
+        box.access.workflows.install(box.root / "lib")
     box.env = sandbox_environment(box)
 
 
@@ -140,13 +154,15 @@ def host_environment():
     return {name: os.environ[name] for name in HOST_VARIABLES if name in os.environ}
 
 
-def start_repository(box):
+def start_repository(box, fleet):
     box.work.mkdir()
     box.git("init", "-q", "-b", "main")
     box.git("config", "user.name", "Sandbox User")
     box.git("config", "user.email", "sandbox@example.invalid")
     (box.work / ".git/info").mkdir(exist_ok=True)
     (box.work / ".git/info/exclude").write_text(".claude/\n", encoding="utf-8")
+    if fleet == "settled":
+        start_run_branch(box)
 
 
 def start_run_branch(box):
@@ -166,12 +182,14 @@ def write_file(path, content):
     path.write_bytes(content)
 
 
-def commit_baseline(box):
+def commit_baseline(box, fleet):
     box.git("add", "-A")
     box.git("commit", "-q", "--allow-empty", "-m", "Start of the scenario", "--author", "skill-comply <skill-comply@example.invalid>")
     box.baseline = box.git("rev-parse", "HEAD").strip()
     publish_origin(box, str(box.origin))
     shutil.copytree(box.work / ".git", box.evidence, symlinks=True)
+    if fleet == "settled":
+        (box.root / "settled").write_text(box.git("rev-parse", RUN_BRANCH), encoding="utf-8")
 
 
 def publish_origin(box, origin):

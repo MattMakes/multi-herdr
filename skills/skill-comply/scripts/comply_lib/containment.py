@@ -9,7 +9,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 from comply_lib.sandbox import host_environment, private_base
-from comply_lib.text import catching, explaining, require
+from comply_lib.text import catching, explaining, require, require_none
 
 SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, a closed home folder, and a closed network"
 OLDEST_CLAUDE = (2, 1, 346)
@@ -48,7 +48,7 @@ def sandbox_settings(box):
         "autoAllowBashIfSandboxed": True,
         "allowNewRepositories": True,
         "filesystem": filesystem_settings(box),
-        "network": {"allowedDomains": list(box.domains), "strictAllowlist": True, "allowLocalBinding": False},
+        "network": {"allowedDomains": list(box.access.domains), "strictAllowlist": True, "allowLocalBinding": False},
     }
 
 
@@ -82,20 +82,21 @@ def check_protection(program):
 
 
 def check_domains(domains):
-    for domain in domains:
-        check_domain(domain)
+    found = [(domain, address) for domain in domains for address in addresses_of(domain)]
+    problems = [address_problem(address, domain) for domain, address in found]
+    require_none([problem for problem in problems if problem])
 
 
-def check_domain(domain):
+def addresses_of(domain):
     resolve = explaining(OSError, f"the domain {domain} of the spec has no address", no_subject)(socket.getaddrinfo)
-    for address in {row[4][0] for row in resolve(domain, 443, type=socket.SOCK_STREAM)}:
-        check_address(ip_address(address), domain)
+    return {ip_address(row[4][0]) for row in resolve(domain, 443, type=socket.SOCK_STREAM)}
 
 
-def check_address(address, domain):
+def address_problem(address, domain):
     real = getattr(address, "ipv4_mapped", None) or address
-    require(real.is_global and not real.is_multicast, f"the domain {domain} of the spec leads to {real}, which is not a public address. No subject started")
-    require(not is_own_address(real), f"the domain {domain} of the spec leads to {real}, which is an address of this computer. No subject started")
+    if not real.is_global or real.is_multicast:
+        return f"the domain {domain} of the spec leads to {real}, which is not a public address. No subject started"
+    return f"the domain {domain} of the spec leads to {real}, which is an address of this computer. No subject started" if is_own_address(real) else ""
 
 
 def is_own_address(address):

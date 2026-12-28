@@ -22,9 +22,9 @@ from pathlib import Path
 
 from comply_lib import grade, prompts, record, report
 from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, claude_version, check_protection, permitted_home_paths
-from comply_lib.model import TOKEN_KEYS, Claude, Usage
+from comply_lib.model import TOKEN_KEYS, Claude, GraderUsage, Usage
 from comply_lib.options import BASE_TOOLS, parse_options
-from comply_lib.sandbox import STUBS, WAIT_SECONDS, build_sandbox, fixture_entries
+from comply_lib.sandbox import STUBS, WAIT_SECONDS, Access, build_sandbox, fixture_entries
 from comply_lib.scenarios import LEVELS, load_scenarios, save_scenarios, scenarios_digest, start_files
 from comply_lib.settings_guard import SettingsGuard
 from comply_lib.spec import Spec, Step, load_spec, save_spec, spec_digest
@@ -151,7 +151,7 @@ class Evaluation:
         return spec
 
     def ask_spec(self, text):
-        ask = partial(self.ask, self.options.gen_model, "spec")
+        ask = partial(self.ask, self.usage, self.options.gen_model, "spec")
         spec = prompts.ask_spec(ask, prompts.spec_prompt(self.target, text, self.options.mode))
         return replace(spec, target_digest=self.target.digest)
 
@@ -160,13 +160,13 @@ class Evaluation:
             print(f"[2/4] Scenarios: reuse {redact(str(self.scenario_path))}")
             return load_scenarios(self.scenario_path, self.target.name)
         print("[2/4] Scenarios: make 1 task at 3 levels")
-        ask = partial(self.ask, self.options.gen_model, "scenarios")
+        ask = partial(self.ask, self.usage, self.options.gen_model, "scenarios")
         chosen = prompts.ask_scenarios(ask, prompts.scenario_prompt(self.target, text, self.spec), self.target.name)
         save_scenarios(self.scenario_path, chosen)
         return chosen
 
-    def ask(self, model, purpose, prompt, heard=None):
-        return self.claude.ask(prompt, model, self.options.gen_timeout, purpose, self.usage, heard)
+    def ask(self, usage, model, purpose, prompt):
+        return self.claude.ask(prompt, model, self.options.gen_timeout, purpose, usage)
 
     def show_plan(self):
         print(plan_text(self.spec, self.scenarios, self.options.out))
@@ -184,20 +184,10 @@ class Evaluation:
         return write(summary)
 
     def guarded_runs(self):
-        self.guard = SettingsGuard(self.folder)
-        self.guard.start()
-        try:
-            return self.run_all()
-        finally:
-            self.claude.stop_all()
-            self.guard.finish()
-
-    def check_settings(self):
-        checking = catching(ComplyError)
-        checking(self.guard.check)()
-        if checking.error:
-            self.claude.stop_all()
-            raise checking.error
+        self.guard = SettingsGuard(self.folder, self.claude.stop_all)
+        with self.guard:
+            runs = self.run_all()
+        return runs
 
     def run_folder(self):
         settings = {"skill digest": self.target.digest, "subject model": self.options.model, **self.conditions()}
@@ -236,17 +226,20 @@ class Evaluation:
         return run
 
     def start_run(self, scenario, place):
-        self.check_settings()
+        self.guard.check()
+        saved = self.run_in_sandbox(scenario, place)
+        self.guard.check()
+        return saved
+
+    def run_in_sandbox(self, scenario, place):
         place.mkdir()
         building = catching(ComplyError)
-        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, self.spec.domains, self.options.workflows)
+        box = building(build_sandbox)(self.scenarios, self.target, self.options.fixtures, Access(self.spec.domains, self.options.workflows))
         if box is None:
             return save_run(place, run_facts("failed", str(building.error)), [], "")
         cleanup = nullcontext() if self.options.keep_sandbox else removing(box)
         with cleanup:
-            saved = self.run_subject(scenario, place, box)
-        self.check_settings()
-        return saved
+            return self.run_subject(scenario, place, box)
 
     def run_subject(self, scenario, place, box):
         done = self.claude.run_subject(scenario.prompt, box, self.options, self.usage, keeps_session=loads_on_demand(self.target))
@@ -269,15 +262,17 @@ class Evaluation:
     def new_grade(self, scenario, path, saved):
         archive(path)
         grading = catching(ComplyError)
-        heard = set()
-        outcome = grading(self.judge if self.spec.mode == "rubric" else self.label)(scenario, saved, partial(self.ask_grader, heard))
+        usage = GraderUsage(self.usage)
+        outcome = grading(self.judge if self.spec.mode == "rubric" else self.label)(scenario, saved, partial(self.ask, usage, self.options.grade_model, "grade"))
         if outcome is None:
             return {**no_grade(), "reason": f"not graded: {grading.error}"}
-        return self.save_grade(path, *outcome, heard)
+        return self.save_grade(path, *outcome, sorted(usage.models))
 
-    def save_grade(self, path, labels, results, heard):
-        scores = {"score": grade.score(self.spec, results), "score_with_withdrawn": grade.score_with_withdrawn(self.spec, results)}
-        graded = {**scores, "results": redact([asdict(row) for row in results]), "labels": labels, "graders": sorted(heard)}
+    def save_grade(self, path, labels, results, graders):
+        graded = {
+            "score": grade.score(self.spec, results), "score_with_withdrawn": grade.score_with_withdrawn(self.spec, results),
+            "results": redact([asdict(row) for row in results]), "labels": labels, "graders": graders,
+        }
         write_new(path, json.dumps(graded, indent=2, ensure_ascii=False) + "\n")
         return graded
 
@@ -294,16 +289,13 @@ class Evaluation:
         labels, owners = prompts.ask_grade(ask, prompt, parse) if events else ({}, {})
         return labels, grade.grade_sequence(self.spec, labels, owners)
 
-    def ask_grader(self, heard, prompt):
-        return self.ask(self.options.grade_model, "grade", prompt, heard)
-
     def summarize(self, arguments, runs):
         scores = report.level_scores(runs)
         is_complete = all(score is not None for score in scores.values())
         return {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "spec": self.spec, "scenarios": self.scenarios, "runs": runs, "kind": self.target.kind,
             "scores": scores, "overall": math.fsum(scores.values()) / len(LEVELS) if is_complete else None,
-            "facts": {**self.facts(arguments, runs), **report.run_facts(self.spec, runs, self.target.kind)}, "repeats": self.repeats, "folder": redact(str(self.folder)),
+            "facts": self.facts(arguments, runs), "repeats": self.repeats, "folder": redact(str(self.folder)),
             "changes": stated_changes(self.options.changes), "replaced": replaced_runs(self.folder),
         }
 
@@ -313,15 +305,20 @@ class Evaluation:
             "Command": f"`comply.py {redact(shlex.join(map(str, arguments)))}`",
             "Target": target_text(target),
             "Spec": f"`{display_path(self.spec_path)}`, mode {self.spec.mode}",
-            "Subject model": f"{self.subject_model(runs)} (asked for: {options.model})",
-            "Generation model": options.gen_model,
             **self.conditions(),
-            "Grader model id": grader_ids(runs),
-            "Permitted home paths": home_paths_text(),
-            "Open domains": ", ".join(self.spec.domains) or "none",
-            **usage_facts(self.usage),
-            "Run folder": f"`{redact(str(self.folder))}`",
+            **self.model_facts(runs),
+            **self.run_facts(runs),
         }
+
+    def run_facts(self, runs):
+        return {
+            "Permitted home paths": home_paths_text(), "Open domains": ", ".join(self.spec.domains) or "none", **usage_facts(self.usage),
+            "Run folder": f"`{redact(str(self.folder))}`", **report.run_facts(self.spec, runs, self.target.kind),
+        }
+
+    def model_facts(self, runs):
+        asked = self.options
+        return {"Subject model": f"{self.subject_model(runs)} (asked for: {asked.model})", "Generation model": asked.gen_model, "Grader model id": grader_ids(runs)}
 
     def subject_model(self, runs):
         return ", ".join(sorted({run["model"] for run in runs if run["model"]})) or self.options.model
@@ -329,7 +326,7 @@ class Evaluation:
     def write_record(self, summary):
         records = record.load_records(self.options.out)
         measured = self.measured_fields(summary)
-        result = self.compare(records, measured, summary)
+        result = record.compare(records, self.comparable(measured, summary["facts"]))
         summary["decision"] = f"Verdict: {result.label}. {result.note}"
         summary["changes"] = changes_text(summary["changes"], result.kind, self.options.changes)
         path = record.write_record(self.options.out, record_fields(records, measured, result), redact(report.render_body(summary)))
@@ -337,14 +334,9 @@ class Evaluation:
         print(f"Record: {redact(str(path))}\nOverall score: {report.overall_text(summary)}. Verdict: {result.label}")
         return 0
 
-    def compare(self, records, measured, summary):
-        facts = summary["facts"]
-        settings = {key: facts[key] for key in record.SETTING_LINES}
-        overall = measured["scores"]["overall"]
-        unloaded = tuple(report.levels_with_no_load(summary["runs"], self.target.kind))
-        return record.compare(records, record.Measured(
-            self.target.digest, measured["model"], overall, settings, facts[record.RUNS_LINE], facts[record.RANGE_LINE], record.step_counts(facts[record.STEPS_LINE]),
-            measured["scores"], unloaded, facts[record.LIMITED_LINE]))
+    def comparable(self, measured, facts):
+        scores = dict(measured["scores"])
+        return record.Measured(self.target.digest, measured["model"], scores.pop("overall"), levels=scores, **record.context_facts(facts))
 
     def measured_fields(self, summary):
         scores = {level: round(value, 3) for level, value in summary["scores"].items()}

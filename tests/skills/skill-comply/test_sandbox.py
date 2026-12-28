@@ -31,7 +31,7 @@ class SandboxCase(TempCase):
 
     def build(self, files=None, commands=(), fixtures=None, fleet="open", workflows=None):
         start = ScenarioSet("task", files or {}, list(commands), [], fleet)
-        return build_sandbox(start, resolve_target(str(self.demo_skill())), fixtures, workflows=workflows)
+        return build_sandbox(start, resolve_target(str(self.demo_skill())), fixtures, sandbox.Access(workflows=workflows))
 
     def run_in(self, box, *argv):
         self.assertEqual([name for name in SIMULATED if shutil.which(name, path=box.env["PATH"]) != str(box.root / "bin" / name)], [], "a real program would start")

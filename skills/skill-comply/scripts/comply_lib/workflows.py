@@ -3,12 +3,11 @@ import re
 import shutil
 import subprocess
 import tempfile
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from comply_lib.target import content_digest, files_that_call
-from comply_lib.text import explaining, require
+from comply_lib.text import catching, explaining, require
 
 WORKFLOW_CALL = re.compile(rb"\bhorch workflow\b")
 TOO_OLD = "{}: this horch does not have `horch workflow show --dir`, which the target needs. Build horch from the checkout of the target, and name it with --horch <path>. No subject started"
@@ -46,15 +45,19 @@ def checkout_files(target):
 
 
 def answer(program, *arguments):
+    explained = explaining((OSError, subprocess.TimeoutExpired), program)(run_alone)
     empty_home = tempfile.TemporaryDirectory(prefix="skill-comply-horch-")
     with empty_home as home:
-        env = {"HOME": home, "HORCH_LEDGER_DB": f"{home}/ledger.sqlite3", "PATH": os.environ.get("PATH", os.defpath)}
-        run = explaining((OSError, subprocess.TimeoutExpired), program)(subprocess.run)
-        return run([str(program), *arguments], cwd=home, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        return explained([str(program), *arguments], home)
+
+
+def run_alone(command, home):
+    env = {"HOME": home, "HORCH_LEDGER_DB": f"{home}/ledger.sqlite3", "PATH": os.environ.get("PATH", os.defpath)}
+    return subprocess.run(command, cwd=home, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
 
 
 def link_or_copy(source, goal):
-    with suppress(OSError):
-        os.link(source, goal)
-    if not goal.exists():
+    linking = catching(OSError)
+    linking(os.link)(source, goal)
+    if linking.error:
         shutil.copy(source, goal)

@@ -80,9 +80,19 @@ def used_tokens(result):
     return {**sums, "is_known": bool(models)}
 
 
+class GraderUsage:
+    def __init__(self, usage):
+        self.usage, self.models = usage, set()
+
+    def add(self, purpose, result):
+        self.usage.add(purpose, result)
+        self.models |= main_model(result)
+
+
 def main_model(result):
     models = result.get("modelUsage") or {}
-    return set(sorted(models, key=lambda name: models[name].get("outputTokens", 0))[-1:])
+    ranked = sorted((used.get("outputTokens", 0), name) for name, used in models.items())
+    return {name for _, name in ranked[-1:]}
 
 
 @dataclass
@@ -101,12 +111,10 @@ class Claude:
         self.running = set()
         self.is_stopped = False
 
-    def ask(self, prompt, model, timeout, purpose, usage, heard=None):
+    def ask(self, prompt, model, timeout, purpose, usage):
         done = self.start_in_empty_folder(question_command(self.program, model), prompt, timeout)
         result = json_object(done.stdout)
         usage.add(purpose, result)
-        if heard is not None:
-            heard |= main_model(result)
         require(not done.timed_out, f"the {purpose} call used its limit of {timeout} seconds; raise --gen-timeout", ModelError)
         answer = "" if done.has_failed or result.get("is_error") else result.get("result") or ""
         require(answer.strip(), f"the {purpose} call failed: {both_ends(done)}", ModelError)

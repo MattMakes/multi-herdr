@@ -84,13 +84,17 @@ def context_values(text):
 
 
 def build_record(er, fields, context):
-    settings = {key: value for key, value in context.items() if key in SETTING_LINES}
-    runs, spread = int(context.get(RUNS_LINE, 0)), float(context.get(RANGE_LINE, 0))
     levels = {level: float(fields[level]) for level in LEVEL_KEYS[:-1]}
-    unloaded = tuple(level for level in levels if level in context.get(UNLOADED_LINE, "").split(", "))
-    return Record(
-        fields["skill_digest"], fields["model"], float(fields["overall"]), settings, runs, spread, step_counts(context.get(STEPS_LINE, "")),
-        levels, unloaded, int(context.get(LIMITED_LINE, 0)), er, fields["kind"], fields["verdict"])
+    return Record(fields["skill_digest"], fields["model"], float(fields["overall"]), levels=levels, **context_facts(context), er=er, kind=fields["kind"], verdict=fields["verdict"])
+
+
+def context_facts(context):
+    unloaded = context.get(UNLOADED_LINE, "").split(", ")
+    return {
+        "settings": {key: context[key] for key in SETTING_LINES if key in context}, "steps": step_counts(context.get(STEPS_LINE, "")),
+        "runs": int(context.get(RUNS_LINE, 0)), "spread": float(context.get(RANGE_LINE, 0)),
+        "unloaded": tuple(level for level in LEVEL_KEYS if level in unloaded), "limited": int(context.get(LIMITED_LINE, 0)),
+    }
 
 
 def next_id(records):
@@ -122,18 +126,23 @@ def judged(previous, current):
     kind, delta = kind_of(previous, current), round(current.overall - previous.overall, 3)
     verdict = "same" if kind == "recheck" else verdict_of(delta, max(previous.spread, current.spread))
     note = (UNCHANGED if kind == "recheck" else CHANGED).format(delta, previous.er, previous.spread, current.spread)
-    doubt = doubts(previous, current, verdict)
-    result = Comparison(kind, previous.er, delta, "same" if doubt else verdict, note + doubt + step_note(previous, current, doubt), bool(doubt))
-    return with_direction(result, previous, current)
+    return with_direction(with_doubts(Comparison(kind, previous.er, delta, verdict, note), previous, current), previous, current)
 
 
-def doubts(previous, current, verdict):
-    if verdict == "same":
-        return ""
+def with_doubts(result, previous, current):
+    doubt = "" if result.verdict == "same" else load_doubt(previous, current, result.verdict) + limit_doubt(previous, current)
+    note = result.note + doubt + step_note(previous, current, doubt)
+    return replace(result, verdict="same" if doubt else result.verdict, note=note, direction_only=bool(doubt))
+
+
+def load_doubt(previous, current, verdict):
     better, worse, place = (current, previous, "here") if verdict == "improved" else (previous, current, "there")
-    unloaded = ", ".join(level for level in better.unloaded if better.levels[level] > worse.levels[level])
-    limited = LIMITED.format(previous.limited, current.limited) if previous.limited or current.limited else ""
-    return (NO_LOAD.format(unloaded, place) if unloaded else "") + limited
+    unloaded = [level for level in better.unloaded if better.levels[level] > worse.levels[level]]
+    return NO_LOAD.format(", ".join(unloaded), place) if unloaded else ""
+
+
+def limit_doubt(previous, current):
+    return LIMITED.format(previous.limited, current.limited) if previous.limited or current.limited else ""
 
 
 def step_counts(text):

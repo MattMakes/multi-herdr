@@ -144,9 +144,14 @@ def levels_with_no_load(runs, kind):
 
 
 def partly_loaded(evaluation):
-    groups = {level: [run["loaded"] is True for run in with_score(evaluation["runs"]) if run["level"] == level] for level in LEVELS.values()}
-    partly = {level: loads for level, loads in groups.items() if any(loads) and not all(loads)}
-    return [PART_LOADED.format(sum(loads), len(loads), level) for level, loads in partly.items()] if evaluation["kind"] != "agent" else []
+    levels = [] if evaluation["kind"] == "agent" else LEVELS.values()
+    counts = [(*load_count(evaluation, level), level) for level in levels]
+    return [PART_LOADED.format(loaded, valid, level) for loaded, valid, level in counts if 0 < loaded < valid]
+
+
+def load_count(evaluation, level):
+    valid = [run["loaded"] is True for run in with_score(evaluation["runs"]) if run["level"] == level]
+    return sum(valid), len(valid)
 
 
 def marked_score(score, runs, counted=""):

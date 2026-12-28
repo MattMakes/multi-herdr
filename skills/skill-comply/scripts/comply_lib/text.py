@@ -193,7 +193,12 @@ def replace_in(value, rules):
 
 
 def replace_in_text(value, rules):
-    return reduce(lambda text, rule: rule[0].sub(rule[1], text), rules, value)
+    return reduce(apply_rule, rules, value)
+
+
+def apply_rule(text, rule):
+    pattern, mark = rule
+    return pattern.sub(mark, text)
 
 
 def replace_in_list(value, rules):

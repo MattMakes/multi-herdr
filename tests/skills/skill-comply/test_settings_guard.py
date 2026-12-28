@@ -23,23 +23,26 @@ class GuardCase(TempCase):
         change.start()
         self.addCleanup(change.stop)
         os.environ.pop("CLAUDE_CONFIG_DIR", None)
-        pause = mock.patch.object(settings_guard, "PAUSE_SECONDS", 0.001)
+        pause = mock.patch.object(settings_guard, "PAUSES", (0, 0.001))
         pause.start()
         self.addCleanup(pause.stop)
+
+    def guard(self):
+        self.stopped = mock.Mock()
+        return SettingsGuard(self.folder, self.stopped)
 
     def save(self, data):
         self.settings.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
     def started(self, data=WHOLE):
         self.save(data)
-        guard = SettingsGuard(self.folder)
-        guard.start()
-        return guard
+        return self.guard().__enter__()
 
     def lost(self, guard, change):
         change()
         with self.assertRaises(ComplyError) as caught:
             guard.check()
+        self.stopped.assert_called_with()
         return str(caught.exception)
 
 
@@ -49,7 +52,9 @@ class SettingsGuardTest(GuardCase):
         self.assertEqual(self.copy.read_bytes(), self.settings.read_bytes())
         self.assertEqual(self.copy.stat().st_mode & 0o777, 0o600)
         guard.check()
-        guard.finish()
+        self.stopped.assert_not_called()
+        guard.__exit__(None, None, None)
+        self.stopped.assert_called_once_with()
         self.assertFalse(self.copy.exists())
 
     def test_lost_keys_name_the_copy_and_change_neither_file(self):
@@ -80,7 +85,7 @@ class SettingsGuardTest(GuardCase):
     def test_a_file_that_is_whole_again_a_moment_later_is_no_loss(self):
         guard = self.started()
         self.save("")
-        with mock.patch("comply_lib.settings_guard.time.sleep", lambda seconds: self.save(WHOLE)):
+        with mock.patch("comply_lib.settings_guard.time.sleep", lambda seconds: self.save(WHOLE if seconds else "")):
             guard.check()
 
     def test_the_copy_of_a_run_that_lost_keys_is_not_replaced(self):
@@ -88,28 +93,28 @@ class SettingsGuardTest(GuardCase):
         self.lost(guard, lambda: self.save("{}"))
         before = self.copy.read_bytes()
         with self.assertRaisesRegex(ComplyError, "claude-settings.copy.json"):
-            SettingsGuard(self.folder).start()
+            self.guard().__enter__()
         self.assertEqual(self.copy.read_bytes(), before)
 
     def test_the_copy_of_a_stopped_run_that_lost_nothing_is_made_again(self):
         self.started()
         self.save({**WHOLE, "newKey": 1})
-        SettingsGuard(self.folder).start()
+        self.guard().__enter__()
         self.assertIn("newKey", self.copy.read_text())
 
     def test_settings_that_do_not_exist_or_are_damaged_before_the_run_stop_it(self):
         with self.assertRaisesRegex(ComplyError, r"\.claude\.json.*No subject started"):
-            SettingsGuard(self.folder).start()
+            self.guard().__enter__()
         self.save("")
         with self.assertRaisesRegex(ComplyError, r"\.claude\.json.*No subject started"):
-            SettingsGuard(self.folder).start()
+            self.guard().__enter__()
         self.assertFalse(self.copy.exists())
 
     def test_another_settings_folder_is_guarded_in_its_place(self):
         self.save(WHOLE)
         other = self.write("other/.claude.json", '{"a": 1}')
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(other.parent)}):
-            SettingsGuard(self.folder).start()
+            self.guard().__enter__()
         self.assertEqual(self.copy.read_text(), '{"a": 1}')
 
 

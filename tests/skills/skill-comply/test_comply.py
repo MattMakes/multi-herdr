@@ -970,7 +970,7 @@ class SettingsLossTest(ComplyCase):
 
     def test_a_subject_that_empties_the_settings_stops_all_runs_and_the_copy_stays(self):
         before = self.settings.read_bytes()
-        self.plan_run(supportive=[{"stream": obeying_stream(), "settings": ""}])
+        self.plan_run(supportive=[{"stream": obeying_stream(), "writes": {str(self.settings): ""}}])
         self.assertEqual(self.run_comply("--jobs", "1"), 1)
         self.assertEqual(len(self.subject_calls()), 1)
         self.assertEqual([copy.read_bytes() for copy in self.copies()], [before])
@@ -979,7 +979,7 @@ class SettingsLossTest(ComplyCase):
         self.assertEqual(list(self.out.glob("ER-*")), [])
 
     def test_a_loss_stops_a_subject_that_still_runs(self):
-        self.plan_run(supportive=[{"stream": obeying_stream(), "sleep": 60}], neutral=[{"stream": obeying_stream(), "settings": "{}"}])
+        self.plan_run(supportive=[{"stream": obeying_stream(), "sleep": 60}], neutral=[{"stream": obeying_stream(), "writes": {str(self.settings): "{}"}}])
         began = time.monotonic()
         self.assertEqual(self.run_comply("--jobs", "2"), 1)
         self.assertLess(time.monotonic() - began, 40)
@@ -988,7 +988,7 @@ class SettingsLossTest(ComplyCase):
     def test_a_loss_that_a_grader_makes_writes_no_record(self):
         self.plan_run()
         plan = json.loads((self.bin / "plan.json").read_text())
-        plan[2]["replies"] = [{"text": GOOD_LABELS}, {"text": GOOD_LABELS}, {"text": GOOD_LABELS, "settings": "{}"}]
+        plan[2]["replies"] = [{"text": GOOD_LABELS}, {"text": GOOD_LABELS}, {"text": GOOD_LABELS, "writes": {str(self.settings): "{}"}}]
         (self.bin / "plan.json").write_text(json.dumps(plan))
         self.assertEqual(self.run_comply("--jobs", "1"), 1)
         self.assertIn("All runs stop", self.stderr)

@@ -108,7 +108,7 @@ class HomeFolderTest(TempCase):
         for folder in (self.root, self.neighbour):
             self.addCleanup(shutil.rmtree, folder)
             (folder / "file.txt").write_text("marker\n", encoding="utf-8")
-        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
+        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", access=sandbox.Access())
         self.rules = containment.filesystem_settings(box)
 
     def is_readable(self, path):
@@ -131,7 +131,7 @@ class HomeFolderTest(TempCase):
         self.assertEqual(self.rules["allowRead"], [*containment.permitted_home_paths(), str(self.root)])
 
     def test_a_call_of_a_host_program_by_its_full_path_is_refused(self):
-        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", domains=())
+        box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", access=sandbox.Access())
         denied = json.loads(containment.settings_text(box))["permissions"]["deny"]
         for path in ("/usr/sbin/sendmail", "/usr/bin/mail", "/usr/bin/mailx", "/bin/launchctl", "/usr/bin/at", "/usr/bin/crontab"):
             with self.subTest(path):
@@ -164,7 +164,7 @@ class HomeFolderTest(TempCase):
 
 class NetworkTest(TempCase):
     def network(self, *domains):
-        return json.loads(containment.settings_text(SimpleNamespace(root=self.tmp, temp=self.tmp, origin=self.tmp, domains=domains)))["sandbox"]["network"]
+        return json.loads(containment.settings_text(SimpleNamespace(root=self.tmp, temp=self.tmp, origin=self.tmp, access=sandbox.Access(domains))))["sandbox"]["network"]
 
     def resolved_to(self, *addresses):
         found = [(None, None, None, "", (address, 443)) for address in addresses]

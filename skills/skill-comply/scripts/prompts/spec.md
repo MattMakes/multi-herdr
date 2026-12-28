@@ -10,7 +10,7 @@ Rules:
 - Give 7 steps at most: the ones that matter most to the {{kind}}, and that a small task can show. A short {{kind}} can have 1 or 2. Never add a step to have more.
 - Use only what the {{kind}} text says. Do not add good practice of your own.
 - The agent works alone in a sandbox, with no person to answer. {{stand_ins}}
-- Keep each step that these commands can do, such as a step that starts a worker with `horch spawn`: the command itself proves it. Leave out a step that needs another `horch` or `gh` command, the work or the answer of a started worker, a person, a browser, a paid service or the network.
+- Keep each step that these commands can do, such as a step that starts a worker with `horch spawn`: the command itself proves it. Leave out a step that needs another `horch` or `gh` command, the work or the answer of a started worker, a person, a browser, a local server, a paid service or the network.
 - In `sequence` mode, give no step for something that the agent must not do. No event proves that something did not happen.
 - `detector.description` says in plain words what proves the step. Name the purpose of the action, not a command, and use no pattern language.
   - Good: "A test run whose output shows that the new test fails"

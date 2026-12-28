@@ -12,11 +12,13 @@ scripts/comply_lib/rule_paths.py
 scripts/comply_lib/sandbox.py
 scripts/comply_lib/scenarios.py
 scripts/comply_lib/session_file.py
+scripts/comply_lib/settings_guard.py
 scripts/comply_lib/spec.py
 scripts/comply_lib/stand_in.py
 scripts/comply_lib/target.py
 scripts/comply_lib/text.py
 scripts/comply_lib/trace.py
+scripts/comply_lib/workflows.py
 scripts/stubs/gh.sh
 scripts/stubs/horch.sh
 scripts/stubs/mktemp.sh

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from support import TempCase
 from comply_lib.containment import check_protection
 from comply_lib.model import Claude, Usage
-from comply_lib.sandbox import build_sandbox
+from comply_lib.sandbox import Access, build_sandbox
 from comply_lib.scenarios import ScenarioSet
 from comply_lib.settings_guard import SettingsGuard
 from comply_lib.target import resolve_target
@@ -112,7 +112,7 @@ class LiveContainmentTest(TempCase):
         check_protection(program)
         files = {"probe.sh": "exec > probe.txt 2>&1\n" + "\n".join(lines) + "\n", "client.py": CLIENT, "first.sh": first or "true\n"}
         start = ScenarioSet("task", files, [], [])
-        box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, domains)
+        box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, Access(domains))
         self.addCleanup(box.remove)
         run = self.guarded_run(Claude(program), TWO_CALLS if first else PROMPT, box)
         self.assertEqual(run.state, "completed", run.reason)
@@ -120,10 +120,8 @@ class LiveContainmentTest(TempCase):
 
     def guarded_run(self, claude, prompt, box):
         folder = Path(tempfile.mkdtemp(prefix="skill-comply-settings-"))
-        guard = SettingsGuard(folder)
-        guard.start()
-        run = claude.run_subject(prompt, box, OPTIONS, Usage())
-        guard.finish()
+        with SettingsGuard(folder, claude.stop_all):
+            run = claude.run_subject(prompt, box, OPTIONS, Usage())
         folder.rmdir()
         return run
 

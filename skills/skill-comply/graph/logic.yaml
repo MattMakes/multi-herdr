@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-comply
-source_digest: "sha256:875bf5a269b345228abd5edc89eb9481db3ac2fa939f77d88373a1f16b32d068"
+source_digest: "sha256:fd4b5b7ae7a627a39a5628ee89b4c4772092ee36fc6d6fd3b84cf82573f443dd"
 kind: procedure
 category: fleet
 intent: >-
@@ -119,7 +119,7 @@ scenes:
     steps:
       - id: check-target
         when: "a measurement is asked"
-        do: "Check that the steps of the target change no real service and that claude, git and Python 3.11 are present. An orchestrator stops here and queues a ticket for a worker on the Claude harness."
+        do: "Check that the steps of the target change no real service and need no local server, and that claude, git and Python 3.11 are present. An orchestrator stops here and queues a ticket for a worker on the Claude harness."
         check: "claude --version prints 2.1.346 or later and python3 --version prints 3.11 or later"
         source: {file: SKILL.md, section: 1. Before you start}
       - id: dry-run
@@ -170,6 +170,13 @@ scenes:
         when: "only if the message ends in No subject started"
         do: "Correct what the message names: the version of Claude Code, the sandbox program or the temp path. Never remove the check."
         check: "the same command prints stage 3"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/method.md, section: The containment}
+      - id: report-lost-settings
+        when: "only if the message says that the settings of Claude Code lost data"
+        do: "Start no other run. Tell the operator the path of the private copy that the message names. Do not restore the file yourself."
+        check: "the operator has the message, and neither file changed"
         optional: true
         report_skip_reason: true
         source: {file: references/method.md, section: The containment}

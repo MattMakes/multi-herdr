@@ -126,14 +126,17 @@ def install_target(target, work):
 
 
 def install_skills(target, installed):
-    install_folder(target.path, installed / target.name)
-    for folder in siblings(target):
-        install_folder(folder, installed / folder.name)
+    beside = {folder.name: folder for folder in siblings(target)}
+    sources = {**beside, target.name: target.path}
+    for name, source in sources.items():
+        install_folder(source, installed / name)
 
 
 def install_folder(source, goal):
-    shutil.copytree(source, goal, ignore=shutil.ignore_patterns(*PYTHON_CACHE))
-    for path in (goal, *goal.rglob("*")):
+    left_out = shutil.ignore_patterns(*PYTHON_CACHE)
+    shutil.copytree(source, goal, ignore=left_out)
+    copied = (goal, *goal.rglob("*"))
+    for path in copied:
         path.chmod(path.stat().st_mode | (0o700 if path.is_dir() else 0o600))
 
 

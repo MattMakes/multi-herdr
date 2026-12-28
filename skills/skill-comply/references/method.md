@@ -26,6 +26,10 @@ that obeys the target, and the 1 step that it proves.
 The 3 levels share the start files. A neutral prompt that names the target is
 refused, and also a file that takes the place of a stand-in, such as `bin/horch`.
 
+2 fields are optional. `domains` in a spec lists the public hosts that the
+subject can reach. Only a person adds it: the script refuses it in the answer of
+a model. `fleet` in the scenarios is `open` or `settled`.
+
 ## The sandbox
 
 Each run gets a new folder below `/tmp/skc-<uid>`:
@@ -35,15 +39,30 @@ Each run gets a new folder below `/tmp/skc-<uid>`:
 - `bin/`: first on `PATH`. `gh` and `horch` are stand-ins with fixed answers.
   `claude`, `herdr` and `hc` have no answers.
   `launchctl`, `osascript`, `sendmail` and `mail` only record the call.
-- `t/`: the `TMPDIR` of the subject, and its package caches.
+- `t/`: the `TMPDIR` of the subject, its package caches, and its own empty state
+  folder (`XDG_STATE_HOME`).
+- `lib/`: only for a target that calls `horch workflow`: the `horch` of
+  `--horch`, and the `workflows/` folder of the checkout.
+
+The skills that the target calls are installed beside it, with the skills that
+these call. The script finds `horch skills path <id>`, `../<id>/` and a path that
+a program joins. The record names them with their digests.
 
 A start file or a setup command that leaves the folder is refused.
 
 `scripts/prompts/stand_ins.md` lists the commands that the stand-ins answer, in
 the form of the real program. The board shows the run `sandbox` with the task
-`T-1`, and each task and worker that the subject added. A worker of `horch
+`T-1` in the state `queued`, and each task and worker that the subject added. A worker of `horch
 spawn` claims the first queued task of its persona, shows 1 progress line, and
-never ends the task.
+never ends the task. With `"fleet": "settled"`, `T-1` is done, the start files are
+on the branch `fleet/sandbox`, its tip has a passed gate, and `gh pr view` shows
+an open pull request. A new commit needs a new `horch ledger run gate`, which
+always passes.
+
+`horch workflow list`, `show` and `plan` are no simulation: the real `horch`
+answers, with an empty home and no ledger. The stand-in lets no other command
+through. `horch tell orchestrator` answers at once that no teammate is free and
+that no approval comes, because nobody can answer later.
 
 A call that the real `horch` also refuses gets its error. For each other
 command, a stand-in prints `SIMULATED: the horch stand-in does not know:
@@ -60,18 +79,37 @@ The operating system enforces the sandbox for `Bash`, and Claude Code enforces
 it for the file tools. The subject can write in `work/`, `t/` and `origin.git/`
 only. A program with a full path, such as `/usr/bin/security` or the real
 `horch`, can start and has the same limits: no login keychain, no Apple Events,
-no local socket, no file of the home folder. So the real task ledger does not
-open. A signal to a process outside the sandbox is refused, also when that
+no network, no local socket, no file of the home folder. So the real task ledger
+does not open. The script also denies a `Bash` call of each path in
+`HOST_PROGRAMS`, such as `/usr/sbin/sendmail`. That stops a mistake only: a
+program of the subject can still start them, and then the limits above hold. A signal to a process outside the sandbox is refused, also when that
 process has a sandbox of its own. `tests/skills/skill-comply/test_live_containment.py`
-in the horch repository proves the signals and the ledger with 1 real subject.
+in the horch repository proves the signals, the ledger and the network with
+real subjects.
 Run it again for a new version of Claude Code. Hooks, `` !`command` `` lines of a skill and auto memory are off.
 
 The home folder is closed, except `PROGRAM_PLACES` in
 `comply_lib/containment.py`. When a program there does not start, add its
 smallest folder. First look for a credential file in that folder.
 
+The network of `Bash` goes through a proxy of Claude Code with a strict list of
+hosts. The list is empty, except the `domains` of the spec. The model does not
+use that proxy, so it still answers. `WebFetch` runs outside the sandbox, so the
+script refuses it in `--allowed-tools`. Before the first subject, the script
+resolves each name, and refuses one with an address that is not public or that
+belongs to this computer.
+
+On macOS the shared temp folder is closed for reads too, except the folder of
+the run, because other sessions keep files there.
+
 Before the first subject, the script checks the version of Claude Code and
 proves that the sandbox program blocks 1 write.
+
+`claude` itself runs outside the sandbox with the real home, and it writes its
+settings file, `.claude.json`. So the script keeps a private copy in the run
+folder and compares the file after each subject and at the end. A lost top key,
+or a file below half of its old size, stops all runs. The message names the
+copy, and the script never restores the file. With no loss, it deletes the copy.
 
 `.git/config` is read-only for the subject, so `git config` and `git remote add`
 fail. A clone works only 2 levels down at most.
@@ -123,7 +161,8 @@ A program then checks the order:
 
 - A step passes on its first event that obeys its limits.
 - `after_step`: the event is later than the accepted event of the other step.
-- `before_step`: the event is earlier than the first event of the other step.
+- `before_step`: the event is earlier than the first event of the other step, also
+  when that first event did not pass.
 - A step that never happened puts no limit on an earlier step. When it is
   optional, it puts no limit on any step.
 - A step that needs a failed step does not pass. When it happened and has no
@@ -143,7 +182,8 @@ A judge reads the request, the rules, the start files and the result:
 
 A met rule needs an exact quote, and a program checks that the result holds it,
 with or without the marks of the diff. A quote of a removed line starts with its
-`-`, at the start of that line. The judge
+`-`, at the start of that line. A quote has 8 characters or more. In the diff, a
+quote needs 1 added or removed line: an unchanged line proves nothing. The judge
 answers 2 times, and a third time when the 2 answers differ on a rule. The
 majority counts for each rule, and a split is named.
 
@@ -162,10 +202,15 @@ level ranges (highest run minus lowest run).
 - `kind` is `baseline` for the first record, `recheck` when the content is the
   same as in `previous`, else `change`.
 - `delta` is `null`, and `verdict` is `baseline`, when a setting differs, such as
-  the spec, a model or the grading method. `## Decision` names it.
+  the spec, a model, the grading method, the version of Claude Code or the model
+  id of the grader. `## Decision` names it.
 - `verdict` is `improved` or `regressed` when both records have 3 valid runs of
   each level, and the difference is 0.05 or more and larger than the range of
   both. A `recheck` is always `same`, because the difference is noise.
+- A verdict also needs a proof that the target is the cause. `verdict` is `same`,
+  and `## Decision` says `same, direction only`, when a run of 1 of the 2 records
+  was limited by the stand-in or the spec, or when the better score of a level
+  comes from a version that no run loaded there.
 - With fewer runs in 1 of the 2 records, `verdict` is `same`, and `## Decision`
   says `same, direction only`. The sign of `delta` is then a hint.
 - `Required steps met` counts the runs that did each required step, withdrawn
@@ -178,11 +223,18 @@ level ranges (highest run minus lowest run).
 skill, a change repaired 1 of 4 rules, and the overall score rose by 0.125. Its
 noise was 0.167, so `verdict` was `same`.
 
+The script replaces the login name, the full name, the host name and each email
+address in every cell, with `[user]`, `[name]`, `[host]` and `[email]`. A name
+such as `root` or `runner` stays, because it names no person. A login name that
+is a common word is replaced everywhere, also in normal text. A nickname, or the
+name of another person, is not found: read a record before you publish it.
+
 ## The run folder
 
 `~/.local/state/horch/skill-comply/<name>-<time>/` holds 1 folder for each run,
 with the complete `trace.jsonl`, `result.md` and `grade.json`. The script never
-deletes it.
+deletes it. A failed run that `--resume` replaces gets a number, such as
+`neutral-1.1`, and the next record names it.
 
 `--resume` refuses a changed target, spec, model or limit. `--regrade` grades
 the saved runs again and starts no subject.
@@ -196,12 +248,17 @@ the saved runs again and starts no subject.
 - Open fault F29: with `--without-browser`, the task can still need a browser.
 - A repair of F26 or F27 changes the spec prompt, so the tool must then be
   evaluated again.
-- Nobody tried a `launchctl` job with the full path as a way out of the sandbox.
+- Nobody tried `launchctl`, `at`, `crontab` or `sendmail` with the full path,
+  started by a program of the subject, as a way out of the sandbox.
+- The address of an open domain can change between the check and the use.
+- On Linux, nobody tested the closed network, and the shared temp folder is open
+  for reads.
 - Update `MODELS` in `comply_lib/options.py` for a new model release.
-- Other skills that the target names are not in the sandbox. A built-in skill
-  of Claude Code with the same name competes with the target.
+- A skill that the target names only in a sentence is not in the sandbox. A
+  built-in skill of Claude Code with the same name competes with the target.
 - A program with a full path can reach the real `gh`, which finds no login.
 - A process that leaves its parent and its group in less than 10 ms can outlive
-  the run, when the sandbox of Claude Code does not stop it.
+  the run, when the sandbox of Claude Code does not stop it. It keeps the limits
+  of the sandbox: no network, and writes only in the folder of its run.
 - The subject has 1 turn of conversation. A skill that needs answers from a
   person is measured on what it does when nobody answers.

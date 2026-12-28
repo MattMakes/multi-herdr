@@ -30,11 +30,23 @@ The method, the formats and the limits are in
 - The subject writes only in the folder of its run. The home folder is closed
   to it, except the program folders that the record names. When this protection
   cannot start, no subject starts.
-- These stay open: the network, the services on this computer (`localhost`),
-  and files outside the home folder that you can read. Do not measure a skill
-  whose steps change a real service. `gh`, `horch` and nested agents are
-  stand-ins, and no browser starts. The `horch` stand-in simulates a fleet, and
-  the real ledger is closed.
+- The network is closed to the subject: each public host, the private network,
+  and each service of this computer (`localhost`, IPv4, IPv6 and sockets). The
+  model still answers. When a step needs a public host, add its exact name to
+  the spec by hand: `"domains": ["docs.example.com"]`. The script refuses a name
+  that leads to a private address or to this computer.
+- **These skills cannot be measured on macOS:** a skill whose steps start or
+  call a local server, such as a web app that a test opens. The sandbox cannot
+  tell the server of the subject from another one, so both are closed.
+- Files outside the home folder stay open for reads, except the shared temp
+  folder on macOS. Do not measure a skill whose steps change a real service.
+- `gh`, `horch` and nested agents are stand-ins, and no browser starts. The
+  `horch` stand-in simulates a fleet, and the real ledger is closed.
+- For a target that calls `horch workflow`, name a `horch` that is built from
+  its checkout: `--horch target/debug/horch`. An older one is refused.
+- The script watches the settings file of Claude Code. When the file loses data
+  during the runs, all runs stop, and the message names a private copy. Tell
+  the operator. The script never restores the file.
 - The sandbox stops mistakes. It is no defence against a hostile skill.
 
 ## 2. Look at the plan first
@@ -69,11 +81,14 @@ Read both files first:
    for a skill that asks for qualities of the result, such as a book skill or
    a taste skill. Force it with `--mode rubric` or `--mode sequence`. In a
    `rubric`, each rule holds 1 condition. With 2, the repair of 1 stays hidden
-   (F27).
+   (F27). 1 or more steps are required, and the record shows how many.
 4. The 3 prompts ask for 1 task. The neutral prompt gives no hint about the
    skill.
 5. For a rule with `paths`, the task touches a file that they cover. Without
    one, the rule never loads.
+
+For a skill that starts after the work of a fleet run, `"fleet": "settled"` in
+`scenarios.yaml` gives a settled run and an open pull request.
 
 Correct a file by hand when it is wrong. Both hold JSON text. Do this only
 before the first record: a later edit ends the comparison.
@@ -118,7 +133,8 @@ later run too, or that run has no delta.
 
 Then read `target loaded` of each level, before its score. A score of a level
 with no load shows what the agent does without the skill. It is no proof for
-or against the skill. The line of the overall score names each such level.
+or against the skill. The line of the overall score names each such level, and
+each level that loaded the skill in only a part of its runs.
 
 Then find the cause. "Low" means below 60%. Go down the table and stop at the
 first row that is true. For the row `Operation not permitted`, search the
@@ -137,7 +153,7 @@ first row that is true. For the row `Operation not permitted`, search the
 | 1 step fails at each level | that step is hidden, vague or in the wrong place | that step: 1 action, in its place in the order, with its proof |
 | a step fails on order only | the order is not stated | state what must be true before the step |
 
-A score such as `25%, 75% with the withdrawn steps` has 1 cause for several
+A score such as `25% of 4 required steps, 75% with the withdrawn steps` has 1 cause for several
 lost steps. The line `1 cause:` names the step that failed, and the later steps
 that happened and do not count. Correct the first one only.
 
@@ -172,7 +188,7 @@ score did not confirm it.
 
 | Verdict | Meaning | Next |
 |---|---|---|
-| `same, direction only` in `## Decision` | 1 of the 2 records has fewer than 3 runs of a level | read `delta` as a hint. Get 3 runs, or take the change back |
+| `same, direction only` in `## Decision` | 1 of the 2 records has fewer than 3 runs of a level or a limited run, or the score moved at a level with no load. The line says which | read `delta` as a hint. Get 3 runs, repair the cause of the limit, or take the change back |
 | `improved` | the score rose by 0.05 or more, and by more than the range of the runs | keep the change, when `target loaded` shows that the skill was used |
 | `same` | the difference is not larger than the noise, or the text did not change | keep the change when the step that it aimed at is `(better)` and none is `(worse)`, or for another reason |
 | `regressed` | the score fell by 0.05 or more, and by more than the range | take the change back, and measure the restored text 1 more time |
@@ -181,7 +197,8 @@ score did not confirm it.
 - When the change of the skill changes its expected steps, add `--new-spec`.
   The old files stay under a number. The delta of that record is `null`, as for
   another subject model, grader, tool list or limit.
-- Never edit or delete an older record.
+- Never edit or delete an older record. 1 exception: replace private data, and
+  say so in its `## Context`.
 - In the horch repository, then run `python3 scripts/skill-evals/evals.py check`.
   It accepts only records in `eval-results/<id>/` with the spec
   `eval-results/<id>/spec.yaml`, and the newest one must be for the final text.

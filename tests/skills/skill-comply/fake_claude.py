@@ -110,11 +110,6 @@ def leave_process(command):
     (HOME_FOLDER / f"left-{process.pid}").touch()
 
 
-def change_settings(reply):
-    if "settings" in reply:
-        Path(os.environ["CLAUDE_CONFIG_DIR"], ".claude.json").write_text(reply["settings"], encoding="utf-8")
-
-
 def send(reply):
     if "leaves" in reply:
         leave_process(reply["leaves"])
@@ -130,7 +125,6 @@ def answer():
     if "stream" in reply:
         save_nested_agent()
     leave_files(reply)
-    change_settings(reply)
     send(reply)
     raise SystemExit(reply.get("exit", 0))
 
