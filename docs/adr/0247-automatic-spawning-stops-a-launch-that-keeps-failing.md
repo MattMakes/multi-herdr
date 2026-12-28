@@ -16,11 +16,13 @@ does not repeat the same failed launch without an end:
    it. horch does not change the teammate by itself.
 
 The count starts again after `horch ledger auto-spawn resume` (also on a run
-that is not paused), after a requeue or a fallback of the task, and after a
-worker of the task started. A stop for a gone workspace also ends when the run
+that is not paused, and for a task that cannot start yet), after a requeue or a
+fallback of the task, and after a worker of the task claimed it. An agent that
+ends before the claim (`no_task`) counts as a failure: else a harness that
+starts and exits gets a new pane on each pass, without an end. A stop for a gone workspace also ends when the run
 moves to another workspace, or when a worker of the run starts.
 
-The state is in the `launch_failed` worker rows, so it survives a restart of
+The state is in the `launch_failed` and `no_task` worker rows, so it survives a restart of
 the watchdog and needs no schema change. A launch that failed before
 `horch spawn` wrote its row gets a row from the watchdog.
 

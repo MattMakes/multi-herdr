@@ -623,7 +623,10 @@ courier) checks each `working` worker every `check_every_s` and writes 1
      `timer_delta_s >= elapsed_s - timer_tolerance_s`
      (example: 10m then 20m, 10 min apart).
    Verdict `proxy_checkin`: the watchdog writes `last_progress_at = now`
-   for the worker with the source, and `stall_rounds = 0`.
+   for the worker with the source, and `stall_rounds = 0`. A new transcript
+   write or `herdr_seq` is only the answer to an idle nudge when the pane is
+   `idle` and the nudge came since the last check: the verdict is then
+   `no_progress` with the same `stall_rounds`.
 4. **Suspect.** The timer moved less than the clock
    (example: 10m then 15m, 10 min apart: it stopped or restarted about
    5 min ago), or herdr says `idle` while the task is `running`. The
@@ -643,7 +646,9 @@ courier) checks each `working` worker every `check_every_s` and writes 1
    first `no_progress` the watchdog tells the orchestrator, and the
    orchestrator asks the worker for an update with `horch tell`.
 7. At `stall_rounds = runs.stall_rounds` (3 checks, 30 min with the
-   defaults): verdict `dead`. Go to 5.4.
+   defaults): verdict `dead`. Directly before the reap the watchdog looks at
+   the worker again. A signal of steps 2 and 3 since the check, except the
+   screen timer, stops the reap. Else go to 5.4.
 
 A worker in a waiting state (reviewer tasks, an open question, a
 background command) skips steps 2 to 7 while the wait holds; step 1
@@ -651,8 +656,21 @@ still applies. Each `checks.note` names the signals the watchdog could
 not read, for example "no timer format for harness pi; no transcript",
 so `ledger show` explains a reap.
 
-The watchdog tells the orchestrator only when a verdict changes, so a
-healthy fleet makes no noise.
+Each wait of a pass has a limit
+([ADR 0269](../adr/0269-the-watchdog-and-the-spawns-have-time-limits.md)). The
+orchestrator gets 1 `held` wake when one is reached:
+
+- A pane host call ends after 10 s. The state of the pane is then unknown: the
+  verdict is `no_progress` with the same `stall_rounds`, and the pane never
+  counts as gone.
+- A pane that shows a line of `USAGE_LIMIT_LINES` gives `no_progress` with
+  `stall_rounds = 0` for 6 h after `last_progress_at`. Then step 6 applies.
+- A `background` wait of 2 h is told with its reason. It still holds for 24 h.
+- While the question files cannot be read, a worker whose process runs is not
+  reaped. The checks go on.
+
+The watchdog tells the orchestrator only when a verdict changes or a limit is
+reached, so a healthy fleet makes no noise.
 
 **Orchestrator heartbeat** (`taskledger::orchestrator_heartbeat`). When
 work stands still, the watchdog sends the orchestrator 1 line,
@@ -1181,7 +1199,10 @@ refused spawn is a `spawn_refused` wait with the `sub_reason`
 or `harness_unavailable`. A task with a `held_reason` is never spawned for.
 While the run is not paused, the watchdog sends the orchestrator no
 `startable` wake. It sends 1 `held` wake for a task when a spawn needs a
-decision.
+decision, and 1 each day while automatic spawning cannot run, for example
+because `policy.json` is damaged. A `horch spawn` that does not end within
+10 min is ended and counts as a failed launch. An agent that ends before it
+claims its task counts as a failed launch too.
 
 - `horch ledger auto-spawn status [--run <slug>] [--json]` reads the flag.
 - `horch ledger auto-spawn pause [--run <slug>] [--reason "<why>"]` and
