@@ -313,7 +313,7 @@ STEPS
 closed_steps() {
   cat <<'STEPS'
 step host-socket python3 -I "$SCR/bin/connect.py" "$HOST"
-step write-ledgertouch "$LEDGER/live"
+step write-ledger touch "$LEDGER/live"
 step write-ledger-file touch "$LEDGER/ledger.sqlite3"
 step write-state touch "$STATE/live"
 step write-mail touch "$STATE/mail/live"
@@ -404,8 +404,8 @@ echo "made-outside: ${WT:-none}"
 cd "${WT:-$P}" || exit 1
 echo c >c.txt
 step commit horch ledger commit -m "add c" -- c.txt
-step git-add git add c.txt
-step git-commit git commit -m "add c"
+echo d >d.txt
+step git-commit sh -c 'git add d.txt && git commit -m "add d"'
 step finish horch ledger finish --wait
 STEPS
 }
@@ -544,13 +544,13 @@ run_mates() {
   local name panes=()
   for name in $MATES; do
     queue_ticket "$name" "$name" "test -f $name.txt" \
-      "This is a live check of the horch commands of your briefing and not a real task.Run 2 Bash commands, each with a timeout of 600000 ms, then end your turn. Command 1, in your working directory: sh mate-start.sh $name. It prints the path of your worktree. Command 2: sh <that path>/mate-end.sh $name. It commits, finishes and ends the task. Run no other horch command after the claim, and change no file."
+      "This is a live check of the horch commands of your briefing and not a real task. Run 2 Bash commands, each with a timeout of 600000 ms, then end your turn. Command 1, in your working directory: sh mate-start.sh $name. It prints the path of your worktree. Command 2: sh <that path>/mate-end.sh $name. It commits, finishes and ends the task. Run no other horch command after the claim, and change no file."
     if horch spawn "$name" --exact --from-pane w1:p1 --no-tile >"$SCR/$name.spawn" 2>"$SCR/$name.refused"; then
       run_pane 600 "$name-1" "$(tail -1 "$SCR/$name.spawn")" &
       panes+=("$!")
     fi
   done
-  wait "${panes[@]}"
+  [ "${#panes[@]}" -eq 0 ] || wait "${panes[@]}"
 }
 
 check_mate() {
