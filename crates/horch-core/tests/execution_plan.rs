@@ -633,7 +633,8 @@ fn operator_only(name: &str, ops: &Path) -> Roster {
         "---\nname: mine\ndescription: An operator skill.\n---\nbody\n",
     )
     .unwrap();
-    let mut roster = roster();
+    let shipped = core_dir().join("../../teammates");
+    let mut roster = Roster::load_layered(Some(ops), Some(&shipped), None).unwrap();
     let mut t = roster.require(name).unwrap().clone();
     t.phase = None;
     t.skills.clear();
@@ -644,7 +645,7 @@ fn operator_only(name: &str, ops: &Path) -> Roster {
         dir: ops.to_string_lossy().into_owned(),
         names: vec!["mine".into()],
     });
-    crate::common::insert_teammate(&mut roster, t);
+    crate::common::insert_user_teammate(&mut roster, ops, t);
     roster
 }
 

@@ -20,6 +20,11 @@ mod insert_teammate;
 
 pub(crate) use insert_teammate::insert_teammate;
 
+pub fn insert_user_teammate(roster: &mut Roster, home: &Path, teammate: Teammate) {
+    let folder = home.join(".config/horch/teammates");
+    insert_teammate::overlay_teammate(roster, &folder, teammate);
+}
+
 pub fn activated_ids(plan: &SkillActivationPlan) -> Vec<&str> {
     plan.activated.iter().map(|r| r.id.as_str()).collect()
 }

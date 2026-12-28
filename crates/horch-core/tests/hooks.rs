@@ -691,10 +691,11 @@ fn a_finish_by_the_orchestrator_uses_the_hooks_of_the_worker() {
 fn a_worker_with_no_spec_file_gets_the_hooks_of_the_roster_of_today() {
     let launched = Launched::new();
     let world = &launched.world;
-    let mut roster = Roster::builtin().unwrap();
+    let home = world.root.join("home");
+    let mut roster = Roster::load_layered(Some(&home), None, None).unwrap();
     let mut opus = roster.require("opus").unwrap().clone();
     opus.hooks = hooks("pre_finish", &[sh("today", "exit 0")]);
-    crate::common::insert_teammate(&mut roster, opus);
+    crate::common::insert_user_teammate(&mut roster, &home, opus);
     let worker = launched.worker(Some("rec-of-an-older-horch"));
     let session = Session::of_worker(&world.host, &roster, &worker)
         .unwrap()

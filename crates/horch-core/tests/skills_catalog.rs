@@ -207,12 +207,19 @@ fn readme_row(line: &str) -> Option<(&str, &str)> {
     Some((name, kind.split(" |").next()?))
 }
 
-fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {
+fn roster_with(t: Teammate, home: Option<&Path>) -> Roster {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
     let mut roster = Roster::load_layered(home, None, Some(dir.to_str().unwrap())).unwrap();
-    let who = t.name.clone();
-    crate::common::insert_teammate(&mut roster, t);
+    match home {
+        Some(home) => crate::common::insert_user_teammate(&mut roster, home, t),
+        None => crate::common::insert_teammate(&mut roster, t),
+    }
     roster
+}
+
+fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {
+    let who = t.name.clone();
+    roster_with(t, home)
         .check()
         .into_iter()
         .filter(|p| p.contains(&who))

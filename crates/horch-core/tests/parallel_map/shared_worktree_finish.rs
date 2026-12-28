@@ -733,11 +733,12 @@ fn a_group_updates_the_pull_request_once_with_a_section_for_each_member() {
 }
 
 fn with_hooks(mut w: World, hooks: Value) -> World {
-    let mut dev = Roster::builtin().unwrap().require("opus").unwrap().clone();
+    let home = w.top.join("home");
+    let mut roster = Roster::load_layered(Some(&home), None, None).unwrap();
+    let mut dev = roster.require("opus").unwrap().clone();
     dev.name = "dev".into();
     dev.hooks = serde_json::from_value(hooks).unwrap();
-    let mut roster = Roster::default();
-    crate::common::insert_teammate(&mut roster, dev);
+    crate::common::insert_user_teammate(&mut roster, &home, dev);
     w.tools.hooks = Some(LedgerHooks {
         host: Host {
             data_root: w.top.join("data"),

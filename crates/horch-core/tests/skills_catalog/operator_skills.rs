@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use horch_core::harness::HarnessKind;
-use horch_core::roster::{Roster, Teammate};
+use horch_core::roster::Teammate;
 use horch_core::skills::{
     self, InvocationPolicy, MaterializedSkills, SkillCatalog, SkillResolution,
 };
 
-use super::{check_problems, operator, operator_skill, probe, resolve, ANY_AGENT};
+use super::{check_problems, operator, operator_skill, probe, resolve, roster_with, ANY_AGENT};
 
 #[test]
 fn operator_skills_check_errors() {
@@ -82,11 +82,8 @@ fn operator_skills_check_errors() {
 }
 
 fn check_warnings(t: Teammate, home: Option<&Path>) -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
-    let mut roster = Roster::load_layered(home, None, Some(dir.to_str().unwrap())).unwrap();
     let who = t.name.clone();
-    crate::common::insert_teammate(&mut roster, t);
-    horch_core::roster::validation::operator_skill_warnings(&roster)
+    horch_core::roster::validation::operator_skill_warnings(&roster_with(t, home))
         .into_iter()
         .filter(|w| w.starts_with(&format!("{who}: ")))
         .collect()
