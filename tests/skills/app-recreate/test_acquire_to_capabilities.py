@@ -460,6 +460,15 @@ class GitAcquisitionTest(RecreateTestCase):
         acquire_app._stop_group(proc)
         self.assertEqual(proc.returncode, -9)
 
+    def test_a_refused_signal_to_a_leader_that_ends_a_moment_later_is_not_a_failure(self):
+        from intakelib.recreate import acquire_app
+
+        proc = subprocess.Popen(["/bin/sleep", "0.5"], process_group=0)
+        self.addCleanup(proc.wait)
+        with mock.patch.object(acquire_app.os, "killpg", side_effect=PermissionError(1, "Operation not permitted")):
+            acquire_app._stop_group(proc)
+        self.assertEqual(proc.returncode, 0)
+
     def test_a_refused_signal_to_a_group_with_a_live_leader_is_raised(self):
         from intakelib.recreate import acquire_app
 
