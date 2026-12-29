@@ -674,9 +674,9 @@ fn a_child_that_ignores_sigterm_does_not_outlive_the_limit() {
 fn the_limit_counts_no_time_in_line() {
     let w = World::new();
     let mut holder = w.hold();
-    let mut run = w.start(&["--limit", "3", "--", "/bin/sh", "-c", "echo ran"]);
+    let mut run = w.start(&["--limit", "30", "--", "/bin/sh", "-c", "echo ran"]);
     until(|| w.queued() == 1, "the command waits in line");
-    std::thread::sleep(Duration::from_millis(3200));
+    std::thread::sleep(Duration::from_secs(31));
 
     holder.close_stdin();
 

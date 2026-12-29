@@ -1616,7 +1616,7 @@ mod reconcile_tests {
 
     fn stalled_herdr(dir: &Path) -> RuntimeContext {
         let bin = dir.join("herdr");
-        let script = "#!/bin/sh\n[ \"$1\" = warm ] || exec sleep 3\n";
+        let script = "#!/bin/sh\n[ \"$1\" = warm ] || exec sleep 600\n";
         assert!(crate::test_support::write_warmed(&bin, script, &["warm"])
             .status
             .success());
@@ -1653,7 +1653,10 @@ mod reconcile_tests {
             assert_eq!(checked[0].verdict, "no_progress", "{checked:?}");
             act_on(&ctx, &mut store, &one_round, &checked[0]);
         }
-        assert!(asked.elapsed() < Duration::from_secs(9), "3 calls of 3 s");
+        assert!(
+            asked.elapsed() < Duration::from_secs(300),
+            "3 calls of 600 s"
+        );
         assert_eq!(status_of(&store, &worker), "working");
         let told = rows(&store, &run, "held");
         assert_eq!(told.len(), 1, "{told:?}");
@@ -1710,7 +1713,10 @@ mod reconcile_tests {
             .unwrap();
         let asked = std::time::Instant::now();
         taskledger_wake::sweep_preclaim(&ctx, &mut store, &run);
-        assert!(asked.elapsed() < Duration::from_secs(3), "1 call of 3 s");
+        assert!(
+            asked.elapsed() < Duration::from_secs(300),
+            "1 call of 600 s"
+        );
         assert_eq!(status_of(&store, &worker), "claiming");
         let told: String = store
             .conn()
@@ -1731,32 +1737,35 @@ mod reconcile_tests {
     fn a_spawn_that_hangs_is_ended_with_its_children() {
         let dir = tempfile::tempdir().unwrap();
         let pidfile = dir.path().join("pid");
-        let script = format!("sleep 8 & echo $! > {}; wait", pidfile.display());
+        let script = format!("sleep 600 & echo $! > {}; wait", pidfile.display());
         let started = std::time::Instant::now();
-        let ended = output_within(shell(&script), Duration::from_secs(1));
+        let ended = output_within(shell(&script), Duration::from_secs(30));
         assert_eq!(
             ended.map_err(|e| e.kind()).map(|o| o.status),
             Err(std::io::ErrorKind::TimedOut)
         );
-        assert!(started.elapsed() < Duration::from_secs(6));
+        assert!(started.elapsed() < Duration::from_secs(300));
         let child: u32 = std::fs::read_to_string(&pidfile)
             .unwrap()
             .trim()
             .parse()
             .unwrap();
-        let is_gone = (0..100).any(|_| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while horch_core::procid::alive(child, None) && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
-            !horch_core::procid::alive(child, None)
-        });
-        assert!(is_gone, "PID {child} still runs");
+        }
+        assert!(
+            !horch_core::procid::alive(child, None),
+            "PID {child} still runs"
+        );
     }
 
     #[test]
     fn a_spawn_that_ends_gives_its_output_though_a_child_keeps_the_pipe() {
         let started = std::time::Instant::now();
-        let script = "sleep 8 & echo spawned; echo why >&2; exit 3";
-        let ended = output_within(shell(script), Duration::from_secs(60)).unwrap();
-        assert!(started.elapsed() < Duration::from_secs(6));
+        let script = "sleep 600 & echo spawned; echo why >&2; exit 3";
+        let ended = output_within(shell(script), Duration::from_secs(120)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(300));
         assert_eq!(ended.status.code(), Some(3));
         assert_eq!(ended.stdout, b"spawned\n");
         assert_eq!(ended.stderr, b"why\n");

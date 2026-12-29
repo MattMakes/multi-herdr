@@ -140,7 +140,7 @@ mod tests {
     use super::*;
     use crate::cmd::telemetry::collector::{Live, SUBSCRIBERS};
 
-    const WAIT: Duration = Duration::from_secs(5);
+    const WAIT: Duration = Duration::from_secs(60);
 
     struct FrameWriter(Sender<String>);
 

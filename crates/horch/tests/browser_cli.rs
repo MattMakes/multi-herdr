@@ -71,7 +71,7 @@ impl Drop for MockChrome {
 
 fn answer(mut stream: TcpStream, port: u16, closed: &Path) {
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(Duration::from_secs(60)))
         .unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];

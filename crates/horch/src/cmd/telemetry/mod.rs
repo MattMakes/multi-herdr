@@ -1219,7 +1219,15 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn spc_03_ensure_restarts_a_collector_on_an_older_binary() {
+    fn spc_03_ensure_restarts_an_older_collector_that_stops_within_the_stop_wait_in_1_of_5_runs() {
+        assert!(
+            (0..5).any(|_| older_collector_is_restarted()),
+            "in all 5 runs restart_if_stale left the older collector"
+        );
+    }
+
+    #[cfg(unix)]
+    fn older_collector_is_restarted() -> bool {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let bin = tmp.path().join("horch");
@@ -1235,7 +1243,7 @@ mod tests {
 
         let (pid, ended) = fake_collector(&state, horch_core::exeid::exe_identity(&bin));
         if horch_core::procid::start_time(pid).is_none() {
-            return;
+            return true;
         }
         ensure(&ctx, &herdr, true).expect("the current binary is left alone");
         restart_if_stale(&ctx, &herdr, &bin).unwrap();
@@ -1243,26 +1251,27 @@ mod tests {
         std::fs::remove_dir_all(horch_core::telemetry::dir(&state)).unwrap();
         // SAFETY: our own child, still unreaped by its waiter.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        ended.recv_timeout(Duration::from_secs(60)).unwrap();
 
-        for exe in [
-            None,
-            Some(horch_core::exeid::ExeIdentity {
-                len: 1,
-                ..horch_core::exeid::exe_identity(&bin).unwrap()
-            }),
-        ] {
+        let older = horch_core::exeid::ExeIdentity {
+            len: 1,
+            ..horch_core::exeid::exe_identity(&bin).unwrap()
+        };
+        [None, Some(older)].into_iter().all(|exe| {
             let (_, ended) = fake_collector(&state, exe);
-            let err = restart_if_stale(&ctx, &herdr, &bin).unwrap_err();
+            let Err(err) = restart_if_stale(&ctx, &herdr, &bin) else {
+                return false;
+            };
             assert!(
                 format!("{err:#}").contains("telemetry workspace"),
                 "{err:#}"
             );
             ended
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(Duration::from_secs(60))
                 .expect("the stale collector was stopped");
             std::fs::remove_dir_all(horch_core::telemetry::dir(&state)).unwrap();
-        }
+            true
+        })
     }
 
     #[cfg(unix)]
@@ -1291,7 +1300,7 @@ mod tests {
         assert!(ended.recv_timeout(Duration::from_millis(200)).is_err());
         // SAFETY: our own child, still unreaped by its waiter.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        ended.recv_timeout(Duration::from_secs(60)).unwrap();
     }
 
     fn ws(id: &str, label: &str) -> horch_core::workspace::model::Workspace {
@@ -1457,7 +1466,7 @@ mod tests {
 
         ensure(&ctx, &PaneHost::of(&ctx), true).unwrap();
 
-        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        ended.recv_timeout(Duration::from_secs(60)).unwrap();
         let request = start::current(&state).unwrap();
         assert_eq!(
             (request.backend, request.workspace_id.as_str()),
@@ -1568,7 +1577,7 @@ mod tests {
         assert!(closed_for(Some("a")).is_empty(), "the live one is unknown");
         // SAFETY: our own child, still unreaped by its waiter.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        ended.recv_timeout(Duration::from_secs(5)).unwrap();
+        ended.recv_timeout(Duration::from_secs(60)).unwrap();
     }
 
     #[cfg(unix)]

@@ -68,7 +68,7 @@ impl Drop for MockChrome {
 
 fn answer_version(mut stream: TcpStream, port: u16) {
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(Duration::from_secs(60)))
         .unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
@@ -384,7 +384,7 @@ impl Registry {
 }
 
 fn refuse(mut stream: TcpStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
     let mut head = [0u8; 4096];
     let _ = stream.read(&mut head);
     let _ = stream
