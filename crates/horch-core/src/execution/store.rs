@@ -89,6 +89,26 @@ fn spawner_gone(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
     }
 }
 
+fn works_for(lw: &LedgerWorker, r: &LedgerRecordV1) -> bool {
+    let w = &lw.worker;
+    w.legacy_record_id.as_ref() == Some(&r.record_id)
+        || (w.role.as_ref() == Some(&r.role)
+            && w.workspace_id.is_some()
+            && w.workspace_id == r.workspace_id)
+}
+
+fn is_running(w: &Worker) -> bool {
+    let (pid, started) = match w.supervisor_pid {
+        Some(pid) => (Some(pid), w.supervisor_started),
+        None => (w.agent_pid, w.agent_started),
+    };
+    pid.and_then(|pid| u32::try_from(pid).ok())
+        .is_some_and(|pid| {
+            let started = started.and_then(|s| u64::try_from(s).ok());
+            crate::procid::identity(pid, started) != crate::procid::Identity::Gone
+        })
+}
+
 #[derive(Debug)]
 pub enum LegacyError {
     Id(IdError),
@@ -1387,8 +1407,15 @@ impl ExecutionStore {
     }
 
     pub fn recover_abandoned(&self, now: DateTime<Utc>) -> Result<Vec<LedgerRecordV1>> {
-        let abandoned = |r: &LedgerRecordV1| is_abandoned(r, now);
-        if !self.read_stored()?.iter().any(abandoned) {
+        let mut reserved = self.read_stored()?;
+        reserved.retain(|r| is_abandoned(r, now));
+        if reserved.is_empty() {
+            return Ok(Vec::new());
+        }
+        let live = self.live_workers()?;
+        let abandoned =
+            |r: &LedgerRecordV1| is_abandoned(r, now) && !live.iter().any(|w| works_for(w, r));
+        if !reserved.iter().any(abandoned) {
             return Ok(Vec::new());
         }
         let at = crate::clock::stamp(now);
@@ -1406,6 +1433,23 @@ impl ExecutionStore {
             }
             Ok(closed)
         })
+    }
+
+    pub(crate) fn has_live_worker(&self, key: &str) -> Result<bool> {
+        let record = self.get(key)?;
+        Ok(self.live_workers()?.iter().any(|w| works_for(w, &record)))
+    }
+
+    fn live_workers(&self) -> Result<Vec<Arc<LedgerWorker>>> {
+        let Some((db, project)) = &self.task_ledger else {
+            return Ok(Vec::new());
+        };
+        let root = root_key(project);
+        let mut workers = read_workers(db, Some(&root))?
+            .remove(&root)
+            .unwrap_or_default();
+        workers.retain(|lw| is_running(&lw.worker));
+        Ok(workers)
     }
 
     pub fn end_if_pane_closed(&self, key: &str, ws: &dyn WorkspaceClient) -> Result<bool> {

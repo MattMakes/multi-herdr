@@ -406,13 +406,23 @@ impl ExecutionService<'_> {
         if let Err(e) = self.store.end_live(id.as_str(), state) {
             eprintln!("horch spawn: recording the failed launch of {id} failed: {e:#}");
         }
-        if let Some(pane) = pane {
-            if let Err(e) = self.workspace.pane_close(pane) {
-                eprintln!("horch spawn: closing pane {pane} failed: {e:#}");
-            }
+        let stays_open = pane.is_some_and(|pane| {
+            self.workspace
+                .pane_close(pane)
+                .inspect_err(|e| eprintln!("horch spawn: closing pane {pane} failed: {e:#}"))
+                .is_err()
+        });
+        if !(stays_open && self.may_have_a_live_worker(&id)) {
+            self.mailbox.unregister(plan.execution.role.as_str());
         }
-        self.mailbox.unregister(plan.execution.role.as_str());
         SpawnError::LaunchFailed { id, stage, source }
+    }
+
+    fn may_have_a_live_worker(&self, id: &ExecutionId) -> bool {
+        self.store.has_live_worker(id.as_str()).unwrap_or_else(|e| {
+            eprintln!("horch spawn: horch cannot tell if the worker of {id} runs: {e:#}");
+            true
+        })
     }
 }
 
