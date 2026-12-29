@@ -12,18 +12,21 @@ fn archive_name() -> String {
 }
 
 fn tar_gz(script: &str, names: &[&str]) -> Vec<u8> {
-    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    let mut builder = tar::Builder::new(gz);
+    let source = tempfile::tempdir().unwrap();
     for name in names {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(script.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, name, script.as_bytes())
-            .unwrap();
+        std::fs::write(source.path().join(name), script).unwrap();
     }
-    builder.into_inner().unwrap().finish().unwrap()
+    let packed = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-czf")
+        .arg("-")
+        .arg("-C")
+        .arg(source.path())
+        .args(names)
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    packed.stdout
 }
 
 const ALL_BINARIES: [&str; 2] = ["horch", "herdr-install"];

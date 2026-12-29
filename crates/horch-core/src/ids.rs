@@ -293,12 +293,7 @@ mod tests {
 
         let id = ExecutionId::mint(at);
         assert_eq!(id.as_str().len(), 36);
-        assert_eq!(
-            Uuid::parse_str(id.as_str())
-                .unwrap()
-                .get_version_num(),
-            7
-        );
+        assert_eq!(Uuid::parse_str(id.as_str()).unwrap().get_version_num(), 7);
     }
 
     #[test]

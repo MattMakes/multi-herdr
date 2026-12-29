@@ -9,6 +9,9 @@ use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::runtime::RuntimeContext;
 use serde::{Deserialize, Serialize};
 
+#[path = "../../../herdr-install/src/archive.rs"]
+pub(super) mod archive;
+
 #[path = "../../../herdr-install/src/net.rs"]
 pub(super) mod net;
 
@@ -441,49 +444,23 @@ fn flat_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-#[cfg(unix)]
-fn extract(archive: &[u8], dir: &Path) -> Result<()> {
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
-    tar.entries()
-        .context("the archive is not a .tar.gz")?
-        .try_for_each(|entry| extract_entry(entry, dir))
-}
-
-#[cfg(unix)]
-fn extract_entry(
-    entry: std::io::Result<tar::Entry<'_, impl std::io::Read>>,
-    dir: &Path,
-) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut entry = entry.context("reading the archive")?;
-    let raw = entry.path().context("reading the archive")?;
-    let name = flat_name(&raw.to_string_lossy())?.to_string();
-    if !entry.header().entry_type().is_file() {
-        bail!("the release archive entry {name:?} is not a file");
+fn extract(release: &[u8], dir: &Path) -> Result<()> {
+    for entry in archive::read(release).context("reading the archive")? {
+        let name = flat_name(&entry.name)?;
+        let Some(contents) = entry.contents else {
+            bail!("the release archive entry {name:?} is not a file");
+        };
+        write_executable(&dir.join(name), &contents)?;
     }
-    let dest = dir.join(&name);
-    let mut file =
-        std::fs::File::create(&dest).with_context(|| format!("cannot write {}", dest.display()))?;
-    std::io::copy(&mut entry, &mut file).context("reading the archive")?;
-    std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))?;
     Ok(())
 }
 
-#[cfg(windows)]
-fn extract(archive: &[u8], dir: &Path) -> Result<()> {
-    let mut zip =
-        zip::ZipArchive::new(std::io::Cursor::new(archive)).context("the archive is not a .zip")?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).context("reading the archive")?;
-        let name = flat_name(&entry.name().context("reading the archive")?)?.to_string();
-        if !entry.is_file() {
-            bail!("the release archive entry {name:?} is not a file");
-        }
-        let dest = dir.join(&name);
-        let mut file = std::fs::File::create(&dest)
-            .with_context(|| format!("cannot write {}", dest.display()))?;
-        std::io::copy(&mut entry, &mut file).context("reading the archive")?;
+fn write_executable(dest: &Path, contents: &[u8]) -> Result<()> {
+    std::fs::write(dest, contents).with_context(|| format!("cannot write {}", dest.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))?;
     }
     Ok(())
 }

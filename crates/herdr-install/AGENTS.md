@@ -8,7 +8,8 @@ The installer of the Herdr CLI, as 1 binary that needs no shell, no curl and no 
 
 - `src/manifest.rs`: the release manifests, channels and platform targets
 - `src/net.rs`: fetching with `ureq` and rustls, the download timeout, the `User-Agent` and the SHA-256 check. `crates/horch/src/cmd/selfupdate.rs` compiles this same file with `#[path]`, because `scripts/check-deps.sh` does not let `horch` depend on `herdr-install`
-- `src/place.rs`: placing the binary, extracting a zip, promoting and pruning releases
+- `src/archive.rs`: reading a `.zip` and a `.tar.gz` from memory. It checks and unpacks every entry before it writes the first file. `crates/horch/src/cmd/selfupdate.rs` compiles it with `#[path]`, like `src/net.rs`
+- `src/place.rs`: placing the binary, promoting and pruning releases
 - `src/win.rs`: the Windows layout
 - `src/main.rs`: the flags, and the SHA-256 check of an asset
 
@@ -20,13 +21,13 @@ The installer of the Herdr CLI, as 1 binary that needs no shell, no curl and no 
 - On Windows it mirrors the official versioned junction layout ([ADR 0165](../../docs/adr/0165-herdr-install-is-a-rust-port-that-keeps-the-manifests-and-the-windows-layout-of-the-official-installer.md))
 - Fetching uses `ureq` with rustls. Do not add a dependency on OpenSSL or on a system tool
 - It does not depend on `horch-core`
-- `src/net.rs` uses only `anyhow`, `ureq`, `sha2` and `std`, which both crates have. Each `pub` item in it must have a caller in `herdr-install` and in `horch`, or one build fails on dead code
+- `src/net.rs` and `src/archive.rs` use only `anyhow`, `ureq`, `sha2`, `flate2` and `std`, which both crates have. Each `pub` item in them must have a caller in `herdr-install` and in `horch`, or one build fails on dead code
 
 ## Work Guidance
 
 ## Verification
 
-- `cargo test -p herdr-install`
+- `cargo test -p herdr-install`. The archive tests need the programs `zip` and `tar`
 - CI builds the workspace on Windows (`build-windows` in `.github/workflows/ci.yml`)
 
 ## Child KEYS Index

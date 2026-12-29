@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::selfupdate::archive::unpack;
+
 pub const DIR: &str = "complexity-sweep";
 
 pub const ARCHIVE: &str = if cfg!(windows) {
@@ -37,9 +39,9 @@ pub fn install(horch_source: &Path, dir: &Path) -> Result<()> {
 fn stage(archive: &Path, staged: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(staged);
     std::fs::create_dir_all(staged).with_context(|| format!("creating {}", staged.display()))?;
-    let file =
-        std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
-    unpack(file, staged).with_context(|| format!("unpacking {}", archive.display()))?;
+    let packed =
+        std::fs::read(archive).with_context(|| format!("opening {}", archive.display()))?;
+    unpack(&packed, staged).with_context(|| format!("unpacking {}", archive.display()))?;
     if !staged.join(DIR).join(CLI).is_file() {
         bail!("{} holds no {DIR}/{CLI}", archive.display());
     }
@@ -54,29 +56,6 @@ fn swap_in(fresh: &Path, target: &Path) -> Result<()> {
     std::fs::rename(fresh, target).with_context(|| format!("installing to {}", target.display()))
 }
 
-#[cfg(unix)]
-fn unpack(archive: std::fs::File, dir: &Path) -> Result<()> {
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
-    for entry in tar.entries()? {
-        let mut entry = entry?;
-        let name = entry.path()?.display().to_string();
-        let kind = entry.header().entry_type();
-        if !(kind.is_file() || kind.is_dir()) {
-            bail!("the entry {name:?} is not a file or a folder");
-        }
-        if !entry.unpack_in(dir)? {
-            bail!("the entry {name:?} is outside the archive folder");
-        }
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn unpack(archive: std::fs::File, dir: &Path) -> Result<()> {
-    zip::ZipArchive::new(archive)?.extract(dir)?;
-    Ok(())
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -84,21 +63,21 @@ mod tests {
     fn release_dir(root: &Path, files: &[(&str, &str)]) -> PathBuf {
         let build = root.join("release");
         std::fs::create_dir_all(&build).unwrap();
-        let gz = flate2::write::GzEncoder::new(
-            std::fs::File::create(build.join(ARCHIVE)).unwrap(),
-            flate2::Compression::fast(),
-        );
-        let mut builder = tar::Builder::new(gz);
+        let source = root.join("source");
         for (path, body) in files {
-            let mut header = tar::Header::new_gnu();
-            header.set_size(body.len() as u64);
-            header.set_mode(0o644);
-            header.set_cksum();
-            builder
-                .append_data(&mut header, path, body.as_bytes())
-                .unwrap();
+            let file = source.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, body).unwrap();
         }
-        builder.into_inner().unwrap().finish().unwrap();
+        let packed = std::process::Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .arg("-czf")
+            .arg(build.join(ARCHIVE))
+            .arg("-C")
+            .args([&source, Path::new(DIR)])
+            .status()
+            .unwrap();
+        assert!(packed.success());
         let horch = build.join("horch");
         std::fs::write(&horch, "horch").unwrap();
         horch

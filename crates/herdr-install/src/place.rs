@@ -1,7 +1,6 @@
-use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 pub fn exe_name() -> &'static str {
     if cfg!(windows) {
@@ -80,52 +79,6 @@ pub fn make_executable(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn extract_zip(bytes: &[u8], dest: &Path) -> Result<()> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-        .context("the download is not a valid zip archive")?;
-    std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
-
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
-        let name = entry.name()?.into_owned();
-        let relative = match entry.enclosed_name() {
-            Some(relative) if !is_rooted(&name) => relative,
-            _ => bail!(
-                "archive entry '{name}' escapes the extraction directory; refusing to install"
-            ),
-        };
-        write_entry(&mut entry, &dest.join(relative))?;
-    }
-    Ok(())
-}
-
-fn is_rooted(name: &str) -> bool {
-    matches!(
-        Path::new(name).components().next(),
-        Some(Component::Prefix(_) | Component::RootDir)
-    )
-}
-
-fn write_entry(entry: &mut zip::read::ZipFile<'_, impl Read>, out_path: &Path) -> Result<()> {
-    if entry.is_dir() {
-        std::fs::create_dir_all(out_path)?;
-    } else {
-        write_file(entry, out_path)?;
-    }
-    Ok(())
-}
-
-fn write_file(entry: &mut impl Read, out_path: &Path) -> Result<()> {
-    out_path.parent().map(std::fs::create_dir_all).transpose()?;
-    let mut buf = Vec::new();
-    entry.read_to_end(&mut buf)?;
-    std::fs::write(out_path, &buf).with_context(|| format!("writing {}", out_path.display()))?;
-    if out_path.extension().is_some_and(|e| e == "exe") {
-        make_executable(out_path)?;
-    }
-    Ok(())
-}
-
 pub fn promote_release(staging: &Path, release_dir: &Path) -> Result<()> {
     if let Some(parent) = release_dir.parent() {
         std::fs::create_dir_all(parent)?;
@@ -193,22 +146,6 @@ pub fn prune_old_releases(releases_dir: &Path, current: &Path, keep: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn zip_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut buf = Vec::new();
-        {
-            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-            let options = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-            for (name, contents) in entries {
-                writer.start_file(*name, options).unwrap();
-                writer.write_all(contents).unwrap();
-            }
-            writer.finish().unwrap();
-        }
-        buf
-    }
 
     #[test]
     fn unix_install_dir_defaults_to_local_bin() {
@@ -308,64 +245,6 @@ mod tests {
         place_binary(b"#!/bin/sh\n", &target).unwrap();
         let mode = std::fs::metadata(&target).unwrap().permissions().mode();
         assert_ne!(mode & 0o111, 0, "mode was {mode:o}");
-    }
-
-    #[test]
-    fn extract_zip_writes_every_entry_including_nested_ones() {
-        let tmp = tempfile::tempdir().unwrap();
-        let bytes = zip_with(&[
-            ("herdr.exe", b"binary"),
-            ("conpty/conpty.dll", b"dll"),
-            ("conpty/x64/OpenConsole.exe", b"console"),
-            ("docs/readme.txt", b"docs"),
-        ]);
-
-        extract_zip(&bytes, tmp.path()).unwrap();
-        assert_eq!(
-            std::fs::read(tmp.path().join("herdr.exe")).unwrap(),
-            b"binary"
-        );
-        assert_eq!(
-            std::fs::read(tmp.path().join("conpty").join("conpty.dll")).unwrap(),
-            b"dll"
-        );
-        assert!(tmp
-            .path()
-            .join("conpty")
-            .join("x64")
-            .join("OpenConsole.exe")
-            .exists());
-        assert!(tmp.path().join("docs").join("readme.txt").exists());
-    }
-
-    #[test]
-    fn extract_zip_refuses_path_traversal() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dest = tmp.path().join("dest");
-        let bytes = zip_with(&[("../escaped.txt", b"pwned")]);
-
-        let err = extract_zip(&bytes, &dest).unwrap_err().to_string();
-        assert!(err.contains("escapes the extraction directory"), "{err}");
-        assert!(!tmp.path().join("escaped.txt").exists());
-    }
-
-    #[test]
-    fn extract_zip_refuses_an_absolute_path() {
-        let tmp = tempfile::tempdir().unwrap();
-        let bytes = zip_with(&[("/rooted.txt", b"pwned")]);
-
-        let err = extract_zip(&bytes, tmp.path()).unwrap_err().to_string();
-        assert!(err.contains("escapes the extraction directory"), "{err}");
-        assert!(!tmp.path().join("rooted.txt").exists());
-    }
-
-    #[test]
-    fn extract_zip_rejects_a_non_archive() {
-        let tmp = tempfile::tempdir().unwrap();
-        let err = extract_zip(b"not a zip at all", tmp.path())
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("not a valid zip archive"), "{err}");
     }
 
     #[test]

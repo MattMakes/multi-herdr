@@ -14,18 +14,22 @@ fn archive_name(tag: &str) -> String {
 }
 
 fn tar_gz(script: &str) -> Vec<u8> {
-    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    let mut builder = tar::Builder::new(gz);
-    for name in ["horch", "herdr-install"] {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(script.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, name, script.as_bytes())
-            .unwrap();
+    let names = ["horch", "herdr-install"];
+    let source = tempfile::tempdir().unwrap();
+    for name in names {
+        std::fs::write(source.path().join(name), script).unwrap();
     }
-    builder.into_inner().unwrap().finish().unwrap()
+    let packed = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-czf")
+        .arg("-")
+        .arg("-C")
+        .arg(source.path())
+        .args(names)
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    packed.stdout
 }
 
 enum Offer {
