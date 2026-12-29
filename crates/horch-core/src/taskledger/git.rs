@@ -2137,6 +2137,7 @@ mod tests {
     fn a_checkout_and_its_linked_worktree_use_only_the_recorded_git_folder() {
         let w = world();
         for checkout in [submodule(&w), separate_git_dir(&w), w.root.clone()] {
+            set_identity(&w.plain, &checkout);
             let linked = checkout.join(".worktrees").join("T1-y");
             add_worktree(&w.plain, &checkout, &linked);
             let folder = git_folder(&checkout).unwrap();
