@@ -1716,14 +1716,17 @@ def check_answers_in_paths() -> None:
     check("the spec fills the answers into the paths of the deliverables", paths == wanted, str(paths))
 
 
-def check_fan_out_gate_rows() -> None:
+def fan_out_facts() -> SimpleNamespace:
     noted = {"kind": "note", "at": at(1), "text": "The operator answered the gate: Go?\nyes"}
     opened = {"kind": "requeued", "at": at(2), "text": "by the operator: yes", "task_id": "c"}
     events = [{**noted, "task_id": task} for task in ("a", "b", "c")] + [opened]
     phases = {"a": "04", "b": "04", "c": "05"}
     ledger = SimpleNamespace(default_gates=dict)
-    facts = SimpleNamespace(events=events, ledger=ledger, tasks=[], spec={"phases": []}, phase_of_task=phases.get)
-    found = [row[:3] for row in evidence.gate_rows(facts)]
+    return SimpleNamespace(events=events, ledger=ledger, tasks=[], spec={"phases": []}, phase_of_task=phases.get)
+
+
+def check_fan_out_gate_rows() -> None:
+    found = [row[:3] for row in evidence.gate_rows(fan_out_facts())]
     wanted = [("05", "-", "yes"), ("04", "Go?", "yes")]
     check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
 
