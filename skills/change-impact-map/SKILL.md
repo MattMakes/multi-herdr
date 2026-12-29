@@ -60,7 +60,8 @@ Do the steps in this order. Step 2 is the only step that edits code with no test
 7. **Write the need of each test point.** Try to run the code there in a scratch test. Write separation if it does not run, sensing if the test cannot see the effect, both, or none. Name the blocking line. Delete the scratch test. Check: each test point has 1 of the 4 words and a line.
 8. **Rank the effects.** Rate the likelihood that the change alters each effect, and the cost if it breaks. Rank by both. Plan tests from the top. Check: each effect has a rank. Addition (not in the book).
 9. **Plan the break checks.** For each change point, write a deliberate break (invert a condition, change a constant, return a default) and the test point that must fail for it. If tests exist, apply the break, run the test, confirm an assertion fails, and revert. If tests do not exist, leave the rows for `characterization-tests`. Check: each change point has a row, and the production diff is empty.
-10. **Apply the stop rule** (below). Then write the map.
+10. **Apply the stop rule** (below).
+11. **Write the map.** Read `references/impact-map-template.md`, copy its template to `impact-map.md`, and fill each section. A short map keeps all 12 sections with fewer rows. Check: no section is missing, and each "none" has its reason after it.
 
 ## The output: `impact-map.md`
 
@@ -79,7 +80,7 @@ Write it beside the task's notes or in the location the task names. It has these
 11. Open risks
 12. Searches run
 
-Each section has content or "none" with a reason. The full template and a worked example are in `references/impact-map-template.md`.
+Each section has content or "none" with a reason.
 
 ## The stop rule
 

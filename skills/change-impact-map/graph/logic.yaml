@@ -1,6 +1,6 @@
 schema_version: 1
 skill: change-impact-map
-source_digest: "sha256:5cfa71e63eca21e718e6d832ec1d347a35568bb45b4c1b78d44dd12f712f8430"
+source_digest: "sha256:c3f1c0699c8494f52cfab5747526e4a27cdcee8feaece13dc0854664f883aa7d"
 kind: procedure
 category: general
 intent: >-
@@ -160,8 +160,8 @@ scenes:
     steps:
       - id: write-impact-map
         when: "the stop rule holds"
-        do: "Write impact-map.md with the 12 sections in order, each with content or none with a reason, from references/impact-map-template.md."
-        check: "impact-map.md has 12 sections in order"
+        do: "Read references/impact-map-template.md, copy its template to impact-map.md and fill each of the 12 sections in order, with content or none with a reason."
+        check: "impact-map.md has 12 sections in order and each none has its reason"
         needs: [apply-stop-rule]
-        source: {file: SKILL.md, section: "The output: `impact-map.md`"}
+        source: {file: SKILL.md, section: [Steps of this skill, "The output: `impact-map.md`"]}
 findings: []
