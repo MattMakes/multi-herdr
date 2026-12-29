@@ -1498,6 +1498,8 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::taskledger::evidence;
+    use crate::taskledger::finish::detach;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
@@ -2436,6 +2438,86 @@ Would you like to run the following command?
         let first = told[11].as_ref().expect("a wake at 2 h");
         assert!(first.text.contains("cargo mutants"), "{}", first.text);
         assert_eq!(told[12].as_ref(), Some(first), "the outbox keeps 1 of them");
+    }
+
+    fn record_finish(s: &Store, w: &str, pid: u32) -> std::path::PathBuf {
+        let task = workers::get(s.conn(), w).unwrap().task_id.unwrap();
+        let run = detach::run_path(&evidence::evidence_root(s.path()), &task, w);
+        detach::record(&run, pid).unwrap();
+        run
+    }
+
+    fn write_step_log(run: &Path, minutes_from_now: i64) {
+        let log = std::fs::File::create(run.with_file_name("1-check.log")).unwrap();
+        let at = crate::clock::now() + chrono::Duration::minutes(minutes_from_now);
+        log.set_modified(at.into()).unwrap();
+    }
+
+    #[test]
+    fn a_worker_whose_finish_runs_is_not_dead_and_not_nudged() {
+        let (_d, mut s, run, w) = setup();
+        record_finish(&s, &w, std::process::id());
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 5]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn a_working_pane_whose_finish_runs_is_not_dead_at_the_cap_of_herdr_checkins() {
+        let (_d, mut s, run, w) = setup();
+        record_finish(&s, &w, std::process::id());
+        let got = verdict_after_each_10_min(&mut s, &run, vec![busy(1); 9]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+    }
+
+    #[test]
+    fn a_finish_whose_process_is_gone_does_not_protect_its_worker() {
+        let (_d, mut s, run, w) = setup();
+        let mut gone = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        record_finish(&s, &w, gone.id());
+        gone.kill().unwrap();
+        gone.wait().unwrap();
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 3]);
+        let verdicts: Vec<_> = got.iter().map(|c| c.verdict.as_str()).collect();
+        assert_eq!(verdicts, ["no_progress", "no_progress", "dead"]);
+    }
+
+    #[test]
+    fn a_finish_that_starts_before_the_second_look_saves_its_worker() {
+        let (_d, mut s, run, w) = setup();
+        let looks = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 3]);
+        assert_eq!(looks[2].verdict, "dead");
+        record_finish(&s, &w, std::process::id());
+        let obs = Script(RefCell::new(vec![idle(1)]));
+        let second = recheck_dead(&mut s, &run, &obs, &w).unwrap();
+        assert_eq!(second.map(|c| c.verdict).as_deref(), Some("progress"));
+    }
+
+    #[test]
+    fn a_finish_that_writes_nothing_for_60_minutes_is_told_once_and_stops_nobody() {
+        let (_d, mut s, run, w) = setup();
+        let finish = record_finish(&s, &w, std::process::id());
+        write_step_log(&finish, 5);
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 8]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        let told: Vec<_> = got.iter().map(notice_wake).collect();
+        assert_eq!(told[..6], vec![None; 6], "the log is 55 minutes old");
+        let first = told[6].as_ref().expect("a wake at 65 minutes");
+        let pid = std::process::id().to_string();
+        assert!(first.text.contains(&pid), "{}", first.text);
+        assert_eq!(told[7].as_ref(), Some(first), "the outbox keeps 1 of them");
+    }
+
+    #[test]
+    fn a_finish_whose_log_grows_is_not_told_about() {
+        let (_d, mut s, run, w) = setup();
+        let finish = record_finish(&s, &w, std::process::id());
+        write_step_log(&finish, 60);
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 11]);
+        assert!(got.iter().all(|c| notice_wake(c).is_none()), "{got:?}");
     }
 
     #[test]

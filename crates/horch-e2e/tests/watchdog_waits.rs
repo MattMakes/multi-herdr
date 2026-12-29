@@ -517,3 +517,83 @@ fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
     );
     assert!(h.run(&["inbox"]).status.success());
 }
+
+struct RunningFinish(std::process::Child, std::path::PathBuf);
+
+impl RunningFinish {
+    fn start(h: &Harness, store: &horch_core::taskledger::Store, worker: &str) -> RunningFinish {
+        let [started, go] = ["check-started", "check-may-end"].map(|f| h.project.join(f));
+        let check = format!(
+            ": > '{}'; while [ ! -e '{}' ]; do /bin/sleep 0.1; done",
+            started.display(),
+            go.display()
+        );
+        let conn = store.conn();
+        conn.execute(
+            "UPDATE runs SET base_branch='main', finish_steps='[\"check\"]'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET worktree_mode='shared', land_check=?1 WHERE current_worker_id=?2",
+            [check.as_str(), worker],
+        )
+        .unwrap();
+        let child = h
+            .horch(&["ledger", "finish", "--wait"])
+            .env("HORCH_WORKER_ID", worker)
+            .spawn()
+            .unwrap();
+        let finish = RunningFinish(child, go);
+        horch_e2e::harness::wait_for("the check of the finish", || started.exists().then_some(()));
+        finish
+    }
+
+    fn kill(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for RunningFinish {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.1, "");
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_worker_whose_finish_runs_is_not_stopped_until_that_finish_is_gone() {
+    let (h, store, run, worker, _agent) = pinned_worker("t1206-finish-runs");
+    let h = h.with_git();
+    commit_a_feature(&h);
+    let mut finish = RunningFinish::start(&h, &store, &worker);
+    let progress = h
+        .horch(&["ledger", "progress", "All is committed. finish runs."])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(progress.status.success());
+
+    for at in [
+        "2030-01-01T00:10:00Z",
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+    ] {
+        let c = pinned_check(&h, &run, at);
+        assert_eq!(c["verdict"], "progress", "{at}: {c}");
+    }
+
+    finish.kill();
+    for (at, want) in [
+        ("2030-01-01T00:50:00Z", "no_progress"),
+        ("2030-01-01T01:00:00Z", "no_progress"),
+        ("2030-01-01T01:10:00Z", "dead"),
+    ] {
+        let c = pinned_check(&h, &run, at);
+        assert_eq!(c["verdict"], want, "{at}: {c}");
+    }
+}
