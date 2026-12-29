@@ -568,8 +568,7 @@ def waiting_case(base: Path) -> Case:
 
 
 def unrelated_case(base: Path) -> Case:
-    case = short_wait(Case(base, "j", "none"))
-    return change_plan(case, "none", first_question=EXTRA_QUESTION)
+    return change_plan(Case(base, "j", "none"), "none", first_question=EXTRA_QUESTION)
 
 
 def replies_of(case: Case) -> list:
@@ -627,9 +626,12 @@ def check_stopped_by_hand(case: Case) -> None:
 
 
 def check_unrelated_first(case: Case) -> None:
-    check_stopped_waiting(case, "a question about something else, before the tasks")
-    log = case.log("stub.log")
-    check("a question about something else gets no ids", not replies_of(case) and "answers:" not in log, log)
+    code = case.fire()
+    answered = "answers: My answers to your questions. size: small." in case.log("stub.log")
+    check("a question about something else, before the tasks, gets the fire answers", code == 0 and answered, report_of(case))
+    marked = f"no question of the workflow: {EXTRA_QUESTION}" in case.record()
+    no_fault = "| 5 no other operator action | pass |" in case.record()
+    check("the record marks a question that the workflow does not have, and it is no fault", marked and no_fault, report_of(case))
 
 
 def check_faults(case: Case) -> None:
