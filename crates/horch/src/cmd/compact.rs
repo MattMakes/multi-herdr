@@ -18,7 +18,7 @@ use horch_core::harness::codex::PaneMode;
 use horch_core::harness::HarnessKind;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::delivery::{self, Readiness, Timing};
-use horch_core::messaging::mail::horch_line;
+use horch_core::messaging::mail::{horch_line, is_note};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::prompts;
@@ -45,6 +45,14 @@ const START_POLL: Duration = Duration::from_millis(50);
 pub const EXIT_REPORTED: u8 = 3;
 
 const COMPACT_READY: &str = "COMPACT-READY";
+
+const DECLINES: [&str; 3] = [
+    "without the compaction",
+    "without a compaction",
+    "without compaction",
+];
+
+const EVENT_DECLINED: &str = "compact-declined";
 
 const POLL: Duration = Duration::from_secs(2);
 const IDLE_POLLS: u8 = 2;
@@ -285,7 +293,29 @@ pub fn record_ready_line(ctx: &RuntimeContext, to_role: &str, line: &str) {
         if let Err(error) = continue_ready_worker(ctx) {
             eprintln!("horch tell: context follow-up: {error:#}");
         }
+    } else if declines_the_compaction(line) {
+        if let Err(error) = record_declined(ctx, line) {
+            eprintln!("horch tell: the declined compaction is not recorded: {error:#}");
+        }
     }
+}
+
+fn declines_the_compaction(line: &str) -> bool {
+    let line_lower = line.to_lowercase();
+    is_note(line)
+        && DECLINES
+            .iter()
+            .any(|declines| line_lower.contains(declines))
+}
+
+fn record_declined(ctx: &RuntimeContext, line: &str) -> Result<()> {
+    on_worker_row(ctx, |src, row| {
+        if row.job != JobLiveness::Live {
+            return Ok(());
+        }
+        src.ledger
+            .append(&row.record.record_id, EVENT_DECLINED, line)
+    })
 }
 
 fn continue_ready_worker(ctx: &RuntimeContext) -> Result<()> {
@@ -1171,6 +1201,33 @@ struct Ports<'a> {
     begin: Instant,
 }
 
+impl Ports<'_> {
+    fn declined(&self) -> Option<String> {
+        let job = self.job.borrow();
+        if job.step != Step::WaitIdle.as_str() {
+            return None;
+        }
+        let started = horch_core::clock::parse(&job.started_at)?;
+        let record = self.env.src.ledger.get(&self.record.record_id).ok()?;
+        record
+            .history
+            .into_iter()
+            .rev()
+            .find(|e| e.event == EVENT_DECLINED)
+            .filter(|e| horch_core::clock::parse(&e.at).is_some_and(|at| at >= started))
+            .map(|e| e.text)
+    }
+
+    fn declined_line(&self, answer: &str) -> String {
+        format!(
+            "[horch] NOTE: {} declined the compaction and goes on with its task. \
+             No action is necessary. It said: \"{answer}\". Log: {}.",
+            self.record.role,
+            self.log.display()
+        )
+    }
+}
+
 impl JobPorts for Ports<'_> {
     fn pane_status(&self) -> Result<Option<String>> {
         Ok(self.env.ws.pane_get(self.pane)?.agent_status)
@@ -1252,8 +1309,11 @@ impl JobPorts for Ports<'_> {
     }
 
     fn report(&self, line: &str) -> Result<()> {
-        append_log(self.log, Step::Report, line);
-        report(self.env, line)
+        let line = self
+            .declined()
+            .map_or_else(|| line.to_string(), |answer| self.declined_line(&answer));
+        append_log(self.log, Step::Report, &line);
+        report(self.env, &line)
     }
 
     fn tell_worker(&self, line: &str) -> Result<()> {
