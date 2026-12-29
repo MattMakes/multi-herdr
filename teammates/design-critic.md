@@ -97,7 +97,7 @@ End the critique with the verdict, in this shape:
 or
     Decision: HOLD
     Required before PASS:
-    - [change] — verify with [state/viewport]
+    - [change] - verify with [state/viewport]
     Keep:
     - [strength the revision must not break]
 
