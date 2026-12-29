@@ -9,7 +9,7 @@ from pathlib import Path
 from host import Host, environments, running_commands, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl, transcripts_of
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
-from rules import asks_to_change_approved, intake_lines, names_input, names_question, permitting_phases, questions_in
+from rules import asks_to_change_approved, named_inputs, names_question, permitting_phases, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -60,6 +60,7 @@ class Memory:
     asked: str = ""
     said: int = 0
     launched: float = 0.0
+    typed_turn: str = None
     progress: tuple = None
     moved: float = 0.0
     limit: float = 0.0
@@ -79,8 +80,8 @@ def answers_text(answers: dict) -> str:
     return f"My answers to your questions. {listed}" if answers else NO_ANSWERS
 
 
-def intake_entry(line: str, spec: dict) -> dict:
-    return {"kind": "intake-question", "text": line.strip(" \t*_`>#-"), "matched": names_input(line, spec)}
+def intake_entry(message: str, spec: dict) -> dict:
+    return {"kind": "intake-question", "text": message, "keys": named_inputs(message, spec)}
 
 
 def phase_of(task: dict) -> str:
@@ -153,6 +154,7 @@ class Player:
     def say(self, kind: str, text: str, **fields) -> None:
         turn = self.idle()
         self.memory.seen_turn = turn[0] if turn else self.memory.seen_turn
+        self.memory.typed_turn = turn[0] if turn else self.memory.typed_turn
         self.prompts.typed_into(self.host.pane)
         delivered = self.host.send(text)
         self.memory.said += 1
@@ -280,6 +282,7 @@ class Player:
         self.watch_workers()
         self.watch_panes()
         self.hear_orchestrator()
+        self.answer_opening()
         self.answer_demo(self.ledger.open_default_gates())
         self.answer_waiting()
 
@@ -391,14 +394,15 @@ class Player:
     def intakes_answered(self) -> int:
         return sum(entry["kind"] == "answers" for entry in operator_log(self.run))
 
-    def answer_intake(self, message: str) -> list:
-        interviewing = not self.ledger.tasks() and self.intakes_answered() < MAX_INTAKES
-        lines = intake_lines(message) if interviewing else []
-        asked = [line for line in lines if not CODEX_SIGN_IN.search(line)]
-        if asked:
-            self.reply("answers", answers_text(self.script.spec["answers"]), message)
-            self.write_log(intake_entry(line, self.script.spec) for line in asked)
-        return asked
+    def is_opening(self) -> bool:
+        return not self.ledger.tasks() and self.intakes_answered() < MAX_INTAKES
+
+    def answer_opening(self) -> None:
+        turn = self.idle() if self.is_opening() and not self.is_blocked() else None
+        waiting = turn and turn[0] != self.memory.typed_turn
+        if waiting and self.lasted(f"opening {turn[0]}", True) >= self.script.pace.quiet:
+            self.reply("answers", answers_text(self.script.spec["answers"]), turn[1])
+            self.write_log([intake_entry(turn[1], self.script.spec)])
 
     def take_questions(self, asked: list) -> None:
         sign_in = [question for question in asked if CODEX_SIGN_IN.search(question)]
@@ -407,11 +411,10 @@ class Player:
         self.memory.asked = asked[-1] if asked else self.memory.asked
 
     def listen(self, message: str) -> None:
-        interviewed = self.answer_intake(message)
         self.take_questions(questions_in(message))
-        lines = message.splitlines()
-        others = [line for line in lines if line not in interviewed and not CODEX_SIGN_IN.search(line)]
-        self.log_unnamed("\n".join(others))
+        if not self.is_opening():
+            lines = [line for line in message.splitlines() if not CODEX_SIGN_IN.search(line)]
+            self.log_unnamed("\n".join(lines))
 
     def unchecked_workers(self) -> list:
         live = self.ledger.live_workers()
