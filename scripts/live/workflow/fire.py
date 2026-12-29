@@ -216,8 +216,12 @@ def go_on(*_) -> None:
     pass
 
 
+def handle_stops(handler) -> dict:
+    return {sent: signal.signal(sent, handler) for sent in STOP_SIGNALS}
+
+
 def stop_fire(host: Host, stage: Stage, fire: dict) -> None:
-    before = {sent: signal.signal(sent, go_on) for sent in STOP_SIGNALS}
+    before = handle_stops(go_on)
     fire["stopped_pids"] = host.stop(Ledger(stage.run.ledger))
     for sent, handler in before.items():
         signal.signal(sent, handler)
@@ -287,7 +291,6 @@ def stopped_section(stage: Stage) -> str:
 
 
 def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
-    fire["outcome"] = STOPPED_BY_HAND
     collect_logs(stage.run.base, stage.run.state)
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = stopped_section(stage)
@@ -297,11 +300,11 @@ def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
 
 def fired(job: Job, stage: Stage) -> int:
     fire = facts_of_run(job, stage)
-    try:
+    fire["outcome"] = STOPPED_BY_HAND
+    with contextlib.suppress(KeyboardInterrupt):
         play(job, stage, fire)
-    except KeyboardInterrupt:
-        return record_stopped(job, stage, fire)
-    return record(job, stage, fire)
+    recorder = record_stopped if fire["outcome"] == STOPPED_BY_HAND else record
+    return recorder(job, stage, fire)
 
 
 def fire_in_slot(job: Job, stage: Stage, port: int) -> int:
@@ -359,8 +362,7 @@ def stopped(why: Exception) -> int:
 
 
 def run_job(args: argparse.Namespace) -> int:
-    for sent in STOP_SIGNALS:
-        signal.signal(sent, interrupt)
+    handle_stops(interrupt)
     job = Job(runfolder.Places.of(ROOT), args)
     action = verify_workflow if args.verify else fire_workflow
     code = 1
