@@ -295,3 +295,150 @@ impl NamedWorkflows {
         Ok(ids)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflows::graph::tests::pair;
+
+    fn store() -> (tempfile::TempDir, NamedWorkflows) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = NamedWorkflows::in_data_root(dir.path());
+        (dir, store)
+    }
+
+    fn named(name: &str) -> Graph {
+        Graph {
+            name: name.into(),
+            ..pair()
+        }
+    }
+
+    #[test]
+    fn the_first_save_gives_the_id_and_a_rename_keeps_it() {
+        let (_dir, store) = store();
+        let saved = store.create(named("Ship a feature")).unwrap();
+        assert_eq!(saved.id, "ship-a-feature");
+        let renamed = store.replace(&named("Deploy"), &saved.revision).unwrap();
+        assert_eq!(renamed.id, saved.id);
+        assert_ne!(renamed.revision, saved.revision);
+        let stored = store.read(&saved.id).unwrap();
+        assert_eq!(stored.revision, renamed.revision);
+        assert_eq!(stored.label(), "Deploy");
+        let taken = store.create(named("Ship a feature")).unwrap_err();
+        assert!(matches!(taken, StoreError::IdIsTaken { by, .. } if by == "Deploy"));
+    }
+
+    #[test]
+    fn of_2_saves_with_the_same_revision_the_second_one_is_a_conflict() {
+        let (_dir, store) = store();
+        let first = store.create(pair()).unwrap();
+        let mut mine = pair();
+        mine.description = "Mine.".into();
+        let mine_saved = store.replace(&mine, &first.revision).unwrap();
+        let theirs = store.replace(&pair(), &first.revision).unwrap_err();
+        assert!(matches!(
+            theirs,
+            StoreError::Conflict { on_disk: Some(on_disk), .. } if on_disk == mine_saved.revision
+        ));
+        let kept = store.read(&first.id).unwrap().graph.unwrap();
+        assert_eq!(kept.description, "Mine.");
+    }
+
+    #[test]
+    fn a_name_of_another_workflow_is_refused_without_regard_to_case() {
+        let (_dir, store) = store();
+        store.create(named("Ship a feature")).unwrap();
+        let other = store.create(named("Deploy")).unwrap();
+        let title = WorkflowCatalog::bundled().load("wf-video").unwrap().title;
+        for name in ["SHIP  a feature", &title.to_uppercase(), "WF-video"] {
+            let graph = Graph {
+                id: other.id.clone(),
+                ..named(name)
+            };
+            let refused = store.replace(&graph, &other.revision).unwrap_err();
+            assert!(
+                matches!(refused, StoreError::NameIsTaken { .. }),
+                "{name}: {refused}"
+            );
+        }
+        let refused = store.create(named("Ship, a feature!")).unwrap_err();
+        assert!(matches!(refused, StoreError::IdIsTaken { by, .. } if by == "Ship a feature"));
+    }
+
+    #[test]
+    fn a_name_that_gives_no_id_is_refused() {
+        let (_dir, store) = store();
+        for name in ["!!!", "WF video", ""] {
+            let refused = store.create(named(name)).unwrap_err();
+            assert!(
+                matches!(refused, StoreError::NameGivesNoId { .. }),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_id_that_is_a_path_reaches_no_file() {
+        let (dir, store) = store();
+        let outside = dir.path().join("x.json");
+        std::fs::write(&outside, "{}").unwrap();
+        for id in ["../x", outside.with_extension("").to_str().unwrap(), "wf-"] {
+            assert!(matches!(store.read(id), Err(StoreError::BadId { .. })));
+            assert!(matches!(
+                store.delete(id, ""),
+                Err(StoreError::BadId { .. })
+            ));
+            let graph = Graph {
+                id: id.into(),
+                ..pair()
+            };
+            let refused = store.replace(&graph, "").unwrap_err();
+            assert!(matches!(refused, StoreError::Refused { .. }), "{refused}");
+        }
+        assert!(outside.exists());
+    }
+
+    #[test]
+    fn a_file_that_a_person_broke_is_listed_with_its_problem_beside_the_good_ones() {
+        let (dir, store) = store();
+        store.create(pair()).unwrap();
+        let folder = dir.path().join(FOLDER);
+        std::fs::write(folder.join("broken.json"), "{ \"version\": 1,").unwrap();
+        std::fs::write(folder.join("latin.json"), b"\xff\xfe").unwrap();
+        std::fs::copy(folder.join("ship-a-feature.json"), folder.join("copy.json")).unwrap();
+        let state: Vec<(String, bool)> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|stored| (stored.id, stored.graph.is_ok()))
+            .collect();
+        let expected = [
+            ("broken", false),
+            ("copy", false),
+            ("latin", false),
+            ("ship-a-feature", true),
+        ];
+        assert_eq!(state, expected.map(|(id, is_ok)| (id.to_string(), is_ok)));
+    }
+
+    #[test]
+    fn a_delete_needs_the_revision_on_disk_and_then_the_workflow_is_absent() {
+        let (_dir, store) = store();
+        let saved = store.create(pair()).unwrap();
+        assert!(matches!(
+            store.delete(&saved.id, "old"),
+            Err(StoreError::Conflict { .. })
+        ));
+        store.delete(&saved.id, &saved.revision).unwrap();
+        assert!(matches!(
+            store.read(&saved.id),
+            Err(StoreError::Absent { .. })
+        ));
+        assert!(matches!(
+            store.replace(&pair(), &saved.revision),
+            Err(StoreError::Conflict { on_disk: None, .. })
+        ));
+        assert!(store.list().unwrap().is_empty());
+    }
+}

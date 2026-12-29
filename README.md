@@ -486,7 +486,7 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch rules <command>`            | anyone       | Keep, test and deliver [language rules](#language-rules) (`add`, `list`, `show`, `match`, `archive`, `restore`, `remove`, `pending`, `approve`, `decline`) |
 | `horch hook list [--teammate <name>]` | anyone     | Print the hooks: the checks that run before or after an action of a worker (`--runs` counts the past runs) |
 | `horch hook off <id>` / `horch hook on <id>` | orchestrator | Turn a hook off or on, also in the panes that run now |
-| `horch workflow <list\|show\|check\|plan>` | anyone      | Read, check and plan the [workflows](#workflows) |
+| `horch workflow <list\|search\|show\|check\|plan>` | anyone      | Find, read, check and plan the [workflows](#workflows) |
 | `horch ledger gate <ask\|answer> T-<n>` | orchestrator | Ask and answer a gate with a default answer |
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
@@ -1357,6 +1357,7 @@ commands yourself:
 
 ```sh
 horch workflow list                              # each workflow, with its web rule and toolchain
+horch workflow search "speed up the checkout"     # the workflows that fit a request, best first
 horch workflow show wf-new-feature               # the guide, the questions, the phases and the final steps
 horch workflow check wf-new-feature              # prints "1 workflows, 0 problems."
 horch workflow plan wf-new-feature --answer web_ui=yes --dry-run
@@ -1379,6 +1380,15 @@ horch workflow plan wf-new-feature --next        # the state of each phase of th
   `--request` is what you ask for, word for word, as text or as `@<file>`. The
   output gives the next commands, such as `horch ledger add-map --dry-run` and
   `horch ledger run new <slug> --verify full`.
+
+**Workflows of your own.** A named workflow is a graph of skills, each with the
+teammate that uses it. A link means "starts after, and reads the report of", and
+skills with no path between them run in parallel. The file is
+`~/.local/share/horch/workflows/<id>.json`, and it works in each of your
+projects. The commands above take its id or its name:
+`horch workflow plan "Ship a feature" --request @request.txt --out <dir>`.
+`list` shows it with the source `yours`. It leaves out a workflow with a
+problem, and `horch workflow check` prints the problem.
 
 **What happens in the run.**
 

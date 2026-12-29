@@ -1,0 +1,272 @@
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use horch_core::workflows::graph::{Edge, Graph, Node};
+use horch_core::workflows::named::NamedWorkflows;
+use serde_json::Value;
+
+const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
+const LINKS: [(&str, &str); 8] = [
+    ("start", "left"),
+    ("start", "right"),
+    ("left", "x"),
+    ("left", "y"),
+    ("right", "x"),
+    ("right", "y"),
+    ("x", "end"),
+    ("y", "end"),
+];
+
+struct World {
+    tmp: tempfile::TempDir,
+}
+
+fn forks_and_joins(name: &str, description: &str) -> Graph {
+    let node = |id: &str| Node {
+        id: id.into(),
+        skill: "tdd".into(),
+        teammate: "backend-developer".into(),
+        instructions: String::new(),
+        x: 0.0,
+        y: 0.0,
+    };
+    let edge = |(from, to): (&str, &str)| Edge {
+        from: from.into(),
+        to: to.into(),
+    };
+    Graph {
+        version: 1,
+        id: String::new(),
+        name: name.into(),
+        description: description.into(),
+        nodes: ["start", "left", "right", "x", "y", "end"].map(node).into(),
+        edges: LINKS.map(edge).into(),
+    }
+}
+
+impl World {
+    fn new() -> World {
+        let w = World {
+            tmp: tempfile::tempdir().unwrap(),
+        };
+        std::fs::create_dir_all(w.proj()).unwrap();
+        w.git(&["init", "-q", "-b", "main"]);
+        w.git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        w
+    }
+
+    fn with_graph() -> World {
+        let w = World::new();
+        w.save(forks_and_joins("Blue Door", "Paint a door in blue."));
+        w
+    }
+
+    fn proj(&self) -> PathBuf {
+        self.tmp.path().join("proj")
+    }
+
+    fn data(&self) -> PathBuf {
+        self.tmp.path().join("data")
+    }
+
+    fn save(&self, graph: Graph) {
+        NamedWorkflows::in_data_root(&self.data())
+            .create(graph)
+            .unwrap();
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let root = self.tmp.path();
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.proj())
+            .env_clear()
+            .env("PATH", PATH)
+            .env("HOME", root.join("home"))
+            .env("HORCH_DATA_DIR", self.data())
+            .env("HORCH_STATE_DIR", root.join("state"))
+            .env("HORCH_LEDGER_DB", root.join("ledger.sqlite3"))
+            .env("HORCH_PROJECT_DIR", self.proj())
+            .env("HORCH_NO_WATCHDOG", "1")
+            .env("HORCH_NO_WAKE", "1")
+            .stdin(std::process::Stdio::null());
+        command
+    }
+
+    fn git(&self, args: &[&str]) {
+        let mut command = self.command("git");
+        for who in ["AUTHOR", "COMMITTER"] {
+            command.env(format!("GIT_{who}_NAME"), "n");
+            command.env(format!("GIT_{who}_EMAIL"), "a@b");
+        }
+        assert!(command.args(args).status().unwrap().success(), "{args:?}");
+    }
+
+    fn horch(&self, args: &[&str]) -> Output {
+        let mut command = self.command(env!("CARGO_BIN_EXE_horch"));
+        command.args(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.horch(args);
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        serde_json::from_str(&self.ok(args)).unwrap()
+    }
+
+    fn refused(&self, args: &[&str]) -> String {
+        let out = self.horch(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        stderr(&out)
+    }
+
+    fn plan(&self, name: &str, out: &str) -> String {
+        std::fs::write(self.proj().join("request.txt"), "Paint it.").unwrap();
+        let request = ["--request", "@request.txt", "--out", out];
+        let args = ["workflow", "plan", name, "--check", "cargo test"];
+        self.ok(&[&args[..], &request].concat())
+    }
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8(out.stderr.clone()).unwrap()
+}
+
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "no '{part}' in:\n{text}");
+}
+
+#[test]
+fn a_plan_by_name_passes_the_map_check_and_is_queued() {
+    let w = World::with_graph();
+    w.plan("blue door", "plan");
+    let map = std::fs::read_to_string(w.proj().join("plan/MAP.md")).unwrap();
+    let blocked: Vec<&str> = map
+        .lines()
+        .filter(|line| line.starts_with("| 0"))
+        .map(|line| line.split('|').nth(3).unwrap().trim())
+        .collect();
+    assert_eq!(blocked, ["", "01", "01", "02, 03", "02, 03", "04, 05"]);
+    w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    w.ok(&["ledger", "run", "new", "door"]);
+    w.ok(&["ledger", "add-map", "plan/MAP.md"]);
+    let states = w.json(&["workflow", "plan", "blue-door", "--next", "--json"]);
+    let states = states.as_array().unwrap();
+    assert_eq!(states.len(), 6);
+    assert!(
+        states.iter().all(|s| s["state"] != "unqueued"),
+        "{states:?}"
+    );
+}
+
+#[test]
+fn a_second_and_a_third_run_write_their_reports_to_a_free_folder() {
+    let w = World::with_graph();
+    for (out, folder) in [
+        ("first", "blue-door"),
+        ("second", "blue-door-2"),
+        ("third", "blue-door-3"),
+    ] {
+        w.plan("blue-door", out);
+        let report = format!("ai_docs/plans/{folder}/start-tdd.md");
+        let ticket = w.proj().join(out).join("01-tdd-by-backend-developer.md");
+        has(&std::fs::read_to_string(ticket).unwrap(), &report);
+        let report = w.proj().join(report);
+        std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+        std::fs::write(report, "done").unwrap();
+    }
+}
+
+#[test]
+fn list_shows_yours_and_built_in_and_leaves_out_a_draft() {
+    let w = World::with_graph();
+    let mut draft = forks_and_joins("Red Door", "Paint a door in red.");
+    draft.nodes[0].skill = "no-such-skill".into();
+    w.save(draft);
+    let out = w.horch(&["workflow", "list", "--json"]);
+    has(&stderr(&out), "1 of your workflows left out");
+    let rows: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let source = |id: &str| {
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.find(|row| row["id"] == id).map(|row| &row["source"])
+    };
+    assert_eq!(source("blue-door").unwrap(), "yours");
+    assert_eq!(source("wf-video").unwrap(), "built-in");
+    assert_eq!(source("red-door"), None);
+    let args = ["workflow", "plan", "Red Door", "--check", "cargo test"];
+    let refused = w.refused(&args);
+    has(
+        &refused,
+        "red-door: node start: 'no-such-skill' is not in the skill catalog",
+    );
+}
+
+#[test]
+fn an_unknown_name_prints_the_3_nearest() {
+    let refused = World::with_graph().refused(&["workflow", "show", "blue dor"]);
+    has(
+        &refused,
+        "'blue dor' is not a workflow. The nearest: blue-door, ",
+    );
+    let nearest = refused.split("nearest: ").nth(1).unwrap();
+    assert_eq!(
+        nearest.split(". Run").next().unwrap().split(", ").count(),
+        3
+    );
+}
+
+#[test]
+fn both_searches_find_a_workflow_by_its_words_and_mark_its_kind() {
+    let w = World::with_graph();
+    let hits = w.json(&["workflow", "search", "paint the door", "--json"]);
+    assert_eq!(hits[0]["id"], "blue-door", "{hits}");
+    assert_eq!(hits[0]["kind"], "workflow");
+    let all = w.json(&["skills", "search", "paint the door", "--json"]);
+    assert_eq!(all["workflows"][0], hits[0]);
+    assert_eq!(all["skills"][0]["kind"], "skill");
+    assert_eq!(all["teammates"][0]["kind"], "teammate");
+    let video = w.json(&["workflow", "search", "make a video", "--json"]);
+    assert_eq!(video[0]["id"], "wf-video", "{video}");
+}
+
+#[test]
+fn a_search_reads_the_skills_of_a_workflow_with_less_weight_than_its_own_words() {
+    let w = World::with_graph();
+    let hits = w.json(&["workflow", "search", "regression", "--json"]);
+    let ids = |hits: &Value| -> Vec<String> {
+        let hits = hits.as_array().unwrap().iter();
+        hits.map(|h| h["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(ids(&hits).contains(&"blue-door".to_string()), "{hits}");
+    let mut own = forks_and_joins("Green Door", "Find a regression.");
+    own.nodes.iter_mut().for_each(|n| n.skill = "check".into());
+    w.save(own);
+    let hits = ids(&w.json(&["workflow", "search", "regression", "--json"]));
+    let place = |id: &str| hits.iter().position(|hit| hit == id).unwrap();
+    assert!(place("green-door") < place("blue-door"), "{hits:?}");
+}
+
+#[test]
+fn an_id_that_is_a_skill_and_a_workflow_is_shown_1_time_as_a_workflow() {
+    let request = "create an app from my idea";
+    let w = World::new();
+    let all = w.json(&["skills", "search", request, "--json"]);
+    let hit = |kind: &str| {
+        let mut hits = all[kind].as_array().unwrap().iter();
+        hits.find(|h| h["id"] == "wf-create-app")
+    };
+    let workflow = hit("workflows").expect("the search names the workflow");
+    assert_eq!(workflow["kind"], "workflow");
+    has(
+        workflow["note"].as_str().unwrap(),
+        "horch skills read wf-create-app",
+    );
+    assert_eq!(hit("skills"), None);
+    let text = w.ok(&["skills", "search", request]);
+    let lines = text.lines().filter(|l| l.contains(". wf-create-app "));
+    assert_eq!(lines.count(), 1, "{text}");
+}
