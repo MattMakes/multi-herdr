@@ -209,9 +209,11 @@ async function prepareMaster(timelineFile, padMix) {
   return { root, timeline, plan, inputs, mixSec, beatChecked: checkBeats(root, timeline, plan.fps) };
 }
 
-function masterReport(out, masterTimeline, { plan, inputs, mixSec, beatChecked }) {
-  const scenes = plan.scenes.map(sceneReport(inputs, plan.fps));
-  return { out, master_timeline: masterTimeline, frames: plan.frames, duration_sec: plan.frames / plan.fps, mix_sec: mixSec, beat_checked: beatChecked, scenes, overlays: inputs.overlays };
+const filmReport = ({ plan, mixSec, beatChecked }) => ({ frames: plan.frames, duration_sec: plan.frames / plan.fps, mix_sec: mixSec, beat_checked: beatChecked });
+
+function masterReport(out, masterTimeline, job) {
+  const scenes = job.plan.scenes.map(sceneReport(job.inputs, job.plan.fps));
+  return { out, master_timeline: masterTimeline, ...filmReport(job), scenes, overlays: job.inputs.overlays };
 }
 
 export async function assembleMaster(timelineFile, out, padMix = false) {
