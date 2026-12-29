@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 
 use super::*;
 use crate::taskledger::finish::check::set_check_timeout;
@@ -61,26 +62,27 @@ fn release_after_waits(
     held: crate::fsx::DirLockGuard,
     log: PathBuf,
     waits: usize,
+    finish_ended: Receiver<()>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while waits_in(&std::fs::read_to_string(&log).unwrap_or_default()) < waits
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            && finish_ended.recv_timeout(Duration::from_millis(10))
+                == Err(RecvTimeoutError::Timeout)
+        {}
         drop(held);
     })
 }
 
 fn land_after_a_held_lock(w: &mut World) -> FinishReport {
     let held = repo_land_lock(&w.tools.evidence_root, &w.root, "T-9 of other (PID 1)").unwrap();
-    let release = release_after_waits(held, land_log(w), 2);
+    let (finish_runs, finish_ended) = channel();
+    let release = release_after_waits(held, land_log(w), 2, finish_ended);
     LOCK_WAIT.with(|c| c.set(Some(Duration::from_secs(30))));
     LOCK_NOTICE.with(|c| c.set(Some(Duration::from_millis(20))));
     let r = w.finish();
     LOCK_WAIT.with(|c| c.set(None));
     LOCK_NOTICE.with(|c| c.set(None));
+    drop(finish_runs);
     release.join().unwrap();
     r
 }
