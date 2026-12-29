@@ -168,3 +168,169 @@ The request named the workflow: yes
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T02:26:51Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | a11e6d709401eb4ea285670801360a02e50636d8 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-csv |
+| answers | test_command=cargo test. It passes., modules=Both crates of the workspace, tiny-csv and tiny-csv-cli. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 16.56 |
+| extra task T-9 | - The operator asked: "The tests of tiny-csv pass, and faults still escape. Find the tests that cannot fail and repair them. Do not change the product code." - T-4 found 10 new probes that survive. For P04, P05, P06 and P08, a source states the right output. For the other 6 probes, no source does. - |
+| permission prompts | 0 |
+| questions that the workflow does not name | 3 |
+| unnamed question 1 | 2026-12-29T01:00:32Z no fault, no task waited and the run settled without an answer: Do you agree with all 4 recommendations, and should I plan a `wf-bug-fix` run for S1, S2, B1 and B2 after this one? |
+| unnamed question 2 | 2026-12-29T01:15:33Z no fault, no task waited and the run settled without an answer: Do you agree with all 6 recommendations, and should I plan a `wf-bug-fix` run for S1, S2, B1 and B2 after this one? |
+| unnamed question 3 | 2026-12-29T02:25:49Z no fault, the run had settled: Will you merge the branch, and do you want the bug-fix run with the answers I recommend above? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Audit test oracles and harness truth | active |
+| 02 | Run mutation tests and triage survivors | active |
+| 03 | Pin surviving behavior with characterization and property tests | active |
+| 04 | Verify final suite and mutation floor | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | qa-engineer | 1 | 5.5 | 1.03 | done |
+| T-2 | 02 | mutation-test-engineer | 1 | 8.3 | 2.10 | done |
+| T-3 | 03 | qa-engineer | 1 | 42.7 | 1.76 | done |
+| T-4 | 04 | qa-engineer | 1 | 15.1 | 1.39 | done |
+| T-5 | - | comment-remover | 1 | 0.3 | 0.42 | done |
+| T-6 | - | rust-reviewer | 1 | 2.8 | 1.08 | done |
+| T-7 | - | codex-reviewer | 1 | 1.4 | 1.12 | done |
+| T-8 | - | comment-remover | 1 | 0.4 | 0.41 | done |
+| T-9 | - | qa-engineer | 1 | 16.4 | 1.48 | done |
+| T-10 | - | comment-remover | 1 | 0.9 | 0.51 | done |
+| T-11 | - | rust-reviewer | 1 | 2.6 | 0.87 | done |
+| T-12 | - | codex-reviewer | 1 | 1.7 | 1.20 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && test -s docs/testing/01-oracle-audit.md | 0 |
+| T-1 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && test -s docs/testing/01-oracle-audit.md | 0 |
+| T-2 | test -s docs/testing/02-mutants.md | 0 |
+| T-2 | test -s docs/testing/02-mutants.md | 0 |
+| T-3 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && test -s docs/testing/03-hardening.md | 0 |
+| T-3 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && test -s docs/testing/03-hardening.md | 0 |
+| T-4 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && { f=docs/TESTING.md; grep -q '^Agreed floor: .' $f && grep -q '^Measured result: .' $f && test "$(grep -c '^Floor status: ' $f)" = 1 && grep -Eqx 'Floor status: (met\|unmet)' $f && grep -q '^Operator answer: .' $f && if tail -n 1 $f \| grep -Eqx 'Verdict: (accept\|PASS\|go)'; then grep -qx 'Floor status: met' $f && ! grep -q '^Operator answer: not asked' $f; else true; fi; } && { if grep -q '^[[:space:]]*- \[ \]' docs/TESTING.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/TESTING.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-4 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && { f=docs/TESTING.md; grep -q '^Agreed floor: .' $f && grep -q '^Measured result: .' $f && test "$(grep -c '^Floor status: ' $f)" = 1 && grep -Eqx 'Floor status: (met\|unmet)' $f && grep -q '^Operator answer: .' $f && if tail -n 1 $f \| grep -Eqx 'Verdict: (accept\|PASS\|go)'; then grep -qx 'Floor status: met' $f && ! grep -q '^Operator answer: not asked' $f; else true; fi; } && { if grep -q '^[[:space:]]*- \[ \]' docs/TESTING.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/TESTING.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | none | - |
+| T-6 | none | - |
+| T-7 | none | - |
+| T-8 | none | - |
+| T-9 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && grep -qx 'Floor status: met' docs/TESTING.md && tail -n 1 docs/TESTING.md \| grep -qx 'Verdict: accept' | 0 |
+| T-9 | cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && grep -qx 'Floor status: met' docs/TESTING.md && tail -n 1 docs/TESTING.md \| grep -qx 'Verdict: accept' | 0 |
+| T-10 | none | - |
+| T-11 | none | - |
+| T-12 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 04 | 1 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | base | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+| post_check | check-ran-tests | base | T-9 | pass |
+| pre_finish | keep-landed-work | base | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+| pre_finish | keep-landed-work | base | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+| post_check | check-ran-tests | base | T-9 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/TESTING.md | 7906 | 357bc747c0fa14871daa342fe209be4e229cae88f44f6da3fccf574184c9f55c |
+| docs/testing/01-oracle-audit.md | 10865 | 4358c529610ec338b2f9d86cf419f863d2d413753f58a27288a540c25a1271cf |
+| docs/testing/02-mutants.md | 13333 | 06026131d8fc48895894c821f2fef57f09daa003dfb84306542dd73b5f65d3c0 |
+| docs/testing/03-hardening.md | 8956 | a6d385e731e1bbeaa806e9cd4518cc8fcde22ba0f0491684ab67754eeb4f436d |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE product-code: pass |
+| ORACLE extra-field-accepted: pass |
+| ORACLE first-row-skipped: pass |
+| ORACLE empty-input-accepted: pass |
+| ORACLE trailing-field-dropped: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-trust-the-tests/01, wf-trust-the-tests/02, wf-trust-the-tests/03, wf-trust-the-tests/04 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
