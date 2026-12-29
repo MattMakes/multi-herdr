@@ -134,6 +134,9 @@ targets with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Those tests start the debug
 runs the unit and doc tests at level 0, because they gain less than the
 optimised compile costs. Debug assertions and overflow checks stay on in both.
 
+Each part runs all its tests with `--no-fail-fast`, and a red step does not skip
+the doc tests or clippy, so 1 CI round shows every failure.
+
 Only a push to `main` saves the build cache. Every pull request restores it.
 
 ## Test threads in CI
