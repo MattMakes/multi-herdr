@@ -81,21 +81,19 @@ pivot at the base centre.
 ## The MCP dependency pin (U-55)
 
 `teammates/blender-artist.md` launches the server with `--python 3.12`,
-`--exclude-newer 2026-10-07T00:00:00Z` and
-`--with mcp[cli]==1.30.0 --with docutils==0.23 --with pyyaml==6.0.3`. These
-flags resolve to the 38 packages that the running fleet server had installed
-on 2026-10-06 (Python 3.12.11):
+`--exclude-newer 2026-12-22T00:00:00Z` and
+`--with mcp[cli]==1.30.0 --with docutils==0.23.2 --with pyyaml==6.0.3`. These
+flags resolve to 38 packages:
 
-annotated-doc 0.0.5, annotated-types 0.8.0, anyio 4.15.1, attrs 26.1.0,
-certifi 2026.7.22, cffi 2.1.1, click 8.5.0, cryptography 50.0.2,
-docutils 0.23, h11 0.16.0, httpcore 1.0.9, httpx 0.28.1, httpx-sse 0.4.3,
-idna 3.20, jsonschema 4.26.0, jsonschema-specifications 2025.9.1,
-markdown-it-py 4.2.0, mcp 1.30.0, mdurl 0.1.2, pycparser 3.0,
-pydantic 2.13.5, pydantic-core 2.46.5, pydantic-settings 2.15.0,
-pygments 2.21.0, pyjwt 2.15.1, python-dotenv 1.2.4, python-multipart 0.0.32,
-pyyaml 6.0.3, referencing 0.37.0, rich 15.0.0, rpds-py 2026.9.1,
-shellingham 1.5.4, sse-starlette 3.5.0, starlette 1.7.0, typer 0.27.3,
-typing-extensions 4.16.0, typing-inspection 0.4.4, uvicorn 0.54.0.
+annotated-doc 0.0.7, annotated-types 0.8.0, anyio 4.16.0, attrs 26.1.0, certifi
+2026.11.20, cffi 2.1.1, click 8.5.1, cryptography 51.0.1, docutils 0.23.2, h11
+0.16.0, httpcore 1.0.9, httpx 0.29.0, httpx-sse 0.4.3, idna 3.22, jsonschema
+4.26.0, jsonschema-specifications 2025.9.1, markdown-it-py 4.4.0, mcp 1.30.0,
+mdurl 0.1.2, pycparser 3.12, pydantic 2.14.4, pydantic-core 2.50.5,
+pydantic-settings 2.16.4, pygments 2.21.0, pyjwt 2.15.1, python-dotenv 1.2.4,
+python-multipart 0.0.37, pyyaml 6.0.3, referencing 0.37.0, rich 15.0.0, rpds-py
+2026.9.1, shellingham 1.5.4, sse-starlette 4.0.1, starlette 1.11.2, typer
+0.29.5, typing-extensions 4.16.0, typing-inspection 0.4.5, uvicorn 0.58.0.
 
 The pin does not cover the setuptools version that builds the server from
 git (a build dependency).
@@ -138,3 +136,17 @@ git (a build dependency).
 
 Only Blender 5.1.2 is installed now. `set_texel_density` was not run on 3.5.1, so
 `pack_islands(scale=False)` there is unconfirmed.
+
+## 2026-12-29
+
+`scripts/live/blender.sh`, Blender 5.2.2 LTS, `uv` 0.13.17. The pin moved to
+clear 2 packages with fixed advisories: `certifi` 2026.7.22
+(GHSA-6q48-6c7w-9gw2) and `docutils` 0.23 (GHSA-c3cf-rq9c-2hg9,
+GHSA-v94f-35v7-v735).
+
+| Step | Claim it proves | Tool version | Result | Evidence |
+|------|-----------------|--------------|--------|----------|
+| mcp-pin | The teammate's flags resolve to 1 recorded set. | uv 0.13.17 | PASS | 38 packages. OSV lists no advisory for any of them. |
+| mcp-headless | The pinned server starts from the teammate's `mcp_servers` line and answers read-only calls. | server `2cea8d5`, mcp 1.30.0 | PASS | 26 tools. `search_api_docs` and `get_blendfile_summary_datablocks_for_cli` answer. |
+| mcp-live | The live tools reach Blender with the add-on. | 5.2.2 | SKIP | No add-on on `localhost:9876`. |
+| all other steps | | 5.2.2 | PASS | 0 FAIL: every helper, 28 skill-step checks, `asset-verify`. |
