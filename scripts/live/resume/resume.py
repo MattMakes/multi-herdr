@@ -212,8 +212,8 @@ def took_over(lock: Path, claim: dict) -> bool:
 
 
 def follow(takeover: Takeover, limit: float) -> int:
-    facts = facts_of(takeover)
     host = running_host(takeover.stage)
+    facts = {**facts_of(takeover), "model": host.orchestrator_record().get("model")}
     player = Player(host, takeover.stage.run, fire.script_for(takeover.job, takeover.stage, facts["tester"]))
     player.memory = memory_of(player)
     log_replacement(player, takeover, limit)
