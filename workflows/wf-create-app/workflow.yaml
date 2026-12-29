@@ -94,6 +94,7 @@ phases:
       The operator runs the experiment and gives its result at the gate of phase 02. Leave a place for the numbers and the verdict on the card, and write no verdict.
       When the request names a PRD or a brief, or the folder of the request file has prd.md or brief.md, it is your input. Keep its statements and its decisions, add only what is absent, and never edit that file.
       Give each requirement of the first release an id, for example AC-1, and 1 result that a person can observe, because phase 16 proves each one.
+      A requirement about the check command says that it runs every test that needs no browser and no simulator, also when the request or the README says every test, because phase 06 gives those tests their own command.
       Keep each name, command and address that the request and the repository give.
       When the request does not say who uses the product or what this person does with it, send a QUESTION to the orchestrator. Do not invent a user or a number.
       When the scope does not agree with apple_client or web_ui in this ticket, or when apple_platforms names a platform and apple_client is no, send the right answer as a QUESTION and do not finish before the reply, because these answers switch phases on or off.
@@ -189,6 +190,7 @@ phases:
       This is the first phase that writes code. When the check of this ticket is sh scripts/check.sh and that file does not exist, write it.
       The check runs every test that it finds, and fails when a test fails or when it finds no test. It starts no browser and no simulator, and it uses no fixed port and no data folder outside its worktree, because 2 worktrees run it on this host at the same time.
       Write 1 start command, and 1 command for the tests that need a browser or a simulator. Use the names that the request and the repository give.
+      When you write that second command, say in README.md, in docs/TESTING.md and in each requirement about the check that the check runs every test that needs no browser and no simulator, and name the command that runs the rest. Do this also when the request or the README says that the check runs every test, and send no QUESTION about it.
       Add packages, build output, local data, test traces and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
       The slice is the core flow of `docs/DESIGN.md`, from what a person uses to the data and back. With web_ui = yes it has a page. With apple_client = yes it has the key screen of the native client too, because phase 09 reviews it.
       Keep the storage behind its interface. Phase 08 chooses the storage, and phase 12 writes a ticket when the slice uses another one.
