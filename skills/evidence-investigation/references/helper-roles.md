@@ -17,8 +17,8 @@ Tell each helper to load `research-ground-rules` first.
 >   terms you learn. Try 2 to 4 wordings per question. Log each exact query.
 > - Prefer original sources. Refuse a page that has no author and no date.
 > - Open a source before you describe it. Make nothing up.
-> - Write each finding to the evidence file as soon as you have its source, and
->   before you open the next one.
+> - Write the findings of at most 5 sources to the evidence file before you open
+>   more.
 > - Query only the services listed here. If one fails, record it. Move its queries
 >   to a substitute only if this assignment permits one. Keep going with searches
 >   already meant for the other services.
@@ -39,8 +39,9 @@ Input: `draft.md` and all evidence files. Output: `cited.md` and `claims.md`.
 > - Attach a numbered citation to each factual statement, taken from the evidence
 >   files. Build 1 source list for the report. Give a source that appears in
 >   several files 1 report number, and record which entry it came from.
-> - Open every link. In `claims.md`, record the link, whether it opened, and
->   whether the page supports the statement.
+> - Open every link. In `claims.md`, write 1 row for each cited statement:
+>   source, link, opened (yes / no), statement, page supports it (yes / in part /
+>   no).
 > - Remove a source whose link is dead or whose content you cannot confirm. List
 >   it as rejected with the reason.
 > - If a statement has no support left, flag it in `claims.md`. Do not invent

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: source-matrix
-source_digest: "sha256:7deeb325c5abdb6935eaa82a2f364c972aa00a73fa6558053e4d7129c5227367"
+source_digest: "sha256:f729b45e9194f38e1f7bf920623268c6fb4a8a6511cf25567dc9a8c5fbccc9f9"
 kind: procedure
 category: general
 intent: >-
@@ -51,7 +51,7 @@ scenes:
         source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
       - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Find the research folder, save the plan, send a summary of at most 10 lines as a notice, and go on."
+        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, send the Plan: line as the next output, and go on."
         check: "no source was opened before the plan was saved"
         needs: [settle-question]
         source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: read-sources
         when: "the plan is saved"
-        do: "Open each source, write its notes to the evidence file before the next one, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        do: "Open each source, write the notes of at most 5 sources to the evidence file before you open more, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
         needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}

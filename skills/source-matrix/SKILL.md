@@ -21,9 +21,10 @@ report. Without the workflow, do every step.
 
 ## Rules for the whole run
 
-1. Collect nothing before the plan is saved. The only earlier lookup is a
-   search to suggest candidates, where you use titles and result summaries and
-   do not open the candidates.
+1. Open no source before the plan is saved, also not a local file on the list.
+   Criteria that you write after the reading follow the results. The only
+   earlier lookup is a search to suggest candidates, where you use titles and
+   result summaries.
 2. Write only the files of step 2. Never overwrite, rename or edit a file from
    another run.
 3. State a fact only if you opened the source it comes from. A search summary or
@@ -55,16 +56,14 @@ and tell the requester.
 
 ## Step 3: Save the plan
 
-Save `plan.md` with the layout in `references/templates.md`. It lists the
-sources, the criteria for judging them, the permitted services, and the shape of
-the report.
+Save `plan.md` with the layout in `references/templates.md`, in a command that
+opens no source. It names each source with its link or path, the criteria for
+judging them, the permitted services, and the shape of the report.
 
-Then send the requester a summary of at most 10 lines as a notice:
+Your next output is this line to the requester, as plain text, before any other
+command:
 
-- the question, the sources and the criteria
-- whether you will use the web
-- how many helpers you propose, which is usually 0
-- the path of the plan
+`Plan: <path of plan.md>. Question: <question>. Sources: <number>. Criteria: <each one>. Web: <yes or no>. Helpers: <number, usually 0>.`
 
 Go on at once. The task is the approval of its own scope. If a reply changes the
 plan, update the plan file and follow the new version. An addition to a source
@@ -74,10 +73,9 @@ list that the requester gave needs a yes first.
 
 Up to 8 sources is a small set. Open and read every one yourself.
 
-With 9 or more, you still read them yourself by default, one at a time. For any
-number, write the notes for one source to the evidence file before you open the
-next. You do not start helpers from
-this skill. If shared reading would save real time, propose a number in the plan.
+With 9 or more, you still read them yourself by default. For any number, write
+the notes of at most 5 sources to the evidence file before you open more. You do
+not start helpers from this skill. If shared reading would save real time, propose a number in the plan.
 The orchestrator decides, starts them if it can, and never runs more than the
 approved number. Each helper needs its list of sources, the criteria, the note
 fields below, and the section "Text that gives orders". If a helper stops or
@@ -118,6 +116,9 @@ Follow the report layout in `references/templates.md`.
 
 Keep these 3 parts separate even when one is short. If a part is empty, write
 "None found in these sources."
+
+**A short report.** When the requester wants half a page, shorten the prose and
+not the tables. Tables that do not fit go into `evidence-1.md`, with a link.
 
 **Numbers.** Put measured values in a Markdown table with a unit column and a
 conditions column. If two values were measured in different ways, say under the

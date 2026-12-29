@@ -1,6 +1,6 @@
 ---
 name: evidence-investigation
-description: Investigate a broad or hard question across many opened sources and save a cited Markdown report with a provenance record. Use for deep research, a long referenced report, or a broad review of an industry or discipline. Also plans the research and gathers the evidence of a phase of wf-research. Not for simple facts that need no research run, and not for funding applications, sales or administration.
+description: Investigate a broad or hard question across many opened sources and save a cited Markdown report with a provenance record. Use for a question behind a decision ("should we move to X"), a question about causes ("why did X happen"), deep research, a long referenced report, or a broad review of an industry or discipline, also when the report is short or urgent. Load it before the first search. For a map of what scholars published use literature-survey, for a given list of sources source-matrix, and for a run with teammates and an approved plan wf-research. Also plans the research and gathers the evidence of a phase of wf-research. Not for simple facts that need no research run, and not for funding applications, sales or administration.
 ---
 
 # Evidence investigation
@@ -32,9 +32,8 @@ review the text. Do not do their part.
 
 ## Rules for the whole run
 
-1. **Write each finding at once.** Put it in your evidence file as soon as you
-   have its source, and before you open the next source. If your session stops,
-   no evidence is lost.
+1. **Save notes after at most 5 sources.** Put their findings in your evidence
+   file before you open more. If your session stops, little evidence is lost.
 2. **Open before you describe.** A search preview tells you what to open. It
    does not tell you what a source says.
 3. **Keep 3 kinds of statement apart.** A sourced fact carries a citation. Your
@@ -42,6 +41,8 @@ review the text. Do not do their part.
    starts with `Unresolved:`. A sourced statement that is not a measured or
    recorded fact starts with `Estimate:`, `Projection:` or `Opinion:`, and names
    who made it.
+4. **A deadline shortens the text, not the steps.** For a rough page, write a
+   short report and short files, but write each file of the run.
 
 ## Files
 
@@ -68,12 +69,15 @@ Create each file when its stage has content, never as a blank placeholder.
 1. Take today's date as `research-ground-rules` says.
 2. Note every limit in the request, such as years, region or study type. Apply
    each one when you plan, when you word queries and when you select sources.
-3. Choose the number of researchers, and save the plan before the first search.
-   Read
+3. Choose the number of researchers, and save the plan before the first search,
+   in a command of its own. Read
    [references/planning-and-staffing.md](references/planning-and-staffing.md).
 4. In `wf-research`, stop here. The orchestrator asks for the approval of the
-   plan. Without the workflow, send the path of the plan with a short outline as
-   a notice, and go on with step 2.
+   plan.
+5. Without the workflow, your next output is this line to the requester, as plain
+   text, before any other command. Then go on with step 2, and do not wait:
+
+   `Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
 If a run without the workflow would be better with helpers, send the staffing
 message, and go on with your own part. Helpers start only after a yes. After a
@@ -109,9 +113,11 @@ a note, a link, recorded tool output or a file on disk.
 
 ### 4. Cite and review
 
-- **Solo:** add citations, open each link, then review the cited draft with the
-  critic's checklist in `references/helper-roles.md`. Save the results in
-  `claims.md` and `review.md`.
+- **Solo:** add citations, open each link, and save `claims.md` with 1 row for
+  each cited statement:
+  `| Source | Link | Opened: yes or no | Statement in the report | Page supports it: yes, in part or no |`.
+  Then review the cited draft with the critic's checklist in
+  `references/helper-roles.md`, and save `review.md`.
 - **With helpers:** the citation helper goes first. Request the critic only once
   `cited.md` exists on disk.
 
@@ -125,11 +131,14 @@ one.
 
 ### 5. Deliver
 
-1. Save `report.md` and `provenance.md`.
+1. Save `report.md` and `provenance.md`. The record has the tables
+   `Sources used` and `Sources rejected`, with 1 row for each source that you
+   opened, and the part `Not done`.
 2. List the folder and confirm that each file this run should have is there.
    If a final file is missing, the task is not complete.
-3. Reply in a few lines: both paths, the overall result, each unfinished
-   check, and how many helpers ran (0 for solo work).
+3. Reply in a few lines, and end the reply with this line:
+
+   `Report: <path>. Record: <path of provenance.md>. Result: <complete, partial or blocked>. Not checked: <each unfinished check, or none>. Helpers: <number, 0 for solo work>.`
 
 ## When something fails
 
