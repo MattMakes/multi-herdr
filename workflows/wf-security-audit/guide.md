@@ -75,6 +75,8 @@ The run stops for you at these gates. They have no time limit and no default ans
 1. **Before phase 06, with `pentest=yes`:** "Do you own this system, and do you authorize a test against the sandbox copy only?" Say yes only when both parts are true. The attack runs against a copy in a temporary folder on this host. It never goes to a live host.
 2. **Before phase 07, with `fix=yes`:** "Approve the list of fixes in docs/security/05-verified.md?" Read the list, and the results of phase 06 if it ran. To approve only some fixes, answer with their ids, for example "F1 and F3". You can add a finding that phase 06 proved. The orchestrator must put the ids into its release command, because the worker reads them there: `horch ledger requeue <task> 'approved: F1 and F3'`.
 
+**A number that you did not approve.** A fix or a retest can need a number that the list does not give, for example a second size limit that closes a way around the first one. The run does not stop for it. It takes the recommended number, goes on, and lists it in the last summary and in `docs/security/08-retest.md`. Read that list and change a number that does not fit your service. A choice that lowers security or cannot be undone, for example a less strict limit or a delete of data, is still a question to you.
+
 There is 1 more decision at the end: does the run branch go to the remote? The step `run-pr` opens no pull request, because the run has no remote. The branch holds each report in its history, also a report of a hole that is closed now. Read these 3 facts first:
 
 - The number of open findings, in the last message of phase 08, or of phase 05 with `fix=no`. A finding is open when its fix was not approved or not accepted, and when its secret is not rotated.

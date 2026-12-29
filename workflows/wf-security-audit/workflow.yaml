@@ -200,6 +200,10 @@ phases:
       Use made-up values in tests. Read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
       When it names ids, only these are approved. Otherwise the complete list of fixes is approved.
       Fix only approved findings, and list the others with the reason.
+      When an approved fix needs a number that the approval does not give, for example a size or a count limit, use the number that you recommend and go on without a question.
+      List each such number with its place in docs/security/07-fixes.md and in your done summary, so that the operator can change it.
+      Do not decide this way a choice that lowers security or cannot be undone, for example 1 that removes a control, makes an approved limit less strict or deletes data:
+      send a QUESTION: to the orchestrator and wait for the reply.
       Move a secret out of the code to the configuration of the environment, and make the program stop with a clear message when it is absent.
       Do not rotate a secret, rewrite the git history or touch a live system: these are acts of the operator.
       Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
@@ -224,6 +228,12 @@ phases:
       Then try 1 or more bypasses on this host: another encoding, another entry point, or another place with the same cause.
       Write each finding that a new fix must close as 1 line that starts with "- [ ]". The fix task sees only these lines, so each one gives the path,
       the input that still works, the result that closes it, and the words "failing test first, made-up values, no secret value".
+      When that result needs a number that the gate of phase 07 did not approve, write the number that you recommend into the line as decided, with the words "no approval needed".
+      Do not write that the operator must approve it, and do not ask for an approval.
+      Do not decide this way a choice that lowers security or cannot be undone, for example 1 that removes a control, makes an approved limit less strict or deletes data:
+      send a QUESTION: to the orchestrator and wait for the reply before you write the line.
+      List each number that the gate did not approve, also the ones of docs/security/07-fixes.md, with its place in your report and in your done summary,
+      so that the operator can change it.
       When a file in docs/security/ has a secret value, tell the orchestrator at once and wait for the reply: a later commit does not remove it from the branch.
       Put the findings that the operator did not approve and the secrets that the operator must rotate in 2 lists without a checkbox, because a fix task cannot close them.
       Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
