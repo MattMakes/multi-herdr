@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-evidence-search
-source_digest: "sha256:0e5e7e5f6c9a71176203a5d11581ba9379dc4045bcc72825152759f393891430"
+source_digest: "sha256:2e180cfdfb1b7f33ea61c1c20f1c9ca8c0b22e916e12432138f752ff6bc37a82"
 kind: procedure
 category: general
 intent: >-
@@ -41,7 +41,7 @@ scenes:
     type: PREPARE
     goal: "Know the web tools and give notice of the service."
     entry_conditions: ["a question for the public web"]
-    exit_conditions: ["the service is named to the orchestrator"]
+    exit_conditions: ["the notice names the tool and the service"]
     steps:
       - id: find-web-tools
         when: "the task starts"
@@ -50,7 +50,7 @@ scenes:
         source: {file: SKILL.md, section: Before the first search}
       - id: name-service
         when: "the tools are known"
-        do: "Tell the orchestrator which tool and service see the queries. When the brief calls the query confidential, send no query before a reply: do other work, then end the turn."
+        do: "Write 1 message to whoever gave the task. It names the tool and the service that see the queries, or says that the tool names no service. Go on without a reply. When the brief calls the query confidential, send no query before a reply: do other work, then end the turn."
         check: "the notice is sent before the first search, and no query holds a secret"
         needs: [find-web-tools]
         source: {file: SKILL.md, section: Before the first search}
