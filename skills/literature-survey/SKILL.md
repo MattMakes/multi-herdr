@@ -128,8 +128,8 @@ independent helped.
 
 For each source, note the title, authors, year, venue, address, what you
 opened (full text, abstract or record page), the finding, the method, and the
-weak points. Write them to the evidence file as soon as you have them, and
-before you open the next source. Keep the notes out of the survey.
+weak points. Save the notes of every source to the evidence file before the
+draft. Keep the notes out of the survey.
 
 When one paper is available in several places, cite the address most likely to
 last: a DOI page, arXiv, OpenReview, a scholarly index such as Semantic

@@ -61,8 +61,7 @@ other work. No reply counts as a no.
 3. Do not reject a source for being newer than your training. Judge its method
    and data as for an older one.
 4. Open a source before you describe it. A search preview is only a lead.
-5. **Write each finding to your evidence file as soon as you have its source**,
-   and before you open the next source.
+5. **Save the notes of every source to your evidence file before the draft.**
 6. Cite each source by title, date and a direct URL or an identifier such as a
    DOI. End the report with every link you used.
 7. Every number, chart and table needs a trail to one of these: a URL, a saved

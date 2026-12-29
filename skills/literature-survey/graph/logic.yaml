@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:20bef701b4c27c8ad275237d6724f01a5ab8713d168268f2217a5931cbd86ab2"
+source_digest: "sha256:045fa8e8562795e05181d62c32e77f4ad96a085f71dd41d916f0b81ad0b802cf"
 kind: procedure
 category: general
 intent: >-
@@ -107,7 +107,7 @@ scenes:
         source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue, 3. Interpret]}
       - id: search-and-note
         when: "the plan is saved"
-        do: "Take each question in turn, open the sources, note finding with its status label, method and weak points, and look for papers that disagree. For health, search PubMed first."
+        do: "Take each question in turn, open the sources, note finding with its status label, method and weak points, save the notes of every source to the evidence file before the draft, and look for papers that disagree. For health, search PubMed first."
         check: "each question has a state and each cited source was opened"
         needs: [save-plan]
         source: {file: SKILL.md, section: 4. Search and take notes}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:5809ce2f44fa2876af6ef6265777bc27b98384447fc39139e55fa77a72cc2811"
+source_digest: "sha256:0e86388d532c2121f665e3a6826f3032379e1044cd2b1b3fd3f14828246ed545"
 kind: reference
 category: general
 intent: >-
@@ -57,7 +57,7 @@ topics:
   - id: evidence
     title: "Choosing and citing evidence"
     triggers: ["which source to prefer", "a number has no trail"]
-    summary: "Prefer the origin over the retelling. Search the live web for anything that moves. Write each finding to the evidence file as soon as its source is open. Cite title, date and a direct URL or identifier. A number without a trail is deleted or written as not yet measured."
+    summary: "Prefer the origin over the retelling. Search the live web for anything that moves. Save the notes of every source to the evidence file before the draft. Cite title, date and a direct URL or identifier. A number without a trail is deleted or written as not yet measured."
     source: {file: SKILL.md, section: Evidence}
   - id: todays-date
     title: "Today's date"
