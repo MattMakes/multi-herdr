@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:f476436907172cda0e5b0005f3b7bd20866f2517340b426ea5e7aa8c5ed2fb38"
+source_digest: "sha256:1e8987def9aeb025a996d839c22e2a31544e06d48a402d27ce005a809255420f"
 kind: procedure
 category: fleet
 intent: >-

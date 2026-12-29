@@ -83,8 +83,8 @@ it as a message, and do not wait for a person.
        block. It starts with the setup and holds the rates, the sum checks
        and both tables;
     3. the full output of `compare`, when there are 2 sides;
-    4. your explanation. A wish for a short report shortens only this part. Each
-    conclusion in it follows the next section.
+    4. your explanation. Each conclusion in it follows the next section. A
+       wish for a short report shortens only this part.
 
 ## Conclusions and next tests
 
