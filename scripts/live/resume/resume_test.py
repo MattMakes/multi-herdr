@@ -14,7 +14,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "workflow")]
 import selftest
 from host import wait_until
 from ledger import jsonl
-from resume import memory_of
+from recall import recall
 from selftest import ANSWERING_TURN, EARLIER_TURN, HELD_QUESTION, NAMED_REPLY, REWORDED, WORKFLOW, Case, at
 from selftest import change_plan, check, failures, finished, gate_player, make_fixture, runs_of, said, write
 
@@ -51,7 +51,7 @@ def main() -> int:
 def check_memory(folder: Path, name: str, transcript: list, log: list, sent: list, logged: list) -> None:
     player = gate_player(folder, transcript)
     write(folder / "operator.jsonl", "".join(f"{json.dumps({'time': at(30), **entry})}\n" for entry in log))
-    player.memory = memory_of(player)
+    recall(player)
     player.hear_orchestrator()
     player.answer_waiting()
     found = [entry["kind"] for entry in jsonl(folder / "operator.jsonl")]
