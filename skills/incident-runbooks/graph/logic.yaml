@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:537c6f08a9d76946643b20adb6e4618508f4b7fad97fea505602b921141dd41f"
+source_digest: "sha256:89316821d7a9fa3d9d4e3528d1de604cf51a8eb883217449add870b5aafe3d85"
 kind: workflow
 category: backend
 intent: >-
@@ -124,10 +124,17 @@ scenes:
         source: {file: SKILL.md, section: "Live outage: the short path"}
       - id: build-draft
         when: "a reference is chosen"
-        do: "Write the draft from the reference layout, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
+        do: "Write the draft from the reference layout with no section added, merged or left out, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
         check: "the section order matches the layout and every number from this skill has the example label"
         needs: [pick-reference]
         source: {file: SKILL.md, section: Workflow}
+      - id: public-notice
+        when: "customers must hear about an incident that is over"
+        do: "Write a separate file marked draft, needs approval, with what customers could not do and from when to when in UTC. Leave out the cause, the fix, later checks and each harm that nobody has confirmed, and name such a harm in the report."
+        check: "the notice holds confirmed customer impact only"
+        needs: [pick-reference]
+        optional: true
+        source: {file: references/post-incident-review.md, section: Document layout}
       - id: close-actions
         when: "the draft lists actions against a repeat"
         do: "Write in sentences under the list when each action closes: its check passed, and the triggering condition occurred again over a named period or count of runs without the failure; also write that the same action opens again when the failure returns, and that its owner finds out why it did not hold."
