@@ -486,7 +486,7 @@ class Player:
             self.follow_prompts({pane: self.pending_in(pane) for pane in blocked})
 
     def board_is_clean(self) -> bool:
-        runs = self.ledger.rows("SELECT run_id FROM runs")
+        runs = self.ledger.fire_runs()
         return all(self.host.horch("ledger", "status", "--run", run["run_id"]).returncode == 0 for run in runs)
 
     def lasted(self, state: str, holds: bool) -> float:

@@ -21,6 +21,8 @@ NEWEST_HOLDS = (
     "WHERE reason = 'held' AND sub_reason = 'operator_hold' AND ended_at IS NULL ORDER BY started_at DESC"
 )
 GATE_PREFIX = "gate: "
+RUNS_WITH_PHASES = "SELECT * FROM runs WHERE run_id IN (SELECT run_id FROM tasks WHERE phase <> '') ORDER BY started_at"
+OLDEST_RUN = "SELECT * FROM runs ORDER BY started_at LIMIT 1"
 ENDED = ("end_turn", "stop_sequence")
 READ = {}
 FOUND = {}
@@ -50,12 +52,17 @@ class Ledger:
     def rows(self, sql: str) -> list:
         return query(self.db, sql) if self.db.exists() else []
 
+    def fire_runs(self) -> list:
+        return self.rows(RUNS_WITH_PHASES) or self.rows(OLDEST_RUN)
+
     def run(self) -> dict:
-        runs = self.rows("SELECT * FROM runs ORDER BY started_at")
+        runs = self.fire_runs()
         return runs[-1] if runs else {}
 
     def tasks(self) -> list:
-        return self.rows("SELECT *, 'T-' || seq AS name FROM tasks ORDER BY seq")
+        ids = {run["run_id"] for run in self.fire_runs()}
+        every = self.rows("SELECT *, 'T-' || seq AS name FROM tasks ORDER BY seq")
+        return [task for task in every if task["run_id"] in ids]
 
     def workers(self) -> list:
         return self.rows("SELECT * FROM workers ORDER BY spawned_at, rowid")
@@ -87,8 +94,15 @@ class Ledger:
     def live_workers(self) -> list:
         return [w for w in self.workers() if w["kind"] == "worker" and w["status"] in LIVE_WORKERS]
 
+    def live_fire_workers(self) -> list:
+        ids = {run["run_id"] for run in self.fire_runs()}
+        return [worker for worker in self.live_workers() if worker["run_id"] in ids]
+
     def held_by_quota(self) -> list:
-        return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
+        if self.live_fire_workers():
+            return []
+        ids = {task["task_id"] for task in self.tasks()}
+        return [wait["task_id"] for wait in self.rows(QUOTA_WAITS) if wait["task_id"] in ids]
 
     def newest_hold(self) -> str:
         line = "{name} waits on an operator hold since {started_at}: {cause}"
@@ -99,7 +113,7 @@ class Ledger:
         return {row["worker_id"] for row in self.rows(OPEN_ASKS)}
 
     def is_working(self) -> bool:
-        asking, live = self.asking_workers(), self.live_workers()
+        asking, live = self.asking_workers(), self.live_fire_workers()
         busy = any(worker["worker_id"] not in asking for worker in live)
         stopped = {("running", worker["task_id"]) for worker in live if worker["worker_id"] in asking}
         tasks = self.tasks()

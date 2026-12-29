@@ -48,9 +48,10 @@ WAIT_LIMIT_SECS = "60"
 SHORT_WAIT_SECS = "8"
 WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
-CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT, kind TEXT, status TEXT, agent_pid INTEGER);
-CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
+CREATE TABLE runs (run_branch TEXT, started_at TEXT, run_id TEXT DEFAULT 'r1');
+INSERT INTO runs (run_id) VALUES ('r1');
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT, kind TEXT, status TEXT, agent_pid INTEGER, run_id TEXT DEFAULT 'r1');
+CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT, run_id TEXT DEFAULT 'r1');
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
 CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '', worker_id TEXT);
 """
@@ -1120,8 +1121,9 @@ def check_blocked_pane(folder: Path) -> None:
 
 
 GATE_SCHEMA = """
-CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE tasks (task_id TEXT, seq INTEGER, status TEXT, held_reason TEXT, phase TEXT);
+CREATE TABLE runs (run_branch TEXT, started_at TEXT, run_id TEXT DEFAULT 'r1');
+INSERT INTO runs (run_id) VALUES ('r1');
+CREATE TABLE tasks (task_id TEXT, seq INTEGER, status TEXT, held_reason TEXT, phase TEXT, run_id TEXT DEFAULT 'r1');
 CREATE TABLE task_deps (task_id TEXT, blocked_by TEXT);
 CREATE TABLE task_gates (task_id TEXT, ready_at TEXT, answer TEXT);
 CREATE TABLE events (event_id INTEGER PRIMARY KEY, at TEXT, actor TEXT, kind TEXT, text TEXT);
@@ -1189,7 +1191,7 @@ def held_ledger(path: Path, held: int, asked: str) -> None:
     ledger = sqlite3.connect(path)
     ledger.executescript(GATE_SCHEMA)
     tasks = [(f"t{seq}", seq, "queued", f"gate: {HELD_QUESTION}", f"{WORKFLOW}/0{seq}") for seq in range(2, 2 + held)]
-    ledger.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)", tasks)
+    ledger.executemany("INSERT INTO tasks (task_id, seq, status, held_reason, phase) VALUES (?, ?, ?, ?, ?)", tasks)
     event = {"at": at(QUESTION_AT), "actor": "horch", "kind": asked, "text": QUESTION_LINE}
     insert_rows(ledger, "events", [event] if asked else [])
     ledger.commit()

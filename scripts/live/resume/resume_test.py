@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -13,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "workflow")]
 
 import selftest
-from host import wait_until
+from fire import DEFAULT_LIMIT_MINUTES
+from host import environments, wait_until
 from ledger import jsonl
 from recall import recall
 from selftest import ANSWERING_TURN, EARLIER_TURN, HELD_QUESTION, NAMED_REPLY, REWORDED, WORKFLOW, Case, at
@@ -22,6 +24,8 @@ from selftest import change_plan, check, failures, finished, gate_player, make_f
 GATE = "Approve docs/stub/late.md and docs/stub/interviews/after-kill.md?"
 AFTER_KILL = "docs/stub/interviews/after-kill.md"
 KILL_WAIT_SECS = 240
+STOP_WAIT_SECS = 30
+OLD_LIMIT, NEW_LIMIT, THIRD_LIMIT = (str(DEFAULT_LIMIT_MINUTES + extra) for extra in range(3))
 CI_JOB_WITHOUT_BINARIES = "scripts"
 STUB_PROGRAMS = [selftest.ROOT / "target/debug" / name for name in ("horch", "fake-herdr")]
 ASKED = EARLIER_TURN + ANSWERING_TURN
@@ -39,15 +43,28 @@ MEMORY_CASES = (
 def main() -> int:
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
-    for number, case in enumerate(MEMORY_CASES):
-        check_memory(base / f"memory-{number}", *case)
-    check_with_the_stub(base)
+    try:
+        for number, case in enumerate(MEMORY_CASES):
+            check_memory(base / f"memory-{number}", *case)
+        check_with_the_stub(base)
+    finally:
+        clean_up(base)
     print(f"resume test: {len(failures)} failures")
-    if failures:
-        print(f"kept: {base}")
-        return 1
+    return 1 if failures else 0
+
+
+def clean_up(base: Path) -> None:
+    wait_until(lambda: stop_started(base), STOP_WAIT_SECS, 0.2)
     shutil.rmtree(base, ignore_errors=True)
-    return 0
+
+
+def stop_started(base: Path) -> bool:
+    marks = (f" HOME={base}/", f" HORCH_STATE_DIR={base}/")
+    started = [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
+    for pid in started:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    return not started
 
 
 def check_with_the_stub(base: Path) -> None:
@@ -88,20 +105,21 @@ def check_killed_between_two_gates(case: Case) -> None:
     killed = case.start(WORKFLOW, "--trial", "--limit", "6")
     wait_until(lambda: killed.poll() is not None or "demo" in kinds(case), KILL_WAIT_SECS, 0.1)
     case.base = runs_of(case)[0]
-    refused(case, "a run whose script still lives is refused", "still lives", "241")
+    refused(case, "a run whose script still lives is refused", "still lives", NEW_LIMIT)
     killed.send_signal(signal.SIGKILL)
     killed.communicate()
     between = "demo" in kinds(case) and "gate" not in kinds(case)
     check("the script is killed after the first gate and before the second", between, str(kinds(case)))
-    refused(case, "a limit that is not above the old limit is refused", "is not above the old limit 240", "240")
-    resumed = start_resume(case, "241")
+    low = f"is not above the old limit {OLD_LIMIT}"
+    refused(case, "a limit that is not above the old limit is refused", low, OLD_LIMIT)
+    resumed = start_resume(case, NEW_LIMIT)
     wait_until(lambda: resumed.poll() is not None or "script-replaced" in kinds(case), KILL_WAIT_SECS, 0.1)
-    refused(case, "a second new script for 1 run is refused", "still lives", "242")
+    refused(case, "a second new script for 1 run is refused", "still lives", THIRD_LIMIT)
     write(case.base / "project" / AFTER_KILL, "after\n")
     done = finished(resumed)
     case.output = done.stdout
     check_resumed_end(case, done.returncode)
-    refused(case, "a run with a fire.json is refused", "the run has ended", "241")
+    refused(case, "a run with a fire.json is refused", "the run has ended", NEW_LIMIT)
     (case.base / "fire.json").rename(case.base / "ended.json")
     refused(case, "a run with no process left is refused", "no process of", "999")
 
@@ -113,7 +131,8 @@ def check_resumed_end(case: Case, code: int) -> None:
     once = {kind: seen.count(kind) for kind in ("request", "answers", "demo", "gate")}
     check("each text is typed 1 time", set(once.values()) == {1}, f"{once}\n{shown}")
     check("the second gate is answered after the takeover", seen.index("gate") > seen.index("script-replaced"), str(seen))
-    said = r"the script was replaced after \d+ minutes, limit raised from 240 to 241 minutes; no other operator action"
+    raised = f"limit raised from {OLD_LIMIT} to {NEW_LIMIT} minutes"
+    said = rf"the script was replaced after \d+ minutes, {raised}; no other operator action"
     check("the evidence says that the script was replaced", bool(re.search(said, case.record())), shown)
     check("no process of the run is left", not selftest.processes_of(case), str(selftest.processes_of(case)))
     locks = list(case.folder.glob("scratch/live-workflow-slots/slot-*"))
