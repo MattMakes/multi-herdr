@@ -133,9 +133,9 @@ flags again:
    Check: the 2 counts of this command are equal:
    `grep -c '^exclude_filter=' export_presets.cfg; grep -c '^exclude_filter=.*tools/debug/\*' export_presets.cfg`
 
-6. **Search the game files for the folder name**, after your last edit of them:
-   `grep -rn "tools/debug" --include='*.gd' --include='*.tscn' --include='*.tres' --include='project.godot' . --exclude-dir=tools --exclude-dir=.godot`
-   Check: it prints nothing. A test file may name the folder.
+6. **Prove that the game does not name the folder.**
+   Check: `grep -rn "tools/debug" --include='*.gd' --include='*.tscn' --include='*.tres' --include='project.godot' . --exclude-dir=tools --exclude-dir=.godot`
+   prints nothing. A test file may name the folder.
 
 7. **Prove the export.**
    `bash "$RUN" --path . --export-pack '<preset>' /tmp/levers.zip`, with `RUN` set
