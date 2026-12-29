@@ -23,6 +23,7 @@ HORCH_LIMIT_SECS = 300
 EXIT_NO_ANSWER = 124
 COMMAND_SHOWN = 200
 AGENT_MONITOR = "fsmonitor--daemon"
+HELPER_PROGRAM = "npm exec"
 CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I am using this for local development")
 HORCH_SEEN = "command -v horch; horch --version"
 PROBE_SCRIPT = f"p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; {HORCH_SEEN}; zsh -lc '{HORCH_SEEN}' </dev/null 2>/dev/null | tail -2; printenv UI_PROP_TESTER_BIN; echo end"
@@ -107,7 +108,8 @@ def group_of(rows: list, pid: int) -> str:
 
 def is_own_command(fields: list, group: str) -> bool:
     pid, own, state, line = fields[0], fields[2], fields[3], fields[4]
-    return pid == own != group and not state.startswith("Z") and AGENT_MONITOR not in line
+    helper = AGENT_MONITOR in line or line.startswith(HELPER_PROGRAM)
+    return pid == own != group and not state.startswith("Z") and not helper
 
 
 def running_commands(agent_pid: int) -> list:

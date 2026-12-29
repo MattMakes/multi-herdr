@@ -264,7 +264,8 @@ class Player:
     def waiting_workers(self) -> list:
         said = self.ledger.rows("SELECT * FROM events WHERE actor = 'worker' AND kind = 'progress' ORDER BY event_id")
         newest = {event["worker_id"]: event["text"] for event in said}
-        live = self.ledger.live_workers()
+        asking = self.ledger.asking_workers()
+        live = [w for w in self.ledger.live_workers() if w["worker_id"] not in asking]
         return [w["agent_pid"] for w in live if newest.get(w["worker_id"], "").startswith("waiting:")]
 
     def orchestrators_of_open_runs(self) -> list:

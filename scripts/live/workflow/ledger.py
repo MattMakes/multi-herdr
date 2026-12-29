@@ -12,6 +12,10 @@ QUOTA_WAITS = (
     "SELECT task_id FROM task_waits WHERE reason = 'spawn_refused' "
     "AND sub_reason IN ('pool_pace', 'usage_limit') AND ended_at IS NULL"
 )
+OPEN_ASKS = (
+    "SELECT worker_id FROM events WHERE actor = 'worker' AND kind IN ('question', 'blocked') AND mail_id <> '' "
+    "AND mail_id NOT IN (SELECT mail_id FROM events WHERE kind = 'answered' AND mail_id <> '')"
+)
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
 
@@ -80,8 +84,15 @@ class Ledger:
     def held_by_quota(self) -> list:
         return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
 
+    def asking_workers(self) -> set:
+        return {row["worker_id"] for row in self.rows(OPEN_ASKS)}
+
     def is_working(self) -> bool:
-        return bool(self.live_workers()) or any(task["status"] in AT_WORK for task in self.tasks())
+        asking, live = self.asking_workers(), self.live_workers()
+        busy = any(worker["worker_id"] not in asking for worker in live)
+        stopped = {("running", worker["task_id"]) for worker in live if worker["worker_id"] in asking}
+        tasks = self.tasks()
+        return busy or any(task["status"] in AT_WORK and (task["status"], task["task_id"]) not in stopped for task in tasks)
 
     def is_finished(self) -> bool:
         tasks = self.tasks()
