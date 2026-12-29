@@ -74,10 +74,6 @@ Create each file when its stage has content, never as a blank placeholder.
    [references/planning-and-staffing.md](references/planning-and-staffing.md).
 4. In `wf-research`, stop here. The orchestrator asks for the approval of the
    plan.
-5. Without the workflow, your next output is this line to the requester, as plain
-   text, before any other command. Then go on with step 2, and do not wait:
-
-   `Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
 If a run without the workflow would be better with helpers, send the staffing
 message, and go on with your own part. Helpers start only after a yes. After a
@@ -85,6 +81,12 @@ no, or with no reply, do all parts yourself, and write in the plan what a
 smaller scope leaves out.
 
 ### 2. Gather evidence
+
+**Without the workflow, open this step with 1 line to the requester:** in a fleet
+with `horch tell orchestrator`, else as text above your first search. Do not wait.
+A query can be stopped only before it leaves.
+
+`Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
 Read [references/searching.md](references/searching.md) before the first query
 and [references/evidence-notes.md](references/evidence-notes.md) before the
@@ -131,9 +133,8 @@ one.
 
 ### 5. Deliver
 
-1. Save `report.md` and `provenance.md`. The record has the tables
-   `Sources used` and `Sources rejected`, with 1 row for each source that you
-   opened, and the part `Not done`.
+1. Save `report.md` and `provenance.md`. The record has 1 row for each opened
+   source, in its table `Sources used` or `Sources rejected`.
 2. List the folder and confirm that each file this run should have is there.
    If a final file is missing, the task is not complete.
 3. Reply in a few lines, and end the reply with this line:
