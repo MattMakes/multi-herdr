@@ -17,6 +17,8 @@ use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
 
+use crate::warm;
+
 const WS_PATH: &str = "/devtools/browser/abc-123";
 const FIVE_SECONDS: Duration = Duration::from_secs(5);
 
@@ -884,12 +886,10 @@ impl Install {
 
 fn write_script(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let script = format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n{body}\n");
+    assert!(warm::write_warmed(path, &script, &["warm"])
+        .status
+        .success());
 }
 
 fn binary_error(error: &anyhow::Error) -> String {

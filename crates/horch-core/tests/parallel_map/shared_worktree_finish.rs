@@ -9,6 +9,8 @@ use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{worktree_ops, Store};
 
+use crate::warm;
+
 pub(super) const RUN_BRANCH: &str = "fleet/r1";
 pub(super) const GROUP: &str = "pair";
 const NOTE: &str =
@@ -608,6 +610,7 @@ fn the_complexity_sweep_of_a_member_ignores_a_sibling_file_that_does_not_compile
 }
 
 const FAKE_GH: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
 here=$(dirname "$0")
 echo "$1 $2" >> "$here/gh.calls"
 case "$2" in
@@ -625,10 +628,9 @@ esac
 "#;
 
 fn install_fake_gh(w: &World) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(&w.tools.gh, FAKE_GH).unwrap();
-    let mode = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(&w.tools.gh, mode).unwrap();
+    assert!(warm::write_warmed(&w.tools.gh, FAKE_GH, &["warm"])
+        .status
+        .success());
 }
 
 #[test]

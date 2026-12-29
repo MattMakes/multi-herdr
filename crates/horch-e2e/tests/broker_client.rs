@@ -94,13 +94,14 @@ impl GuardGit {
         let log = h.root.join("guard-git.log");
         let real = h.git_bin().unwrap();
         let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nfor a in \"$@\"; do case \"$a\" in \
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+             echo \"$*\" >> '{}'\nfor a in \"$@\"; do case \"$a\" in \
              add|branch|checkout|commit|fetch|merge|push|rebase|reset|stash|switch|update-ref|worktree) \
              echo \"the sandbox refuses git $a\" >&2; exit 97;; esac; done\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
         );
-        let bin = h.write_bin("guard-git", script.as_bytes());
+        let bin = h.write_warmed("guard-git", script.as_bytes());
         GuardGit { bin, log }
     }
 

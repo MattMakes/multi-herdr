@@ -14,6 +14,7 @@ use horch_core::vcs::outside_root::{self, PaneRoots};
 use super::shared_worktree_finish::{
     grouped, note, sh, statuses, world, write, Member, World, CLEAN_TREE, RUN_BRANCH,
 };
+use crate::warm;
 
 const CLOSING_STEPS: [StepName; 4] = [
     StepName::Check,
@@ -23,6 +24,7 @@ const CLOSING_STEPS: [StepName; 4] = [
 ];
 
 const GIT_IN_A_SANDBOX: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
 for word in "$@"; do
   case "$word" in
     add|remove|rebase|reset|cherry-pick|commit|update-ref|merge|branch|push)
@@ -33,14 +35,14 @@ exec git "$@"
 "#;
 
 const GIT_WITHOUT_WORKTREE_ADD: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
 case " $* " in *" worktree add "*) echo "disk full" >&2; exit 1 ;; esac
 exec git "$@"
 "#;
 
 fn script(w: &World, name: &str, text: &str) -> PathBuf {
     let path = w.top.join(name);
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(warm::write_warmed(&path, text, &["warm"]).status.success());
     path
 }
 

@@ -401,6 +401,7 @@ fn a_ledger_that_cannot_be_written_changes_no_search_output() {
 }
 
 const FAKE_HERDR: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
 case "$1 $2" in
   "tab create") echo '{"result":{"root_pane":{"pane_id":"w1:p2"}}}' ;;
   "tab list") echo '{"result":{"tabs":[]}}' ;;
@@ -541,8 +542,8 @@ fn a_queued_task_marks_the_teammate_that_a_search_offered() {
 fn each_spawned_teammate_marks_its_own_start_together_hit() {
     let w = World::new();
     let herdr = w.root.join("herdr");
-    std::fs::write(&herdr, FAKE_HERDR).unwrap();
-    set_mode(&herdr, 0o755);
+    let warmed = crate::warm::write_warmed(&herdr, FAKE_HERDR, &["warm"]);
+    assert!(warmed.status.success());
     let herdr = herdr.display().to_string();
     let envs = [
         IN_WORKSPACE,

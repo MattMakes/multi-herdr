@@ -1,15 +1,17 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use horch_core::taskledger::Store;
 use sha2::{Digest, Sha256};
 
+use crate::warm::write_warmed;
+
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 const DEAD_PID: u32 = 999_999_999;
 const HERDR: &str = "#!/bin/sh\n\
+    [ \"$1\" = warm ] && exit 0\n\
     case \"$1 $2\" in\n\
     'pane get') echo '{\"result\":{\"pane\":{\"pane_id\":\"w1:p2\",\"workspace_id\":\"w1\"}}}' ;;\n\
     'workspace list') echo '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\"}]}}' ;;\n\
@@ -37,8 +39,7 @@ impl World {
         w.git(&["add", ".gitignore"]);
         w.git(&["commit", "-q", "-m", "init"]);
         let herdr = w.path("herdr");
-        std::fs::write(&herdr, HERDR).unwrap();
-        std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(write_warmed(&herdr, HERDR, &["warm"]).status.success());
         w
     }
 

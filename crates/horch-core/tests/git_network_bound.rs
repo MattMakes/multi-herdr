@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use horch_core::taskledger::git::Git;
 
+use crate::warm;
+
 fn git(dir: &Path, args: &[&str]) {
     let st = Command::new("git")
         .arg("-C")
@@ -20,8 +22,8 @@ fn git(dir: &Path, args: &[&str]) {
 
 fn stalled_repo(tmp: &Path) -> std::path::PathBuf {
     let ssh = tmp.join("stall-ssh");
-    std::fs::write(&ssh, "#!/bin/sh\nexec sleep 600\n").unwrap();
-    horch_core::runtime::process::make_executable(&ssh).unwrap();
+    let script = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nexec sleep 600\n";
+    assert!(warm::write_warmed(&ssh, script, &["warm"]).status.success());
     let repo = tmp.join("repo");
     std::fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "--quiet", "-b", "main"]);
