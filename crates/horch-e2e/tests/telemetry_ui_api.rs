@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 use horch_e2e::harness::{self, copy_tree, fixtures, Harness};
 use serde_json::Value;
 
+#[path = "telemetry_ui_api/workflows.rs"]
+mod workflows;
+
 const NOW: &str = "2026-09-28T18:00:00Z";
 const RANGE: &str = "from=2026-09-01T00:00:00Z&to=2026-09-29T00:00:00Z";
 

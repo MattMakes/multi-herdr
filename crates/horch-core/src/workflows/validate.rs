@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::Serialize;
 
 use super::catalog::{final_path, guide_path, spec_path, LoadError, WorkflowCatalog};
-use super::schema::{FinalStep, FinalSteps, FinalTicket, Workflow, DEMO_STEP};
+use super::schema::{FinalStep, FinalSteps, FinalTicket, Phase, Workflow, DEMO_STEP};
 use crate::roster::Roster;
 use crate::skills::SkillCatalog;
 
@@ -11,7 +12,7 @@ mod document;
 mod every_answer;
 mod hooks;
 mod links;
-pub(crate) mod task;
+pub mod task;
 #[cfg(test)]
 mod tests;
 
@@ -113,6 +114,17 @@ pub fn check(catalog: &WorkflowCatalog, id: &str, around: &Surroundings) -> Vec<
         steps: &steps,
         around,
     })
+}
+
+pub(super) fn phase_texts(phase: &Phase, around: &Surroundings) -> Vec<String> {
+    let spot = Spot {
+        file: String::new(),
+        at: String::new(),
+    };
+    task::problems(&spot, phase, &BTreeMap::new(), around)
+        .into_iter()
+        .map(|problem| problem.text)
+        .collect()
 }
 
 fn unreadable(error: LoadError) -> Problem {

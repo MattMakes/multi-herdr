@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use self::http::{Conn, Method, Next, Request};
 use self::key_socket::KeySocket;
 use self::security::PageLock;
+use self::workflows::PartSearch;
 use super::collector::Live;
 
 pub use self::key_socket::write_link;
@@ -29,6 +30,7 @@ mod runs_file;
 pub(crate) mod security;
 mod snapshot;
 mod sse;
+mod workflows;
 mod writes;
 
 const SERVER_FILE: &str = "server.json";
@@ -56,6 +58,7 @@ pub struct Ctx {
     pub state_root: PathBuf,
     pub started: Instant,
     pub runtime: RuntimeContext,
+    pub part_search: PartSearch,
 }
 
 pub struct Reply {
@@ -169,6 +172,7 @@ fn try_start(ctx: &RuntimeContext, live: Live, idle: Duration) -> Result<Server>
         state_root: ctx.paths.state_root.clone(),
         started: Instant::now(),
         runtime: ctx.clone(),
+        part_search: PartSearch::default(),
     });
     let key_socket = serve_keys(&ctx);
     write_private(&file, &ctx.info)?;
@@ -320,6 +324,8 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
         agents::list(ctx)
     } else if runs::is_runs_path(path) {
         runs::get(ctx, path, query)
+    } else if let Some(reply) = workflows::get(ctx, path, query) {
+        reply
     } else if let Some(asset) = path.strip_prefix("/assets/") {
         assets::reply(asset)
     } else if let Some(route) = path.strip_prefix("/api/") {
@@ -343,6 +349,8 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
         "/api/quota/override" => writes::quota_override(ctx, &body),
         "/api/refresh" => writes::refresh(ctx, &body),
         "/api/focus" => agents::focus(ctx, &body),
+        "/api/workflows/save" => workflows::save(ctx, &body),
+        "/api/workflows/delete" => workflows::delete(ctx, &body),
         _ => Reply::not_found(),
     };
     respond(request, reply)

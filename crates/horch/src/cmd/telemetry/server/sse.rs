@@ -212,6 +212,7 @@ mod tests {
             state_root: dir.to_owned(),
             started: Instant::now(),
             runtime,
+            part_search: Default::default(),
         }
     }
 

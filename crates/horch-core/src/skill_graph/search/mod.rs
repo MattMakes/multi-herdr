@@ -25,6 +25,7 @@ mod score;
 mod synonyms;
 mod teammates;
 mod tokenize;
+mod workflows;
 
 pub use score::ScoreBreakdown;
 pub(crate) use synonyms::check_word_lists;
@@ -32,6 +33,7 @@ pub use synonyms::WordListSource;
 
 pub use teammates::ticket_query;
 pub use tokenize::tokenize;
+pub use workflows::{rank_workflows, SearchedWorkflow, WorkflowHit};
 
 #[derive(Debug, Clone)]
 pub struct SearchRequest {

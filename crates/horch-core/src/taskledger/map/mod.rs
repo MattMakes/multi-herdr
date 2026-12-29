@@ -27,7 +27,7 @@ use crate::skills::{reading, SkillCatalog};
 pub const PRIVATE: &str = "Private:";
 pub const AUTO_PERSONA_ENABLED: bool = false;
 const SHORTLIST_LEN: usize = 3;
-const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
+pub(crate) const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
 
 #[derive(Debug, Clone)]
 pub struct MapItem {
@@ -676,9 +676,13 @@ pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
 }
 
 pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
+    Some(skill_logic(catalog, id)?.category())
+}
+
+pub fn skill_logic(catalog: &SkillCatalog, id: &str) -> Option<LogicGraph> {
     let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
     let text = String::from_utf8(bytes).ok()?;
-    Some(serde_yaml::from_str::<LogicGraph>(&text).ok()?.category())
+    serde_yaml::from_str(&text).ok()
 }
 
 fn resolve_category(

@@ -6,17 +6,22 @@ use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
 use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::schema::LogicGraph;
+use horch_core::skill_graph::search::{rank_workflows, SearchedWorkflow};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::git::Git;
+use horch_core::taskledger::map::skill_logic;
 use horch_core::taskledger::model::{RunStatus, StepName, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
 use horch_core::workflows::answers::{self, Answers};
 use horch_core::workflows::catalog::{spec_path, WorkflowCatalog};
+use horch_core::workflows::named::{is_same_name, NamedWorkflows, Stored};
 use horch_core::workflows::plan::{self, PhaseProgress, Plan, PlanOptions};
 use horch_core::workflows::schema::{
-    FinalStep, FinalSteps, Gate, Phase, Question, Review, Web, Workflow, REPO_CHECK,
+    FinalStep, FinalSteps, Gate, Phase, Question, Review, Scalar, Web, Workflow, REPO_CHECK,
 };
+use horch_core::workflows::slug::QUESTION as FOLDER_QUESTION;
 use horch_core::workflows::toolchain;
 use horch_core::workflows::validate::{self, Surroundings};
 use horch_core::workspace::paneshell::shell_word;
@@ -27,8 +32,18 @@ use crate::output;
 
 #[derive(clap::Subcommand)]
 pub enum WorkflowCommand {
-    /// List the workflows.
+    /// List the built-in workflows and yours.
     List {
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        from: Source,
+    },
+    /// Find the workflows that fit a request, best first.
+    Search {
+        /// The words of the request.
+        #[arg(required = true)]
+        words: Vec<String>,
         #[arg(long)]
         json: bool,
         #[command(flatten)]
@@ -37,9 +52,9 @@ pub enum WorkflowCommand {
     /// Print the guide, the questions, the phases and the final steps of a
     /// workflow, or its file with --yaml.
     Show {
-        /// The id of the workflow.
+        /// The id or the name of the workflow.
         id: String,
-        /// Print workflow.yaml as it is.
+        /// Print the file of the workflow as it is.
         #[arg(long)]
         yaml: bool,
         #[command(flatten)]
@@ -47,7 +62,7 @@ pub enum WorkflowCommand {
     },
     /// Validate 1 workflow or all of them. Exits 1 on a problem.
     Check {
-        /// The id of the workflow. Default: every workflow.
+        /// The id or the name of the workflow. Default: every workflow.
         id: Option<String>,
         /// Also look for each program of the toolchain on this host.
         #[arg(long)]
@@ -62,14 +77,15 @@ pub enum WorkflowCommand {
 
 #[derive(clap::Args)]
 pub struct Source {
-    /// Read the workflows from this folder instead of the built-in ones.
+    /// Read the workflows from this folder instead of the built-in ones and
+    /// yours.
     #[arg(long, value_name = "PATH")]
     dir: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
 pub struct PlanArgs {
-    /// The id of the workflow.
+    /// The id or the name of the workflow.
     id: String,
     /// The answer to a question of the workflow. Repeat the flag.
     /// Default: the default answer of the question.
@@ -151,6 +167,9 @@ impl PlanArgs {
 pub fn run(ctx: &RuntimeContext, command: WorkflowCommand) -> Result<ExitCode> {
     match command {
         WorkflowCommand::List { json, from } => list(&Library::load(ctx, &from)?, json)?,
+        WorkflowCommand::Search { words, json, from } => {
+            search(&Library::load(ctx, &from)?, &words.join(" "), json)?
+        }
         WorkflowCommand::Show { id, yaml, from } => show(&Library::load(ctx, &from)?, &id, yaml)?,
         WorkflowCommand::Check { id, tools, from } => {
             return check(&Library::load(ctx, &from)?, id, tools)
@@ -162,33 +181,197 @@ pub fn run(ctx: &RuntimeContext, command: WorkflowCommand) -> Result<ExitCode> {
 
 struct Library {
     workflows: WorkflowCatalog,
+    named: Vec<Stored>,
     skills: SkillCatalog,
     roster: Roster,
 }
 
 impl Library {
     fn load(ctx: &RuntimeContext, from: &Source) -> Result<Library> {
-        let workflows = match &from.dir {
-            Some(dir) => WorkflowCatalog::from_dir(&absolute(ctx, dir)?)?,
-            None => WorkflowCatalog::bundled(),
+        let (workflows, named) = match &from.dir {
+            Some(dir) => (WorkflowCatalog::from_dir(&absolute(ctx, dir)?)?, Vec::new()),
+            None => (
+                WorkflowCatalog::bundled(),
+                NamedWorkflows::in_data_root(&ctx.paths.data_root).list()?,
+            ),
         };
         Ok(Library {
             workflows,
+            named,
             skills: SkillCatalog::installed(&ctx.paths.data_root)?,
             roster: super::load_roster_unwarned(ctx, None)?,
         })
     }
 
-    fn problems(&self, id: &str) -> Vec<String> {
-        let around = Surroundings {
+    fn around(&self) -> Surroundings<'_> {
+        Surroundings {
             roster: &self.roster,
             skills: &self.skills,
-        };
-        validate::check(&self.workflows, id, &around)
-            .iter()
-            .map(ToString::to_string)
+        }
+    }
+
+    fn every(&self) -> Vec<Entry<'_>> {
+        let built_in = self.workflows.ids().into_iter().map(Entry::BuiltIn);
+        built_in
+            .chain(self.named.iter().map(Entry::Yours))
             .collect()
     }
+
+    fn find(&self, given: &str) -> Result<Entry<'_>> {
+        let mut entries = self.every();
+        if let Some(at) = entries.iter().position(|entry| entry.id() == given) {
+            return Ok(entries.swap_remove(at));
+        }
+        let is_named = |entry: &Entry| match entry {
+            Entry::BuiltIn(id) => {
+                is_same_name(given, id) || is_same_name(given, &self.label(entry))
+            }
+            Entry::Yours(stored) => stored.answers_to(given),
+        };
+        let mut found: Vec<Entry> = entries.into_iter().filter(is_named).collect();
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => bail!(
+                "'{given}' is not a workflow. The nearest: {}. Run horch workflow list",
+                self.nearest(given).join(", ")
+            ),
+            _ => {
+                let ids: Vec<&str> = found.iter().map(Entry::id).collect();
+                bail!(
+                    "'{given}' is the name of {} workflows. Give the id: {}",
+                    ids.len(),
+                    ids.join(", ")
+                )
+            }
+        }
+    }
+
+    fn label(&self, entry: &Entry) -> String {
+        match entry {
+            Entry::BuiltIn(id) => self.workflows.load(id).map_or(id.clone(), |w| w.title),
+            Entry::Yours(stored) => stored.label().to_string(),
+        }
+    }
+
+    fn nearest(&self, given: &str) -> Vec<String> {
+        let mut ranked: Vec<(f64, String)> = self
+            .every()
+            .iter()
+            .map(|entry| {
+                let of_name = likeness(given, &self.label(entry));
+                (of_name.max(likeness(given, entry.id())), entry.id().into())
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        ranked.truncate(NEAREST);
+        ranked.into_iter().map(|(_, id)| id).collect()
+    }
+
+    fn load_entry(&self, entry: &Entry) -> Result<Workflow> {
+        let stored = match entry {
+            Entry::BuiltIn(id) => return Ok(self.workflows.load(id)?),
+            Entry::Yours(stored) => stored,
+        };
+        let compiled = match &stored.graph {
+            Ok(graph) => graph.compile(&self.around()),
+            Err(error) => Err(error.problems()),
+        };
+        compiled.map_err(|_| self.not_valid(entry))
+    }
+
+    fn not_valid(&self, entry: &Entry) -> anyhow::Error {
+        let file = match entry {
+            Entry::BuiltIn(id) => spec_path(id),
+            Entry::Yours(stored) => stored.id.clone(),
+        };
+        let problems = self.problems(entry).join("\n");
+        anyhow!("{file} is not a valid workflow:\n{problems}")
+    }
+
+    fn file<'a>(&'a self, entry: &Entry<'a>) -> Result<&'a str> {
+        Ok(match entry {
+            Entry::BuiltIn(id) => self.workflows.yaml(id)?,
+            Entry::Yours(stored) => &stored.text,
+        })
+    }
+
+    fn problems(&self, entry: &Entry) -> Vec<String> {
+        match entry {
+            Entry::BuiltIn(id) => validate::check(&self.workflows, id, &self.around())
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            Entry::Yours(stored) => stored
+                .problems(&self.around())
+                .iter()
+                .map(|problem| format!("{}: {problem}", stored.id))
+                .collect(),
+        }
+    }
+
+    fn offered(&self) -> Result<Offer> {
+        let mut offer = Offer::default();
+        for entry in self.every() {
+            match (&entry, self.load_entry(&entry)) {
+                (_, Ok(workflow)) if workflow.not_fired => {}
+                (_, Ok(workflow)) => offer.workflows.push((entry.source(), workflow)),
+                (Entry::Yours(_), Err(_)) => offer.drafts += 1,
+                (Entry::BuiltIn(_), Err(error)) => return Err(error),
+            }
+        }
+        Ok(offer)
+    }
+}
+
+const NEAREST: usize = 3;
+const YOURS: &str = "yours";
+
+enum Entry<'a> {
+    BuiltIn(String),
+    Yours(&'a Stored),
+}
+
+impl Entry<'_> {
+    fn id(&self) -> &str {
+        match self {
+            Entry::BuiltIn(id) => id,
+            Entry::Yours(stored) => &stored.id,
+        }
+    }
+
+    fn source(&self) -> &'static str {
+        match self {
+            Entry::BuiltIn(_) => "built-in",
+            Entry::Yours(_) => YOURS,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Offer {
+    workflows: Vec<(&'static str, Workflow)>,
+    drafts: usize,
+}
+
+impl Offer {
+    fn report_drafts(&self) {
+        if self.drafts > 0 {
+            eprintln!(
+                "{} of your workflows left out, because they have problems. Run horch workflow check",
+                self.drafts
+            );
+        }
+    }
+}
+
+fn likeness(a: &str, b: &str) -> f64 {
+    let pairs = |text: &str| -> BTreeSet<(char, char)> {
+        let letters: Vec<char> = text.to_lowercase().chars().collect();
+        letters.windows(2).map(|w| (w[0], w[1])).collect()
+    };
+    let (a, b) = (pairs(a), pairs(b));
+    let all = (a.len() + b.len()).max(1);
+    2.0 * a.intersection(&b).count() as f64 / all as f64
 }
 
 fn print_json(value: &impl Serialize) -> Result<()> {
@@ -234,6 +417,8 @@ fn markdown_table<const N: usize>(head: [&str; N], rows: Vec<[String; N]>) -> St
 #[derive(Serialize)]
 struct Listing {
     id: String,
+    name: String,
+    source: &'static str,
     category: String,
     phases: usize,
     gates: usize,
@@ -243,21 +428,24 @@ struct Listing {
 }
 
 impl Listing {
-    fn of(workflow: Workflow) -> Listing {
+    fn of((source, workflow): (&'static str, Workflow)) -> Listing {
         Listing {
+            name: workflow.title,
+            source,
             phases: workflow.phases.len(),
             gates: workflow.phases.iter().filter(|p| p.gate.is_some()).count(),
             web: web_text(&workflow.web),
             id: workflow.id,
             category: workflow.category,
             toolchain: workflow.toolchain,
-            summary: workflow.intent,
+            summary: workflow.intent.replace('\n', " "),
         }
     }
 
     fn cells(&self) -> Vec<String> {
         vec![
             self.id.clone(),
+            self.source.to_string(),
             self.category.clone(),
             self.phases.to_string(),
             self.gates.to_string(),
@@ -288,13 +476,9 @@ fn when_text(when: Option<&String>) -> String {
 }
 
 fn list(library: &Library, json: bool) -> Result<()> {
-    let mut rows = Vec::new();
-    for id in library.workflows.ids() {
-        let workflow = library.workflows.load(&id)?;
-        if !workflow.not_fired {
-            rows.push(Listing::of(workflow));
-        }
-    }
+    let offer = library.offered()?;
+    offer.report_drafts();
+    let rows: Vec<Listing> = offer.workflows.into_iter().map(Listing::of).collect();
     if json {
         return print_json(&rows);
     }
@@ -304,6 +488,7 @@ fn list(library: &Library, json: bool) -> Result<()> {
     }
     let mut table = vec![[
         "ID",
+        "SOURCE",
         "CATEGORY",
         "PHASES",
         "GATES",
@@ -318,12 +503,84 @@ fn list(library: &Library, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn show(library: &Library, id: &str, yaml: bool) -> Result<()> {
-    if yaml {
-        output::print(library.workflows.yaml(id)?);
+#[derive(Serialize)]
+struct Found<'a> {
+    id: &'a str,
+    name: &'a str,
+    source: &'static str,
+    score: f64,
+    reason: String,
+    summary: &'a str,
+}
+
+fn logic_of_skills(library: &Library, workflow: &Workflow) -> Vec<LogicGraph> {
+    let skills: BTreeSet<&String> = workflow.phases.iter().flat_map(|p| &p.skills).collect();
+    skills
+        .into_iter()
+        .filter_map(|id| skill_logic(&library.skills, id))
+        .collect()
+}
+
+fn search(library: &Library, words: &str, json: bool) -> Result<()> {
+    let offer = library.offered()?;
+    offer.report_drafts();
+    let (sources, workflows): (Vec<_>, Vec<_>) = offer.workflows.into_iter().unzip();
+    let searched: Vec<SearchedWorkflow> = workflows
+        .iter()
+        .zip(&sources)
+        .map(|(workflow, source)| SearchedWorkflow {
+            workflow,
+            skills: match *source {
+                YOURS => logic_of_skills(library, workflow),
+                _ => Vec::new(),
+            },
+        })
+        .collect();
+    let found: Vec<Found> = rank_workflows(&searched, words)
+        .into_iter()
+        .filter_map(|hit| {
+            let at = workflows.iter().position(|w| w.id == hit.id)?;
+            Some(Found {
+                id: &workflows[at].id,
+                name: &workflows[at].title,
+                source: sources[at],
+                score: hit.score,
+                reason: hit.reason,
+                summary: &workflows[at].intent,
+            })
+        })
+        .collect();
+    if json {
+        return print_json(&found);
+    }
+    if found.is_empty() {
+        output::println("0 workflows match.");
         return Ok(());
     }
-    let workflow = library.workflows.load(id)?;
+    let mut table = vec![["ID", "SOURCE", "SCORE", "NAME", "SUMMARY"]
+        .map(String::from)
+        .to_vec()];
+    table.extend(found.iter().map(|hit| {
+        vec![
+            hit.id.to_string(),
+            hit.source.to_string(),
+            format!("{:.3}", hit.score),
+            hit.name.to_string(),
+            hit.summary.replace('\n', " "),
+        ]
+    }));
+    output::print(&aligned(&table));
+    Ok(())
+}
+
+fn show(library: &Library, given: &str, yaml: bool) -> Result<()> {
+    let entry = library.find(given)?;
+    if yaml {
+        output::print(library.file(&entry)?);
+        return Ok(());
+    }
+    let id = entry.id();
+    let workflow = library.load_entry(&entry)?;
     let steps = library.workflows.final_steps()?;
     let guide = match library.workflows.guide(id) {
         Some(guide) => guide.trim_end().to_string(),
@@ -441,18 +698,15 @@ fn toolchain_text(workflow: &Workflow, steps: &FinalSteps) -> String {
 }
 
 fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode> {
-    let ids = match id {
-        Some(id) => {
-            library.workflows.yaml(&id)?;
-            vec![id]
-        }
-        None => library.workflows.ids(),
+    let entries = match id {
+        Some(id) => vec![library.find(&id)?],
+        None => library.every(),
     };
     let mut problems: Vec<String> = Vec::new();
-    for id in &ids {
-        let mut found = library.problems(id);
+    for entry in &entries {
+        let mut found = library.problems(entry);
         if tools {
-            found.extend(absent_tools(&library.workflows, id));
+            found.extend(absent_tools(library, entry));
         }
         found.retain(|problem| !problems.contains(problem));
         problems.append(&mut found);
@@ -462,7 +716,7 @@ fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode>
     }
     output::println(&format!(
         "{} workflows, {} problems.",
-        ids.len(),
+        entries.len(),
         problems.len()
     ));
     Ok(match problems.is_empty() {
@@ -471,9 +725,14 @@ fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode>
     })
 }
 
-fn absent_tools(workflows: &WorkflowCatalog, id: &str) -> Vec<String> {
-    let (Ok(workflow), Ok(steps)) = (workflows.load(id), workflows.final_steps()) else {
+fn absent_tools(library: &Library, entry: &Entry) -> Vec<String> {
+    let steps = library.workflows.final_steps();
+    let (Ok(workflow), Ok(steps)) = (library.load_entry(entry), steps) else {
         return Vec::new();
+    };
+    let file = match entry {
+        Entry::BuiltIn(id) => spec_path(id),
+        Entry::Yours(stored) => stored.id.clone(),
     };
     let of_steps = step_tools(&workflow, &steps);
     let of_steps = of_steps.iter().flat_map(|(_, tools)| tools.iter());
@@ -485,10 +744,7 @@ fn absent_tools(workflows: &WorkflowCatalog, id: &str) -> Vec<String> {
         .iter()
         .map(|name| {
             let hint = toolchain::install_hint(name);
-            format!(
-                "{}: toolchain: '{name}' is not on this host{hint}",
-                spec_path(id)
-            )
+            format!("{file}: toolchain: '{name}' is not on this host{hint}")
         })
         .collect()
 }
@@ -533,20 +789,21 @@ struct Planning<'a> {
 
 impl Planning<'_> {
     fn run(&self) -> Result<()> {
-        let id = &self.args.id;
-        self.library.workflows.yaml(id)?;
-        let problems = self.library.problems(id);
-        if !problems.is_empty() {
-            let file = spec_path(id);
-            bail!("{file} is not a valid workflow:\n{}", problems.join("\n"));
+        let entry = self.library.find(&self.args.id)?;
+        let id = entry.id();
+        if !self.library.problems(&entry).is_empty() {
+            return Err(self.library.not_valid(&entry));
         }
-        let workflow = self.library.workflows.load(id)?;
+        let mut workflow = self.library.load_entry(&entry)?;
         let steps = self.library.workflows.final_steps()?;
         let answers = answers::parse_pairs(&self.args.answer)?;
         if self.args.next {
             return self.next(&workflow, &steps, answers);
         }
         let request = self.request()?;
+        if matches!(entry, Entry::Yours(_)) && !answers.contains_key(FOLDER_QUESTION) {
+            self.default_to_a_free_folder(&mut workflow, &steps, &answers)?;
+        }
         let options = self.options(answers);
         let planned = plan::plan(&workflow, &steps, &options)?;
         let (refusal, about_old_reports) = self.old_reports(&workflow, &planned, &options)?;
@@ -577,6 +834,31 @@ impl Planning<'_> {
                 self.dry_run(&workflow, &planned)
             }
         }
+    }
+
+    fn default_to_a_free_folder(
+        &self,
+        workflow: &mut Workflow,
+        steps: &FinalSteps,
+        answers: &Answers,
+    ) -> Result<()> {
+        let mut folder = workflow.id.clone();
+        for number in 2.. {
+            let mut answers = answers.clone();
+            answers.insert(FOLDER_QUESTION.into(), folder.clone());
+            let options = self.options(answers);
+            let planned = plan::plan(workflow, steps, &options)?;
+            let old = self.old_reports(workflow, &planned, &options)?;
+            if old.0.is_none() {
+                break;
+            }
+            folder = format!("{}-{number}", workflow.id);
+        }
+        let mut questions = workflow.questions.iter_mut();
+        if let Some(question) = questions.find(|q| q.id == FOLDER_QUESTION) {
+            question.default = Some(Scalar(folder));
+        }
+        Ok(())
     }
 
     fn old_reports(
