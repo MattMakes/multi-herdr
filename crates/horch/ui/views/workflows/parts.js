@@ -14,17 +14,30 @@ export function skillColor(parts, id) {
   return category ? colorClass(category, categoriesOf(parts)) : NO_COLOR;
 }
 
-const byLink = (a, b) =>
-  STRENGTHS.indexOf(a.strength) - STRENGTHS.indexOf(b.strength) || CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class)
-  || (b.load_rate ?? 0) - (a.load_rate ?? 0) || a.teammate.localeCompare(b.teammate);
-const rankedTeammates = detail => detail?.teammates.toSorted(byLink).map(link => link.teammate) ?? [];
+const fieldsByParts = new WeakMap();
+function readFields(parts) {
+  const fields = new Map();
+  parts.skills.forEach(skill => skill.teammates.forEach(name => fields.set(name, [...(fields.get(name) ?? []), skill.category])));
+  fieldsByParts.set(parts, fields);
+  return fields;
+}
+const fieldsOf = parts => fieldsByParts.get(parts) ?? readFields(parts);
 
-const isIn = names => name => names.includes(name);
-const isOutside = names => name => !names.includes(name);
-export function linkedTeammates(parts, known, skill) {
-  const listed = skillOf(parts, skill)?.teammates ?? [];
-  const ranked = rankedTeammates(known.get(skill)).filter(isIn(listed));
-  return [...ranked, ...listed.filter(isOutside(ranked)).sort()];
+const NO_LINK = { link_type: '', strength: 'none', class: 'informational', load_rate: 0 };
+const candidate = (parts, detail, { category }) => name => {
+  const fields = fieldsOf(parts).get(name);
+  const inField = fields.filter(field => field === category).length;
+  return { ...NO_LINK, ...detail?.teammates.find(link => link.teammate === name), name, inField, share: inField / fields.length };
+};
+const expects = link => Number(link.link_type === 'expects');
+const byFit = (a, b) =>
+  expects(b) - expects(a) || STRENGTHS.indexOf(a.strength) - STRENGTHS.indexOf(b.strength) || b.share - a.share || b.inField - a.inField
+  || CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class) || (b.load_rate ?? 0) - (a.load_rate ?? 0) || a.name.localeCompare(b.name);
+
+const nameOf = link => link.name;
+export function linkedTeammates(parts, known, id) {
+  const skill = skillOf(parts, id);
+  return skill ? skill.teammates.map(candidate(parts, known.get(id), skill)).sort(byFit).map(nameOf) : [];
 }
 
 export const otherTeammates = (parts, linked) => parts.teammates.map(teammate => teammate.id).filter(id => !linked.includes(id)).sort();

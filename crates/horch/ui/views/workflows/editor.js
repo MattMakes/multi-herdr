@@ -45,6 +45,26 @@ const runFor = event => commandFor(event) ?? (isPlainKey(event) ? STAGE_KEYS[eve
 const openNow = (editor, { id, skill }) => id ? editor.openFromList(id) : editor.startWith(skill);
 const openRequest = (store, request) => openNow(store.editor, request);
 
+const twinOf = (fresh, live) => fresh.querySelector(`#${CSS.escape(live.id)}`);
+const holds = element => child => child.contains(element);
+function rewriteAround(region, live, fresh, twin) {
+  if (region === live) return;
+  const [kept, copy] = [[...region.children].find(holds(live)), [...fresh.children].find(holds(twin))];
+  rewriteAround(kept, live, copy, twin);
+  const nodes = [...fresh.childNodes];
+  [...region.childNodes].filter(node => node !== kept).forEach(node => node.remove());
+  kept.before(...nodes.slice(0, nodes.indexOf(copy)));
+  kept.after(...nodes.slice(nodes.indexOf(copy) + 1));
+}
+
+function rewriteBesideChoice(region, markup) {
+  const live = region.querySelector('select[id]:focus');
+  const fresh = region.cloneNode(false);
+  fresh.innerHTML = markup;
+  const twin = live && twinOf(fresh, live);
+  return twin && twin.value === live.value ? rewriteAround(region, live, fresh, twin) : rewrite(region, markup);
+}
+
 export class Editor {
   constructor(host, store) {
     Object.assign(this, { host, store, written: {}, picker: null });
@@ -103,7 +123,7 @@ export class Editor {
   write(name, markup, keepsDom) {
     const isNew = this.written[name] !== markup;
     this.written[name] = markup;
-    return isNew && !keepsDom && rewrite(this.host.querySelector(`[data-region="${name}"]`), markup);
+    return isNew && !keepsDom && rewriteBesideChoice(this.host.querySelector(`[data-region="${name}"]`), markup);
   }
 
   change(graph, group, typedIn) {

@@ -1,11 +1,11 @@
 .wf-layout { --wf-texts: 50px; height: 100%; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(420px, calc(100% - var(--wf-texts) - var(--s4))) auto; gap: var(--s4) }
-.wf-layout .rb-picker { position: static; max-height: 100%; padding: var(--s1) }
+.wf-layout .rb-picker { position: static; max-height: calc(100% + 2 * var(--s1)); margin: calc(-1 * var(--s1)); padding: var(--s1) }
 .wf-layout .rb-picker input, .wf-inspector :is(input, textarea, select) { width: 100% }
 .wf-layout .rb-run strong { overflow-wrap: anywhere; line-height: 1.3 }
-.wf-chooser { display: none }
-.wf-main { gap: var(--s3); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); height: 100% }
-.wf-main [data-region=banner] { margin-block-end: calc(-1 * var(--s3)) }
-.wf-main [data-region=banner]:not(:empty) { margin-block-end: 0 }
+.wf-layout [data-region=chooser] { display: none }
+.wf-main { display: flex; flex-direction: column; gap: var(--s3); height: 100% }
+.wf-main [data-region=banner]:empty { display: none }
+.wf-stage { flex: 1; min-height: 0 }
 .wf-bar { min-height: var(--target); row-gap: var(--s2) }
 .wf-bar h1 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lg); line-height: 1.5 }
 .wf-bar .lineup { margin-inline-start: auto; gap: var(--s2) }
@@ -64,19 +64,20 @@
 @media (max-width: 860px) {
   main:has(.wf-layout) { padding-block: var(--s4) var(--s8) }
   .wf-layout { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none }
-  .wf-layout .rb-picker { order: 0; max-height: none; padding: 0; border: 0; overflow: visible }
+  .wf-layout .rb-picker { order: 0; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible }
+  .wf-layout [data-region=chooser] { display: block }
   .wf-chooser { width: 100%; display: flex; align-items: center; gap: var(--s2); text-align: start }
   .wf-chooser span { color: var(--muted); font-size: var(--sm) }
   .wf-chooser strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .wf-chooser svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
   .wf-chooser[aria-expanded=true] svg { transform: rotate(180deg) }
   .wf-layout:not(.is-list-open) .wf-list-body { display: none }
-  .wf-main { height: calc(100dvh - 128px); min-height: 480px }
+  .wf-main { height: calc(100dvh - 225px); min-height: 480px }
 }
 
 @media (max-width: 540px) {
   .wf-main { height: auto; min-height: 0 }
-  .wf-stage { height: 460px }
+  .wf-stage { flex: none; height: 460px }
   .wf-bar .lineup { margin-inline-start: 0 }
   .wf-texts { grid-template-columns: minmax(0, 1fr) }
 }

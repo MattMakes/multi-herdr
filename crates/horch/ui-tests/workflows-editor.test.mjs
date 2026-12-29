@@ -293,3 +293,29 @@ test('the list of workflows is 1 tab stop, also when the search hides the open o
   assert.match(listMarkup(view), /data-id="other"[^>]*tabindex="0"/);
   assert.equal(tabStops(listMarkup({ ...view, search: 'ship' })), 1);
 });
+
+const linkOf = (teammate, link_type = 'in_phase') => ({ teammate, link_type, strength: 'strong', class: 'gating', load_rate: null });
+const skillIn = (category, id, teammates) => ({ id, category, description: '', teammates });
+const FIELDS = { teammates: [], skills: [
+  skillIn('general', 'review', ['artist', 'critic', 'writer', 'zed']), skillIn('general', 'handoff', ['artist', 'critic', 'writer', 'zed']),
+  skillIn('general', 'check', ['zed']), skillIn('blender', 'render', ['artist']), skillIn('blender', 'mesh', ['artist'])
+] };
+const firstFor = (skill, links) => linkedTeammates(FIELDS, new Map([[skill, { teammates: links }]]), skill);
+
+test('a teammate that expects the skill comes before each other one', () => {
+  assert.equal(firstFor('review', [linkOf('artist'), linkOf('critic'), linkOf('writer', 'expects'), linkOf('zed')])[0], 'writer');
+});
+
+test('a generalist comes before the specialist of another field, and the alphabet does not decide between generalists', () => {
+  const ranked = firstFor('handoff', ['artist', 'critic', 'writer', 'zed'].map(name => linkOf(name)));
+  assert.equal(ranked[0], 'zed');
+  assert.equal(ranked.at(-1), 'artist');
+});
+
+test('the specialist comes first for a skill of its own field', () => {
+  assert.equal(firstFor('render', [linkOf('artist')])[0], 'artist');
+});
+
+test('the order still fits when the skill graph does not answer', () => {
+  assert.equal(linkedTeammates(FIELDS, new Map(), 'handoff')[0], 'zed');
+});
