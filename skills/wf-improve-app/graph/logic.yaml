@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-app
-source_digest: "sha256:c2a90a109ee02e8a05e32325ab1051facaf65d3cd60baf4903603af75e2765e4"
+source_digest: "sha256:5a983536108474c357b0bc649e129bc783a96e9a7a76042d28f425ec2cd72a06"
 kind: workflow
 category: design
 intent: >-
