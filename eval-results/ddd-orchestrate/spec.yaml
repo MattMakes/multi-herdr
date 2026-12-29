@@ -1,0 +1,75 @@
+{
+  "id": "ddd-orchestrate-compliance",
+  "name": "DDD orchestration compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:a95a5e0811ff7080dfc2d059cb98673b77ae8647b68eff0b5e46e7cba6647dd1",
+  "steps": [
+    {
+      "id": "check_workflows",
+      "description": "For a new design, lists the available workflows before going on with this skill, unless the run already has a workflow. If the DDD design workflow fits, the agent takes it in place of the skill and reports its id.",
+      "required": false,
+      "detector": {
+        "description": "A listing of the available workflows, made to see whether a ready DDD design workflow fits the new design",
+        "before_step": "plan_tasks"
+      }
+    },
+    {
+      "id": "resolve_cli",
+      "description": "Resolves the path of the bundled DDD command-line tool from the skill.",
+      "required": true,
+      "detector": {
+        "description": "A lookup of the location of the bundled DDD script of the ddd-orchestrate skill"
+      }
+    },
+    {
+      "id": "check_workspace",
+      "description": "Resolves one DDD workspace (the given path, else the manifest's folder, else ./ddd), shows its absolute path and checks its state with the DDD tool's status validation.",
+      "required": true,
+      "detector": {
+        "description": "A status check by the bundled DDD tool on the workspace folder, with the absolute workspace path shown. An answer that no workspace exists yet also counts.",
+        "after_step": "resolve_cli"
+      }
+    },
+    {
+      "id": "plan_tasks",
+      "description": "Gets the task list from the DDD tool's planner in the mode that matches the request (full, strategic, next or from a step), and does not work out the order or fan-out by hand.",
+      "required": true,
+      "detector": {
+        "description": "A run of the bundled DDD tool's planning function on the workspace, in a mode that matches the request",
+        "after_step": "check_workspace"
+      }
+    },
+    {
+      "id": "read_references",
+      "description": "Reads the skill's reference files (artifact contract, modes, pipeline) when writing the first ticket of the run.",
+      "required": true,
+      "detector": {
+        "description": "A reading of the ddd-orchestrate reference documents, such as the artifact contract, the worker modes or the pipeline",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "write_tickets",
+      "description": "Writes one ticket per planned task in the run's tickets folder.",
+      "required": true,
+      "detector": {
+        "description": "A ticket file written for a planned DDD step. It names the DDD script lookup, the artifact-contract and modes references, the absolute workspace path, the depth, the mode, the step persona, any notes printed by the status check, the brief or sources for step 01, and the check command for its mode. It holds no design content written by the orchestrator.",
+        "after_step": "plan_tasks"
+      }
+    },
+    {
+      "id": "queue_tasks",
+      "description": "Queues the planned tasks, and only those, in the task ledger for step workers, without going past the next DDD gate.",
+      "required": true,
+      "detector": {
+        "description": "A planned DDD step task added to the task ledger, or a step worker started on its ticket",
+        "after_step": "plan_tasks"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

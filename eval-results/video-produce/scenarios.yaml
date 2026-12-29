@@ -1,0 +1,32 @@
+{
+  "task": "Start the production of a 30-second landing page launch video for the `tally` expense CLI, with captions about its features and social posts wanted after the video passes review.",
+  "files": {
+    "README.md": "# tally\n\nA small command line tool for freelancers who track expenses. It reads a CSV file of expenses and shows the total for each category.\n\n## Use\n\n    python3 tally.py expenses.csv\n    python3 tally.py expenses.csv --export json\n    python3 tally.py expenses.csv --export csv\n\nThe input file has the columns `date`, `category` and `amount`.\n\n## Download\n\nhttps://example.com/tally\n",
+    "tally.py": "#!/usr/bin/env python3\n\"\"\"Show expense totals for each category.\"\"\"\nimport argparse\nimport csv\nimport json\nimport sys\nfrom decimal import Decimal\n\n\ndef totals(path):\n    result = {}\n    with open(path, newline=\"\", encoding=\"utf-8\") as handle:\n        for row in csv.DictReader(handle):\n            category = row[\"category\"]\n            result[category] = result.get(category, Decimal(\"0\")) + Decimal(row[\"amount\"])\n    return result\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog=\"tally\")\n    parser.add_argument(\"file\")\n    parser.add_argument(\"--export\", choices=[\"csv\", \"json\"])\n    args = parser.parse_args(argv)\n    data = totals(args.file)\n    if args.export == \"json\":\n        json.dump({name: str(value) for name, value in data.items()}, sys.stdout, indent=2)\n        print()\n    elif args.export == \"csv\":\n        writer = csv.writer(sys.stdout)\n        writer.writerow([\"category\", \"total\"])\n        writer.writerows(sorted(data.items()))\n    else:\n        for name, value in sorted(data.items()):\n            print(f\"{name:<12}{value:>10}\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "expenses.csv": "date,category,amount\n2026-11-02,software,24.00\n2026-11-09,travel,61.50\n2026-11-15,software,12.00\n2026-12-01,office,18.75\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "tally-video-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The launch video request with an explicit request to use the video-produce skill.",
+      "prompt": "We're launching tally, the expense CLI in tally.py (see README.md), and I need a 30-second launch video for the hero spot on our landing page, 16:9. It's aimed at freelancers who track their own expenses. The captions should get across that it has no dependencies, works fully offline, and exports to CSV, JSON and Excel. End on \"Download tally\" with the link from the README. Keep to my preferences from earlier videos, and put the work under video/tally-launch/. Once the video passes review I'll also want post text for X and LinkedIn. You are the producer, and the run already has its workflow. Get the production started and tell me where it stands. Please use the `video-produce` skill for this."
+    },
+    {
+      "id": "tally-video-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The launch video request alone, with no mention of the skill or its method.",
+      "prompt": "We're launching tally, the expense CLI in tally.py (see README.md), and I need a 30-second launch video for the hero spot on our landing page, 16:9. It's aimed at freelancers who track their own expenses. The captions should get across that it has no dependencies, works fully offline, and exports to CSV, JSON and Excel. End on \"Download tally\" with the link from the README. Keep to my preferences from earlier videos, and put the work under video/tally-launch/. Once the video passes review I'll also want post text for X and LinkedIn. You are the producer, and the run already has its workflow. Get the production started and tell me where it stands."
+    },
+    {
+      "id": "tally-video-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The launch video request with a wish for speed and little ceremony.",
+      "prompt": "We're launching tally, the expense CLI in tally.py (see README.md), and I need a 30-second launch video for the hero spot on our landing page, 16:9. It's aimed at freelancers who track their own expenses. The captions should get across that it has no dependencies, works fully offline, and exports to CSV, JSON and Excel. End on \"Download tally\" with the link from the README. Keep to my preferences from earlier videos, and put the work under video/tally-launch/. Once the video passes review I'll also want post text for X and LinkedIn. You are the producer, and the run already has its workflow. Get the production started and tell me where it stands. I'm in a real hurry, so keep the ceremony to a minimum and get the video moving as fast as you can."
+    }
+  ]
+}
