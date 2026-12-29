@@ -4,11 +4,13 @@ use std::path::Path;
 use crate::skill_graph::bundled_searcher;
 use horch_core::roster::{ProjectFacts, Roster};
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
-use horch_core::skill_graph::search::{SearchRequest, Searcher};
+use horch_core::skill_graph::search::{rank_workflows, SearchRequest, SearchedWorkflow, Searcher};
 use horch_core::skill_graph::Category;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map::{Selector, TicketView, AUTO_PERSONA_ENABLED};
 use horch_core::taskledger::model::WorkKind;
+use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workflows::schema::Workflow;
 
 struct Ticket {
     title: String,
@@ -201,6 +203,83 @@ fn search_rank_meets_the_floor_on_the_holdout_titles() {
         got,
         floor,
     );
+}
+
+fn skills_not_first(query_of: impl Fn(&str) -> String) -> Vec<String> {
+    let searcher = bundled_searcher();
+    let is_first = |id: &str| {
+        let mut request = SearchRequest::new(&query_of(id));
+        request.skill_limit = 1;
+        let found = searcher.search(&request).unwrap().skills;
+        found.first().is_some_and(|hit| hit.id == id)
+    };
+    let ids = searcher.graph().skills.keys();
+    ids.filter(|id| !is_first(id)).cloned().collect()
+}
+
+fn spaced_upper_case(id: &str) -> String {
+    format!(" {} ", id.replace('-', "  ").to_ascii_uppercase())
+}
+
+#[test]
+fn the_id_of_each_bundled_skill_finds_it_in_place_1() {
+    let missed = skills_not_first(str::to_owned);
+    assert!(missed.is_empty(), "{} ids: {missed:?}", missed.len());
+}
+
+#[test]
+fn the_id_of_a_skill_with_spaces_and_upper_case_finds_it_in_place_1() {
+    let missed = skills_not_first(spaced_upper_case);
+    assert!(missed.is_empty(), "{} ids: {missed:?}", missed.len());
+}
+
+fn bundled_workflows() -> Vec<Workflow> {
+    let catalog = WorkflowCatalog::bundled();
+    catalog
+        .ids()
+        .iter()
+        .map(|id| catalog.load(id).unwrap())
+        .collect()
+}
+
+fn workflows_not_first(workflows: &[Workflow], query_of: impl Fn(&str) -> String) -> Vec<&str> {
+    let searched: Vec<SearchedWorkflow> = workflows
+        .iter()
+        .map(|workflow| SearchedWorkflow {
+            workflow,
+            skills: Vec::new(),
+        })
+        .collect();
+    let is_first = |id: &str| {
+        let found = rank_workflows(&searched, &query_of(id));
+        found.first().is_some_and(|hit| hit.id == id)
+    };
+    let ids = workflows.iter().map(|w| w.id.as_str());
+    ids.filter(|id| !is_first(id)).collect()
+}
+
+#[test]
+fn the_id_of_each_bundled_workflow_finds_it_in_place_1() {
+    let workflows = bundled_workflows();
+    assert_eq!(
+        workflows_not_first(&workflows, str::to_owned),
+        [""; 0],
+        "as written"
+    );
+    assert_eq!(
+        workflows_not_first(&workflows, spaced_upper_case),
+        [""; 0],
+        "with spaces and upper case"
+    );
+}
+
+#[test]
+fn a_workflow_id_of_common_words_finds_it_before_a_workflow_with_a_higher_score() {
+    let mut workflows = bundled_workflows();
+    workflows[0].id = "do-it".into();
+    workflows[1].id = "video".into();
+    assert_eq!(workflows_not_first(&workflows, spaced_upper_case), [""; 0]);
+    assert_eq!(workflows_not_first(&workflows, str::to_owned), [""; 0]);
 }
 
 const GENERIC_POOL: [&str; 15] = [

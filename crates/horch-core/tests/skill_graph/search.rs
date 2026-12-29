@@ -24,6 +24,29 @@ fn fillers(f: &Fixture, count: usize, description: &str) {
 }
 
 #[test]
+fn a_skill_id_of_common_words_is_found_by_its_name() {
+    let f = Fixture::new();
+    f.described("do-it", "Quince work.", None);
+    f.described("a-doer", "Do-it tasks with do-it tools.", None);
+    fillers(&f, 6, "Plain filler text.");
+    assert_eq!(ids(&f.query("Do It"))[0], "do-it");
+}
+
+#[test]
+fn a_query_with_more_words_than_the_id_keeps_the_order_by_score() {
+    let f = Fixture::new();
+    f.described(
+        "quince",
+        "Oak elm ash yew bay fir pine teak cedar maple birch.",
+        None,
+    );
+    f.described("jam", "Quince jam. Cook quince jam with quince.", None);
+    fillers(&f, 6, "Plain filler text.");
+    assert_eq!(ids(&f.query("quince")), ["quince", "jam"]);
+    assert_eq!(ids(&f.query("quince jam")), ["jam", "quince"]);
+}
+
+#[test]
 fn mut_17_a_short_skill_that_matches_exactly_outranks_a_long_skill_that_holds_the_word() {
     let f = Fixture::new();
     f.described(
