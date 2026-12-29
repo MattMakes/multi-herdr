@@ -939,7 +939,7 @@ fn backup(file: &Path, from: i64) -> Result<PathBuf> {
     let stamp = Utc::now().format(STAMP_FORMAT).to_string();
     let copy = free_name(dir, from, &stamp);
     let pid = std::process::id();
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = crate::ids::Uuid::new_v4().simple();
     let tmp = dir.join(temp_name(pid, crate::procid::start_time(pid), &nonce[..12]));
     let written = write_checked(file, &tmp, from).and_then(|()| publish(&tmp, &copy));
     if written.is_err() {

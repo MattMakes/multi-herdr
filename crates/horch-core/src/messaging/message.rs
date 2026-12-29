@@ -80,7 +80,7 @@ pub fn spool_evidence(
 
 fn spool_name(from: &str, to: &str) -> String {
     let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
-    let id = uuid::Uuid::new_v4().simple().to_string();
+    let id = crate::ids::Uuid::new_v4().simple();
     format!(
         "{stamp}-{}-to-{}-{}.md",
         super::file_safe(from),

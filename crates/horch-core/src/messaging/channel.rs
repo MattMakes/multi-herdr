@@ -748,7 +748,7 @@ mod tests {
     }
 
     fn temp_root() -> PathBuf {
-        let id = uuid::Uuid::new_v4().simple().to_string();
+        let id = crate::ids::Uuid::new_v4().simple();
         let path = std::env::temp_dir().join(format!("hc-{}", &id[..8]));
         fs::create_dir(&path).expect("create test directory");
         path

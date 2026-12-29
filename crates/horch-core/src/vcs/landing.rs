@@ -62,7 +62,7 @@ impl Claim {
         base_commit: String,
     ) -> Claim {
         Claim {
-            id: uuid::Uuid::new_v4().simple().to_string(),
+            id: crate::ids::Uuid::new_v4().simple(),
             name: name.to_owned(),
             role: role.to_owned(),
             record_id: record_id.map(str::to_owned),

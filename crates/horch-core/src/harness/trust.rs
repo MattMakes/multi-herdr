@@ -741,7 +741,7 @@ impl TempStore {
 
 fn temp_path(store: &Path) -> PathBuf {
     let mut name = store.as_os_str().to_os_string();
-    let random = uuid::Uuid::new_v4().simple().to_string();
+    let random = crate::ids::Uuid::new_v4().simple();
     name.push(format!(
         ".{TEMP_TAG}.{}.{}",
         std::process::id(),
