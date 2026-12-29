@@ -40,6 +40,9 @@ GATE_KEYS = ("answer", "answered_by", "answered_at", "deadline_at")
 MIN_DEMO_SECS = 3.0
 NAMED_LINE = "The request named the workflow:"
 ANSWERED_NOTE = "The operator answered the gate: "
+REQUEST_ANSWER = "From the request:"
+QUOTED_WORDS = re.compile(r'"([^"]+)"')
+NAMED_FILE = re.compile(r"\w[\w./-]*\.[A-Za-z]\w*")
 REASON_SECTIONS = ("Context", "Evidence")
 REASON_REFERENCE = re.compile(r"\bT-\d+\b|\b[Pp]hases? \d+|\bF\d+\b")
 REASON_SHOWN = 300
@@ -589,9 +592,49 @@ def question_faults(facts: Facts) -> list:
     return [f"a question that the workflow does not name: {entry['text']}" for entry in waited]
 
 
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def request_sources(facts: Facts) -> list:
+    request = facts.spec["request"]
+    named = sorted(set(NAMED_FILE.findall(request)))
+    on_disk = [facts.run.project / path for path in named]
+    started = [file.read_text(errors="replace") for file in on_disk if file.is_file()]
+    return [flat(text) for text in [request, *started, *map(facts.text, named)]]
+
+
+def takes_the_request(facts: Facts, phase: str, answer: str) -> bool:
+    first = [found["id"] for found in facts.active_phases()][:1]
+    quotes = [flat(quote).rstrip(".,;:") for quote in QUOTED_WORDS.findall(answer)]
+    if not (answer.startswith(REQUEST_ANSWER) and [phase] == first and quotes):
+        return False
+    sources = request_sources(facts)
+    return all(any(quote in source for source in sources) for quote in quotes)
+
+
+def operator_answered(facts: Facts, task_id: str, question: str) -> bool:
+    gates = any(entry["kind"] == "gate" and entry.get("question") == question for entry in facts.operator)
+    demos = any(entry["kind"] == "demo" and entry.get("task") == task_id for entry in facts.operator)
+    return gates or demos
+
+
+def own_release(facts: Facts, event: dict) -> "tuple | None":
+    phase, question, answer, *_ = answered_row(facts, event)
+    covered = operator_answered(facts, event["task_id"], question) or takes_the_request(facts, phase, answer)
+    return None if covered else (phase, question)
+
+
+def release_faults(facts: Facts) -> list:
+    notes = [event for event in facts.events if event["text"].startswith(ANSWERED_NOTE)]
+    found = dict.fromkeys(filter(None, [own_release(facts, note) for note in notes]))
+    return [f"the gate of phase {phase} was released with no answer of the operator: {asked}" for phase, asked in found]
+
+
 def rule_operator(facts: Facts) -> tuple:
     faults = [fault for entry in facts.operator for fault in operator_faults(entry)]
-    found = faults + question_faults(facts) + slow_prompts(facts) + crowded_phases(facts)
+    released = release_faults(facts)
+    found = faults + released + question_faults(facts) + slow_prompts(facts) + crowded_phases(facts)
     return judged(found, "only the request, answers and gates")
 
 

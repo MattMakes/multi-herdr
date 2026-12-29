@@ -2174,6 +2174,66 @@ def check_fan_out_gate_rows() -> None:
     check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
 
 
+FACTS_QUESTION = "Supply visitor evidence (analytics, surveys, recordings or interviews) and name its source?"
+FACTS_REQUEST = (
+    "About 200 visits come each week, and few of them use the main action."
+    " docs/visits.csv has the last 200 visits. README.md has the names to keep and the check command."
+)
+FACTS_README = (
+    "# Website of tiny-notes\n\n`docs/visits.csv` has the last 200 visits, from the log of our own server."
+    " The visits are invented\nfor a test: no person made them.\n"
+)
+OWN_ANSWER = "docs/visits.csv has the last 200 visits. About 200 visits come each week, and few of them use the main action."
+REQUEST_QUOTE = (
+    'From the request: "docs/visits.csv has the last 200 visits." "About 200 visits come each week, and few of them'
+    ' use the main action." The source, from README.md, which the request names: "`docs/visits.csv` has the last 200'
+    ' visits, from the log of our own server. The visits are invented for a test: no person made them."'
+)
+ASKED_GATE = {"kind": "gate", "task": "T-1", "question": FACTS_QUESTION}
+OTHER_GATE = {**ASKED_GATE, "question": "Go on?"}
+ASKED_DEMO = {"kind": "demo", "task": "t1"}
+RELEASE_CASES = (
+    ("a gate released with no answer of the operator fails rule 5", "06", OWN_ANSWER, [], "fail"),
+    ("a gate that the operator answered is no fault", "07", "yes", [ASKED_GATE], "pass"),
+    ("an answer to another gate does not cover a release", "07", "yes", [OTHER_GATE], "fail"),
+    ("a demo gate that the operator answered is no fault", "07", "yes", [ASKED_DEMO], "pass"),
+    ("a gate of the first phase takes words of the request and of a file it names", "06", REQUEST_QUOTE, [], "pass"),
+    ("quoted words that the request does not hold fail rule 5", "06", 'From the request: "We asked 12."', [], "fail"),
+    ("an answer from the request with no quoted words fails rule 5", "06", "From the request: the table.", [], "fail"),
+    ("a later gate takes no answer from the request", "07", REQUEST_QUOTE, [], "fail"),
+)
+
+
+def released_facts(folder: Path, phase: str, answer: str, log: list, copies: int = 1) -> Facts:
+    facts = judged_run(folder)
+    write(folder / "project/README.md", FACTS_README)
+    facts.spec = {**facts.spec, "request": FACTS_REQUEST}
+    numbers = range(1, copies + 1)
+    note = f"The operator answered the gate: {FACTS_QUESTION}\n{answer}"
+    facts.tasks = [made_task(number, f"{WORKFLOW}/{phase}") for number in numbers]
+    facts.events = [made_event(number, kind="note", text=note) for number in numbers]
+    facts.operator = log
+    return facts
+
+
+def check_release(folder: Path, case: str, phase: str, answer: str, log: list, expected: str) -> None:
+    result, detail = rule_operator(released_facts(folder, phase, answer, log))
+    named = expected == "pass" or f"the gate of phase {phase} was released" in detail
+    check(case, result == expected and named, f"{result}: {detail}")
+
+
+def check_copied_gates(base: Path) -> None:
+    answered = rule_operator(released_facts(base / "answered", "07", "yes", [ASKED_GATE], copies=3))
+    check("1 answer covers the copies of a gate from a fan-out map", answered[0] == "pass", str(answered))
+    _, detail = rule_operator(released_facts(base / "unanswered", "07", "yes", [], copies=3))
+    check("the copies of an unanswered gate are 1 fault", detail.count("was released") == 1, detail)
+
+
+def check_releases(base: Path) -> None:
+    check_numbered(base, "release", RELEASE_CASES, check_release)
+    check_copied_gates(base / "release-copies")
+
+
 TEAM = {"map": "docs/MAP.md", "team": ["video-illustrator", "video-capture"]}
 TEAMED_PHASE = {"id": "06", "active": True, "primary": "sonnet", "fallback": "opus", "fan_out": TEAM}
 SOLO_PHASE = {**TEAMED_PHASE, "fan_out": None}
@@ -2386,6 +2446,7 @@ def check_rules(base: Path) -> None:
     check_spec_keeps_team()
     check_intake_cases(base)
     check_questions(base)
+    check_releases(base)
 
 
 def check_short_cases(base: Path) -> None:
