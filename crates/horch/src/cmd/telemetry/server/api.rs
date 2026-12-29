@@ -36,10 +36,10 @@ fn broken(e: anyhow::Error) -> Reply {
     Reply::error(500, &format!("{e:#}"))
 }
 
-struct Params(Vec<(String, String)>);
+pub(super) struct Params(Vec<(String, String)>);
 
 impl Params {
-    fn parse(query: &str) -> Result<Params> {
+    pub(super) fn parse(query: &str) -> Result<Params> {
         let pairs = query.split('&').filter(|p| !p.is_empty()).map(|pair| {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             let key = decode(key).with_context(|| format!("invalid parameter `{key}`"))?;
@@ -49,7 +49,7 @@ impl Params {
         pairs.collect::<Result<_>>().map(Params)
     }
 
-    fn one(&self, name: &str) -> Option<&str> {
+    pub(super) fn one(&self, name: &str) -> Option<&str> {
         self.0
             .iter()
             .find(|(k, _)| k == name)

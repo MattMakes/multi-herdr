@@ -77,7 +77,10 @@ All architectural and product decisions below are final:
       ├─ GET  /api/quota/history     quota window/override history time series
       ├─ POST /api/quota/override    set window override(s), force state, or clear
       ├─ POST /api/refresh           trigger immediate tick + quota probe
-      └─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
+      ├─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
+      ├─ GET  /api/workflows*        built-in and named workflows as graphs
+      ├─ GET  /api/workflow-parts*   the skills and teammates of a graph, and the search in them
+      └─ POST /api/workflows/*       save or delete a named workflow
 ```
 
 ### 2.1 File and module inventory
@@ -107,6 +110,7 @@ All architectural and product decisions below are final:
 | `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `runs.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `views/runs/*.js`, `drawers/*.js` |
 | `crates/horch-core/src/telemetry/query/run_board/` | New | Pure Run Board query engine, its `Fact<T>` extractors (`facts.rs`) and the read-only task-ledger loader |
 | `crates/horch/src/cmd/telemetry/server/runs.rs`, `runs_file.rs` | New | The `GET /api/runs*` routes and the read-only file route |
+| `crates/horch/src/cmd/telemetry/server/workflows.rs` | New | The `/api/workflows*` and `/api/workflow-parts*` routes |
 | `crates/horch/Cargo.toml` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `teammates/_base/fleet-orchestrator.md` & `crates/horch/tests/golden_prompts.rs` | Modified | Add telemetry URL note & sanctioned golden block; note in worker base that workers do not run `horch quota set` |
@@ -882,6 +886,29 @@ Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a
 - Protected by `Host`, `Origin`, and `X-Horch-Token`.
 - Signals the tick thread to execute an immediate tick with forced quota probing (`Probing::Force`, respecting probe timeouts).
 - Waits up to 15 s for completion (or returns `202 Accepted` if still running), broadcasts updated SSE `snapshot`, returns `200 OK`: `{"ok": true, "generated_at": "..."}`.
+
+#### `GET /api/skill-graph/skill/<id>` and `GET /api/skill-graph/teammate/<name>`
+- The skill route gives the skill links of the skill in `outgoing` and `incoming`, each with `from`, `to`, `type` (`depends_on`, `specializes`, `composes_with`, `similar_to`, `conflicts_with`), `class`, `when` (a list of conditions) and `reason`. `teammates` holds the links of the teammates to the skill.
+- The teammate route gives the same teammate links from the side of the teammate, in `links`.
+
+#### Workflow routes (`/api/workflows*` and `/api/workflow-parts*`)
+
+`server/workflows.rs` serves the built-in workflows and the named workflows of the operator. A named workflow is a graph file that `horch_core::workflows::named` reads and writes in `<data root>/workflows/`. The server makes no path of its own.
+
+| Route | Answer |
+|---|---|
+| `GET /api/workflows` | `{"workflows": [{"id", "name", "description", "source", "nodes", "skills", "teammates", "problems", "revision"}]}`. `source` is `yours` or `built-in`. `nodes` and `problems` are counts. `skills` and `teammates` are sorted lists of ids. A file that does not parse is in the list with its problem. |
+| `GET /api/workflows/<id>` | `{"source", "revision", "graph", "problems", "hints"}`. A problem or a hint is `{"node": "n1" or null, "text"}`. A hint never stops a run. `graph` is `null` when the file does not parse. In a built-in graph a node also has `title` and `skills`, its `instructions` are the goal of the phase, it has no `x` and `y`, and `hints` is empty. |
+| `GET /api/workflow-parts` | `{"skills": [{"id", "description", "category", "teammates"}], "teammates": [{"id", "description"}]}`. `category` is absent when it is not known. `teammates` of a skill are those that link it, the strongest link first. A teammate that cannot write a report is in neither list. |
+| `GET /api/workflow-parts/search?q=<text>` | `{"hits": [{"kind", "id", "description", "why"}]}`: at most 20 hits, the skills first and then at most 5 teammates, each group in the order of `horch skills search`. No `q` answers `400`. |
+| `POST /api/workflows/save` | Body `{"graph", "revision"}`. With `revision: null` it makes a new workflow, whose id comes from its name; the `id` in the graph can be empty. With a revision it replaces the file. Answers `{"id", "revision", "problems", "hints"}`. A graph with problems is saved as a draft. |
+| `POST /api/workflows/delete` | Body `{"id", "revision"}`. Answers `{"ok": true, "id"}`. |
+
+- `revision` is the digest of the file. A save or a delete with another revision answers `409` and changes nothing.
+- `400`: a body of another shape, an id of a wrong form, a name that is taken, or a graph that breaks a limit or has a cycle. The error names the reason. `403`: the delete of a built-in workflow. `404`: no such workflow. `413`: a body over 64 KiB. `500`: a file, the skills or the roster cannot be read.
+- Both `POST` routes have the write protection of section 6.2.
+- The names and the texts of a graph are data in the JSON answer. The page escapes them.
+- The skill links and the search index load 1 time per collector, so a new skill or teammate file shows in `/api/workflow-parts*` after a restart of the collector.
 
 ---
 
