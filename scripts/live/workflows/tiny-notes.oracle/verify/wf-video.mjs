@@ -68,10 +68,12 @@ function frameScores(file) {
   return Array.from(frames, ([, time, score]) => ({ time: Number(time), score: Number(score) }));
 }
 
-function standsOut(frame, at, frames) {
-  const isNear = (other, index) => index !== at && Math.abs(other.time - frame.time) <= CHANGE_WINDOW_S + TIME_ERROR_S;
-  const isFarBelow = (other) => frame.score >= CHANGE_FACTOR * other.score;
-  return frame.score > CHANGE_SCORE && frames.filter(isNear).every(isFarBelow);
+const isNearTo = (frame) => (other) =>
+  other !== frame && Math.abs(other.time - frame.time) <= CHANGE_WINDOW_S + TIME_ERROR_S;
+const isFarBelow = (frame) => (other) => frame.score >= CHANGE_FACTOR * other.score;
+
+function standsOut(frame, _at, frames) {
+  return frame.score > CHANGE_SCORE && frames.filter(isNearTo(frame)).every(isFarBelow(frame));
 }
 
 async function fewSuddenChanges(file) {
