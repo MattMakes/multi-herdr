@@ -849,9 +849,11 @@ class PageDocument {
     this.nodes.set('#main', this.main);
   }
   querySelector(selector) {
-    if (selector.startsWith('#L')) return this.partById(selector);
-    const found = selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
+    const found = selector.startsWith('#L') ? this.partById(selector) : this.pageElement(selector);
     return selector === '#aq' ? this.main.askBox : found;
+  }
+  pageElement(selector) {
+    return selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
   }
   partById(selector) {
     return this.main.fullParts.find(hasIdSelector(selector)) ?? null;
