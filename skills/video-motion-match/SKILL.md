@@ -26,7 +26,15 @@ The rebuilt scene follows the seek contract of the `video-motion` skill. A chara
 
 Work in `motion-match/<scene-id>/`.
 
-1. Choose the fidelity level and write `motion-match/<scene-id>/spec.md` with it, before you probe or extract (`references/motion-fidelity.md`, section "Choose the fidelity first"). Choose motion-faithful when the rebuild uses the project's own brand, copy or characters. This is the default. Choose pixel-faithful only when the operator asks for a close recreation of the picture.
+1. Choose the fidelity level. Then make the folders with the choice in `spec.md`, before any `ffmpeg` command:
+
+   ```sh
+   mkdir -p motion-match/<scene-id>/ref/all motion-match/<scene-id>/ref/keyframes
+   printf '%s\n' '- Target: <clip and time range>' '- Destination: <scene-id>, <stack>' \
+     '- Fidelity: <motion-faithful or pixel-faithful>' > motion-match/<scene-id>/spec.md
+   ```
+
+   Choose motion-faithful when the rebuild uses the project's own brand, copy or characters. This is the default. Choose pixel-faithful only when the operator asks for a close recreation of the picture. `references/motion-fidelity.md`, section "Choose the fidelity first", explains the 3 lines.
 2. Probe the reference: `ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration -of json ref/clip.mp4`.
 3. Extract all frames at the target size for inspection:
    `ffmpeg -i ref/clip.mp4 -vf "fps=<fps>,scale=<w>:<h>:flags=area" motion-match/<scene-id>/ref/all/f%05d.png`
