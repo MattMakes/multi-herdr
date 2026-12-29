@@ -85,7 +85,8 @@ it as a message, and do not wait for a person.
        rate in it, also in a table, reads `numerator/base = percent, per
        attempt` or `per task`. A wish for a short report shortens only this part.
 13. **Hand over.** Give the decision and the path of the report. Name each
-    attempt and task by its label from the report, never by its id.
+    attempt and task by its label from the report, never by its id, because
+    people forward this message with the report.
 
 ## Conclusions and next tests
 
