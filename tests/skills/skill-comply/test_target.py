@@ -85,13 +85,12 @@ class CatalogTest(TempCase):
     def setUp(self):
         super().setUp()
         self.installed = self.demo_skill()
-        program = self.write("bin/horch", f'''#!/bin/sh
+        program = self.write_program("bin/horch", f'''#!/bin/sh
 case "$*" in
   "skills path demo") echo "{self.installed}" ;;
   *) echo "unknown skill" >&2; exit 1 ;;
 esac
 ''')
-        program.chmod(0o755)
         change = mock.patch.dict(os.environ, {"PATH": f"{program.parent}{os.pathsep}{os.environ['PATH']}"})
         change.start()
         self.addCleanup(change.stop)

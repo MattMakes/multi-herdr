@@ -1,6 +1,9 @@
+import atexit
+import functools
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +31,24 @@ import comply
 from comply_lib import sandbox
 
 DEMO_SKILL = "---\nname: demo\ndescription: Use when a test comes first.\n---\n\n# Demo\n\nWrite the test first. See [more](references/more.md).\n"
+SHARED = tempfile.TemporaryDirectory(prefix="comply-shared-")
+atexit.register(SHARED.cleanup)
+FAKE_CLAUDE = f"""#!/bin/sh
+exec "{sys.executable}" "${{0%/*}}/fake_claude.py" "$@"
+"""
+
+
+@functools.cache
+def shared_fake_claude():
+    program = Path(SHARED.name, "claude")
+    program.write_text(FAKE_CLAUDE, encoding="utf-8")
+    return started_once(program)
+
+
+def started_once(program):
+    program.chmod(0o755)
+    subprocess.run([program], stdin=subprocess.DEVNULL, capture_output=True)
+    return program
 
 
 class TempCase(unittest.TestCase):
@@ -40,6 +61,9 @@ class TempCase(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def write_program(self, relative, text):
+        return started_once(self.write(relative, text))
 
     def demo_skill(self):
         self.write("skills/demo/SKILL.md", DEMO_SKILL)
@@ -54,14 +78,12 @@ class FakeClaudeCase(TempCase):
         self.install_fake_claude()
         self.use_own_folders(self.tmp / "temp")
         self.patch(comply, "check_protection", lambda program: None)
-        self.claude_version("2.1.355 (Claude Code)")
 
     def install_fake_claude(self):
         self.bin.mkdir()
         shutil.copy(HERE / "fake_claude.py", self.bin / "fake_claude.py")
-        launcher = self.bin / "claude"
-        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.bin}/fake_claude.py" "$@"\n', encoding="utf-8")
-        launcher.chmod(0o755)
+        os.link(shared_fake_claude(), self.bin / "claude")
+        self.claude_version("2.1.355 (Claude Code)")
 
     def use_own_folders(self, temp):
         temp.mkdir()

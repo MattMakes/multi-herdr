@@ -85,9 +85,7 @@ class WorkflowTargetTest(ComplyCase):
         self.write("workflows/wf-demo/workflow.yaml", "id: wf-demo\n")
 
     def horch(self, name, help_text):
-        program = self.write(name, f'#!/bin/sh\ncase "$*" in --version) echo "horch 9.9.9" ;; *--help*) echo "{help_text}" ;; *) echo "ANSWER $*" ;; esac\n')
-        program.chmod(0o755)
-        return str(program)
+        return str(self.write_program(name, f'#!/bin/sh\ncase "$*" in --version) echo "horch 9.9.9" ;; *--help*) echo "{help_text}" ;; *) echo "ANSWER $*" ;; esac\n'))
 
     def test_an_old_horch_is_refused_before_any_model_call(self):
         self.plan_run()

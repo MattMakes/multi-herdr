@@ -22,9 +22,8 @@ from comply_lib.trace import Event
 class ProtectionTest(TempCase):
     def setUp(self):
         super().setUp()
-        self.program = self.write("claude", "#!/bin/sh\necho '2.1.355 (Claude Code)'\n")
-        self.program.chmod(0o755)
-        for owner, name, value in ((sandbox, "TEMP", self.tmp), (containment, "TEMP_PATH_LIMIT", 500), (containment, "PROOF_SECONDS", 600)):
+        self.program = self.write_program("claude", "#!/bin/sh\necho '2.1.355 (Claude Code)'\n")
+        for owner, name, value in ((sandbox, "TEMP", self.tmp), (containment, "TEMP_PATH_LIMIT", 500)):
             change = mock.patch.object(owner, name, value)
             change.start()
             self.addCleanup(change.stop)
@@ -36,11 +35,11 @@ class ProtectionTest(TempCase):
     def test_a_version_without_the_settings_is_refused(self):
         for text in ("2.1.345 (Claude Code)", "1.9.999", "unknown"):
             with self.subTest(text):
-                self.program.write_text(f"#!/bin/sh\necho '{text}'\n")
+                self.write_program("claude", f"#!/bin/sh\necho '{text}'\n")
                 self.refuse(r"2\.1\.346")
 
     def test_the_version_check_shows_the_error_text_of_the_program(self):
-        self.program.write_text("#!/bin/sh\necho 'SIMULATED: the claude stand-in does not know: claude --version' >&2\nexit 1\n")
+        self.write_program("claude", "#!/bin/sh\necho 'SIMULATED: the claude stand-in does not know: claude --version' >&2\nexit 1\n")
         with self.assertRaises(ComplyError) as refused:
             check_protection(str(self.program))
         output = Event("T0000", "tool_complete", "Bash", "s", "{}", str(refused.exception))
@@ -49,7 +48,7 @@ class ProtectionTest(TempCase):
 
     def test_the_version_check_gets_only_the_listed_variables(self):
         seen = self.tmp / "seen"
-        self.program.write_text(f"#!/bin/sh\nenv > '{seen}'\necho '2.1.355 (Claude Code)'\n")
+        self.write_program("claude", f"#!/bin/sh\nenv > '{seen}'\necho '2.1.355 (Claude Code)'\n")
         with mock.patch.dict(os.environ, {"MARKER_OF_THE_SHELL": "1"}):
             containment.check_version(str(self.program))
         self.assertNotIn("MARKER_OF_THE_SHELL", seen.read_text())
