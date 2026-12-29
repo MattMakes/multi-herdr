@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use crate::clock::civil::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 
 use super::{Measure, Row};

@@ -4,8 +4,8 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::runtime::RuntimeContext;
 use serde::{Deserialize, Serialize};
 
@@ -117,7 +117,7 @@ pub fn is_fresh(now: DateTime<Utc>, checked_at: &str) -> bool {
         return false;
     };
     let age = now - at;
-    age >= chrono::Duration::zero() && age < chrono::Duration::hours(CACHE_TTL_HOURS)
+    age >= TimeDelta::zero() && age < TimeDelta::hours(CACHE_TTL_HOURS)
 }
 
 fn is_cargo_build(exe: &Path) -> bool {

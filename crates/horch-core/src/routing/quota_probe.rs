@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration as StdDuration, Instant};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::clock;

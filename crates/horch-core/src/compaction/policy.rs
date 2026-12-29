@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 
 use super::window::BASE_THRESHOLD;
 use crate::execution::legacy::HistoryEntry;
@@ -220,7 +220,7 @@ pub fn count_compactions(marks_at: &[String], history: &[HistoryEntry]) -> (usiz
         .filter_map(|e| crate::clock::parse(&e.at))
         .collect();
     events.sort();
-    let window = chrono::Duration::from_std(HORCH_MATCH_WINDOW).expect("15 minutes");
+    let window = TimeDelta::from(HORCH_MATCH_WINDOW);
     let mut next = 0;
     let mut horch = 0;
     for mark in marks.iter().flatten() {

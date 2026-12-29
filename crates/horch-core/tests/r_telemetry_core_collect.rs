@@ -1,11 +1,12 @@
 use crate::common;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 
 use common::*;
 use horch_core::clock;
 use horch_core::routing::quota::{PoolReading, QuotaFile, Window, POOL_CLAUDE};
 use horch_core::telemetry::collect::{Collector, Probing, TIDY_EVERY_MIN};
 
-fn now() -> chrono::DateTime<chrono::Utc> {
+fn now() -> DateTime<Utc> {
     clock::parse("2026-09-28T18:00:00Z").unwrap()
 }
 
@@ -95,8 +96,7 @@ fn a_cursor_whose_input_file_is_gone_is_dropped_by_the_tidy() {
     c.tick(now()).unwrap();
     assert!(cursors(&w).contains(SID));
     std::fs::remove_file(&path).unwrap();
-    c.tick(now() + chrono::Duration::minutes(TIDY_EVERY_MIN))
-        .unwrap();
+    c.tick(now() + TimeDelta::minutes(TIDY_EVERY_MIN)).unwrap();
     assert!(!cursors(&w).contains(SID), "{}", cursors(&w));
 }
 

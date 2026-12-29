@@ -1,3 +1,4 @@
+use crate::clock::civil::{NaiveDateTime, Utc};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -814,7 +815,7 @@ impl Backup {
             Some((stamp, n)) => (stamp, canonical::<u32>(n).filter(|n| *n >= 2)?),
             None => (rest, 1),
         };
-        chrono::NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT).ok()?;
+        NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT).ok()?;
         Some(Backup {
             version: canonical(version)?,
             stamp: stamp.to_string(),
@@ -935,7 +936,7 @@ fn prune(dir: &Path, keep: &Path) {
 fn backup(file: &Path, from: i64) -> Result<PathBuf> {
     let dir = folder_of(file);
     remove_dead_temps(dir);
-    let stamp = chrono::Utc::now().format(STAMP_FORMAT).to_string();
+    let stamp = Utc::now().format(STAMP_FORMAT).to_string();
     let copy = free_name(dir, from, &stamp);
     let pid = std::process::id();
     let nonce = uuid::Uuid::new_v4().simple().to_string();

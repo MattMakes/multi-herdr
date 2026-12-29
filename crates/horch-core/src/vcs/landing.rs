@@ -4,8 +4,8 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Utc};
 use horch_marketplace::git::{GitOutput, GitRunner};
 use serde::{Deserialize, Serialize};
 
@@ -1035,7 +1035,7 @@ fn stderr(output: &GitOutput) -> String {
 }
 
 mod rfc3339 {
-    use chrono::{DateTime, Utc};
+    use crate::clock::civil::{DateTime, Utc};
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub(super) fn serialize<S>(value: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>

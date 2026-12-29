@@ -1,3 +1,4 @@
+use crate::clock::civil::TimeDelta;
 use serde::{Deserialize, Serialize};
 
 use crate::harness::HarnessKind;
@@ -121,7 +122,7 @@ fn reason_line(a: &Assessment, view: &QuotaView) -> String {
         Some(w) if a.state != State::Unknown && a.reason.contains('%') => {
             let mut s = format!("{} {} {}", a.pool, w.label(), w.shown_pct(view.now));
             if let Some(r) = w.resets_at.as_deref().and_then(crate::clock::parse) {
-                let r = r + chrono::Duration::seconds(30);
+                let r = r + TimeDelta::seconds(30);
                 s.push_str(&format!(", resets {}", r.format("%Y-%m-%dT%H:%MZ")));
             }
             s

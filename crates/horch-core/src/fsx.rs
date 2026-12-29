@@ -1,3 +1,4 @@
+use crate::clock::civil::Utc;
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -473,7 +474,7 @@ fn publish(
     let owner = LockOwner {
         pid: std::process::id(),
         host: host_name(),
-        acquired_at: crate::clock::stamp(chrono::Utc::now()),
+        acquired_at: crate::clock::stamp(Utc::now()),
         nonce,
         started: crate::procid::start_time(std::process::id()),
         stale_after_s: Some(stale_after.as_secs()),

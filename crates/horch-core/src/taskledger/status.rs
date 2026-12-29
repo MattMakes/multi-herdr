@@ -950,6 +950,7 @@ mod trf_39_tests {
 
 #[cfg(test)]
 mod board_tests {
+    use crate::clock::civil::TimeDelta;
     use std::path::Path;
 
     use super::*;
@@ -1003,7 +1004,7 @@ mod board_tests {
     }
 
     fn before_now(seconds: i64) -> String {
-        clock::stamp(clock::now() - chrono::Duration::seconds(seconds))
+        clock::stamp(clock::now() - TimeDelta::seconds(seconds))
     }
 
     #[test]

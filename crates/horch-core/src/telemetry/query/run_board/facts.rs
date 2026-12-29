@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 
 use super::headline::duration_text;
 use super::records::{self, DiveCompaction, DiveConflict, DiveQuestion, RecordedWait};

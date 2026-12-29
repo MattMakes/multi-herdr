@@ -3,7 +3,7 @@ use crate::warm;
 
 use std::path::{Path, PathBuf};
 
-use chrono::{Duration, Utc};
+use horch_core::clock::civil::{Duration, Utc};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::triage::apply::{self, Applied, Env};

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::taskledger::facts::{self, RunFacts};
 use horch_core::taskledger::model::Actor;
 use horch_core::taskledger::runs::{self, NewRun};
@@ -126,7 +126,7 @@ fn recorded_run<'a>(children: impl Iterator<Item = &'a &'a str>) -> (tempfile::T
 }
 
 fn at(stamp: &str) -> DateTime<Utc> {
-    stamp.parse().unwrap()
+    horch_core::clock::parse(stamp).unwrap()
 }
 
 fn facts_of(store: &Store) -> RunFacts {

@@ -5,8 +5,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::routing::snapshot::QuotaEnv;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
@@ -362,6 +362,7 @@ fn reply_to_refreshes(refreshes: Vec<Sender<RefreshResult>>, tick: &Result<Snaps
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::clock::civil::TimeDelta;
     use std::sync::mpsc;
 
     #[test]
@@ -433,7 +434,7 @@ mod tests {
         append(
             state,
             &SkillLoadRecord {
-                ts: clock::stamp(clock::now() + chrono::Duration::minutes(5)),
+                ts: clock::stamp(clock::now() + TimeDelta::minutes(5)),
                 skill: "horch:tdd".into(),
                 file: "SKILL.md".into(),
                 source: "skills_read".into(),

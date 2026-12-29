@@ -1,3 +1,4 @@
+use horch_core::clock::civil::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -117,7 +118,7 @@ fn transcript_facts(w: &Worker) -> (Option<i64>, Option<String>) {
     (
         meta.as_ref().map(|m| m.len() as i64),
         meta.and_then(|m| m.modified().ok())
-            .map(|t| horch_core::clock::stamp(chrono::DateTime::<chrono::Utc>::from(t))),
+            .map(|t| horch_core::clock::stamp(DateTime::<Utc>::from(t))),
     )
 }
 
@@ -1066,6 +1067,7 @@ mod tests {
 
 #[cfg(test)]
 mod reconcile_tests {
+    use horch_core::clock::civil::TimeDelta;
     use std::path::Path;
 
     use horch_core::runtime::MapEnv;
@@ -1111,8 +1113,8 @@ mod reconcile_tests {
         (dir, ctx, store, run)
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn rows(store: &Store, run: &Run, event: &str) -> Vec<String> {
@@ -1389,6 +1391,7 @@ mod reconcile_tests {
 
 #[cfg(test)]
 mod trf_51_tests {
+    use horch_core::clock::civil::TimeDelta;
     use std::path::Path;
 
     use horch_core::runtime::MapEnv;
@@ -1463,8 +1466,8 @@ mod trf_51_tests {
         id
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn pass(ctx: &RuntimeContext, store: &Store, run: &Run, now: &str) {
@@ -1658,6 +1661,7 @@ mod trf_51_tests {
 
 #[cfg(test)]
 mod orchestrator_tests {
+    use horch_core::clock::civil::TimeDelta;
     use std::cell::{Cell, RefCell};
     use std::path::Path;
 
@@ -1748,8 +1752,8 @@ mod orchestrator_tests {
         (dir, ctx, store, run)
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn registered(store: &Store, run: &Run) {

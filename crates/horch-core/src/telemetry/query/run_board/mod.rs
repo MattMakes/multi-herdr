@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
 use self::replay::{Column, StateAt};
@@ -130,7 +130,7 @@ fn is_fresh(snapshot: &RunSnapshot, now: DateTime<Utc>) -> bool {
         .workers
         .iter()
         .any(|w| w.status == "working" && w.kind != "orchestrator");
-    live || now - last_activity(snapshot) <= chrono::Duration::hours(FRESH_HOURS)
+    live || now - last_activity(snapshot) <= TimeDelta::hours(FRESH_HOURS)
 }
 
 fn last_activity(snapshot: &RunSnapshot) -> DateTime<Utc> {

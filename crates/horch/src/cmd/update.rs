@@ -144,6 +144,7 @@ pub fn line(result: &UpdateResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 
     fn result(harness: HarnessKind, outcome: Outcome) -> UpdateResult {
         UpdateResult {
@@ -185,7 +186,7 @@ mod tests {
                 HarnessKind::Claude,
                 Outcome::Cooldown {
                     version: "2.1.311".into(),
-                    age: chrono::TimeDelta::hours(30),
+                    age: TimeDelta::hours(30),
                     days: 7,
                 }
             )),
@@ -202,9 +203,9 @@ mod tests {
             line(&result(HarnessKind::Codex, Outcome::Busy)),
             "update: codex: another horch is updating it (skipped)"
         );
-        let checked_at = chrono::DateTime::parse_from_rfc3339("2026-10-29T08:00:00Z")
+        let checked_at = DateTime::parse_from_rfc3339("2026-10-29T08:00:00Z")
             .unwrap()
-            .with_timezone(&chrono::Utc);
+            .with_timezone(&Utc);
         assert_eq!(
             line(&result(HarnessKind::Claude, Outcome::Fresh { checked_at })),
             "update: claude: updated at 2026-10-29T08:00:00Z, less than 24 h ago (skipped)"

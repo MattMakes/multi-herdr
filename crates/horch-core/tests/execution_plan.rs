@@ -1,3 +1,4 @@
+use horch_core::clock::civil::TimeDelta;
 use std::cell::RefCell;
 use std::path::Path;
 
@@ -1072,7 +1073,7 @@ fn arc_16_planned_record_recovery() {
     assert!(w.mailbox.role_taken("sonnet-7"));
 
     let created = horch_core::clock::parse(NOW).unwrap();
-    let early = created + ABANDONED_AFTER - chrono::Duration::seconds(1);
+    let early = created + ABANDONED_AFTER - TimeDelta::seconds(1);
     assert!(w.store.recover_abandoned(early).unwrap().is_empty());
     assert_eq!(w.only_record().state, Some(ExecutionStatus::Planned));
 

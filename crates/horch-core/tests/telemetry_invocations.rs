@@ -1,8 +1,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::telemetry::collect::{Collector, Probing};
@@ -336,6 +336,6 @@ fn only_the_lock_holder_backfills_and_the_collector_shows_the_rows() {
         c.shared().read().unwrap().invocations_complete_since,
         Some(clock::stamp(now))
     );
-    let old = invocations::read_between(&state, now - chrono::Duration::days(90), now);
+    let old = invocations::read_between(&state, now - TimeDelta::days(90), now);
     assert_eq!(old.len(), 1);
 }

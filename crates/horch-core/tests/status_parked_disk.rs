@@ -3,8 +3,8 @@ use crate::i308_support;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use chrono::Duration;
 use horch_core::clock;
+use horch_core::clock::civil::Duration;
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::triage::{self, Measure};
 use horch_core::taskledger::{status, Store};

@@ -1,3 +1,4 @@
+use crate::clock::civil::Utc;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -78,7 +79,7 @@ pub fn spool_evidence(
 }
 
 fn spool_name(from: &str, to: &str) -> String {
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
     let id = uuid::Uuid::new_v4().simple().to_string();
     format!(
         "{stamp}-{}-to-{}-{}.md",

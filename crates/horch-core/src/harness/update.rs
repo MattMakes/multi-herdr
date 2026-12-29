@@ -1,3 +1,4 @@
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -21,7 +22,7 @@ pub const ORDER: [HarnessKind; 6] = [
 
 const REASON_MAX: usize = 200;
 
-pub const FRESH_FOR: chrono::TimeDelta = chrono::TimeDelta::hours(24);
+pub const FRESH_FOR: TimeDelta = TimeDelta::hours(24);
 
 const LOCK_STALE: Duration = Duration::from_secs(3600);
 
@@ -40,7 +41,7 @@ pub enum Outcome {
     },
     Cooldown {
         version: String,
-        age: chrono::TimeDelta,
+        age: TimeDelta,
         days: u32,
     },
     NoReleaseDates {
@@ -51,7 +52,7 @@ pub enum Outcome {
     },
     Busy,
     Fresh {
-        checked_at: chrono::DateTime<chrono::Utc>,
+        checked_at: DateTime<Utc>,
     },
     Detached {
         after: Duration,
@@ -233,7 +234,7 @@ struct UpdateFiles {
 struct RunningMark {
     pid: u32,
     started: Option<u64>,
-    at: chrono::DateTime<chrono::Utc>,
+    at: DateTime<Utc>,
 }
 
 impl RunningMark {
@@ -251,15 +252,12 @@ impl UpdateFiles {
         self.dir.join(format!("{}.{suffix}", self.name))
     }
 
-    fn checked_within(
-        &self,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Option<chrono::DateTime<chrono::Utc>> {
+    fn checked_within(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let at = crate::clock::parse(&self.read_mark("checked")?)?;
         (at <= now && now - at < FRESH_FOR).then_some(at)
     }
 
-    fn set_checked(&self, at: chrono::DateTime<chrono::Utc>) {
+    fn set_checked(&self, at: DateTime<Utc>) {
         let stamp = crate::clock::stamp(at);
         if let Err(e) =
             crate::fsx::write_atomic(&self.file("checked"), stamp.as_bytes(), PRIVATE_FILE)
@@ -283,12 +281,12 @@ impl UpdateFiles {
         Some(RunningMark { pid, started, at })
     }
 
-    fn settle_running(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+    fn settle_running(&self, now: DateTime<Utc>) -> bool {
         let Some(mark) = self.running() else {
             self.clear_running();
             return false;
         };
-        let age = (now - mark.at).to_std().ok();
+        let age = (now - mark.at).to_std();
         let recent = age.is_some_and(|a| a < LOCK_STALE);
         if mark.alive() && recent {
             return true;
@@ -309,7 +307,7 @@ impl UpdateFiles {
         false
     }
 
-    fn set_running(&self, pid: u32, now: chrono::DateTime<chrono::Utc>) -> crate::fsx::Result<()> {
+    fn set_running(&self, pid: u32, now: DateTime<Utc>) -> crate::fsx::Result<()> {
         let started =
             crate::procid::start_time(pid).map_or_else(|| "-".to_string(), |t| t.to_string());
         let text = format!("{pid} {started} {}\n", crate::clock::stamp(now));
@@ -345,7 +343,7 @@ fn log_tail(file: &mut std::fs::File) -> String {
 
 pub fn hold(
     kind: HarnessKind,
-    now: chrono::DateTime<chrono::Utc>,
+    now: DateTime<Utc>,
     days: u32,
     releases: &ReleaseLookup<'_>,
 ) -> Option<Outcome> {
@@ -360,7 +358,7 @@ pub fn hold(
     }
 }
 
-fn judged(doc: &Packument, now: chrono::DateTime<chrono::Utc>, days: u32) -> Option<Outcome> {
+fn judged(doc: &Packument, now: DateTime<Utc>, days: u32) -> Option<Outcome> {
     match cooldown::judge(doc, now, days) {
         Verdict::Clear => None,
         Verdict::TooNew { version, age } => Some(Outcome::Cooldown { version, age, days }),
@@ -389,7 +387,7 @@ fn run_updater(
     mut cmd: Command,
     timeout: Duration,
     files: &UpdateFiles,
-    now: chrono::DateTime<chrono::Utc>,
+    now: DateTime<Utc>,
 ) -> Ran {
     process::scrub_child_env(&mut cmd);
     let name = cmd.get_program().to_string_lossy().into_owned();
@@ -402,7 +400,7 @@ fn run_updater(
 fn start_updater(
     mut cmd: Command,
     files: &UpdateFiles,
-    now: chrono::DateTime<chrono::Utc>,
+    now: DateTime<Utc>,
     name: &str,
 ) -> Result<(Child, LogPair), String> {
     let (logs, tails) = open_logs(files).map_err(|e| cut(&format!("{name} log: {e}")))?;
@@ -572,9 +570,9 @@ mod tests {
 
     #[test]
     fn arc_36_hold_keeps_back_a_young_or_undated_release() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-10-27T00:00:00Z")
+        let now = DateTime::parse_from_rfc3339("2026-10-27T00:00:00Z")
             .unwrap()
-            .with_timezone(&chrono::Utc);
+            .with_timezone(&Utc);
         let old = |_: &str| -> Result<Packument, String> {
             Ok(packument("2.0.0", "2026-10-01T00:00:00Z"))
         };
@@ -593,7 +591,7 @@ mod tests {
             hold(HarnessKind::Codex, now, 7, &young),
             Some(Outcome::Cooldown {
                 version: "2.1.0".into(),
-                age: chrono::TimeDelta::days(2),
+                age: TimeDelta::days(2),
                 days: 7,
             })
         );
@@ -696,7 +694,7 @@ mod tests {
                 .join(format!("codex.{suffix}"))
         }
 
-        fn mark_running(&self, pid: u32, started: Option<u64>, at: chrono::DateTime<chrono::Utc>) {
+        fn mark_running(&self, pid: u32, started: Option<u64>, at: DateTime<Utc>) {
             std::fs::create_dir_all(self.dir.path().join("home/.local/state/horch/update"))
                 .unwrap();
             let started = started.map_or_else(|| "-".to_string(), |t| t.to_string());
@@ -790,14 +788,11 @@ mod tests {
         assert!(matches!(fake.update(false), Outcome::Updated { .. }));
         assert_eq!(fake.runs().len(), 2);
 
-        let now = chrono::Utc::now();
+        let now = Utc::now();
         for (stamp, why) in [
+            (crate::clock::stamp(now - TimeDelta::hours(25)), "25 h ago"),
             (
-                crate::clock::stamp(now - chrono::TimeDelta::hours(25)),
-                "25 h ago",
-            ),
-            (
-                crate::clock::stamp(now + chrono::TimeDelta::hours(1)),
+                crate::clock::stamp(now + TimeDelta::hours(1)),
                 "in the future",
             ),
             ("garbage".to_string(), "unreadable"),
@@ -863,7 +858,7 @@ mod tests {
     #[test]
     fn arc_33_a_running_mark_blocks_only_a_live_recent_updater() {
         let fake = FakeUpdater::new(0, 0, 20_000);
-        let now = chrono::Utc::now();
+        let now = Utc::now();
         let (live, _kill) = sleeper();
         let started = crate::procid::start_time(live.id());
         assert!(started.is_some(), "this host reads start times");
@@ -876,13 +871,13 @@ mod tests {
         assert!(matches!(fake.update(false), Outcome::Updated { .. }));
         assert_eq!(fake.runs().len(), 1);
 
-        fake.mark_running(live.id(), started, now - chrono::TimeDelta::hours(2));
+        fake.mark_running(live.id(), started, now - TimeDelta::hours(2));
         assert!(matches!(fake.update(false), Outcome::Updated { .. }));
         assert_eq!(fake.runs().len(), 2);
 
         let mut ended = Command::new("true").spawn().unwrap();
         ended.wait().unwrap();
-        let at = now - chrono::TimeDelta::hours(1);
+        let at = now - TimeDelta::hours(1);
         fake.mark_running(ended.id(), None, at);
         let outcome = fake.update(true);
         assert_eq!(
@@ -910,7 +905,7 @@ mod tests {
             (
                 Outcome::Cooldown {
                     version: "1".into(),
-                    age: chrono::TimeDelta::hours(1),
+                    age: TimeDelta::hours(1),
                     days: 7,
                 },
                 false,
@@ -919,7 +914,7 @@ mod tests {
             (Outcome::NoReleaseDates { days: 7 }, false, false),
             (
                 Outcome::Fresh {
-                    checked_at: chrono::Utc::now(),
+                    checked_at: Utc::now(),
                 },
                 false,
                 false,

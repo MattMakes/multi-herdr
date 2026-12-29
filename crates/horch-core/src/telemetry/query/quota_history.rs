@@ -1,5 +1,5 @@
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::TimeRange;

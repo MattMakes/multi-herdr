@@ -1,3 +1,4 @@
+use crate::clock::civil::SecondsFormat;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -113,7 +114,7 @@ pub fn collect(
     let since = missed
         .first()
         .map_or_else(util::now, |r| r.created_at.clone());
-    let mark = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+    let mark = crate::clock::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
     let mut subject = format!("{SUBJECT}{since}{SPLIT}{mark}");
     for workspace in &taken.workspaces {
         subject.push(SPLIT);

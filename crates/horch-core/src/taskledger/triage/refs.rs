@@ -1,7 +1,7 @@
 use std::path::Path;
 
+use crate::clock::civil::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use anyhow::{bail, Result};
-use chrono::{DateTime, NaiveDateTime, Utc};
 
 use crate::taskledger::git::Git;
 
@@ -73,7 +73,7 @@ pub fn gc(git: &Git, root: &Path, now: DateTime<Utc>) -> Result<Vec<String>> {
         let Some(at) = trashed_at(&r) else {
             continue;
         };
-        if now - at <= chrono::Duration::days(TRASH_DAYS) {
+        if now - at <= TimeDelta::days(TRASH_DAYS) {
             continue;
         }
         let Some(commit) = read(git, root, &r) else {
