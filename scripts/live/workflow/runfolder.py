@@ -337,11 +337,15 @@ def fixtures_for_port(fixtures: Path, base: Path, fixture: str, port: int):
         yield copied_with_port(fixtures, Path(temporary) / "workflows", named, port) if named else fixtures
 
 
+def seed_from(fixtures: Path, fixture: str, workflow: str, project: Path) -> None:
+    shutil.copytree(fixtures / fixture, project, ignore=shutil.ignore_patterns("target"))
+    run_seed(fixtures / f"{fixture}.oracle/seed.sh", workflow, project)
+
+
 def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str, port: int) -> None:
     require_below(run.project, places.scratch)
     with fixtures_for_port(places.fixtures, run.base, fixture, port) as fixtures:
-        shutil.copytree(fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
-        run_seed(fixtures / f"{fixture}.oracle/seed.sh", workflow, run.project)
+        seed_from(fixtures, fixture, workflow, run.project)
     require_local_repository(run.project)
 
 
