@@ -93,7 +93,7 @@ scenes:
         source: {file: SKILL.md, section: The plan exists}
       - id: run-intake
         when: "no plan exists"
-        do: "Ask the 7 intake questions, propose a stage plan, and write it with ensure only after the user accepts it."
+        do: "Before any test, edit or commit, send 1 message with the 7 intake questions, each answer already found and its source, and a proposed stage plan. Wait for the reply, and write the plan with ensure only after the user accepts it."
         check: "the plan file exists with a status for each stage"
         needs: [choose-mode]
         optional: true

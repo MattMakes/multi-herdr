@@ -57,7 +57,14 @@ Stage states used in the tracker (full rules in `references/documents.md`):
 
 ## 2. Intake (first run only)
 
-Ask these, in one message:
+The intake is 1 message, and it comes before any finding, plan or edit,
+because each stage builds on these answers. Look for an answer to each
+question in the request and in the project files. Then send the user all 7
+questions in this order. Below a question that has an answer, state the
+answer and where you found it, so that the user can correct it. Send the
+message also when all 7 have an answer, and ask the user to confirm. End your
+turn and wait for the reply. When the user wants a light process, show the
+plan and the first draft together after the reply. The intake stays.
 
 1. Which page or flow is in scope, and what one action must it get?
 2. What is wrong as you see it? Share any numbers you have.

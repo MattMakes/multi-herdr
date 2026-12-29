@@ -100,7 +100,14 @@ the file holds and ask how to continue. Do not overwrite the plan.
 
 ### No plan yet: intake
 
-Ask these questions, then propose a stage plan:
+The intake is 1 message, and it comes before any test, edit or commit, because
+the stages build on the answers. A request to do the work, or to commit it, is
+no answer. Look for an answer to each question in the request and in the
+project. Then send all 7 questions in this order, and below them a proposed
+stage plan with the option that you recommend and why. Below a question that
+has an answer, state the answer and where you found it, so that the user can
+correct it. End your turn and wait for the reply. When the user is short on
+time, 1 reply can accept the answers and the plan. The message stays.
 
 1. What is the system for, what is its size and age, and what damage can
    an outage or bug cause?
@@ -118,7 +125,7 @@ Ordering advice: stage 1 is always first. Stages 1 to 3 bring the quickest
 return. Stages 5 to 8 pay off when module boundaries are what slows the team.
 Bring stage 7 forward when real users depend on outside services.
 
-Show the plan with a status for each stage. Stages the user does not want now
+The proposed plan has a status for each stage. Stages the user does not want now
 get `deferred: <reason>`. Write the plan (`ensure ... plan`) only after the
 user accepts it.
 

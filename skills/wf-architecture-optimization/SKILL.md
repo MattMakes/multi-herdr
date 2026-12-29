@@ -1,6 +1,6 @@
 ---
 name: wf-architecture-optimization
-description: Use when an existing app works but is slow or hard to change, when someone names slow endpoints, pages or queries, says module boundaries have drifted so edits feel risky, or says the system degrades over time. Runs a staged, multi-session overhaul that measures first, keeps a speed change only when a new measurement shows a gain, and records each decision in docs/.
+description: Use when an existing app works but is slow or hard to change, when someone wants a slow report, function, endpoint, page or query made faster, says module boundaries have drifted so edits feel risky, or says the system degrades over time. Runs a staged, multi-session overhaul that measures first, keeps a speed change only when a new measurement shows a gain, and records each decision in docs/. Load it before you edit the code, also when the fix is small or urgent.
 ---
 
 # Speed and structure overhaul

@@ -90,7 +90,7 @@ scenes:
         source: {file: SKILL.md, section: Start of a session}
       - id: run-intake
         when: "no tracker exists"
-        do: "Ask the intake questions, mark unknown answers, propose a status for each stage and create the tracker only after the requester accepts."
+        do: "Before any test or edit, send 1 message with the 7 intake questions, each answer already found and its source, and a proposed status for each stage. Wait for the reply, mark unknown answers, and create the tracker only after the requester accepts."
         check: "the tracker exists with a status for each stage"
         needs: [choose-mode]
         optional: true

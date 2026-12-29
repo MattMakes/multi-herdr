@@ -57,7 +57,7 @@ scenes:
     steps:
       - id: resume-or-intake
         when: "a session starts"
-        do: "Read docs/WEBSITE-CONVERSION-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or ask the 7 intake questions in 1 message when no tracker exists."
+        do: "Read docs/WEBSITE-CONVERSION-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or, when no tracker exists, send the 7 intake questions in 1 message before any finding, plan or edit, with each answer already found and its source, and wait for the reply."
         check: "the user has a recap or the intake answers are recorded"
         source: {file: SKILL.md, section: ["1. Start: resume or begin", 2. Intake (first run only)]}
       - id: propose-plan

@@ -11,8 +11,7 @@ with evidence: a passing check, a cited file, a command and its output. The
 last phase writes 1 go/no-go verdict, and the operator approves a go.
 
 `horch workflow show wf-release-readiness` prints the guide, the intake
-questions and the phases. This file says when to use the workflow, how the
-orchestrator runs it, and the rules that hold in every phase.
+questions and the phases.
 
 ## When to use
 
@@ -22,8 +21,7 @@ orchestrator runs it, and the rules that hold in every phase.
 - The release needs a written rollout and rollback plan.
 - The team wants 1 record of what was checked before a release.
 
-Do not use it to build the release. It reviews a candidate. The fixes it asks
-for go into new tickets.
+Do not use it to build the release. It reviews a candidate.
 
 ## Phases
 
@@ -37,8 +35,7 @@ for go into new tickets.
 
 Phases 01, 02 and 03 run in parallel. Phase 04 waits for all 3. Phase 05
 waits for phase 04. The operator approves a go verdict and the rollout plan
-inside phase 05, as step 3 below says, because a gate cannot approve a file
-that its own phase has not written yet.
+inside phase 05, as step 3 below says.
 
 ## How the orchestrator runs it
 
@@ -60,9 +57,22 @@ that its own phase has not written yet.
    needs no approval. Without an approval for that SHA, the release does not
    ship.
 
+## In 1 session
+
+When 1 agent does the whole review, it keeps every phase, also for a quick
+answer. Then the reports are short.
+
+1. Run steps 1 and 2 above first, the plan only with `--dry-run`.
+2. Write the reports 01, 02 and 03 before you edit a doc.
+3. Edit the docs, write the report 04, and commit.
+4. Only then run the test command and each pre-flight check, on that commit.
+   A run before the doc edits does not count for the verdict.
+5. Write the report 05 from that output.
+
 ## Rules for every phase
 
-- The default verdict of each review is "needs work". A reviewer changes it
+- The default verdict of each review is "needs work". The reports 01, 02 and
+  03 open with the line `Start verdict: needs work`. A reviewer changes it
   only with evidence that a reader can check again.
 - Each finding has a severity: `blocker` stops the release, `major` needs a
   fix, or a named owner and a date, before the release, `minor` can ship.
