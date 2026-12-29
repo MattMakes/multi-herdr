@@ -5,8 +5,10 @@ description: Find earlier work of this project in the horch session ledger, in a
 
 # Session lookup
 
-Find earlier work of this project. Look in the place that is quickest to read
-first, and stop when it answers the question:
+Find earlier work of this project. Start with places 1 and 2 in 1 command, also when
+you are in a hurry:
+`horch sessions --all-workspaces; grep -rni '<phrase>' ai_docs/research/`. Read its
+output, and stop when it answers the question. Place 3 is a later command:
 
 1. **`horch sessions --all-workspaces`** lists the sessions of this project with
    their role, task and result.
@@ -67,8 +69,15 @@ search would skip the project limit and the masking.
 | `unreadable` has entries | The search is incomplete. Name those places. |
 | `bad_lines_skipped` above 0 | Mention that damaged lines were passed over. |
 
-For each hit give the full `location`, the `modified` date and the
-`extract`. Copy a location exactly, spaces and quotes included, as 1 item.
+Give the hits as this list, the newest first, also in a short answer. A resume
+command or the name of the shared folder does not replace a `location`: copy each
+1 in full and exactly, spaces and quotes included. Step 6 explains the last line.
+
+```text
+1. <modified date>: <what this session found, or its extract>
+   Location: `<location>`
+   Resume: `claude --resume <session id>`
+```
 
 Before you send the list:
 
