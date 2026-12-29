@@ -8,23 +8,22 @@ description: Investigate a broad or hard question across many opened sources and
 Produce a report that a skeptical reader can audit: each fact leads to a source
 you opened, each gap is visible, and a second file shows how the work was done.
 
-The skill `research-ground-rules` holds the rules for who decides, permitted
-services, status labels, severity levels, the research folder and helpers. Load
-it first. This skill adds the steps of 1 investigation.
+## Write the notice first
 
-**Requester** means whoever set the task, in a fleet the orchestrator.
+Your first output is this line, as plain text, before you list a file or search:
 
-**Out of scope:** work on funding applications, sales and administration. This
-skill answers research questions. Tell the requester when a task asks for
-something else.
+`Notice: my queries go to <each search tool>. The plan comes first, in ai_docs/research/.`
 
-## Write the plan line first
+Whoever gave you the task can stop a query only before it leaves. In a fleet, send
+the line with `horch tell orchestrator`. Then go on without a reply.
 
-Without the workflow, your first output is this line to the requester, as plain
-text, before you list a file or search. In a fleet, send it with
-`horch tell orchestrator`. Do not wait. A sent query cannot be stopped.
+## Scope
 
-`Plan: ai_docs/research/<slug>/plan.md. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
+Then load the skill `research-ground-rules`. It holds the rules for who decides,
+permitted services, status labels, severity levels, the research folder and helpers.
+
+**Requester** means whoever set the task, in a fleet the orchestrator. Tell them
+when a task is out of scope: work on funding applications, sales or administration.
 
 ## Which part you do
 
@@ -79,6 +78,7 @@ Create each file when its stage has content, never as a blank placeholder.
 3. Read [references/planning-and-staffing.md](references/planning-and-staffing.md),
    choose the number of researchers, and save the plan before the first search.
 4. In `wf-research`, stop here. The orchestrator asks for the plan's approval.
+   Else write `Plan: <path>. Questions: <each one>. Helpers: <number>.` and go on.
 
 If a run without the workflow would be better with helpers, send the staffing
 message, and go on with your own part. Helpers start only after a yes. After a
