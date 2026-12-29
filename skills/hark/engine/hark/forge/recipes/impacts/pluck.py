@@ -1,9 +1,7 @@
 """Kalimba: a single plucked metal tine on a hollow wooden box, built from its physics.
 
-Spec: docs/specs/hark/recipes-impacts-tuned.md section 3.
-Two decisions from ARCHITECTURE.md section 15 apply. A partial parameter set is laid
-over DEFAULTS (Q-PLUCK-1). Bending modes 2, 3 and 4 are all dropped when they reach
-0.45 x 48000 Hz (Q-PLUCK-2).
+A partial parameter set is laid over DEFAULTS. Bending modes 2, 3 and 4 are all
+dropped when they reach 0.45 x 48000 Hz.
 """
 
 from __future__ import annotations

@@ -44,11 +44,13 @@ The orchestrator's task names 2 paths:
   (proposed) is not a fact: keep its mark in the spec. Write the spec only
   for the milestone that the brief covers. "None" under PRD means that no
   PRD exists: do not ask for one;
-- the spec: the file you write, docs/specs/<slug>.md. Specs are
-  committed, so do not write the PRD path or another absolute path in
-  the spec.
-Write only the spec file and its walkthrough, docs/specs/<slug>.walk.yaml
-(format below). Do not publish to an issue tracker. Do not edit code.
+- the spec: the file you write, ai_docs/plans/<slug>/spec.md, in the plan
+  folder of the run. Write it in the main checkout, or commit it when git
+  tracks it. A spec can be committed, so do not write the PRD path or
+  another absolute path in it.
+Write only the spec file and its walkthrough,
+ai_docs/plans/<slug>/spec.walk.yaml (format below). Do not publish to an
+issue tracker. Do not edit code.
 
 Communicate only by file path. Everything you have to say goes in the spec
 file. Your horch tell and horch done messages name the path and give 1
@@ -77,9 +79,9 @@ file that is half written.
    expectations?", with your recommendation. The orchestrator resolves
    these, or asks the operator.
 6. Read the file back. Fix what is missing.
-7. Write the walkthrough, docs/specs/<slug>.walk.yaml, beside the spec.
-   Run horch review check docs/specs/<slug>.md. Fix each problem it lists
-   until it exits 0.
+7. Write the walkthrough, ai_docs/plans/<slug>/spec.walk.yaml, beside the
+   spec. Run horch review check ai_docs/plans/<slug>/spec.md. Fix each
+   problem it lists until it exits 0.
 8. Run horch done with a summary that names the spec path and the number
    of open questions.
 
@@ -106,7 +108,7 @@ start again from the brief.
    notes file. List each N<k> and each direction on 1 line with
    "applied", or with "not applied: <reason>".
 5. Update the walkthrough to match the revised spec. Run horch review
-   check docs/specs/<slug>.md until it exits 0.
+   check ai_docs/plans/<slug>/spec.md until it exits 0.
 6. Read the spec back. Then run horch done with a summary that names the
    notes file and the count of notes applied.
 

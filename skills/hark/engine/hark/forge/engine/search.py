@@ -1042,27 +1042,3 @@ def save_seeds(recipe: Any, picks: Sequence[dict], target: str | None = None, re
     store = {"recipe": rname, "entries": _prune(fresh + prior, per_context, cap)}
     _store_bank(fpath, store)
     return store
-
-
-def report_members(report: dict) -> list[dict]:
-    """A report's picks as save_seeds picks."""
-    res = []
-    for prm in report.get("picks") or []:
-        mono = {ky: prm[ky] for ky in ("score", "robust", "seed", "family", "preset", "member", "name") if ky in prm}
-        mono["params"] = {**(prm.get("family_params") or {}), **(prm.get("params") or {})}
-        mono.setdefault("score", {})
-        res.append(mono)
-    return res
-
-
-def pin_delivered(recipe: Any, report: Any, category: str, target: str | None = None, refs: Any = None,
-                  folder: Any = None, source: str | None = None) -> dict:
-    """Pin a delivered report's members in the seed bank under category."""
-    fpath = None
-    if not isinstance(report, dict):
-        fpath = Path(report)
-        report = json.loads((fpath / "report.json" if fpath.is_dir() else fpath).read_text())
-    origin_s = source or f"delivered final ({category})" + (f" {fpath}" if fpath else "")
-    return save_seeds(recipe, report_members(report), target=target or report.get("target"),
-                      refs=refs if refs is not None else report.get("refs"), source=origin_s, folder=folder,
-                      delivered=category)

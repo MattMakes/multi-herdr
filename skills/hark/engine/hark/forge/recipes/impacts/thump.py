@@ -1,7 +1,6 @@
 """Thump: a deep whoosh that lands on the cut with a falling sine hit.
 
-Spec: docs/specs/hark/recipes-impacts-hits.md section 3. The pass itself comes from the
-motion recipe ``whoosh`` (recipes-motion-pass 1.2), an import that ARCHITECTURE.md 8.5 permits.
+The pass itself comes from the motion recipe ``whoosh``, a permitted cross-folder recipe import.
 """
 
 from __future__ import annotations

@@ -115,17 +115,23 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   ([ADR 0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
-    app-recreator spawns them for app recreation tasks
-    (`docs/specs/recreate.md`, decision 1).
+    app-recreator spawns them for app recreation tasks.
   - A recreation writer followed the harvest playbook, because the shared
     persona named only `skill-intake` (review R12-F12). The brief now selects
     the role file.
   - A blocked read must not stall an intake pane: the pane blocks a read that
     it cannot check, and then waits for a person who is not there.
+- Spec and tickets in the plan folder (orchestrator briefing):
+  - A fleet wrote each run spec to `docs/specs/` and each ticket to
+    `docs/tickets/`, and committed both. They are useful only while the
+    feature is built, so they stayed in the project as documentation that
+    nobody kept true. The briefing now names `ai_docs/plans/<slug>/spec.md`
+    and `ai_docs/plans/<slug>/tickets/`, and says that a decision at the
+    level of an ADR goes into the decision records of the project.
 - Gate with a default answer (orchestrator briefing): the question tool blocks
   the turn, so the orchestrator reads no mail, and the tool still waits after
   the default applied
-  ([ADR 0260](0260-operator-gate-with-default-answer-and-timeout.md)).
+  ([ADR 0285](0285-operator-gate-with-default-answer-and-timeout.md)).
 - No early question about such a gate, and no advice against its default
   (orchestrator briefing): in the first live run of `wf-bug-fix`
   (2026-12-28), the orchestrator asked "Do you want me to skip the demo
@@ -153,7 +159,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   approve only a part, such as "only F1 and F3". The claim did not show that
   answer, so a worker could do more than the operator approved. `add-map --into`
   now refuses a gated ticket without `--answer`
-  ([ADR 0261](0261-fan-out-phases-expand-with-add-map-into.md)).
+  ([ADR 0286](0286-fan-out-phases-expand-with-add-map-into.md)).
 - Text in a shell command (worker, orchestrator and report briefing): 112
   files of `skills/`, `teammates/` and `workflows/` had a command that took
   text from a document, a request or a file name with no single quotes. The

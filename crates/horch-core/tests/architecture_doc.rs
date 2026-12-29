@@ -104,9 +104,6 @@ fn no_core_type_is_named_plain_ledger() {
     );
 }
 
-const ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE: [u32; 10] =
-    [199, 200, 201, 202, 205, 206, 207, 220, 232, 233];
-
 #[test]
 fn adr_numbers_are_unique() {
     let files = adr_files_by_number();
@@ -114,7 +111,7 @@ fn adr_numbers_are_unique() {
     let next_free = files.keys().max().unwrap() + 1;
     let reused: Vec<String> = files
         .iter()
-        .filter(|(number, names)| names.len() > allowed_adr_files(**number))
+        .filter(|(_, names)| names.len() > 1)
         .map(|(number, names)| format!("{number:04}: {}", names.join(", ")))
         .collect();
     assert!(
@@ -124,23 +121,6 @@ fn adr_numbers_are_unique() {
          {next_free:04}:\n{}",
         reused.join("\n")
     );
-    let no_longer_shared: Vec<u32> = ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE
-        .into_iter()
-        .filter(|number| files.get(number).map_or(0, Vec::len) < 2)
-        .collect();
-    assert!(
-        no_longer_shared.is_empty(),
-        "remove {no_longer_shared:?} from ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE: 2 files no \
-         longer share the number, and the entry would let a new file take it again"
-    );
-}
-
-fn allowed_adr_files(number: u32) -> usize {
-    if ADR_NUMBERS_THAT_2_FILES_ALREADY_SHARE.contains(&number) {
-        2
-    } else {
-        1
-    }
 }
 
 fn adr_files_by_number() -> BTreeMap<u32, Vec<String>> {

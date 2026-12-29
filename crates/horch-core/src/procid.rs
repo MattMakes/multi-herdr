@@ -396,42 +396,44 @@ mod imp {
         Some(sent)
     }
 
-    pub(super) fn started_by(pid: i32, t: std::time::SystemTime) -> Option<bool> {
+    fn start_since_boot(pid: i32) -> Option<std::time::Duration> {
         let ticks = start_time(pid)?;
         // SAFETY: sysconf reads a constant.
         let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
+        let nanos = ticks.checked_mul(1_000_000_000)?.checked_div(hz)?;
+        Some(std::time::Duration::from_nanos(nanos))
+    }
+
+    fn boot_now() -> Option<std::time::Duration> {
         // SAFETY: timespec is plain integers; all-zero bytes are a valid value.
         let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
         // SAFETY: `ts` is a valid timespec to fill.
-        if hz == 0 || unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
-            return None;
-        }
-        let boot_now = std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32);
+        let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } == 0;
+        read.then(|| std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32))
+    }
+
+    pub(super) fn started_by(pid: i32, t: std::time::SystemTime) -> Option<bool> {
+        let start = start_since_boot(pid)?;
+        let boot_now = boot_now()?;
         let now = std::time::SystemTime::now();
         let t_boot = match now.duration_since(t) {
             Ok(ago) => boot_now.checked_sub(ago)?,
             Err(ahead) => boot_now + ahead.duration(),
         };
-        let start = std::time::Duration::from_nanos(ticks.checked_mul(1_000_000_000)? / hz);
         Some(start <= t_boot)
     }
 
+    fn booted_at() -> Option<std::time::SystemTime> {
+        static BOOTED: std::sync::OnceLock<Option<std::time::SystemTime>> =
+            std::sync::OnceLock::new();
+        *BOOTED.get_or_init(|| {
+            let up = boot_now()?;
+            std::time::SystemTime::now().checked_sub(up)
+        })
+    }
+
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
-        let ticks = start_time(pid)?;
-        let stat = std::fs::read_to_string("/proc/stat").ok()?;
-        let boot: u64 = stat
-            .lines()
-            .find_map(|l| l.strip_prefix("btime "))?
-            .trim()
-            .parse()
-            .ok()?;
-        // SAFETY: sysconf reads a constant.
-        let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
-        if hz == 0 {
-            return None;
-        }
-        let since_boot = std::time::Duration::from_millis(ticks * 1000 / hz);
-        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(boot) + since_boot)
+        booted_at()?.checked_add(start_since_boot(pid)?)
     }
 }
 
@@ -688,7 +690,7 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(
-            theirs + Duration::from_secs(2) >= before,
+            theirs + Duration::from_millis(100) >= before,
             "{theirs:?} {before:?}"
         );
         assert!(theirs >= mine);

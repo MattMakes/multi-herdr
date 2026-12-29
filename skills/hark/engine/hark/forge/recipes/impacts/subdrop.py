@@ -1,7 +1,4 @@
-"""Sub drop: a sine that slides down into the sub range, under a bright click.
-
-Spec: docs/specs/hark/recipes-impacts-hits.md section 2.
-"""
+"""Sub drop: a sine that slides down into the sub range, under a bright click."""
 
 from __future__ import annotations
 

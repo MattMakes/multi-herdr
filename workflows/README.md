@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow is a multi-phase project for a fleet run. This folder is its only source of truth. `crates/horch-core/build.rs` compiles the files into the binary. [ADR 0259](../docs/adr/0259-workflows-live-as-yaml-and-guides-in-workflows.md) records the decision.
+A workflow is a multi-phase project for a fleet run. This folder is its only source of truth. `crates/horch-core/build.rs` compiles the files into the binary. [ADR 0227](../docs/adr/0227-workflows-live-as-yaml-and-guides-in-workflows.md) records the decision.
 
 ```
 workflows/

@@ -1,6 +1,6 @@
 # Live check: hook trust in a Codex pane
 
-This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there, and that the `horch` commands of the worker briefing work there while the ledger folder is closed to the sandbox ([ADR 0270](../adr/0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)). It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0257](../adr/0257-project-hook-files-require-vetting.md).
+This family proves that the hooks of a project and of a plugin do not run in a Codex pane of horch and show no trust prompt, and that a user hook with an approved hash still runs. It also proves that the hooks of horch (`horch hook run`) can deny a tool and refuse an end of turn there, and that the `horch` commands of the worker briefing work there while the ledger folder is closed to the sandbox ([ADR 0270](../adr/0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)). It starts the real interactive TUI in a pty, because `codex exec` is not proof for a pane. The decision is [ADR 0283](../adr/0283-project-hook-files-require-vetting.md).
 
 Run it:
 
@@ -72,7 +72,7 @@ Not run again: the check on Linux, and a run that is interrupted before `no-proc
 
 Command: `bash scripts/live/hooks-codex.sh --strict`. macOS (Darwin 25.5.0, aarch64). codex-cli 0.177.3. Load average: 38 to 60. All 19 steps passed in 3 of 3 runs. 2 runs exited 0. The first run exited 1 after its last step, because Codex still wrote a plugin clone into the run folder while the check removed it.
 
-The next table is from a probe that is not in the script. It used the worlds of this script, a stand-in socket outside the project, and the `horch` from before and after the change ([ADR 0142](../adr/0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md)). The Linux rows ran `codex sandbox` of the same version in a container, with no pane.
+The next table is from a probe that is not in the script. It used the worlds of this script, a stand-in socket outside the project, and the `horch` from before and after the change ([ADR 0142](../adr/0142-a-codex-pane-leaves-its-sandbox-by-an-exact-execpolicy-prefix-and-changes-mode-through-its-tui.md)). The Linux rows ran `codex sandbox` of the same version in a container, with no pane.
 
 | case | before | after |
 |---|---|---|

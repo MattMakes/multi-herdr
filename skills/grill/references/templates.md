@@ -89,7 +89,7 @@ QUESTION: with this path, and end your turn.
 ## ADR candidates
 - <a decision that is hard to reverse>
 
-Write the spec to docs/specs/<slug>.md.
+Write the spec to ai_docs/plans/<slug>/spec.md.
 ```
 
 - `(file)` marks a decision that the input file states. When a decision differs

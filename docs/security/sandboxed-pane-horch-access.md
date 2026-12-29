@@ -1435,7 +1435,7 @@ sandbox of Codex, and horch gives it no socket of a pane host.
 - A command that an execpolicy rule allows, for example `horch tell`, runs
   outside the sandbox and reaches the pane host as before.
 - The decision and its limits are in
-  [ADR 0142](../adr/0142-codex-panes-escape-the-sandbox-only-by-an-exact-execpolicy-prefix.md).
+  [ADR 0142](../adr/0142-a-codex-pane-leaves-its-sandbox-by-an-exact-execpolicy-prefix-and-changes-mode-through-its-tui.md).
   The live results are in
   [hooks-codex.md](../live-checks/hooks-codex.md).
 - Not closed here: R6 for a Codex pane. The state root stays writable, except

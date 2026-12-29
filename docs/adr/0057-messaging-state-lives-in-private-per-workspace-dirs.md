@@ -30,7 +30,7 @@ from under an idle fleet.
   `horch tell` to another pane.
 - `Mailbox::recorded_brief` and `Mailbox::read_spawned_brief` refuse a brief in a
   dir that another user can write. A worker also starts only with the brief
-  that its `horch spawn` wrote (ADR 0268).
+  that its `horch spawn` wrote ([ADR 0273](0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)).
 - `messaging::file_safe` maps a name to 1 file or directory name: ASCII
   letters, digits and `-` stay, every other character (`/`, `:`, `.`, `_`,
   a space) becomes `_`. `.` is replaced on purpose, not kept, so a

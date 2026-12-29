@@ -567,12 +567,12 @@ Work with a clear need, such as a defect, gets a brief and no PRD. Then the
 orchestrator runs 2 Neon workers before any build work:
 
 1. `spec-writer` reads the brief and its PRD (a `horch ledger task`) and writes
-   `docs/specs/<slug>.md`: user stories, test seams, implementation and
+   `ai_docs/plans/<slug>/spec.md`: user stories, test seams, implementation and
    testing decisions, and open questions with a recommendation each.
 2. The orchestrator answers the open questions it can, and asks you only the
    ones that are yours.
 3. A new `ticket-writer` writes 1 file per ticket into
-   `docs/tickets/<slug>/`, plus `MAP.md`: every ticket's blockers, the
+   `ai_docs/plans/<slug>/tickets/`, plus `MAP.md`: every ticket's blockers, the
    waves that can run in parallel, and the critical path. Each ticket starts
    with the field block of `docs/specs/ticket-format.md`.
 4. The orchestrator checks the map with `horch ledger add-map --dry-run`,
@@ -583,8 +583,8 @@ You review the spec, and then `MAP.md`, on a local web page. The
 orchestrator prints a command for you to run:
 
 ```sh
-horch review docs/specs/<slug>.md            # opens http://127.0.0.1:<port>/
-horch review docs/tickets/<slug>/MAP.md --no-open --port 8765
+horch review ai_docs/plans/<slug>/spec.md    # opens http://127.0.0.1:<port>/
+horch review ai_docs/plans/<slug>/tickets/MAP.md --no-open --port 8765
 ```
 
 The page walks you through the steps of the walkthrough that the writer
@@ -1602,7 +1602,7 @@ A new rule, a new text and a removal always wait for you in 1 list:
 what stays. `horch rules approve <id>` and `horch rules decline <id>` answer it.
 A declined lesson is not proposed again.
 
-Decisions: [0241](docs/adr/0241-language-rules-are-claude-rule-files-in-the-horch-config-folder-and-in-fleet-rules.md),
+Decisions: [0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md),
 [0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)
 and [0243](docs/adr/0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md).
 

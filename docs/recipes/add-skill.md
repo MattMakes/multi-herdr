@@ -89,13 +89,13 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
 ## Code rules, book skills and workflows
 
 - **Code rules.** `skills/code-standard/SKILL.md` is the single fleet
-  authority for code rules ([ADR 0228](../adr/0228-code-standard-is-the-single-code-authority.md)).
+  authority for code rules ([ADR 0226](../adr/0226-code-standard-is-the-fleet-authority-for-code-rules-and-a-book-skill-loses-every-conflict.md)).
   A skill that touches code names `code-standard` and adds only what is
   specific to its subject. It never restates or contradicts a rule of
   `code-standard`. The project's `AGENTS.md` and linters win over both.
 - **Book skills.** A `book-*` skill turns the method
   of 1 book into steps, in our own text
-  ([ADR 0226](../adr/0226-book-skills-load-lazily-and-lose-conflicts.md)).
+  ([ADR 0226](../adr/0226-code-standard-is-the-fleet-authority-for-code-rules-and-a-book-skill-loses-every-conflict.md)).
   Its `SKILL.md` states, before the first `##` heading, that `code-standard`
   (or our own skills) and the rules of the project win when the book says
   something else. A teammate names it only in `available_skills`, with an

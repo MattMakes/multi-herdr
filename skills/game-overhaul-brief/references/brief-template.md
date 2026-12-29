@@ -59,9 +59,9 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 | Stage | File |
 |---|---|
 | 1 Review | `review/gameplay.md`, `review/gaps.md`, `review/fun.md` |
-| 2 Design | `design/juice.md`, `design/look.md` (when its line above is yes), `design/sound.md` (when its line above is yes), `docs/specs/<slug>.md` |
+| 2 Design | `design/juice.md`, `design/look.md` (when its line above is yes), `design/sound.md` (when its line above is yes), `ai_docs/plans/<slug>/spec.md` |
 | 3 Balance proof | `balance/report.md` |
-| 4 Tickets | `docs/tickets/<slug>/MAP.md` |
+| 4 Tickets | `ai_docs/plans/<slug>/tickets/MAP.md` |
 | 5 Build | commits on the run branch |
 | 6 Playtest proof | `playtest/report.md`, `playtest/review.md` |
 

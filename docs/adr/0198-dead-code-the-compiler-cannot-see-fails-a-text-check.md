@@ -48,13 +48,7 @@ check fails on a test file that the list does not cover.
 - **A copied file is not read as definitions** (`copied_files` in
   `skills/copied.json`). It stays as its source wrote it.
 - **A test run must not write into `skills/`.** The build bundles every
-  non-dot file under it (`collect_skill_files` in
-  `crates/horch-core/build.rs`), so a `__pycache__` there would change a
-  skill digest. `scripts/script-tests.sh` turns bytecode off. The hark
-  tests start child processes with a clean environment, which write
-  bytecode all the same, so the runner tests a temporary copy of
-  `skills/hark` and `skills/sound-sourcing`.
-- **The hark engine tests take about 6 minutes.** The runner starts them
-  only when a file under `skills/hark/` or `skills/sound-sourcing/` differs
-  from `main` and the hark venv exists. It prints a `skipped:` line with
-  the reason if not.
+  non-dot file under it, so a `__pycache__` there would change a skill
+  digest. `scripts/script-tests.sh` turns bytecode off, and it tests a
+  temporary copy of a skill whose tests start child processes with a clean
+  environment, which write bytecode all the same.

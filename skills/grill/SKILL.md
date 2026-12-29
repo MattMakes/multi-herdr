@@ -198,7 +198,7 @@ the operator decides. Stop when 0 open questions fail. Then:
 
 1. Read the files back once. Fix a decision that contradicts another one.
    Run the PRD check of section 2 again.
-2. End the brief with the line `Write the spec to docs/specs/<slug>.md.`
+2. End the brief with the line `Write the spec to ai_docs/plans/<slug>/spec.md.`
 3. Send the operator 1 message. Leave out the lines of a file that this path
    does not have.
    - The path of the PRD, then the problem, the hypothesis and the MVP in 1
@@ -209,7 +209,7 @@ the operator decides. Stop when 0 open questions fail. Then:
    - Each `(proposed)` and `(assumed)` item.
    - The path of the brief and the count of decisions.
    - The next step, with 1 line on what it does: a spec writer turns the
-     brief and the PRD into `docs/specs/<slug>.md`.
+     brief and the PRD into `ai_docs/plans/<slug>/spec.md`.
    - The question: are the files what you mean?
 
    A weak state does not block. Do not act on the brief before that answer,

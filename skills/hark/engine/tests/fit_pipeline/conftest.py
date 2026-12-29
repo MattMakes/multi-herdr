@@ -1,4 +1,4 @@
-"""Fixtures of the fit pipeline tests: the synthetic recordings S1 .. S5 of fit.md."""
+"""Fixtures of the fit pipeline tests: the synthetic recordings S1 .. S5."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def _s5(rng: np.random.Generator) -> np.ndarray:
 
 @pytest.fixture
 def sounds() -> dict:
-    """The synthetic recordings S1 .. S5 of fit.md, from fixed generator seeds."""
+    """The synthetic recordings S1 .. S5, from fixed generator seeds."""
     return {"S1": _s1(np.random.default_rng(1)), "S2": _s2(), "S3": _s3(np.random.default_rng(3)), "S4": _s4(),
             "S5": _s5(np.random.default_rng(5))}
 

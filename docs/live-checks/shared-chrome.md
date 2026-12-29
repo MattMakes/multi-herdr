@@ -1,6 +1,6 @@
 # Live check: shared Chrome
 
-This family proves `horch browser` against 1 real `chrome-headless-shell`: `binary`, `endpoint`, `status`, `stop`, the idle-stop supervisor, self-healing after `SIGKILL`, and attaching `ui-prop-tester browser test` in shared mode. It also proves that the shared Chrome does not register as the Google Chrome app of the operator. Spec: [shared-chrome.md](../specs/shared-chrome.md).
+This family proves `horch browser` against 1 real `chrome-headless-shell`: `binary`, `endpoint`, `status`, `stop`, the idle-stop supervisor, self-healing after `SIGKILL`, and attaching `ui-prop-tester browser test` in shared mode. It also proves that the shared Chrome does not register as the Google Chrome app of the operator. Decision: [ADR 0256](../adr/0256-horch-runs-1-shared-chrome-headless-shell-per-fleet-and-never-the-operators-chrome.md).
 
 Run it:
 

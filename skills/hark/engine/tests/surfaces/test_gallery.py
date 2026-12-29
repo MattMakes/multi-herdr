@@ -1,4 +1,4 @@
-"""Acceptance tests G-T1 .. G-T20 of the gallery (surfaces-gallery.md G5).
+"""Acceptance tests G-T1 .. G-T20 of the gallery.
 
 Every fixture is a synthetic WAV written under tmp_path. The forge reference-set module (unit forge-core) is
 replaced by a fake when it is absent; when it is present, the test sets its kit-bench stems to table G4.4.

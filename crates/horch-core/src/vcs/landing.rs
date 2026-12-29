@@ -862,11 +862,14 @@ impl Landing {
     }
 
     fn run_check(&self, dir: &Path, command: &str) -> Result<std::process::ExitStatus> {
-        Command::new("sh")
+        let mut child = Command::new("sh");
+        child
             .arg("-c")
             .arg(command)
             .current_dir(dir)
-            .stdin(Stdio::null())
+            .stdin(Stdio::null());
+        crate::runtime::process::scrub_child_env(&mut child);
+        child
             .status()
             .with_context(|| format!("running check: {command}"))
     }

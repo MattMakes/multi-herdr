@@ -39,11 +39,6 @@ def missing_ml() -> tuple[str, ...]:
     return _absent(ML_MODULES)
 
 
-def ml_available() -> bool:
-    """True when torch and transformers can be found."""
-    return not missing_ml()
-
-
 def install_command(extra: str = "ml") -> str:
     """The exact shell command that installs an extra into this Python."""
     py = shlex.quote(sys.executable)

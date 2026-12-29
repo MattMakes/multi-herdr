@@ -254,12 +254,6 @@ FAMILIES_R3 = {"logo_sting": _LOGO_R3, "pro_logo_sting": _members(CHIRP_R3, _PRO
 FAMILIES_R2 = {"logo_sting": _members(REVEAL, _REVEAL_R2), "pro_logo_sting": _members(CHIRP_R2, _PRO_R2)}
 DEFAULTS = dict(_LOGO_R4[0][1])
 
-STUDY_STING = {
-    "logo_sting": {"t40": (650, 1150), "tilt": (1.5, 10), "sh150": (0, 0.12)},
-    "pro_logo_sting": {"len50": (0.5, 1.5), "t20": (30, 110), "t40": (150, 450), "tilt": (-9, -5),
-                       "corr": (0.9, 1.0), "ridge0": (900, 2400), "ridge1": (55, 110)},
-}
-
 SEARCH = {
     "logo_sting": (["lead_s", "lead_level", "tick", "tick_f", "thump", "ring", "strike_tau", "ring_mix", "ring_tau",
                     "shimmer", "verb", "width", "low_cut", "bright", "bloom_delay"],

@@ -1,4 +1,4 @@
-"""Acceptance tests L-T1 .. L-T5 of limits and film-pipeline integration (surfaces-limits.md L4).
+"""Acceptance tests L-T1 .. L-T5 of limits and film-pipeline integration.
 
 L-T1 reads the hark docs (unit skills-and-docs), L-T2 and L-T3 render kits (unit bank-kit-sfx), L-T4 reads cues
 (unit timeline). Each one skips while its unit is absent. L-T5 always checks the texts of this unit.

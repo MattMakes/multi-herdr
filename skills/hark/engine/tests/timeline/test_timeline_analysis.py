@@ -1,4 +1,4 @@
-"""Acceptance tests T1-T19 of docs/specs/hark/timeline-analysis-tests.md, plus the package contract (ARCHITECTURE 7)."""
+"""Acceptance tests T1-T19 of the timeline analysis, plus the package contract."""
 
 from __future__ import annotations
 

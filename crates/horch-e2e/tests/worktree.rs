@@ -114,6 +114,30 @@ fn arc_31_e2e_new_land_list() {
 }
 
 #[test]
+fn a_land_check_runs_without_the_forbidden_keys() {
+    let mut h = worker_world("land-check-env");
+    let key = horch_core::harness::launch::FORBIDDEN_ENV[0];
+    h.set(key, "not-a-key");
+    h.set("PATH", format!("{}:/bin:/usr/bin", h.bin.display()));
+    let worktree = new_worktree(&h, "unit");
+    commit_work(&h, &worktree);
+    let dump = h.root.join("check.env");
+    let check = format!("/usr/bin/env > {}", dump.display());
+
+    let mut land = h.horch(&["worktree", "land", "unit", "--check", &check]);
+    land.current_dir(&worktree);
+    let landed = land.output().expect("landing with a check");
+    assert!(landed.status.success(), "{}", stderr(&landed));
+
+    let env = std::fs::read_to_string(&dump).expect("the check ran");
+    let prefix = format!("{key}=");
+    assert!(
+        !env.lines().any(|line| line.starts_with(&prefix)),
+        "the check got {key}"
+    );
+}
+
+#[test]
 fn arc_31_e2e_done_refuses_then_unlanded_reports() {
     let mut h = worker_world("arc31-done-guard");
     prepare_done(&mut h);

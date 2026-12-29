@@ -1,4 +1,4 @@
-"""Acceptance tests C-1 .. C-13 of fit-codegen.md and A-15 of fit.md."""
+"""Acceptance tests C-1 .. C-13 of fit codegen and A-15 of fit."""
 
 from __future__ import annotations
 

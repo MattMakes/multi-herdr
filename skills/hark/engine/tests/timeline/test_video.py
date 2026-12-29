@@ -1,4 +1,4 @@
-"""Acceptance tests V1-V6 of docs/specs/hark/timeline-sheet-video.md (video helpers)."""
+"""Acceptance tests V1-V6 of the video helpers."""
 
 from __future__ import annotations
 

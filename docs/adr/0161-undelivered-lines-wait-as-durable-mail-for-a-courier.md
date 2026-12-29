@@ -80,8 +80,8 @@ delivered twice (#67, #177).
   from its environment, so a courier that only inherits the environment uses
   the default ledger.
 - Task-ledger wakes follow the outbox order: write the row, send, mark
-  delivered. `taskledger_wake::send_row` keys each wake's mail by the
-  outbox row id (`mail::keyed`), so a replay after a crash before
+  delivered. `taskledger_wake` keys each wake's mail by the outbox
+  row id (`mail::keyed`), so a replay after a crash before
   `mark_delivered` reuses the first mail file and writes no 2nd one.
 - `taskledger_wake::reviews_in` (C3): when the last review of a parent is
   in, it writes the keyed `reviews-in` row, tells the author to run finish,

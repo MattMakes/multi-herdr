@@ -59,7 +59,6 @@ def _space(spec_rows: list) -> dict:
 
 SPACE = _space(_V2)
 DEFAULTS = {kn: dv for kn, _, _, _, dv in _V2 if kn not in ("skip", "accent_db")}
-SPACE6 = _space(_V6)
 DEFAULTS6 = {kn: dv for kn, _, _, _, dv in _V6}
 
 FAMILY6 = [

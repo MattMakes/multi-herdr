@@ -1,7 +1,6 @@
 """Take measures of the bank: times, loudness, fingerprint and pitch.
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md sections 6 and 8. Every measure
-works on the mono mix (the channel mean of a 2-D input).
+Every measure works on the mono mix (the channel mean of a 2-D input).
 """
 
 from __future__ import annotations
@@ -58,7 +57,7 @@ def _r4(v: float) -> float:
 
 
 def times(y: np.ndarray, sr: int = SR) -> dict[str, float]:
-    """``{onset_s, peak_s, end_s, dur_s}`` of a take (part 1, 6.1)."""
+    """``{onset_s, peak_s, end_s, dur_s}`` of a take."""
     m = mono(y)
     peak, end = _peak_end(m, sr)
     return {"onset_s": _r4(_onset(m, sr) / sr), "peak_s": _r4(peak / sr), "end_s": _r4(end / sr),
@@ -166,7 +165,7 @@ def meta_of(y: np.ndarray, sr: int = SR) -> dict[str, Any]:
 
 
 def compare_fp(stored: dict[str, Any], new: dict[str, Any], sr: int = SR) -> dict[str, Any]:
-    """Compare a stored meta with a new one (part 1, section 9)."""
+    """Compare a stored meta with a new one."""
     len_diff = int(round((float(new["dur_s"]) - float(stored["dur_s"])) * sr))
     peak_diff = round(1000 * (float(new["peak_s"]) - float(stored["peak_s"])), 2)
     env = _env_diff(_env_of(stored), _env_of(new))
@@ -238,8 +237,8 @@ def estimate_pitch(y: np.ndarray, sr: int = SR, near_hz: float | None = None,
                    span_st: float | None = None) -> float | None:
     """The strongest clear spectral peak near ``near_hz`` in Hz, or None.
 
-    With ``near_hz`` None, the strongest bin in 60-5000 Hz is the centre
-    (part 1, 8.3 without its tonal-class gate). ``span_st`` None is 4.0.
+    With ``near_hz`` None, the strongest bin in 60-5000 Hz is the centre,
+    without the tonal-class gate. ``span_st`` None is 4.0.
     """
     m = mono(y)
     if near_hz is None:
@@ -256,7 +255,7 @@ def estimate_pitch(y: np.ndarray, sr: int = SR, near_hz: float | None = None,
 
 
 def fit_note(y: np.ndarray, tonal: bool = True, sr: int = SR) -> float | None:
-    """The note of a tonal fit (part 1, 8.3), 2 decimals, or None."""
+    """The note of a tonal fit, 2 decimals, or None."""
     if not tonal:
         return None
     f = estimate_pitch(y, sr)

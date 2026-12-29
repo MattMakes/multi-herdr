@@ -114,13 +114,6 @@ def ir_cache_stats() -> dict:
         return {"hits": _STORE_COUNTS["hits"], "misses": _STORE_COUNTS["misses"], "entries": len(_IR_STORE), "mb": round(mbytes, 1)}
 
 
-def ir_cache_clear() -> None:
-    """Empty the IR cache and zero its counters."""
-    with _STORE_GUARD:
-        _IR_STORE.clear()
-        _STORE_COUNTS["hits"] = _STORE_COUNTS["misses"] = 0
-
-
 def _store_fetch(cache_key: Any) -> Any:
     with _STORE_GUARD:
         if cache_key in _IR_STORE:
@@ -841,15 +834,6 @@ def width(x: np.ndarray, w: Any) -> np.ndarray:
     return np.column_stack([mid_s + sidesig, mid_s - sidesig])
 
 
-def sweep_filter(x: np.ndarray, f0: float, f1: float, q: float = 4.0, curve_: str = "exp", power: float = 1.0,
-                 mode: str = "bandn") -> np.ndarray:
-    """State-variable filter that sweeps from f0 to f1."""
-    x = np.asarray(x, dtype=float)
-    trk = dsp.sweep(f0, f1, len(x) / SR, curve_, power)
-    trk = np.concatenate([trk, np.full(max(0, len(x) - len(trk)), trk[-1])])[: len(x)]
-    return dsp.svf(x, trk, q, mode)
-
-
 def _resample_track(sig: np.ndarray, trk_pos: np.ndarray) -> np.ndarray:
     where = np.concatenate([[0.0], np.cumsum(trk_pos[:-1])])
     where = where[where < len(sig) - 1]
@@ -866,19 +850,6 @@ def varispeed(x: np.ndarray, speed: Any) -> np.ndarray:
     else:
         total_n = len(speed)
     return _resample_track(x, np.maximum(dsp.curve(speed, total_n), 0))
-
-
-def tape_stop(x: np.ndarray, start: float | None = None, seconds: float = 0.6, curve_: float = 1.6) -> np.ndarray:
-    """Tape slowing to a stop."""
-    x = np.asarray(x, dtype=float)
-    semis = max(0.0, len(x) / SR - 0.6 * seconds) if start is None else start
-    trk_pos = np.concatenate([np.ones(n_of(semis)), (1 - np.linspace(0, 1, n_of(seconds))) ** curve_])
-    res = _resample_track(x, trk_pos)
-    cnt = min(len(res), n_of(0.005))
-    if cnt:
-        wt = np.linspace(1, 0, cnt)
-        res[len(res) - cnt:] *= wt if res.ndim == 1 else wt[:, None]
-    return res
 
 
 def crush(x: np.ndarray, bits: int | None = 8, rate: float | None = None, mix: float = 1.0) -> np.ndarray:

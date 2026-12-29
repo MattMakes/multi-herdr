@@ -1,4 +1,4 @@
-"""Acceptance tests C1-C14 of docs/specs/hark/timeline-critique.md (critique scorecard and the launch profile)."""
+"""Acceptance tests C1-C14 of the critique scorecard and the launch profile."""
 
 from __future__ import annotations
 

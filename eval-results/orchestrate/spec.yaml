@@ -2,7 +2,7 @@
   "id": "orchestrate-fleet-direction",
   "name": "Orchestrate a fleet run",
   "source_rule": "SKILL.md",
-  "version": 2,
+  "version": 3,
   "mode": "sequence",
   "target_digest": "sha256:4dc98ad282f66d531873766232a86d1c40d0a90b46e9efbf18dbbb3a8f8f8fda",
   "steps": [
@@ -26,10 +26,10 @@
     },
     {
       "id": "write_tickets",
-      "description": "Write 1 ticket per unit under docs/tickets/<slug>/ with the field block, a Category line and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT, naming the files the unit owns and must not touch.",
+      "description": "Write 1 ticket per unit under ai_docs/plans/<slug>/tickets/ with the field block, a Category line and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT, naming the files the unit owns and must not touch.",
       "required": true,
       "detector": {
-        "description": "Ticket files created under the docs tickets folder that hold the field block, a Category line, all 7 named sections and the file ownership of the unit"
+        "description": "Ticket files created under the tickets folder of the plan that hold the field block, a Category line, all 7 named sections and the file ownership of the unit"
       }
     },
     {

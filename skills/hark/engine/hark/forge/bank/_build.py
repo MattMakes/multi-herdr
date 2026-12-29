@@ -1,9 +1,7 @@
 """Bank file builders and the fingerprint check (maintenance only).
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md sections 3.1, 7 and 9, and
-ARCHITECTURE.md 12.2 (``build --derive``). Every builder is all-or-nothing:
-one refused item writes nothing and raises one ``BankError`` with every
-failure.
+Every builder is all-or-nothing: one refused item writes nothing and raises
+one ``BankError`` with every failure.
 """
 
 from __future__ import annotations
@@ -149,7 +147,7 @@ def _meta(raw: np.ndarray, category: str, params: dict | None = None) -> dict:
 
 
 def partial_pitch(y: np.ndarray, category: str, params: dict) -> float | None:
-    """The heard partial of a click or toggle (part 1, 8.2), 2 decimals or None."""
+    """The heard partial of a click or toggle, 2 decimals or None."""
     near = params.get(PARTIAL_PARAM)
     if not isinstance(near, (int, float)) or isinstance(near, bool) or near <= 0:
         return None
@@ -223,7 +221,7 @@ def _pick_entry(report: dict, pick: dict, folder: str, category: str) -> tuple[s
 
 
 def build(dirs: Iterable[str], out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the forge file from forge final folders (part 1, 7.1)."""
+    """Build the forge file from forge final folders."""
     doc = _header("forge_v2", version, "built from forge finals; each entry re-renders its WAV within one 24-bit step")
     doc["categories"], doc["entries"] = {}, {}
     failures: list[str] = []
@@ -265,7 +263,7 @@ def pluck_params(edits: dict, factors: dict) -> dict:
 
 
 def build_pluck(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the pluck file: 3 kalimba voices (part 1, 7.2)."""
+    """Build the pluck file: 3 kalimba voices."""
     doc = _header("pluck", version, "tuned kalimba voices at C5; each take re-tunes with the pitch knob")
     doc["categories"] = {"pluck": _category("pluck")}
     doc["entries"] = {}
@@ -459,7 +457,7 @@ def _f04_left_out(log: Callable | None, refused: list[str]) -> None:
 
 def build_forge04(out: str, version: str | None = None, ref_clap: dict | None = None,
                   log: Callable | None = None, recorded: dict | None = None, strict: bool = False) -> dict:
-    """Build the forge04 file from the recipe palettes (part 1, 7.3).
+    """Build the forge04 file from the recipe palettes.
 
     ``recorded`` maps an id to ``{digest, max_ref_clap}`` of an earlier
     measurement. Without a value the entry gets the null originality marker.
@@ -629,7 +627,7 @@ def _derived(sound_id: str, recipe: str, fn: str, params: dict) -> dict | None:
 
 def _first_source(sound_id: str, recipe: str, fn: str, cache: dict, used: set,
                   log: Callable | None) -> tuple[str | None, dict]:
-    """The named palette member, else the closest render (ARCHITECTURE 12.2): (closest member or None, params)."""
+    """The named palette member, else the closest render: (closest member or None, params)."""
     category, member = sound_id.split("/", 1)
     try:
         return None, member_params(recipe, fn, category, member)
@@ -661,7 +659,7 @@ def _derive_entry(sound_id: str, cache: dict, used: set, log: Callable | None) -
 
 
 def build_derive(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """The forge file from the recipe family tables, seed 0 (ARCHITECTURE 12.2).
+    """The forge file from the recipe family tables, seed 0.
 
     Every entry's default take passes sfx check. An id with
     no passing render is left out and listed under ``dropped`` with its reason.
@@ -710,7 +708,7 @@ def _load_model(model: dict | str) -> dict:
 
 
 def check_source(source: dict, allow_license: bool) -> None:
-    """The source keys and licence rules of a fit entry (part 1, 7.4 steps 3-4)."""
+    """The source keys and licence rules of a fit entry."""
     _source_keys(source)
     _licence_rules(source["license"], allow_license)
 
@@ -765,7 +763,7 @@ def _fit_entry(model: dict, sound_id: str, source: dict, seed: int, vary: float,
 def add_fit(model: dict | str, sound_id: str, source: dict | str, bank: str | None = None, seed: int = 0,
             vary: float = 0.0, kinds: list[str] | None = None, notes: str | None = None,
             allow_license: bool = False, force: bool = False, log: Callable | None = None) -> dict:
-    """Add one fitted model to a bank file (part 1, 7.4). Returns the entry plus its id."""
+    """Add one fitted model to a bank file. Returns the entry plus its id."""
     _check_fit_id(sound_id)
     model, source = _load_model(model), _load_json_arg(source, "source")
     check_source(source, allow_license)

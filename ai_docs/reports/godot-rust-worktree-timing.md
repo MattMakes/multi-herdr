@@ -1,6 +1,6 @@
 # Godot + Rust worktree timing (GRS-15)
 
-Date: 2026-11-27. Ticket: `docs/tickets/godot-rust-support/13-worktree-cache.md`.
+Date: 2026-11-27.
 
 ## Decision
 

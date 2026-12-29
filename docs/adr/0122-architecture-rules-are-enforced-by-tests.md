@@ -22,10 +22,8 @@ review. A rule that only lives in a document is not enforced. The scans are
   bundled copies are personal and carry no licence or credit.
 - Cargo never runs the tests of a build script. `w4_145_build_script_pins`
   compiles `crates/horch-core/build.rs` again as a `#[path]` module and
-  calls `skill_digests`, the tree digest of each bundled skill, on a small
-  skill tree in a temp dir. Build-time and run-time digests must agree.
-  `build_time_digests_equal_the_run_time_digest` (in `skills/catalog.rs`)
-  holds the real `skills/` tree to the run-time rule. The build-script test
-  holds the cases that tree may not have: a `SKILL.md` below the top level,
-  a skill whose name begins another's, a folder with no skill file, and the
+  runs its skill digest on a small skill tree in a temp dir, so the
+  build-time and the run-time digests must agree. It holds the cases that
+  the real `skills/` tree may not have: a `SKILL.md` below the top level, a
+  skill whose name begins another's, a folder with no skill file, and the
   execute bit.

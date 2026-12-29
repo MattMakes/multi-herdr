@@ -367,7 +367,7 @@ fn the_base_leaves_turn_gate_off() {
     let base = roster().base(BASE).unwrap().hooks.clone();
     let mut entries = base.values().flatten();
     let is_on = entries.any(|entry| entry.id == BuiltinHook::TurnGate.id());
-    assert!(!is_on, "turn-gate is off by default (ADR 0258)");
+    assert!(!is_on, "turn-gate is off by default (ADR 0284)");
 }
 
 #[test]

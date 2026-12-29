@@ -8,7 +8,7 @@ You want a new multi-phase project that a fleet run can plan with
 ## Before you start
 
 - [workflows/README.md](../../workflows/README.md): the rules of the folder.
-- [ADR 0259](../adr/0259-workflows-live-as-yaml-and-guides-in-workflows.md):
+- [ADR 0227](../adr/0227-workflows-live-as-yaml-and-guides-in-workflows.md):
   why a workflow is YAML and a guide.
 - Run `horch workflow list`. When a workflow already covers the request, change
   that one.

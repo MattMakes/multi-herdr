@@ -1,6 +1,6 @@
 schema_version: 1
 skill: grill
-source_digest: "sha256:c2af360609b6558d54e55a6ba937ebcda171f0976ba5ea9110a6f3f718f0e543"
+source_digest: "sha256:0c661d519692961db3699971a02cb25c6de818f82749f0d9f6afaa7d09935785"
 kind: procedure
 category: general
 intent: >-
@@ -325,7 +325,7 @@ scenes:
     steps:
       - id: end-line
         when: "a spec follows, so the request is not for only a PRD and the work does not fit 1 ticket"
-        do: "End the brief with the line: Write the spec to docs/specs/<slug>.md."
+        do: "End the brief with the line: Write the spec to ai_docs/plans/<slug>/spec.md."
         check: "the last line of brief.md is that line with the real slug"
         needs: [read-back]
         optional: true

@@ -7,7 +7,7 @@ gets a task status of its own. The task stays `queued` and records the reason
 in `tasks.held_reason` with a prefix: `operator: <reason>` for a hold and
 `gate: <question>` for a gate (`HeldReason::OPERATOR_PREFIX` and
 `HeldReason::GATE_PREFIX` in `crates/horch-core/src/taskledger/model.rs`).
-`Task::is_operator_hold` and `Task::gate_question` read them. ADR 0093 keeps
+`Task::is_operator_hold` and `Task::gate_question` read them. ADR 0092 keeps
 `held_reason` free text so that a new reason needs no table rebuild, and the
 status `CHECK` list keeps its words.
 

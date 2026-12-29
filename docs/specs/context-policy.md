@@ -726,7 +726,7 @@ apart; `working`, `blocked`, `unknown`, no status or a failed poll start the
 count again. A Claude pane that is `working` also counts as idle when its
 transcript shows that the turn is over, because Claude reports `working` while a
 background command runs
-([ADR 0278](../adr/0278-the-end-of-a-claude-turn-counts-as-idle-for-a-compaction.md)).
+([ADR 0069](../adr/0069-compaction-runs-as-one-file-claimed-job-per-role.md)).
 Timeouts: idle `--timeout` (default 1,800 s), Codex resend
 after 30 s with no marker (at most 3 sends), marker 600 s from the newest
 send, idle after the marker 600 s, reading 180 s.

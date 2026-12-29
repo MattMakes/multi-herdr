@@ -50,7 +50,8 @@ Each recipe names every file to change and the check for each step.
 
 ## Specs
 
-[`specs/`](specs/) holds all specs. Read these first:
+[`specs/`](specs/) holds the specs that a check or an `AGENTS.md` still reads.
+Read these first:
 
 - [`specs/architecture.md`](specs/architecture.md): the module
   boundaries and the `arc_*` rules.

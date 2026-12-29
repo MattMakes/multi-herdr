@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-overhaul-brief
-source_digest: "sha256:f55066a705a899df7345d3591c92d35f3c5f6704a30035ba1715c2eac96e56dd"
+source_digest: "sha256:c17cc4bd2abe54b57b6efd4ef337841f8eaee0649577c5288272cf03cbfc2fd7"
 kind: workflow
 category: game-design
 intent: >-
@@ -162,7 +162,7 @@ scenes:
     type: ACT
     goal: "Turn the reviews into 1 spec."
     entry_conditions: ["the 3 reviews exist"]
-    exit_conditions: ["the design files and docs/specs/<slug>.md exist and are not empty"]
+    exit_conditions: ["the design files and ai_docs/plans/<slug>/spec.md exist and are not empty"]
     steps:
       - id: queue-design-files
         when: "the 3 reviews exist"
@@ -173,7 +173,7 @@ scenes:
       - id: queue-spec
         when: "the design files exist"
         do: "Queue spec-writer so that each requirement names its source finding or idea and each feature the operator named is a requirement."
-        check: "test -s docs/specs/<slug>.md passes"
+        check: "test -s ai_docs/plans/<slug>/spec.md passes"
         needs: [queue-design-files]
         source: {file: SKILL.md, section: "Stage 2: design"}
       - id: send-to-council
@@ -207,12 +207,12 @@ scenes:
     type: ACT
     goal: "Split the spec into tickets that own 1 unit and its files."
     entry_conditions: ["the spec exists"]
-    exit_conditions: ["docs/tickets/<slug>/MAP.md passes the dry run"]
+    exit_conditions: ["ai_docs/plans/<slug>/tickets/MAP.md passes the dry run"]
     steps:
       - id: write-tickets
         when: "the spec exists"
         do: "Queue ticket-writer; 1 ticket owns 1 unit and its files, a shared file gets a Blocked by edge, and the map has a test lever ticket."
-        check: "horch ledger add-map --dry-run docs/tickets/<slug>/MAP.md exits 0"
+        check: "horch ledger add-map --dry-run ai_docs/plans/<slug>/tickets/MAP.md exits 0"
         needs: [queue-spec]
         source: {file: SKILL.md, section: "Stage 4: tickets"}
   - id: build-stage

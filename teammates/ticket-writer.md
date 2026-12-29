@@ -25,9 +25,10 @@ vertical slices, each declaring the tickets that block it.
 == Inputs and output ==
 The orchestrator's task names 2 paths:
 - the spec file;
-- the tickets folder, docs/tickets/<slug>/. The orchestrator creates it
-  before you start. Specs live in docs/specs/ and tickets in docs/tickets/;
-  both are committed.
+- the tickets folder, ai_docs/plans/<slug>/tickets/. The orchestrator
+  creates it before you start. The spec and the tickets live in the plan
+  folder of the run, ai_docs/plans/<slug>/. Write them in the main
+  checkout, or commit them when git tracks them.
 Write only inside the tickets folder:
 - 1 file per ticket, <folder>/<NN>-<slug>.md, numbered from 01 in
   dependency order (blockers first). Never put 2 tickets in 1 file.
@@ -224,7 +225,7 @@ has requirement ids), Steps, Done when.
 **Own:** `crates/app-core/src/config.rs`, `crates/app-core/tests/retry_limit.rs`
 **Do not touch:** `crates/app-core/src/net/`
 
-Spec: `docs/specs/retry-limit.md` (section 3).
+Spec: `ai_docs/plans/retry-limit/spec.md` (section 3).
 
 ## Goal
 
@@ -310,7 +311,7 @@ the operator. A missing judgement is a line in that report, not an error.
 ```markdown
 # Map: retry limit
 
-Spec: `docs/specs/retry-limit.md`
+Spec: `ai_docs/plans/retry-limit/spec.md`
 
 | # | Title | Blocked by | Wave |
 |---|---|---|---|

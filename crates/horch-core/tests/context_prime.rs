@@ -874,6 +874,34 @@ fn x2_prime_finish_releases_the_built_in_reporters_agent() {
 }
 
 #[cfg(unix)]
+struct Sleeper(std::process::Child);
+
+#[cfg(unix)]
+impl Sleeper {
+    fn start() -> Sleeper {
+        let child = std::process::Command::new("sleep")
+            .arg("3600")
+            .spawn()
+            .unwrap();
+        Sleeper(child)
+    }
+
+    fn ended_within(&mut self, limit: std::time::Duration) -> Option<std::process::ExitStatus> {
+        let deadline = std::time::Instant::now() + limit;
+        let poll = std::time::Duration::from_millis(20);
+        horch_core::runtime::process::wait_until(&mut self.0, deadline, poll).unwrap()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn ctx_05_prime_sweep_handles_both_layouts() {
     use std::os::unix::process::ExitStatusExt;
@@ -884,26 +912,20 @@ fn ctx_05_prime_sweep_handles_both_layouts() {
     let (old_idle, old_idle_sock, _) = old_launch(&w, "prime-1-old", &dead, false, false);
     let (old_live, old_live_sock, _old_listener) =
         old_launch(&w, "prime-2-live", &dead, false, true);
-    let mut foreign = std::process::Command::new("sleep")
-        .arg("3600")
-        .spawn()
-        .unwrap();
+    let mut foreign = Sleeper::start();
     std::thread::sleep(std::time::Duration::from_millis(2100));
     let (older, older_sock, _older_listener) = old_launch(&w, "0b0b0b0b0b0b", &dead, true, true);
     let (orphan, orphan_sock, _orphan_listener) = old_launch(&w, "0c0c0c0c0c0c", &dead, true, true);
-    let mut daemon = std::process::Command::new("sleep")
-        .arg("3600")
-        .spawn()
-        .unwrap();
+    let mut daemon = Sleeper::start();
     write(&w.tmp.path().join("shutdown-fails"), "");
     write(
         &w.tmp.path().join("status.json"),
         &format!(
             r#"[{{"socketPath":"{}","pid":{}}},{{"socketPath":"{}","pid":{}}}]"#,
             orphan_sock.display(),
-            daemon.id(),
+            daemon.0.id(),
             older_sock.display(),
-            foreign.id()
+            foreign.0.id()
         ),
     );
 
@@ -927,17 +949,21 @@ fn ctx_05_prime_sweep_handles_both_layouts() {
     );
     assert!(old_live.join("agent").is_dir());
 
-    let ended = daemon.wait().unwrap();
-    assert_eq!(ended.signal(), Some(libc::SIGTERM), "{ended:?}");
+    let ended = daemon.ended_within(std::time::Duration::from_secs(10));
+    assert_eq!(
+        ended.and_then(|status| status.signal()),
+        Some(libc::SIGTERM),
+        "the orphan daemon pid {} ended as {ended:?} within 10 s of the sweep; prime calls: {:?}",
+        daemon.0.id(),
+        prime_calls(&w)
+    );
     assert!(!orphan_sock.exists());
     assert!(!orphan.join("agent").exists());
-    if let Some(status) = foreign.try_wait().unwrap() {
+    if let Some(status) = foreign.0.try_wait().unwrap() {
         panic!("a foreign daemon ended: {status:?}");
     }
     assert!(older_sock.exists(), "a running daemon lost its socket");
     assert!(older.join("agent").is_dir());
-    foreign.kill().unwrap();
-    foreign.wait().unwrap();
 
     let calls = prime_calls(&w);
     let scoped = |dir: &Path, cmd: &str| format!("{cmd} {}/", dir.display());

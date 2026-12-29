@@ -18,7 +18,29 @@ The claim writes 1 digest row in its transaction. That row names the notices
 that it replaces and the workspaces that they were in, so each step of its
 delivery can run again.
 
+The watchdog respawns a dead orchestrator by itself, but rarely and under
+guards (`taskledger::orchestrator`). The orchestrator's pane launcher holds
+the lock of its workspace exactly as long as its agent runs, so 2
+orchestrators never run in 1 workspace. A recorded PID that is gone, with no
+live lock holder, in an active run with no deliberate stop, is a confirmed
+death. The respawn is limited in time (`RESPAWN_EVERY_S`) and in number per
+run (`RESPAWNS_PER_RUN`), because an orchestrator that dies at once would
+otherwise start again without an end.
+
 ## Consequences
+
+- A respawn ends the old orchestrator row handed off to its handoff file, and
+  a new row takes its place. The new row is launch-pending until a watchdog
+  pass sees the lock holder. A pending row with no lock holder did not start,
+  and each pass launches it again inside the same guards.
+- A respawn whose start failed still counts, so a launch that always fails
+  cannot loop. The last allowed respawn ends the row `launch_failed`.
+- A launch-pending orchestrator row waits for a watchdog pass, so its old
+  spawn time is not silence. The status board shows it as `launch pending`,
+  never `STALE`. A worker row of the same age stays stale.
+- `workers::hand_off` ends a live worker `handed_off` with its handoff file.
+  The attempt did not finish, so the row ends `incomplete`, and `plan-workers`
+  names it for `--replaces`, so a successor picks up the task.
 
 - A pane host that says that the pane is closed turns "unknown" into "gone",
   unless the lock names another host.

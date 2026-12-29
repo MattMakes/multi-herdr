@@ -1,7 +1,4 @@
-"""Mallet: damped bar notes, a soft string pluck, and short runs of chime notes.
-
-Spec: docs/specs/hark/recipes-impacts-tuned.md section 1.
-"""
+"""Mallet: damped bar notes, a soft string pluck, and short runs of chime notes."""
 
 from __future__ import annotations
 

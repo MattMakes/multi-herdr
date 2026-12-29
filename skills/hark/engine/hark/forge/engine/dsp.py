@@ -27,7 +27,6 @@ from numpy import (
     interp,
     isscalar,
     linspace,
-    log,
     log2,
     log10,
     maximum,
@@ -37,7 +36,6 @@ from numpy import (
     pi,
     ptp,
     sin,
-    sort,
     sqrt,
     square,
     tan,
@@ -137,16 +135,6 @@ def noise(seconds: float, r: Generator, color: str = "white") -> ndarray:
     return src / (sqrt(mean(src * src)) + 1e-12)
 
 
-def env_exp(seconds: float, tau: float, attack: float = 0.0005) -> ndarray:
-    """Exponential decay with a short linear attack."""
-    num = n_of(seconds)
-    envl = exp(-t_of(num) / max(tau, 1e-5))
-    amp = min(n_of(attack), num)
-    if amp > 1:
-        envl[:amp] *= linspace(0.0, 1.0, amp)
-    return envl
-
-
 def env_curve(points: Sequence[tuple[float, float]], seconds: float, shape: str = "lin") -> ndarray:
     """Breakpoint envelope; ``exp`` interpolates in dB."""
     knots = sorted((float(when), float(level)) for when, level in points)
@@ -180,23 +168,6 @@ def modal(freqs: Sequence[float], decays: Sequence[float], amps: Sequence[float]
         start = r.uniform(0, _TWO_PI)
         total += level * _decay(times, tau, 1e-5) * sin(_TWO_PI * cumsum(bent) / SR + start)
     return total
-
-
-def modal_cloud(f_lo: float, f_hi: float, count: int, decay_lo: float, decay_hi: float, seconds: float,
-                r: Generator, tilt: float = -3.0) -> ndarray:
-    """Many modes spread on a log scale; decay moves from decay_lo to decay_hi with pitch."""
-    return _log_spread_modes(r, seconds, int(count), (f_lo, f_hi), (decay_lo, decay_hi), tilt)
-
-
-def _log_spread_modes(gen: Generator, dur: float, k: int, band: tuple, taus_at_edges: tuple,
-                      db_per_oct: float) -> ndarray:
-    bottom, top = band
-    hz = sort(exp(gen.uniform(log(bottom), log(top), k)))
-    pos = log(hz / bottom) / max(log(top / bottom), 1e-9)
-    first_tau, last_tau = (log(v) for v in taus_at_edges)
-    taus = exp(first_tau + pos * (last_tau - first_tau))
-    shades = gen.uniform(0.3, 1.0, len(hz))
-    return modal(hz, taus, shades * _db_gain(db_per_oct * log2(hz / bottom)), dur, gen, jitter=0.0)
 
 
 def excite(resonance: ndarray, excitation: ndarray) -> ndarray:

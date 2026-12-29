@@ -235,7 +235,7 @@ mod tests {
         ReviewDocument {
             target: ReviewTarget::Spec,
             round: 1,
-            reviewed_path: "docs/specs/retry-limit.md".into(),
+            reviewed_path: "ai_docs/plans/retry-limit/spec.md".into(),
             blob_sha: "3f2a9c41d07e5b8a1c6e2f90d4b7a3c5e8f1d2a6".into(),
             decision,
             notes,
