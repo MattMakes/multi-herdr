@@ -62,10 +62,8 @@ function createCanvas(document) {
   return { stage, canvas: new GraphCanvas(stage) };
 }
 
-function canvasFor(document, run) {
-  if (kept.run !== run) Object.assign(kept, createCanvas(document), { run });
-  return kept;
-}
+const renewed = (document, run) => Object.assign(kept, createCanvas(document), { run });
+const canvasFor = (document, run) => run === kept.run ? kept : renewed(document, run);
 
 function defineGraph(registry, Base) {
   registry.define(TAG, class extends Base {

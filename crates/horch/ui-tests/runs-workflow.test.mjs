@@ -31,13 +31,14 @@ const modelIn = markup => JSON.parse(unescaped(/data-model="([^"]*)"/.exec(marku
 const TAB = /id="rb-tab-workflow"/;
 const VERDICT_ON = /id="rb-tab-verdict"[^>]*aria-pressed="true"/;
 
+function assertVerdictOnly({ markup }) {
+  assert.doesNotMatch(markup, TAB);
+  assert.match(markup, VERDICT_ON);
+}
+
 test('a run without a workflow has no Workflow tab and opens Verdict when Workflow was asked for or remembered', async () => {
-  const asked = await shown(answerWith(NO_WORKFLOW));
-  const remembered = await shown(answerWith(NO_WORKFLOW), '?view=runs', 'workflow');
-  for (const { markup } of [asked, remembered]) {
-    assert.doesNotMatch(markup, TAB);
-    assert.match(markup, VERDICT_ON);
-  }
+  assertVerdictOnly(await shown(answerWith(NO_WORKFLOW)));
+  assertVerdictOnly(await shown(answerWith(NO_WORKFLOW), '?view=runs', 'workflow'));
 });
 
 test('a run of a workflow offers the Workflow tab beside the open Verdict tab', async () => {
@@ -52,16 +53,19 @@ const SHOWN_STATES = [
   [{ state: 'completed' }, 'Done'], [{ state: 'queued', failure: '3 attempts failed' }, 'Failed'], [{ state: 'cancelled' }, 'Cancelled']
 ];
 
-test('each node, its label and its list row say the state in words', async () => {
-  for (const [fields, text] of SHOWN_STATES) {
-    const { markup } = await shown(answerWith(graph([phase(1, fields.state, fields)])));
-    const [node] = modelIn(markup).nodes;
-    assert.ok(node.label.includes(`, ${text}, `), node.label);
-    assert.ok(node.foot.includes(`</svg>${text}</span>`), node.foot);
-    assert.ok(markup.slice(markup.indexOf('rb-phases')).includes(`</svg>${text}</span>`), text);
-    assertCleanRender(() => markup);
-  }
-});
+const listIn = markup => markup.slice(markup.indexOf('rb-phases'));
+const assertHas = (whole, part) => assert.ok(whole.includes(part), `${part} is not in ${whole}`);
+
+async function assertStateInWords([fields, text]) {
+  const { markup } = await shown(answerWith(graph([phase(1, fields.state, fields)])));
+  const [node] = modelIn(markup).nodes;
+  assertHas(node.label, `, ${text}, `);
+  assertHas(node.foot, `</svg>${text}</span>`);
+  assertHas(listIn(markup), `</svg>${text}</span>`);
+  assertCleanRender(() => markup);
+}
+
+test('each node, its label and its list row say the state in words', () => Promise.all(SHOWN_STATES.map(assertStateInWords)));
 
 test('the states of the phases are counted, and a failed phase is not counted as queued', async () => {
   const nodes = [phase(1, 'completed'), phase(2, 'active'), phase(3, 'queued', { failure: '3 attempts failed' }), phase(4, 'queued')];
@@ -80,23 +84,29 @@ test('nodes stand in columns after the phases they wait for, and only a failed o
   assert.deepEqual(model.wires.map(wire => [wire.from, wire.to]), [['ship/01', 'ship/02'], ['ship/02', 'ship/03']]);
 });
 
+const entryOf = ([, entry]) => entry;
+const entriesIn = markup => [...markup.matchAll(/data-dive="([^"]*)"/g)].map(entryOf);
+
 test('a node opens its newest task and the list opens each task of the phase', async () => {
   const { markup } = await shown(answerWith(graph([phase(1, 'active', { task: 'T-9', tasks: ['T-1', 'T-9'] })])));
   assert.match(modelIn(markup).nodes[0].foot, /data-action="run-dive" data-dive="task:T-9"[\s\S]* of 2 tasks/);
-  const list = markup.slice(markup.indexOf('rb-phases'));
-  assert.deepEqual([...list.matchAll(/data-dive="([^"]*)"/g)].map(([, entry]) => entry), ['task:T-1', 'task:T-9']);
+  assert.deepEqual(entriesIn(listIn(markup)), ['task:T-1', 'task:T-9']);
 });
+
+const EVIL = '<img src=x>';
+const evilAnswer = { ...graph([phase(1, 'gate-waiting', { title: EVIL, teammate: EVIL, gate: EVIL })]), workflows: [{ id: 'ship', name: EVIL }] };
 
 test('text of a workflow is escaped in the node, the heading and the list', async () => {
-  const evil = '<img src=x>';
-  const answer = { ...graph([phase(1, 'gate-waiting', { title: evil, teammate: evil, gate: evil })]), workflows: [{ id: 'ship', name: evil }] };
-  const { markup } = await shown(answerWith(answer));
-  assert.doesNotMatch(markup, /<img/);
-  assert.doesNotMatch(modelIn(markup).nodes[0].foot, /<img/);
+  const { markup } = await shown(answerWith(evilAnswer));
+  const [node] = modelIn(markup).nodes;
+  assert.ok(!markup.includes('<img'));
+  assert.ok(!node.foot.includes('<img'));
 });
 
+const lockedLedger = () => Promise.reject(new Error('the ledger is locked'));
+
 test('a failed request for the workflow says so in the tab and offers a retry', async () => {
-  const { markup } = await shown(() => Promise.reject(new Error('the ledger is locked')));
+  const { markup } = await shown(lockedLedger);
   assert.match(markup, /role="alert">Could not load the workflow of this run: the ledger is locked<\/p><button data-command="retry-view">/);
 });
 
