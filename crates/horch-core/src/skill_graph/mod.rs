@@ -56,7 +56,7 @@ pub fn logic_of(
     }))
 }
 
-fn parse_logic(bytes: &[u8]) -> Result<schema::LogicGraph, serde_yaml::Error> {
+fn parse_logic(bytes: &[u8]) -> anyhow::Result<schema::LogicGraph> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock, PoisonError};
     static PARSED: OnceLock<Mutex<HashMap<Vec<u8>, schema::LogicGraph>>> = OnceLock::new();
@@ -69,7 +69,7 @@ fn parse_logic(bytes: &[u8]) -> Result<schema::LogicGraph, serde_yaml::Error> {
     if let Some(logic) = known {
         return Ok(logic);
     }
-    let logic: schema::LogicGraph = serde_yaml::from_slice(bytes)?;
+    let logic: schema::LogicGraph = horch_marketplace::yaml::from_str(std::str::from_utf8(bytes)?)?;
     parsed
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

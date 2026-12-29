@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use horch_marketplace::yaml;
 use serde::Deserialize;
 
 use super::super::loader::Inputs;
@@ -199,10 +200,10 @@ pub(super) fn load(source: &WordListSource) -> Loaded {
         path: &source.path,
         problems: Vec::new(),
     };
-    let file: WordListFile = match serde_yaml::from_str(&source.text) {
+    let file: WordListFile = match yaml::from_str(&source.text) {
         Ok(file) => file,
         Err(e) => {
-            let line = e.location().map_or(1, |l| l.line());
+            let line = yaml::line_of(&e);
             checker.push(line, format!("the word lists do not parse: {e}"));
             return Loaded {
                 lists: WordLists::default(),

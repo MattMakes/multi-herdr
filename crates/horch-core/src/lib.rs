@@ -28,6 +28,7 @@ pub mod telemetry;
 pub mod usage;
 pub mod vcs;
 pub mod workspace;
+pub mod yaml;
 
 pub fn mint_uuid() -> String {
     uuid::Uuid::new_v4().to_string()

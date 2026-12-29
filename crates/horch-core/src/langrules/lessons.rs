@@ -3,10 +3,10 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
-use serde_yaml::Mapping;
 
 use super::candidates::Candidate;
 use super::rule::{self, Level, Rule, State};
+use crate::yaml::Mapping;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Lesson {

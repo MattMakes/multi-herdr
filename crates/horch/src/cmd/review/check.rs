@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn a_json_sidecar_is_checked_the_same_way() {
-        let walk: serde_json::Value = serde_yaml::from_str(VALID).unwrap();
+        let walk: serde_json::Value = horch_marketplace::yaml::from_str(VALID).unwrap();
         let (_dir, file) = spec_with(Some(("retry.walk.json", &walk.to_string())));
         assert!(verdict(&file).unwrap().is_ok());
     }

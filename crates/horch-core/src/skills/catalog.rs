@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
 use horch_marketplace::{
-    BundledFile, BundledSkill, Catalog, GitRunner, Installer, LockEntry, Lockfile, SkillManifest,
-    Store,
+    yaml, BundledFile, BundledSkill, Catalog, GitRunner, Installer, LockEntry, Lockfile,
+    SkillManifest, Store,
 };
 use serde::{Deserialize, Serialize};
 
@@ -683,7 +683,7 @@ fn skill_md_metadata(path: &str, bytes: &[u8]) -> Result<Metadata> {
         .strip_prefix("---\n")
         .and_then(|s| s.split_once("\n---").map(|p| p.0))
         .with_context(|| format!("{path}: missing YAML frontmatter"))?;
-    serde_yaml::from_str(front).with_context(|| format!("{path}: invalid metadata"))
+    yaml::from_str(front).with_context(|| format!("{path}: invalid metadata"))
 }
 
 fn valid_skill_name(name: &str) -> bool {

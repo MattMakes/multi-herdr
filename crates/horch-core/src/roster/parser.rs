@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 
 use super::{Base, Teammate};
+use crate::yaml::Mapping;
 
 pub(crate) fn md_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
@@ -33,7 +35,7 @@ pub(crate) fn split_frontmatter(text: &str) -> Result<(&str, &str)> {
 }
 
 fn refuse_renamed_keys(front: &str) -> Result<()> {
-    let keys: serde_yaml::Mapping = serde_yaml::from_str(front).unwrap_or_default();
+    let keys: Mapping = yaml::from_str(front).unwrap_or_default();
     if keys.contains_key("hidden") {
         bail!("the key `hidden` was renamed: write `offered: false` for a teammate that the orchestrator is not offered");
     }
@@ -43,7 +45,7 @@ fn refuse_renamed_keys(front: &str) -> Result<()> {
 pub(crate) fn parse_teammate(stem: &str, text: &str) -> Result<Teammate> {
     let (front, body) = split_frontmatter(text)?;
     refuse_renamed_keys(front)?;
-    let mut t: Teammate = serde_yaml::from_str(front).context("parsing frontmatter")?;
+    let mut t: Teammate = yaml::from_str(front).context("parsing frontmatter")?;
     if t.name != stem {
         bail!(
             "name is '{}' but the filename says '{stem}'; the filename is the id",
@@ -56,7 +58,7 @@ pub(crate) fn parse_teammate(stem: &str, text: &str) -> Result<Teammate> {
 
 pub(crate) fn parse_base(stem: &str, text: &str) -> Result<Base> {
     let (front, body) = split_frontmatter(text)?;
-    let mut b: Base = serde_yaml::from_str(front).context("parsing frontmatter")?;
+    let mut b: Base = yaml::from_str(front).context("parsing frontmatter")?;
     if b.name != stem {
         bail!("name is '{}' but the filename says '{stem}'", b.name);
     }

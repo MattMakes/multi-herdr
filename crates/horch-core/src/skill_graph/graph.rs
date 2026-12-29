@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use horch_marketplace::yaml;
 use serde::Serialize;
 
 use super::loader::{Inputs, SkillSource, TeammateSource};
@@ -241,10 +242,10 @@ fn skill_triggers(source: &SkillSource, logic: Option<&LogicGraph>) -> Vec<Strin
 fn skill_node_of(source: &SkillSource, problems: &mut Vec<ValidationProblem>) -> SkillNode {
     let (state, logic) = match &source.logic_text {
         None => (GraphState::Missing, None),
-        Some(text) => match serde_yaml::from_str::<LogicGraph>(text) {
+        Some(text) => match yaml::from_str::<LogicGraph>(text) {
             Ok(logic) => (freshness(&logic, source), Some(logic)),
             Err(e) => {
-                let line = e.location().map_or(1, |l| l.line());
+                let line = yaml::line_of(&e);
                 problems.push(ValidationProblem::new(
                     &source.logic_path,
                     line,
@@ -278,9 +279,8 @@ fn parse_teammate(source: &TeammateSource) -> Result<Teammate, ValidationProblem
     crate::roster::parser::parse_teammate(&source.name, &source.text).map_err(|e| {
         let line = e
             .chain()
-            .find_map(|cause| cause.downcast_ref::<serde_yaml::Error>())
-            .and_then(serde_yaml::Error::location)
-            .map_or(1, |l| l.line() + 1);
+            .find_map(|cause| cause.downcast_ref::<yaml::Error>())
+            .map_or(1, |cause| yaml::line_of(cause) + 1);
         ValidationProblem::new(&source.path, line, format!("{e:#}"))
     })
 }

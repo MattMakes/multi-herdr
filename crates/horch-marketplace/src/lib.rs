@@ -10,6 +10,7 @@ pub mod model;
 pub mod resolver;
 pub mod source;
 pub mod store;
+pub mod yaml;
 
 pub use catalog::{BundledFile, BundledSkill, Catalog};
 pub use error::{MarketplaceError, Result};

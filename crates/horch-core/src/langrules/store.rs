@@ -3,6 +3,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 use serde::Deserialize;
 
 use super::rule::{self, Level, Rule, State};
@@ -167,7 +168,7 @@ fn read_config(path: &Path) -> Result<Option<ConfigFile>> {
         return Ok(Some(ConfigFile::default()));
     }
     let file: ConfigFile =
-        serde_yaml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        yaml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     if let Some(format) = file.format.filter(|f| *f > CONFIG_FORMAT) {
         bail!(
             "{}: this horch is too old for rules config format {format}",

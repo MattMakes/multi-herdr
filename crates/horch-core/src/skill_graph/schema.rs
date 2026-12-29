@@ -362,6 +362,7 @@ pub fn is_kebab_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_marketplace::yaml;
 
     const WORDS: [&str; 16] = [
         "godot",
@@ -396,21 +397,21 @@ mod tests {
         for word in WORDS {
             let parsed = Category::parse(word).unwrap();
             assert_eq!(parsed.as_str(), word);
-            let logic: LogicGraph = serde_yaml::from_str(&graph_with(Some(word))).unwrap();
+            let logic: LogicGraph = yaml::from_str(&graph_with(Some(word))).unwrap();
             assert_eq!(logic.category, Some(parsed), "{word}");
-            let yaml: Category = serde_yaml::from_str(word).unwrap();
+            let yaml: Category = yaml::from_str(word).unwrap();
             assert_eq!(yaml, parsed);
         }
     }
 
     #[test]
     fn fu_b02_an_unknown_category_fails_and_an_omitted_one_reads_as_general() {
-        assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
-        assert!(serde_yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
-        let missing = serde_yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap();
+        assert!(yaml::from_str::<LogicGraph>(&graph_with(Some("cooking"))).is_err());
+        assert!(yaml::from_str::<LogicGraph>(&graph_with(Some("Rust"))).is_err());
+        let missing = yaml::from_str::<LogicGraph>(&graph_with(None)).unwrap();
         assert_eq!(missing.category, None);
         assert_eq!(missing.category(), Category::General);
-        assert!(!serde_yaml::to_string(&missing)
+        assert!(!serde_saphyr::to_string(&missing)
             .unwrap()
             .contains("category"));
         let err = Category::parse("cooking").unwrap_err();

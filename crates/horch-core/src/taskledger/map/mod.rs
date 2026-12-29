@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 
 use self::report::ParallelismReport;
 use super::contention::git_history::GodFileHistory;
@@ -597,7 +598,7 @@ pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
 pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
     let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
     let text = String::from_utf8(bytes).ok()?;
-    Some(serde_yaml::from_str::<LogicGraph>(&text).ok()?.category())
+    Some(yaml::from_str::<LogicGraph>(&text).ok()?.category())
 }
 
 fn resolve_category(

@@ -11,6 +11,7 @@ Skill sources, installs and the lockfile behind `horch skills install` and `horc
 - `git.rs`: the git runner and `REPO_ENV`, the list of `GIT_*` variables removed from every git child
 - `catalog.rs`: the bundled-skill catalog types
 - `fsx.rs`: this crate's own file helpers
+- `yaml.rs`: the 1 reader of YAML text for this crate, `horch-core` and `horch`. It holds the limits for aliases and depth, and the rules for booleans, numbers, empty values and equal keys
 
 ## Local Contracts
 

@@ -3,11 +3,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use horch_marketplace::yaml;
 
 use super::rule::Rule;
 use crate::fsx;
 use crate::roster::parser::split_frontmatter;
 use crate::taskledger::git::Git;
+use crate::yaml::Mapping;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncReport {
@@ -134,8 +136,7 @@ fn from_horch(path: &Path) -> bool {
     let Ok((front, _)) = split_frontmatter(&text) else {
         return false;
     };
-    serde_yaml::from_str::<serde_yaml::Mapping>(front)
-        .is_ok_and(|keys| keys.contains_key("horch-rule"))
+    yaml::from_str::<Mapping>(front).is_ok_and(|keys| keys.contains_key("horch-rule"))
 }
 
 fn remove_if_empty(dir: &Path) -> Result<()> {
