@@ -297,7 +297,7 @@ impl Outgoing<'_> {
         let gone = self.target.is_none()
             && ledger_role_ended(self.ctx, self.mailbox.workspace_id(), &self.role);
         let pushed = self.deliver(&mail)?;
-        self.mark_pushed(&pushed);
+        self.record_push(&pushed);
         self.start_courier_after();
         if self.durable {
             return Ok(self.durable_status(pushed));
@@ -329,13 +329,17 @@ impl Outgoing<'_> {
         Ok(push_line(&tell, self.target.as_deref(), self.line.clone()))
     }
 
-    fn mark_pushed(&self, pushed: &Result<()>) {
-        let (Ok(()), Some(id)) = (pushed, &self.queued) else {
+    fn record_push(&self, pushed: &Result<()>) {
+        let Some(id) = &self.queued else {
             return;
         };
         let state_root = &self.ctx.paths.state_root;
         let queued = Mail::for_role(state_root, self.mailbox.workspace_id(), &self.role);
-        if let Err(error) = queued.mark_pushed(id) {
+        let recorded = match pushed {
+            Ok(()) => queued.mark_pushed(id),
+            Err(_) => queued.mark_missed(id),
+        };
+        if let Err(error) = recorded {
             eprintln!("horch tell: recording the push failed ({error:#})");
         }
     }

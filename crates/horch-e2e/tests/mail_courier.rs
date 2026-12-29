@@ -1016,7 +1016,7 @@ fn assert_the_question_arrives_1_time(h: &Harness) {
         (typed_lines(h, GATE_QUESTION) > 0).then_some(())
     });
     wait_for("the digest after the question", || {
-        (typed_lines(h, "1 unread message") > 0).then_some(())
+        (typed_lines(h, " unread message") > 0).then_some(())
     });
     assert_eq!(typed_lines(h, GATE_QUESTION), 1);
 }

@@ -17,6 +17,7 @@ use crate::langrules::deliver::{self, Delivered};
 use crate::langrules::injections::{self, Channel, Injection};
 use crate::langrules::select::Scope;
 use crate::messaging::brief::Brief;
+use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
 use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::messaging::{broker, report};
@@ -482,6 +483,7 @@ impl WorkerSteps for PaneWorker<'_> {
         }
         let env = child_env(mailbox, brief, &ctx.paths.state_root, self.path.clone());
         let workspace = mailbox.workspace_id();
+        let _missed_mail = mail::watch_missed(ctx, workspace);
         let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
         let group_worktrees = group_worktrees(ctx, brief, &teammate);
         let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref(), &env)?;

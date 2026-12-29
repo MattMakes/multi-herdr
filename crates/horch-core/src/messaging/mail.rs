@@ -1,8 +1,11 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{bail, Context, Result};
@@ -10,9 +13,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::messaging::{file_safe, private};
+use crate::runtime::RuntimeContext;
 use crate::taskledger::model::EventKind;
 
 const ACK_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const PUSHED: &str = "pushed";
+const MISSED: &str = "missed";
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
@@ -474,21 +480,37 @@ impl Mail {
 
     fn note_first_pushes(&self, messages: &mut [Message]) {
         for message in messages {
-            message.first_push = self.pushed_marker(&message.id).exists();
+            message.first_push = self.marker(PUSHED, &message.id).exists();
         }
     }
 
     pub fn mark_pushed(&self, id: &Id) -> Result<()> {
+        self.mark(PUSHED, id)
+    }
+
+    pub fn mark_missed(&self, id: &Id) -> Result<()> {
+        self.mark(MISSED, id)
+    }
+
+    fn missed(&self) -> Result<Vec<Id>> {
+        let paths = self.pending_paths()?;
+        let ids = paths
+            .iter()
+            .filter_map(|path| id_in_key(path.file_stem()?.to_str()?));
+        Ok(ids.filter(|id| self.marker(MISSED, id).exists()).collect())
+    }
+
+    fn mark(&self, kind: &str, id: &Id) -> Result<()> {
         if !valid_id(&id.0) {
             bail!("invalid mail id");
         }
-        let marker = self.pushed_marker(id);
+        let marker = self.marker(kind, id);
         private::ensure_dir(marker.parent().expect("the marker has a dir"))?;
         std::fs::write(&marker, b"").with_context(|| format!("writing {}", marker.display()))
     }
 
-    fn pushed_marker(&self, id: &Id) -> PathBuf {
-        self.dir.join("pushed").join(&id.0)
+    fn marker(&self, kind: &str, id: &Id) -> PathBuf {
+        self.dir.join(kind).join(&id.0)
     }
 
     fn pending_paths(&self) -> Result<Vec<PathBuf>> {
@@ -511,7 +533,9 @@ impl Mail {
         let acked_dir = self.dir.join("acked");
         private::ensure_dir(&acked_dir)?;
         let acked = acked_dir.join(format!("{}.json", id.0));
-        let _ = std::fs::remove_file(self.pushed_marker(id));
+        for kind in [PUSHED, MISSED] {
+            let _ = std::fs::remove_file(self.marker(kind, id));
+        }
         match std::fs::rename(&pending, &acked) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -857,14 +881,95 @@ fn answer_markers(dir: &Path) -> Vec<(SystemTime, PathBuf)> {
         .collect()
 }
 
-pub fn start_courier(ctx: &crate::runtime::RuntimeContext, workspace: &str) -> Result<()> {
+const MISSED_POLL: Duration = Duration::from_secs(5);
+
+pub struct MissedMailWatch {
+    end: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+pub fn watch_missed(ctx: &RuntimeContext, workspace: &str) -> MissedMailWatch {
+    let (end, ended) = mpsc::channel();
+    let mut watched = MissedMail {
+        ctx: ctx.clone(),
+        workspace: workspace.to_string(),
+        handed_over: HashSet::new(),
+    };
+    let thread = std::thread::spawn(move || {
+        while ended.recv_timeout(MISSED_POLL) == Err(RecvTimeoutError::Timeout) {
+            if !watched.has_courier() {
+                watched.hand_over();
+            }
+        }
+        watched.hand_over();
+    });
+    MissedMailWatch {
+        end: Some(end),
+        thread: Some(thread),
+    }
+}
+
+impl Drop for MissedMailWatch {
+    fn drop(&mut self) {
+        drop(self.end.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+struct MissedMail {
+    ctx: RuntimeContext,
+    workspace: String,
+    handed_over: HashSet<Id>,
+}
+
+impl MissedMail {
+    fn has_courier(&self) -> bool {
+        has_courier(&Mail::under(&self.ctx.paths.state_root, &self.workspace))
+    }
+
+    fn hand_over(&mut self) {
+        if let Err(error) = self.try_hand_over() {
+            eprintln!("horch worker: mail that was not delivered waits: {error:#}");
+        }
+    }
+
+    fn try_hand_over(&mut self) -> Result<()> {
+        let mut missed = self.missed()?;
+        missed.retain(|id| !self.handed_over.contains(id));
+        if !missed.is_empty() {
+            spawn_courier(&self.ctx, &self.workspace)?;
+            self.handed_over.extend(missed);
+        }
+        Ok(())
+    }
+
+    fn missed(&self) -> Result<Vec<Id>> {
+        let mail = Mail::under(&self.ctx.paths.state_root, &self.workspace);
+        let mut missed = mail.missed()?;
+        for (_, of_role) in mail.roles()? {
+            missed.extend(of_role.missed()?);
+        }
+        Ok(missed)
+    }
+}
+
+pub fn start_courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
+    if has_courier(&Mail::under(&ctx.paths.state_root, workspace)) {
+        return Ok(());
+    }
+    spawn_courier(ctx, workspace)
+}
+
+fn has_courier(mail: &Mail) -> bool {
+    matches!(mail.lock_courier(), Ok(None))
+}
+
+fn spawn_courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
     let Some(exe) = ctx.bins.current_exe.clone() else {
         bail!("the mail courier cannot start: the horch binary path is unknown");
     };
-    let mail = Mail::under(&ctx.paths.state_root, workspace);
-    if matches!(mail.lock_courier(), Ok(None)) {
-        return Ok(());
-    }
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["mail", "courier", "--workspace", workspace])
         .env("HORCH_STATE_DIR", &ctx.paths.state_root)
@@ -1184,6 +1289,49 @@ mod tests {
 
         running.unlock().unwrap();
         assert!(start_courier(&ctx, "w1").is_err());
+    }
+
+    fn missed_mail_with_horch_at(root: &Path, exe: &str) -> MissedMail {
+        use crate::runtime::MapEnv;
+        let env = MapEnv {
+            exe: Some(exe.into()),
+            ..MapEnv::new("/").with("HORCH_STATE_DIR", root.to_str().unwrap())
+        };
+        MissedMail {
+            ctx: RuntimeContext::from_env(&env).unwrap(),
+            workspace: "w1".into(),
+            handed_over: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn only_unread_mail_whose_push_failed_gets_a_courier() {
+        let root = tempfile::tempdir().unwrap();
+        let mut watched = missed_mail_with_horch_at(root.path(), "/nonexistent/horch");
+        for role in ["orchestrator", "sonnet-1"] {
+            let mail = Mail::for_role(root.path(), "w1", role);
+            let id = mail.enqueue(HORCH, "the push still runs").unwrap();
+            watched.try_hand_over().unwrap();
+            mail.mark_missed(&id).unwrap();
+            assert!(watched.try_hand_over().is_err(), "{role}");
+            mail.ack(&id).unwrap();
+            watched.try_hand_over().unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mail_whose_push_failed_gets_1_courier_and_the_next_one_gets_another() {
+        let root = tempfile::tempdir().unwrap();
+        let mut watched = missed_mail_with_horch_at(root.path(), "/usr/bin/true");
+        let mail = Mail::under(root.path(), "w1");
+        let missed = |text| mail.mark_missed(&mail.enqueue("sonnet-1", text).unwrap());
+        missed("QUESTION: first").unwrap();
+        watched.try_hand_over().unwrap();
+        watched.ctx.bins.current_exe = Some("/nonexistent/horch".into());
+        watched.try_hand_over().unwrap();
+        missed("QUESTION: second").unwrap();
+        assert!(watched.try_hand_over().is_err());
     }
 
     #[cfg(unix)]

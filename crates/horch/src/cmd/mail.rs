@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use horch_core::fsx::FileAtPath;
@@ -18,11 +18,14 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::workspace::PaneHost;
 
 const POLL: Duration = Duration::from_secs(5);
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+const LOCK_POLL: Duration = Duration::from_millis(20);
 
 enum Step {
     Stop,
     Retry,
     Wait,
+    OutOfReach,
     Deliver {
         pane: Option<(String, bool)>,
         relay_live: bool,
@@ -46,10 +49,21 @@ struct Courier<'a> {
 pub fn courier(ctx: &RuntimeContext, workspace: &str) -> Result<()> {
     let mail = Mail::under(&ctx.paths.state_root, workspace);
     mail.ensure_dir()?;
-    let Some(lock) = mail.lock_courier()? else {
+    let Some(lock) = lock_when_free(&mail)? else {
         return Ok(());
     };
     Courier::new(ctx, workspace, mail, lock).run()
+}
+
+fn lock_when_free(mail: &Mail) -> Result<Option<File>> {
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        let lock = mail.lock_courier()?;
+        if lock.is_some() || Instant::now() >= deadline {
+            return Ok(lock);
+        }
+        std::thread::sleep(LOCK_POLL);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,9 +117,20 @@ impl<'a> Courier<'a> {
             match self.pass()? {
                 Step::Stop => return Ok(()),
                 Step::Retry => {}
+                Step::OutOfReach => {
+                    if !self.retakes_the_lock_after_a_poll()? {
+                        return Ok(());
+                    }
+                }
                 Step::Wait | Step::Deliver { .. } => std::thread::sleep(self.poll),
             }
         }
+    }
+
+    fn retakes_the_lock_after_a_poll(&self) -> Result<bool> {
+        self.lock.unlock()?;
+        std::thread::sleep(self.poll);
+        Ok(self.lock.try_lock().is_ok())
     }
 
     fn pass(&mut self) -> Result<Step> {
@@ -163,7 +188,7 @@ impl<'a> Courier<'a> {
         let has_target = pane.is_some() || relay_live;
         if !(roles_reachable || has_target) {
             self.orchestrator.observe(pending, true);
-            return Ok(Step::Wait);
+            return Ok(Step::OutOfReach);
         }
         let missed = !has_target || check_login(&self.herdr, &self.mailbox, &self.mail)?;
         self.orchestrator.observe(pending, missed);

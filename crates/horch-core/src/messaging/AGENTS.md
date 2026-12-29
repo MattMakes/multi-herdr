@@ -23,6 +23,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - An undelivered line waits as durable mail for a courier ([ADR 0161](../../../../docs/adr/0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md))
 - Mail is enqueued in order and at most once per key ([ADR 0056](../../../../docs/adr/0056-mail-is-enqueued-durably-in-order-and-at-most-once.md))
 - 1 courier runs per workspace, and `start_courier` starts none while another courier holds the lock ([ADR 0161](../../../../docs/adr/0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md))
+- A courier that reaches no pane and no relay releases its lock between its rounds. The supervisor of a worker starts a courier for mail whose push failed (`mail::watch_missed`) ([ADR 0161](../../../../docs/adr/0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md))
 - A courier ends when its lock file is deleted or replaced. A test that sends a line and wants no courier holds the lock with `Mail::lock_courier` ([ADR 0161](../../../../docs/adr/0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md))
 - Courier redelivery is bounded and never floods the orchestrator ([ADR 0143](../../../../docs/adr/0143-courier-redelivery-is-bounded-and-never-floods-the-orchestrator.md))
 - Orchestrator mail goes through the channel relay while the relay is live ([ADR 0133](../../../../docs/adr/0133-orchestrator-mail-goes-through-the-channel-relay-while-it-is-live.md))
