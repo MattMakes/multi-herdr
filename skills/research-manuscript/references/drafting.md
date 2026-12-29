@@ -32,7 +32,7 @@ With no workflow, save it as `claims.md` before you write the body:
 ```
 
 - Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`. They say how strong the support is. The status labels of `research-ground-rules` say what was checked, and they go in the report.
-- Fill in the place for each file: a heading, a line, rows or an entry. `Whole file` is no place: a short file has lines too. Write `none` in both cells only when no file speaks of the claim.
+- Fill in the place for each file: a heading, a line, rows or an entry. A short file has a line number too. Write `none` in both cells only when no file speaks of the claim.
 - Fill in the checklist during the citation pass and the audit. Write what you did, such as "compared with row 12 of drift.csv". Leave an item `open` if you did not check it, and mention it in the final report.
 - For a calculation, record the inputs and the arithmetic so that a reader can repeat it.
 

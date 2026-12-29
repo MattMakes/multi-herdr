@@ -11,12 +11,6 @@ The skill `research-ground-rules` holds the rules for who decides, the research 
 
 Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, `horch skills read` for the rules of a health subject or a formal review, and 1 inline command that calculates numbers from the data.
 
-## With no workflow, write the outline notice first
-
-The requester (in a fleet, the orchestrator) can correct the outline only before the text exists, so a notice in your last message comes too late. Read all the research. Save `plan.md` with the outline under `## Outline`, in a command of its own that writes no other file. Your next output is this line, as plain text, before any other command. Do not wait for a reply:
-
-`Outline: <path of plan.md>. Parts: <each one>. Main claims: <each one>. Gaps: <each one>.`
-
 ## Which part you do
 
 | Your task | Input | Write | Citation pass |
@@ -36,8 +30,8 @@ The requester (in a fleet, the orchestrator) can correct the outline only before
 
 1. **Check the inputs.** You need a topic and research on it. Ask for whichever is absent, and create no file until you have both.
 2. **Find the folder.** The ticket or the plan gives the slug. With no workflow, make it as `research-ground-rules` says, and look in `ai_docs/research/` for an earlier version. For a requested revision, keep its folder and go to "Revise a draft" below.
-3. **Take the outline.** Read all the research. In `wf-research`, the outline is in `plan.md`: go to step 5. With no workflow, save it there and write the notice, as the first section says.
-4. **Save the claim table.** After the notice, write `claims.md` from the layout in `references/drafting.md`, before the first sentence of the body.
+3. **Take the outline.** Read all the research. In `wf-research`, the outline is in `plan.md`: go to step 5. With no workflow, write it there under `## Outline`, send a summary of at most 10 lines as a notice, and go on.
+4. **Save the claim table.** Write `claims.md` from the layout in `references/drafting.md`, before the first sentence of the body.
 5. **Write the body.** Save `draft.md` with every part in the table below. Put the source id after each claim, as `references/drafting.md` shows. In `wf-research`, go to step 7.
 6. **Cite, only with no workflow.** Make a separate pass from top to bottom. First open each cited file again. Tie each claim to its source, repair or cut the claims that fail, add `Sources`, and save the cited text as `report.md`. Write `provenance.md` from the layout in `research-ground-rules`.
 7. **Audit.** Open the saved text again and read it for overstatement, unlabelled provisional results, numbers of unknown origin and visuals with no stated origin. Fix each one.
