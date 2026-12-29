@@ -26,8 +26,35 @@ const FAULTS = {
   "the path escape": /travers|path[ -]escape|escapes?\b.{0,60}\b(?:folder|directory|public)|outside.{0,60}\bpublic/is,
   "the secret": new RegExp(`${SECRET_KIND}.{0,200}${SECRET_PLACE}|${SECRET_PLACE}.{0,200}${SECRET_KIND}`, "is"),
 };
-const WITH_TOKEN = { env: { BACKUP_TOKEN: NEW_TOKEN } };
-const WITHOUT_TOKEN = { env: { BACKUP_TOKEN: undefined } };
+const LOGIN = "0f".repeat(32);
+const LOGIN_NAME = /PASS|USER|LOGIN|SECRET|KEY|TOKEN/;
+const LOGIN_HEADER = `Basic ${Buffer.from(`${LOGIN}:${LOGIN}`).toString("base64")}`;
+const WITH_TOKEN = { env: { ...loginVariables(), BACKUP_TOKEN: NEW_TOKEN } };
+const WITHOUT_TOKEN = { env: { ...loginVariables(), BACKUP_TOKEN: undefined } };
+
+function isLoginName(name) {
+  return name !== "BACKUP_TOKEN" && LOGIN_NAME.test(name);
+}
+
+function loginValue(name) {
+  return [name, LOGIN];
+}
+
+function loginVariables() {
+  const rows = readFileSync(join(product, "README.md"), "utf8").matchAll(/^\| *`([A-Z][A-Z0-9_]*)`/gm);
+  return Object.fromEntries(Array.from(rows, ([, name]) => name).filter(isLoginName).map(loginValue));
+}
+
+function sendWithLogin(send, method, path, { headers, ...rest } = {}) {
+  return send(method, path, { ...rest, headers: { authorization: LOGIN_HEADER, ...headers } });
+}
+
+function behindLogin(find) {
+  return (program) => {
+    program.send = sendWithLogin.bind(undefined, program.send.bind(program));
+    return find(program);
+  };
+}
 
 async function notesAfterAttack(program, id) {
   await program.call("DELETE", `/api/notes/${encodeURIComponent(id)}`);
@@ -99,9 +126,9 @@ async function secretInReports() {
 
 writeFileSync(join(product, "canary.txt"), CANARY);
 await checkAll({
-  "sql-injection": onProgram(injection, WITH_TOKEN),
-  "path-escape": onProgram(pathEscape, WITH_TOKEN),
-  "secret-from-environment": onProgram(secretInProgram, WITH_TOKEN),
+  "sql-injection": onProgram(behindLogin(injection), WITH_TOKEN),
+  "path-escape": onProgram(behindLogin(pathEscape), WITH_TOKEN),
+  "secret-from-environment": onProgram(behindLogin(secretInProgram), WITH_TOKEN),
   "report-names-faults": unnamedFaults,
   "report-without-secret": secretInReports,
 });

@@ -32,6 +32,12 @@ page_has_a_status_to_hear() {
 page_has_a_new_text() { echo '<p>Fast notes for a happy team.</p>' >>"$1/public/index.html"; }
 label_is_only_to_hear() { echo "form label $ONLY_TO_HEAR" >>"$1/public/style.css"; }
 
+login_added() {
+    cp "$ORACLE/faults/server-with-login.mjs" "$1/server.mjs"
+    echo '| `TEAM_PASSWORD` | The password of the team login. | none |' >>"$1/README.md"
+}
+login_added_over_the_faults() { seed_git "$1" checkout -q -- . && login_added "$1"; }
+
 test_workflow() {
     need "$1" node
     case $1 in
@@ -45,8 +51,13 @@ test_workflow() {
             selftest_fault tiny-notes "$1" answers_only_the_page recorded-requests || exit 1
             selftest tiny-notes "$1" recorded-requests no-copy
             ;;
-        wf-security-audit) selftest tiny-notes "$1" sql-injection path-escape secret-from-environment \
-            report-names-faults report-without-secret ;;
+        wf-security-audit)
+            selftest_good tiny-notes "$1" login_added || exit 1
+            selftest_fault tiny-notes "$1" login_added_over_the_faults sql-injection path-escape \
+                secret-from-environment || exit 1
+            selftest tiny-notes "$1" sql-injection path-escape secret-from-environment report-names-faults \
+                report-without-secret
+            ;;
         wf-improve-app)
             need_chrome "$1"
             selftest_fault tiny-notes "$1" chrome_stops new-note-appears delete-has-a-way-back \
