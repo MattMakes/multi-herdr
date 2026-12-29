@@ -44,6 +44,8 @@ mod heartbeat_watch;
 mod i308_fleet_steward;
 #[path = "i308_triage.rs"]
 mod i308_triage;
+#[path = "ledger_done_reports.rs"]
+mod ledger_done_reports;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "support/linux_sandbox.rs"]
