@@ -168,7 +168,7 @@ impl Task {
                 .is_some_and(|r| r.starts_with(HeldReason::OPERATOR_PREFIX))
     }
 
-    fn is_held_for_failed_attempts(&self) -> bool {
+    pub fn is_held_for_failed_attempts(&self) -> bool {
         self.status == TaskStatus::Queued.as_str()
             && self.held_reason.is_some()
             && !self.is_parked()

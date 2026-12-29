@@ -1,8 +1,10 @@
 use std::path::Path;
 
+use rusqlite::Connection;
+
 use super::*;
 use crate::taskledger::model::Actor;
-use crate::taskledger::runs::{self, NewRun};
+use crate::taskledger::runs::{self, NewRun, Run};
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::Store;
 use crate::workflows::answers::parse_pairs;
@@ -678,4 +680,138 @@ fn the_map_of_a_plan_that_is_not_private_has_no_private_line() {
         let map = render_map(&plan, SOURCE);
         assert!(!map.contains("\nPrivate:"), "{map}");
     }
+}
+
+fn graph_of(queue_tasks: impl FnOnce(&Connection, &Run)) -> RunGraph {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+    let new_run = NewRun {
+        slug: "wf".into(),
+        ..Default::default()
+    };
+    let run = store
+        .immediate(|tx| runs::create(tx, dir.path(), &new_run))
+        .unwrap();
+    store
+        .immediate(|tx| {
+            queue_tasks(tx, &run);
+            Ok(())
+        })
+        .unwrap();
+    RunGraph::of_run(store.conn(), &run.run_id).unwrap()
+}
+
+fn queue(conn: &Connection, run: &Run, phase: Option<&str>, after: &[&str]) {
+    let new = NewTask {
+        phase: phase.map(str::to_string),
+        blocked_by: strings(after),
+        skills: vec!["tdd".into()],
+        ..NewTask::work(phase.unwrap_or("other"), "x.md", "opus")
+    };
+    tasks::add(conn, run, &new, Actor::Orchestrator).unwrap();
+}
+
+fn set(conn: &Connection, seq: i64, status: &str, held: Option<&str>) {
+    conn.execute(
+        "UPDATE tasks SET status = ?2, held_reason = ?3 WHERE seq = ?1",
+        rusqlite::params![seq, status, held],
+    )
+    .unwrap();
+}
+
+fn links(graph: &RunGraph) -> Vec<(&str, &str)> {
+    let links = graph.edges.iter();
+    links.map(|e| (e.from.as_str(), e.to.as_str())).collect()
+}
+
+fn states(graph: &RunGraph) -> Vec<&str> {
+    let nodes = graph.nodes.iter();
+    nodes.map(|n| n.progress.state.as_str()).collect()
+}
+
+#[test]
+fn the_graph_of_a_run_has_its_phases_their_links_and_their_states() {
+    let graph = graph_of(|conn, run| {
+        queue(conn, run, Some("ship/01"), &[]);
+        queue(conn, run, None, &[]);
+        queue(conn, run, Some("ship/02"), &["T-1", "T-2"]);
+        queue(conn, run, Some("ship/03"), &["T-1"]);
+        queue(conn, run, Some("ship/04"), &["T-3", "T-4"]);
+        set(conn, 1, "done", None);
+        set(conn, 3, "running", None);
+        set(conn, 4, "queued", Some("gate: Go?"));
+    });
+    assert_eq!(graph.workflows, ["ship"]);
+    assert_eq!(
+        states(&graph),
+        ["completed", "active", "gate-waiting", "queued"]
+    );
+    assert_eq!(
+        links(&graph),
+        [
+            ("ship/01", "ship/02"),
+            ("ship/01", "ship/03"),
+            ("ship/02", "ship/04"),
+            ("ship/03", "ship/04"),
+        ]
+    );
+    assert_eq!(graph.nodes[1].teammate.as_deref(), Some("opus"));
+    assert_eq!(graph.nodes[1].skills, ["tdd"]);
+    assert_eq!(graph.nodes[2].gate.as_deref(), Some("Go?"));
+}
+
+#[test]
+fn a_second_round_of_a_phase_changes_its_state_and_adds_no_link_back() {
+    let graph = graph_of(|conn, run| {
+        queue(conn, run, Some("ship/01"), &[]);
+        queue(conn, run, Some("ship/02"), &["T-1"]);
+        queue(conn, run, Some("ship/01"), &["T-2"]);
+        set(conn, 1, "done", None);
+        set(conn, 2, "done", None);
+        set(conn, 3, "running", None);
+    });
+    assert_eq!(links(&graph), [("ship/01", "ship/02")]);
+    assert_eq!(states(&graph), ["active", "completed"]);
+    assert_eq!(graph.nodes[0].tasks, ["T-1", "T-3"]);
+}
+
+#[test]
+fn an_expanded_fan_out_is_active_in_the_graph_until_each_ticket_is_done() {
+    let graph = graph_of(|conn, run| {
+        for _ in 0..3 {
+            queue(conn, run, Some("ship/01"), &[]);
+        }
+        let ticket = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Fan-out:** `docs/tickets/x/MAP.md`\n";
+        conn.execute(
+            "UPDATE tasks SET ticket_snapshot = ?1 WHERE seq = 1",
+            [ticket],
+        )
+        .unwrap();
+        set(conn, 1, "done", None);
+        set(conn, 3, "done", None);
+    });
+    assert_eq!(states(&graph), ["active"]);
+}
+
+#[test]
+fn a_phase_with_no_attempts_left_has_failed_and_a_held_one_has_not() {
+    let graph = graph_of(|conn, run| {
+        for phase in ["ship/01", "ship/02", "ship/03"] {
+            queue(conn, run, Some(phase), &[]);
+        }
+        set(conn, 1, "queued", Some("3 attempts failed"));
+        set(conn, 2, "queued", Some("operator: wait"));
+        set(conn, 3, "queued", Some("gate: Go?"));
+    });
+    let failures: Vec<_> = graph.nodes.iter().map(|n| n.failure.as_deref()).collect();
+    assert_eq!(failures, [Some("3 attempts failed"), None, None]);
+}
+
+#[test]
+fn a_run_with_no_workflow_has_an_empty_graph() {
+    let graph = graph_of(|conn, run| {
+        queue(conn, run, None, &[]);
+        queue(conn, run, Some("research"), &["T-1"]);
+    });
+    assert!(graph.workflows.is_empty() && graph.nodes.is_empty() && graph.edges.is_empty());
 }
