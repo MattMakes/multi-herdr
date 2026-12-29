@@ -1,5 +1,6 @@
 import contextlib
 import functools
+import io
 import json
 import os
 import re
@@ -2560,7 +2561,22 @@ def check_searched_sessions(folder: Path) -> None:
     check("only a Claude worker has a transcript to search for", found == {"a"}, str(found))
 
 
+def end_line(fired: dict) -> str:
+    job = SimpleNamespace(args=SimpleNamespace(workflow=WORKFLOW))
+    said = io.StringIO()
+    with mock.patch.object(fire, "evidence_file", return_value="result.md"), contextlib.redirect_stdout(said):
+        fire.announce(job, Path("/run"), {"outcome": "settled", **fired}, "Verdict: pass")
+    return said.getvalue().strip()
+
+
+def check_end_line() -> None:
+    shown, taken_over = end_line({"limit": 600.0}), end_line({})
+    check("the end of a fire shows the limit that it had", "; limit 600 minutes; raw logs in /run" in shown, shown)
+    check("a fire with no saved limit shows none", "limit" not in taken_over, taken_over)
+
+
 def check_poll_cases(base: Path) -> None:
+    check_end_line()
     check_grown_transcript(base / "grown-transcript")
     check_found_transcript(base / "found-transcript")
     check_searched_sessions(base / "searched-sessions")
