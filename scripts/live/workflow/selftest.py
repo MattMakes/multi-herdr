@@ -821,7 +821,106 @@ def check_codex_wordings(folder: Path) -> None:
     for number, sent in enumerate(replies):
         check(f"the player knows Codex sign-in wording {number + 1}", sent == [SWITCH_REVIEWS], str(sent))
     others = [answers_to(folder / f"other-{n}", question) for n, question in enumerate(OTHER_QUESTIONS)]
-    check("the player does not answer another question about Codex or Claude", not any(others), str(others))
+    switched = any(SWITCH_REVIEWS in sent for sent in others)
+    check("the player does not answer another question about Codex or Claude", not switched, str(others))
+
+
+DEBT_INTAKE = """I'm taking `wf-remove-technical-debt`, as you asked. Nothing is queued yet.
+
+| Question | Draft answer | Basis |
+|---|---|---|
+| **Rewrite or split** | A rewrite is off the table. **Is a later split acceptable?** I suggest no | You ruled out the rewrite |
+
+Please answer these 3 points:
+
+1. What was the worst recent failure or type of defect? "None" or "I do not know" is fine if that is the case.
+2. Should the run create `ledger.texts`? The README says the email program will import it, but it doesn't exist yet. I recommend yes: it separates the calculations from file reading.
+3. Do you confirm the draft answers in the table, including no later split and nothing frozen?
+
+Once you reply, I'll plan the run and queue it, and phase 01 starts."""
+QUALITY_INTAKE = """**Please answer these (a few words each, and "I do not know" is fine):**
+1. **Purpose and risk:** who relies on these reports, and what does a wrong one cost? For example, a customer billed the wrong fee.
+2. **Live volume:** is tiny-ledger live with real users, and about how many reports does it run per day?
+3. **Modules:** is anything frozen? I suggest putting all of `ledger/` and `tests/` in scope, with nothing frozen.
+
+**Before you answer, note:**
+- **The run stays local.** The repository has no remote, so there will be no push.
+
+What are your answers to 1, 2 and 3?"""
+INTAKE_SPEC = {
+    "demo": "yes",
+    "answers": {"live_volume": "Not live."},
+    "asks": {"live_volume": "Is the app live with real users, and what is its daily volume?"},
+    "phases": [],
+}
+INTAKE_REPLY = "My answers to your questions. live_volume: Not live."
+INTAKE_CASES = (
+    ("the player answers the intake questions of a debt run", DEBT_INTAKE,
+     ["1. What was", "2. Should the run", "3. Do you confirm"]),
+    ("the player answers the intake questions of a code-quality run", QUALITY_INTAKE,
+     ["1. **Purpose", "2. **Live volume", "3. **Modules", "What are your answers"]),
+)
+
+
+def interviewed(folder: Path, *messages: str) -> tuple:
+    pane = Pane("idle")
+    player = player_at(folder, pane)
+    player.script = Script(INTAKE_SPEC, folder, "", Pace())
+    for message in messages:
+        player.listen(message)
+    return pane.sent, jsonl(folder / "operator.jsonl"), player.memory.awaited
+
+
+def texts_logged(log: list, kind: str) -> list:
+    return [row["text"] for row in log if row["kind"] == kind]
+
+
+def check_intake(folder: Path, case: str, message: str, starts: list) -> None:
+    sent, log, awaited = interviewed(folder, message)
+    listed = texts_logged(log, "intake-question")
+    plain = [start.strip("*") for start in starts]
+    named = len(listed) == len(plain) and all(text.startswith(start) for text, start in zip(listed, plain))
+    ok = sent == [INTAKE_REPLY] and named and not texts_logged(log, "unnamed-question") and not awaited
+    check(case, ok, f"{sent} {listed} {texts_logged(log, 'unnamed-question')}")
+
+
+def check_intake_limit(folder: Path) -> None:
+    sent, log, awaited = interviewed(folder, "Which name?", "Which colour?", "Which size?")
+    found = (sent, texts_logged(log, "intake-question"), texts_logged(log, "unnamed-question"), awaited)
+    wanted = ([INTAKE_REPLY] * 2, ["Which name?", "Which colour?"], ["Which size?"], "Which size?")
+    check("the player answers the intake at most 2 times", found == wanted, str(found))
+
+
+def check_intake_marks(folder: Path) -> None:
+    _, log, _ = interviewed(folder, "1. `live_volume`: is it live?\n2. Which colour?")
+    found = [row.get("matched") for row in log if row["kind"] == "intake-question"]
+    check("an intake question says whether the workflow has it", found == [True, False], str(found))
+
+
+def check_no_intake_after_a_task(folder: Path) -> None:
+    player = gate_player(folder, [], asked="")
+    player.listen("Which colour do you want?")
+    log = jsonl(folder / "operator.jsonl")
+    found = (player.host.sent, texts_logged(log, "unnamed-question"), texts_logged(log, "intake-question"))
+    check("after the first task, a question is unnamed again", found == ([], ["Which colour do you want?"], []), str(found))
+
+
+def check_intake_evidence(folder: Path) -> None:
+    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+    asked = {"time": at(5), "kind": "intake-question"}
+    facts.operator = [{**asked, "text": "Which colour?", "matched": False}, {**asked, "text": "Is it live?", "matched": True}]
+    result, detail = rule_operator(facts)
+    rows = [value for key, value in run_rows(facts) if str(key).startswith("intake question")]
+    wanted = [f"{at(5)}, no question of the workflow: Which colour?", f"{at(5)}: Is it live?"]
+    check("the evidence lists each intake question and it is no fault", result == "pass" and rows == wanted, f"{result}: {detail} {rows}")
+
+
+def check_intake_cases(base: Path) -> None:
+    check_numbered(base, "intake", INTAKE_CASES, check_intake)
+    check_intake_limit(base / "intake-limit")
+    check_intake_marks(base / "intake-marks")
+    check_no_intake_after_a_task(base / "intake-over")
+    check_intake_evidence(base / "intake-evidence")
 
 
 def check_blocked_pane(folder: Path) -> None:
@@ -2161,6 +2260,7 @@ def check_rules(base: Path) -> None:
     check_fan_out_gate_rows()
     check_numbered(base, "team", TEAM_CASES, check_team)
     check_spec_keeps_team()
+    check_intake_cases(base)
 
 
 def check_short_cases(base: Path) -> None:

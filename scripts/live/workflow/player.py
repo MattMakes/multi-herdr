@@ -9,10 +9,11 @@ from pathlib import Path
 from host import Host, environments, running_commands, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
-from rules import names_input, names_question, questions_in
+from rules import intake_lines, names_input, names_question, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
+MAX_INTAKES = 2
 WAIT_LIMIT_SECS = 300.0
 START_LIMIT_SECS = 180.0
 IDLE_LIMIT_SECS = 1200.0
@@ -75,6 +76,10 @@ def operator_log(run: RunFolder) -> list:
 def answers_text(answers: dict) -> str:
     listed = " ".join(f"{key}: {value.rstrip('.')}." for key, value in answers.items())
     return f"My answers to your questions. {listed}" if answers else NO_ANSWERS
+
+
+def intake_entry(line: str, spec: dict) -> dict:
+    return {"kind": "intake-question", "text": line.strip(" \t*_`>#-"), "matched": names_input(line, spec)}
 
 
 def phase_of(task: dict) -> str:
@@ -367,13 +372,17 @@ class Player:
         if turn:
             self.listen(message)
 
-    def answer_inputs(self, message: str) -> list:
-        interviewing = not self.ledger.tasks()
-        lines = message.splitlines()
-        named = [line for line in lines if interviewing and names_input(line, self.script.spec)]
-        if named:
+    def intakes_answered(self) -> int:
+        return sum(entry["kind"] == "answers" for entry in operator_log(self.run))
+
+    def answer_intake(self, message: str) -> list:
+        interviewing = not self.ledger.tasks() and self.intakes_answered() < MAX_INTAKES
+        lines = intake_lines(message) if interviewing else []
+        asked = [line for line in lines if not CODEX_SIGN_IN.search(line)]
+        if asked:
             self.reply("answers", answers_text(self.script.spec["answers"]), message)
-        return named
+            self.write_log(intake_entry(line, self.script.spec) for line in asked)
+        return asked
 
     def take_questions(self, asked: list) -> None:
         sign_in = [question for question in asked if CODEX_SIGN_IN.search(question)]
@@ -382,10 +391,10 @@ class Player:
         self.memory.asked = asked[-1] if asked else self.memory.asked
 
     def listen(self, message: str) -> None:
-        named = self.answer_inputs(message)
+        interviewed = self.answer_intake(message)
         self.take_questions(questions_in(message))
         lines = message.splitlines()
-        others = [line for line in lines if line not in named and not CODEX_SIGN_IN.search(line)]
+        others = [line for line in lines if line not in interviewed and not CODEX_SIGN_IN.search(line)]
         self.log_unnamed("\n".join(others))
 
     def unchecked_workers(self) -> list:
