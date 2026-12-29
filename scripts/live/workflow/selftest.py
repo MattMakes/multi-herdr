@@ -60,6 +60,7 @@ TESTER = str(ROOT / "target/debug/ui-prop-tester")
 HANG_SECS = 900
 FIRE_LIMIT = "6"
 QUOTA_LIMIT = "2"
+OUT_OF_REACH_LOAD_FACTOR = 10000
 PROMPT_LIMIT = "30"
 LONG_PROMPT_SECS = 35
 TERMINAL_LINE_BYTES = 1024
@@ -643,8 +644,24 @@ def check_held_at_start(case: Case) -> None:
     check("a held fire starts no orchestrator and writes no record", idle, report_of(case))
 
 
+def written_policies(case: Case) -> list:
+    tags = [run.name.rpartition("-")[2] for run in runs_of(case)]
+    found = [Path(case.env["HOME"]) / ".local/state/hwf" / tag / "policy.json" for tag in tags]
+    return [policy for policy in found if policy.is_file() and policy.read_text().endswith("}\n")]
+
+
+def fire_past_the_load_guard(case: Case) -> int:
+    process = case.start(WORKFLOW, "--trial", "--limit", QUOTA_LIMIT)
+    wait_until(lambda: written_policies(case), HANG_SECS, 0.05)
+    for policy in written_policies(case):
+        set_key(policy, "auto_spawn_max_load_factor", OUT_OF_REACH_LOAD_FACTOR)
+    done = finished(process)
+    case.output = done.stdout
+    return done.returncode
+
+
 def check_quota(case: Case) -> None:
-    code = case.fire(limit=QUOTA_LIMIT)
+    code = fire_past_the_load_guard(case)
     said = case.evidence.is_file() and case.evidence.read_text().rstrip().endswith("Verdict: held by quota")
     check("a fire held by the pace guard ends as held by quota", code == 5 and said, report_of(case))
     done = case.script("--verify", WORKFLOW, "--trial")
