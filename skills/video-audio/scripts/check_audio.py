@@ -67,7 +67,7 @@ BANDS = {"low": "lowpass=f=150", "mid": "highpass=f=150,lowpass=f=2000",
 SYNC_POINTS = ("onset", "peak", "end")
 SKILL_MD_MAX_BYTES = 12288
 REFERENCE_MAX_BYTES = 24576
-TEXT_SUFFIXES = (".md", ".py", ".txt")
+TEXT_SUFFIXES = (".md", ".py", ".txt", ".yaml")
 
 
 class ToolError(Exception):
