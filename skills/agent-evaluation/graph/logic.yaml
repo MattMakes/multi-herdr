@@ -1,6 +1,6 @@
 schema_version: 1
 skill: agent-evaluation
-source_digest: "sha256:1e8987def9aeb025a996d839c22e2a31544e06d48a402d27ce005a809255420f"
+source_digest: "sha256:e383a3e3a5e9a157d07562b0737260e8be472e22700bf6b7af3714c42b0bcd8a"
 kind: procedure
 category: fleet
 intent: >-
@@ -153,8 +153,14 @@ scenes:
     steps:
       - id: write-report
         when: "the readiness status and any requested comparison verdict are done"
-        do: "Name attempts, tasks, setup text values, invalid reasons, evidence and any other input text such as gate names and median keys only by stable digest labels, except known class, rate, metric and setup item names, also in the message that hands over the report. Write the report to the named path or print it, in this order: the decision in words, the unchanged report output of the helper for each side, its compare output for 2 sides, and the explanation."
+        do: "Name attempts, tasks, setup text values, invalid reasons, evidence and any other input text such as gate names and median keys only by stable digest labels, except known class, rate, metric and setup item names. Write the report to the named path or print it, in this order: the decision in words, the setup block of every side, the unchanged report output of the helper for each side, its compare output for 2 sides, and the explanation with each rate as numerator/base = percent and per attempt or per task."
         check: "the report holds the setup, both tables, every rate with its base, the sum checks, the intervals, the readiness status, the comparison verdict when one was requested, and no sensitive text"
         needs: [judge-gates, compare-setups, check-conclusions]
+        source: {file: SKILL.md, section: Workflow}
+      - id: hand-over
+        when: "the report is written"
+        do: "Give the decision and the path of the report, and name each attempt and task by its label from the report."
+        check: "the message holds the path and no attempt id or task id"
+        needs: [write-report]
         source: {file: SKILL.md, section: Workflow}
 findings: []
