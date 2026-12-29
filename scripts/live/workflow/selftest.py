@@ -1716,6 +1716,18 @@ def check_answers_in_paths() -> None:
     check("the spec fills the answers into the paths of the deliverables", paths == wanted, str(paths))
 
 
+def check_fan_out_gate_rows() -> None:
+    noted = {"kind": "note", "at": at(1), "text": "The operator answered the gate: Go?\nyes"}
+    opened = {"kind": "requeued", "at": at(2), "text": "by the operator: yes", "task_id": "c"}
+    events = [{**noted, "task_id": task} for task in ("a", "b", "c")] + [opened]
+    phases = {"a": "04", "b": "04", "c": "05"}
+    ledger = SimpleNamespace(default_gates=dict)
+    facts = SimpleNamespace(events=events, ledger=ledger, tasks=[], spec={"phases": []}, phase_of_task=phases.get)
+    found = [row[:3] for row in evidence.gate_rows(facts)]
+    wanted = [("05", "-", "yes"), ("04", "Go?", "yes")]
+    check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
+
+
 GATE_HOLD = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
 OPERATOR_HOLD = ("t1", "held", "operator_hold", "operator: which name?", at(40))
 EARLY_ASK = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
@@ -1872,6 +1884,7 @@ def check_rules(base: Path) -> None:
         check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
     check_answers_in_paths()
+    check_fan_out_gate_rows()
 
 
 def check_short_cases(base: Path) -> None:

@@ -39,6 +39,7 @@ HOOK_KEYS = ("event", "hook", "level", "task", "outcome")
 GATE_KEYS = ("answer", "answered_by", "answered_at", "deadline_at")
 MIN_DEMO_SECS = 3.0
 NAMED_LINE = "The request named the workflow:"
+ANSWERED_NOTE = "The operator answered the gate: "
 REASON_SECTIONS = ("Context", "Evidence")
 REASON_SHOWN = 300
 
@@ -342,9 +343,22 @@ def is_release(event: dict) -> bool:
     return event["kind"] == "requeued" and "by the operator" in event["text"]
 
 
+def answered_row(facts: Facts, event: dict) -> tuple:
+    question, _, answer = event["text"].removeprefix(ANSWERED_NOTE).partition("\n")
+    return (facts.phase_of_task(event["task_id"]), question, answer.strip(), "operator", event["at"], "-")
+
+
+def answered_rows(facts: Facts, listed: set) -> list:
+    notes = (event for event in facts.events if event["text"].startswith(ANSWERED_NOTE))
+    rows = [answered_row(facts, note) for note in notes if note["task_id"] not in listed]
+    return list({row[:3]: row for row in rows}.values())
+
+
 def gate_rows(facts: Facts) -> list:
-    released = [released_row(facts, event) for event in facts.events if is_release(event)]
-    return default_gate_rows(facts) + released
+    releases = [event for event in facts.events if is_release(event)]
+    listed = {event["task_id"] for event in releases} | set(facts.ledger.default_gates())
+    released = [released_row(facts, event) for event in releases]
+    return default_gate_rows(facts) + released + answered_rows(facts, listed)
 
 
 def hook_runs(facts: Facts) -> list:
