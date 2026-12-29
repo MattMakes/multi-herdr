@@ -1,6 +1,7 @@
 import { emptyState, esc, integer, percent, title } from '../format.js';
 import { iso, timeWindow } from '../state.js';
 import { shownRows, table } from '../tables.js';
+import { openUse, usesMarkup, workflowUses } from '../workflow-uses.js';
 
 const HEAD = { title: 'Skill Graph', intro: 'Which skills each teammate links, how often each link loads, and where the graph has gaps.' };
 const MODES = [['teammate', 'Teammate'], ['skill', 'Skill'], ['gaps', 'Gaps']];
@@ -34,10 +35,14 @@ const namedDetail = (ctx, name, range, signal) => name ? fetchNamed(ctx, name, r
 const detailOf = (ctx, summary, range, signal) =>
   ctx.state.mode === 'gaps' ? ctx.api.graphGaps(range, signal) : namedDetail(ctx, targetOf(ctx.state, summary), range, signal);
 
+const usesOf = (ctx, summary, signal) =>
+  ctx.state.mode === 'skill' ? workflowUses(ctx.api, 'skills', targetOf(ctx.state, summary), signal) : null;
+
 async function load(ctx, signal) {
   const range = rangeOf(ctx.state);
   const summary = await ctx.api.graphSummary(range, signal);
-  return { mode: ctx.state.mode, summary, detail: await detailOf(ctx, summary, range, signal) };
+  const [detail, uses] = await Promise.all([detailOf(ctx, summary, range, signal), usesOf(ctx, summary, signal)]);
+  return { mode: ctx.state.mode, summary, detail, uses };
 }
 
 const clip = text => text.length > LABEL_CHARS ? `${text.slice(0, LABEL_CHARS - 1)}…` : text;
@@ -168,13 +173,13 @@ const PICKERS = {
 
 const emptyBody = spec => section(spec.label, emptyState(spec.empty));
 const missingBody = (spec, detail) => section(spec.label, emptyState(`No ${spec.noun} named ${detail.missing}. Pick a ${spec.noun} from the list.`));
-const foundBody = (spec, detail, ctx) => spec.body(detail, ctx).join('');
+const foundBody = (spec, detail, ctx, uses) => spec.body(detail, ctx, uses).join('');
 const bodyFor = detail => detail.missing ? missingBody : foundBody;
-const namedBody = (spec, detail, ctx) => detail ? bodyFor(detail)(spec, detail, ctx) : emptyBody(spec);
+const namedBody = (spec, { detail, uses }, ctx) => detail ? bodyFor(detail)(spec, detail, ctx, uses) : emptyBody(spec);
 
 const pickerValue = data => data.detail?.missing ?? data.detail?.name ?? data.detail?.id ?? '';
 const namedMode = (data, ctx) =>
-  `<div class="graph-toolbar">${picker(PICKERS[data.mode], data.summary, pickerValue(data))}</div>${namedBody(PICKERS[data.mode], data.detail, ctx)}`;
+  `<div class="graph-toolbar">${picker(PICKERS[data.mode], data.summary, pickerValue(data))}</div>${namedBody(PICKERS[data.mode], data, ctx)}`;
 
 const triggerItem = trigger =>
   `<li class="trigger${trigger.depth >= 1 ? ' deep' : ''}"><strong>${esc(trigger.phrase)}</strong> <span>${esc(trigger.when)}</span> <span class="meta">depth ${integer(trigger.depth)} · ${esc(sourceText(trigger.source))}</span></li>`;
@@ -283,15 +288,17 @@ const skillStats = view => stats([
 
 const categoryBadge = category => category ? `<span class="badge category">${esc(category)}</span>` : '';
 
+const startButton = view => `<button class="primary" data-action="start-workflow" data-id="${esc(view.id)}">Start a workflow with this skill</button>`;
 const skillIntro = view =>
-  `<div class="skill-head"><h2>${esc(view.id)}</h2>${digestBadge(view.digest)}${view.kind ? `<span class="badge">${esc(view.kind)}</span>` : ''}${categoryBadge(view.category)}</div>${view.intent ? `<p class="skill-intent">${esc(view.intent)}</p>` : ''}${skillStats(view)}`;
+  `<div class="skill-head"><h2>${esc(view.id)}</h2>${digestBadge(view.digest)}${view.kind ? `<span class="badge">${esc(view.kind)}</span>` : ''}${categoryBadge(view.category)}${startButton(view)}</div>${view.intent ? `<p class="skill-intent">${esc(view.intent)}</p>` : ''}${skillStats(view)}`;
 
-function skillBody(view, ctx) {
+function skillBody(view, ctx, uses) {
   return [
     `<section class="card">${skillIntro(view)}</section>`,
     section('Entry triggers', triggerList(view.triggers), 'A deep branch (depth 1 or more) is a trigger that the description does not name.'),
     section('Neighbors', neighborGraph(view), 'Teammates that link this skill on the left, typed skill links on the right. Select a node to open it.'),
     section('Teammate links', linkTable('skill-graph-teammates', view.teammates, ctx, ['teammate', TEAMMATE_NAME])),
+    section('Your workflows', usesMarkup(uses), 'The named workflows that use this skill.'),
     ...stepSections(view, ctx),
     ...topicSections(view),
     ...noLogic(view),
@@ -361,6 +368,8 @@ const step = element => {
   return row && showStep(row);
 };
 
-const actions = { pivot, mode, pick, step, 'gap-filter': gapFilter, 'gap-search': gapSearch };
+const startWorkflow = (element, ctx) => ctx.openWorkflow({ skill: element.dataset.id });
+
+const actions = { workflow: openUse, 'start-workflow': startWorkflow, pivot, mode, pick, step, 'gap-filter': gapFilter, 'gap-search': gapSearch };
 
 export default { ...HEAD, load, render, actions };

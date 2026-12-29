@@ -2,6 +2,7 @@ import { flowList, stackedBars } from '../charts.js';
 import { colorClass, dateTime, esc, integer, money, percent, tipAttrs, title } from '../format.js';
 import { eventQuery, invocationQuery, setFilter } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
+import { openUse, usesMarkup, workflowUses } from '../workflow-uses.js';
 import { medianText } from '../views/teammates.js';
 
 const OUTCOMES = ['spawned', 'substituted', 'refused', 'launch_failed'];
@@ -29,8 +30,8 @@ const loadEntry = (queries, ctx, signal) => ([key, fetch]) => fetch(ctx.api, que
 
 async function load(name, ctx, signal) {
   const queries = queriesFor(name, ctx.state, Date.now());
-  const entries = await Promise.all(Object.entries(LOADS).map(loadEntry(queries, ctx, signal)));
-  return { name, ...Object.fromEntries(entries) };
+  const [uses, ...entries] = await Promise.all([workflowUses(ctx.api, 'teammates', name, signal), ...Object.entries(LOADS).map(loadEntry(queries, ctx, signal))]);
+  return { name, uses, ...Object.fromEntries(entries) };
 }
 
 const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
@@ -116,6 +117,7 @@ function parts(data, ctx, roster) {
     section('Invocation trend', trendChart(data.trend), 'card drawer-chart'),
     section('Requested as this teammate, ran as', flowList(data.flows.links ?? [], { roster })),
     twoTables(data, ctx),
+    section('Your workflows', usesMarkup(data.uses)),
     section('Last 20 invocations', recentTable(data, ctx))
   ];
 }
@@ -123,6 +125,7 @@ function parts(data, ctx, roster) {
 const render = (data, ctx) => parts(data, ctx, rosterOf(ctx)).join('');
 
 const actions = {
+  workflow: openUse,
   session: (element, ctx) => ctx.openSession(element.dataset.record, element.dataset.teammate),
   filterTeammate: (element, ctx) => ctx.setFilter('teammate', element.dataset.teammate)
 };

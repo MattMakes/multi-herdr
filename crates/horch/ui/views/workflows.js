@@ -8,14 +8,15 @@ const store = createStore();
 
 const isPageKey = (event, body) => event.target === body && Boolean(store.editor.canvas.pointer);
 
-export function requestWorkflow(request) {
-  store.request = request;
-}
-
 function fulfilRequest() {
   const { request } = store;
   store.request = null;
   if (request) store.editor.fulfil(request);
+}
+
+export function requestWorkflow(request) {
+  store.request = request;
+  if (store.editor?.host.isConnected) fulfilRequest();
 }
 
 function defineEditor(registry, Base) {

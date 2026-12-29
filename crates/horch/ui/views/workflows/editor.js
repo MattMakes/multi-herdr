@@ -104,7 +104,9 @@ export class Editor {
   }
 
   async learn() {
-    if (await model.learnLinks(this.store)) this.store.editor.paint();
+    if (!await model.learnLinks(this.store)) return;
+    this.store.editor.paint();
+    this.store.editor.picker?.refresh();
   }
 
   apply({ graph, refused }, selection) {
@@ -258,6 +260,7 @@ export class Editor {
   }
 
   startWith(skill) {
+    if (!model.canWrite(this.store)) return this.canvas.say('This page only reads now, so it cannot start a workflow.');
     model.startNew(this.store);
     this.paint();
     return this.addSkill({ id: skill, place: null }, { near: null, spot: { x: 0, y: PORT_Y }, teammate: '' });

@@ -23,8 +23,11 @@ const wireDot = wire => wire.tip ? '<circle class="cv-wire-dot" r="5"/>' : '';
 const wireGroup = wire =>
   `<g class="cv-wire ${wire.color}" data-from="${esc(wire.from)}" data-to="${esc(wire.to)}"${wireTip(wire)}><path class="cv-wire-hit"/><path class="cv-wire-line"/>${wireDot(wire)}</g>`;
 
+const wireShade = wire =>
+  `<g class="cv-wire cv-shade ${wire.color}" data-from="${esc(wire.from)}" data-to="${esc(wire.to)}"><path class="cv-wire-line"/></g>`;
+
 export const worldMarkup = ({ nodes, wires }) =>
-  `<svg class="cv-wires" aria-hidden="true">${wires.map(wireGroup).join('')}<path class="cv-wire-line cv-loose"/></svg>${nodes.map(nodeCard).join('')}`;
+  `<svg class="cv-wires" aria-hidden="true">${wires.map(wireGroup).join('')}<path class="cv-wire-line cv-loose"/></svg>${nodes.map(nodeCard).join('')}<svg class="cv-wires cv-shades" aria-hidden="true">${wires.map(wireShade).join('')}</svg>`;
 
 export function placeNode(element, place) {
   element.style.transform = `translate(${place.x}px, ${place.y}px)`;

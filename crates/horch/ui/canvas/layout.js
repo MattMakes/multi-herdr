@@ -1,9 +1,9 @@
-export const NODE_W = 232;
-export const NODE_H = 124;
-export const PORT_Y = 58;
+export const NODE_W = 280;
+export const NODE_H = 140;
+export const PORT_Y = 66;
 export const GRID = 20;
-export const COLUMN = 340;
-export const ROW = 164;
+export const COLUMN = 400;
+export const ROW = 180;
 
 export const sourcesOf = (graph, id) => graph.edges.filter(edge => edge.to === id).map(edge => edge.from);
 export const targetsOf = (graph, id) => graph.edges.filter(edge => edge.from === id).map(edge => edge.to);

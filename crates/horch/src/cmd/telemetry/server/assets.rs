@@ -52,6 +52,7 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("canvas/layout.js", JS),
     asset!("canvas/markup.js", JS),
     asset!("canvas/viewport.js", JS),
+    asset!("workflow-uses.js", JS),
     asset!("views/workflows.js", JS),
     asset!("views/workflows/cards.js", JS),
     asset!("views/workflows/editor.js", JS),

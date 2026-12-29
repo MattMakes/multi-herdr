@@ -34,7 +34,7 @@ export class SkillPicker {
   }
 
   refresh() {
-    if (!this.input.value.trim() && !this.teammate) this.showStart();
+    if (!this.input.value.trim() && !this.teammate && this.index === 0) this.showStart();
   }
 
   show(groups, note) {

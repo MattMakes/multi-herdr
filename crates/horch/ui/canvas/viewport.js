@@ -2,7 +2,8 @@ import { NODE_H, NODE_W, boundsOf } from './layout.js';
 
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
-const FIT_ZOOM = 1.1;
+const FIT_ZOOM = 1;
+const FEW_NODES = 8;
 const FIT_MARGIN = 48;
 
 export const START = Object.freeze({ x: FIT_MARGIN, y: FIT_MARGIN, zoom: 1 });
@@ -29,6 +30,12 @@ function fitBounds(bounds, size) {
 }
 
 export const fitted = (nodes, size) => nodes.length ? fitBounds(boundsOf(nodes), size) : START;
+
+const centredOr = (length, limit) => Math.max(FIT_MARGIN, (limit - length) / 2);
+function fullSize(bounds, size) {
+  return { zoom: 1, x: centredOr(bounds.width, size.width) - bounds.left, y: centredOr(bounds.height, size.height) - bounds.top };
+}
+export const opening = (nodes, size) => nodes.length && nodes.length <= FEW_NODES ? fullSize(boundsOf(nodes), size) : fitted(nodes, size);
 
 const shiftInto = (start, length, limit) => {
   if (start < FIT_MARGIN) return FIT_MARGIN - start;

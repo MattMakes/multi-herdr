@@ -1,14 +1,14 @@
 import { gestureFor } from './gestures.js';
 import { GRID, neighbour } from './layout.js';
 import { placeAll, worldMarkup } from './markup.js';
-import { fitted, revealing, zoomedAt } from './viewport.js';
+import { fitted, opening, revealing, zoomedAt } from './viewport.js';
 
 const NOTICE_MS = 6000;
 const ZOOM_STEP = 1.2;
 const WHEEL_ZOOM = 0.01;
 const DIRECTIONS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const SHELL = `<div class="cv-world"></div><p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
-<div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="fit" data-tip="Show the whole graph (f)">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
+<div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit" aria-label="Show the whole graph">Fit</button></div>`;
 
 const NO_HOOKS = { onSelect() {}, onMove() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
 const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;
@@ -17,7 +17,7 @@ const isInput = target => Boolean(target.closest('input, textarea, select, butto
 const KEYS = {
   f: canvas => canvas.fit(), '+': canvas => canvas.zoom(ZOOM_STEP), '=': canvas => canvas.zoom(ZOOM_STEP), '-': canvas => canvas.zoom(1 / ZOOM_STEP)
 };
-const ZOOMS = { in: KEYS['+'], out: KEYS['-'], fit: KEYS.f };
+const ZOOMS = { in: KEYS['+'], out: KEYS['-'], fit: KEYS.f, full: canvas => canvas.zoom(1 / canvas.viewport.zoom) };
 
 export class GraphCanvas {
   constructor(stage, hooks = {}) {
@@ -113,12 +113,12 @@ export class GraphCanvas {
   }
 
   showViewport() {
-    this.viewport ??= fitted(this.nodes, this.size());
+    this.viewport ??= opening(this.nodes, this.size());
     const { x, y, zoom } = this.viewport;
     this.world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
     this.stage.style.backgroundPosition = `${x}px ${y}px`;
     this.stage.style.setProperty('--cv-cell', `${GRID * zoom}px`);
-    this.stage.querySelector('[data-zoom="fit"]').textContent = `${Math.round(zoom * 100)}%`;
+    this.stage.querySelector('[data-zoom="full"]').textContent = `${Math.round(zoom * 100)}%`;
     this.hooks.onView(this.viewport);
   }
 
@@ -128,7 +128,7 @@ export class GraphCanvas {
   }
 
   fit() {
-    this.setViewport(null);
+    this.setViewport(fitted(this.nodes, this.size()));
   }
 
   middle() {
