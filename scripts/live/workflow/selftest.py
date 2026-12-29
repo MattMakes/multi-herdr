@@ -21,7 +21,7 @@ import host
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from evidence import fire_of, tables_of, written_rules
 from host import environments, wait_until
-from ledger import Ledger, Transcript, jsonl
+from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input
@@ -919,7 +919,17 @@ class World:
 
 class AskingPane(Pane):
     def transcript(self):
-        return SimpleNamespace(ended_turn=functools.partial(tuple, ("turn", EXTRA_QUESTION)))
+        ended = functools.partial(tuple, ("turn", EXTRA_QUESTION))
+        return SimpleNamespace(ended_turn=ended, config_dir=Path("/nonexistent"), session="")
+
+
+class SessionPane(Pane):
+    def __init__(self, config: Path):
+        super().__init__("idle")
+        self.config = config
+
+    def transcript(self):
+        return Transcript(self.config, "lead-session")
 
 
 def quiet_for(player: Player, seconds: float) -> bool:
@@ -931,7 +941,41 @@ def quiet_for(player: Player, seconds: float) -> bool:
 def stalled_for(player: Player, seconds: float) -> bool:
     player.waited_too_long()
     player.memory.since["stalled"] -= seconds
+    player.memory.moved -= seconds
     return player.waited_too_long()
+
+
+SESSION_FILES = (
+    ("the transcript of the orchestrator", "config/projects/a/lead-session.jsonl"),
+    ("the transcript of a subagent", "config/projects/a/lead-session/subagents/agent-1.jsonl"),
+    ("the transcript of a worker session", "config/projects/b/worker-session.jsonl"),
+    ("the transcript that the ledger records for a worker", "rollout.jsonl"),
+)
+
+
+def grown_is_stuck(world: World, grown: Path) -> bool:
+    player = world.player(SessionPane(world.run.base / "config"))
+    player.is_idle_too_long()
+    player.memory.moved -= 1201
+    append_text(grown, "{}\n")
+    return player.is_idle_too_long()
+
+
+def check_transcript_growth(world: World, worker: str) -> None:
+    for _, name in SESSION_FILES:
+        write(world.run.base / name, "{}\n")
+    recorded = str(world.run.base / "rollout.jsonl")
+    named = "UPDATE workers SET session_id = 'worker-session', transcript_path = ? WHERE worker_id = ?"
+    world.sql(named, recorded, worker)
+    for case, name in SESSION_FILES:
+        check(f"growth of {case} is progress", not grown_is_stuck(world, world.run.base / name))
+    check_other_session(world)
+
+
+def check_other_session(world: World) -> None:
+    other = world.run.base / "config/projects/a/other-session.jsonl"
+    write(other, "{}\n")
+    check("growth of a session of another fire is no progress", grown_is_stuck(world, other))
 
 
 def long_waits(world: World) -> list:
@@ -1041,6 +1085,7 @@ def check_world(world: World, quiet: subprocess.Popen) -> None:
     check_waiting_worker(world, worker)
     check_working_text_is_no_wait(world, worker)
     check_orchestrator_command(world, orchestrator)
+    check_transcript_growth(world, worker)
 
 
 def check_stuck_rule(folder: Path) -> None:

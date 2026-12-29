@@ -106,6 +106,17 @@ def is_on_branch(project: Path, branch: str, path: str) -> bool:
     return listed.returncode == 0 and bool(listed.stdout.strip())
 
 
+def session_files(config: Path, sessions: set) -> set:
+    found = [path for path in config.glob("projects/*/*.jsonl") if path.stem in sessions]
+    nested = [part for path in found for part in path.with_suffix("").rglob("*.jsonl")]
+    return {*found, *nested}
+
+
+def recorded_transcripts(workers: list) -> set:
+    paths = (Path(worker["transcript_path"]) for worker in workers if worker["transcript_path"])
+    return {path for path in paths if path.is_file()}
+
+
 def differs(target: Path, source: Path) -> bool:
     return target.is_file() and target.read_bytes() != source.read_bytes()
 
@@ -214,12 +225,22 @@ class Player:
         own = [pane for pane in self.panes() if pane["pane_id"] == self.host.pane]
         return any(pane.get("agent_status") == "blocked" for pane in own)
 
-    def is_idle_too_long(self) -> bool:
+    def transcript_files(self) -> set:
+        own = self.host.transcript()
+        workers = self.ledger.workers()
+        sessions = {own.session, *(worker["session_id"] for worker in workers)}
+        return session_files(own.config_dir, sessions) | recorded_transcripts(workers)
+
+    def quiet_secs(self) -> float:
         newest = self.ledger.rows("SELECT max(event_id) AS event FROM events")
-        progress = (self.memory.said, *(row["event"] for row in newest))
+        written = sum(path.stat().st_size for path in self.transcript_files())
+        progress = (self.memory.said, written, *(row["event"] for row in newest))
         if progress != self.memory.progress:
             self.memory.progress, self.memory.moved = progress, time.monotonic()
-        return self.is_over(time.monotonic() - self.memory.moved, self.script.pace.idle)
+        return time.monotonic() - self.memory.moved
+
+    def is_idle_too_long(self) -> bool:
+        return self.is_over(self.quiet_secs(), self.script.pace.idle)
 
     def is_over(self, quiet: float, limit: float) -> bool:
         if quiet < limit:
@@ -438,5 +459,5 @@ class Player:
 
     def waited_too_long(self) -> bool:
         stalled = bool(self.memory.awaited) and not self.ledger.is_working()
-        quiet = self.lasted("stalled", stalled)
+        quiet = min(self.lasted("stalled", stalled), self.quiet_secs())
         return stalled and self.is_over(quiet, self.script.pace.waiting) and bool(self.idle())
