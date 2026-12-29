@@ -379,6 +379,15 @@ fn work_then(h: &Harness, commands: &[&str]) -> Vec<(String, String)> {
     after(&WORK, commands_in_a_pane(h, &[&WORK, commands].concat()))
 }
 
+fn wait_for_the_commands(h: &Harness, count: usize) {
+    for at in 0..count {
+        let code = h.root.join("out").join(format!("{at}.code"));
+        wait_for(&format!("the end of pane command {at}"), || {
+            code.exists().then_some(())
+        });
+    }
+}
+
 fn finish_mail(state: &Path) -> String {
     wait_for("the mail of the finish", || {
         let mail = Mail::to_role(state, "w1", "boxed-1").pending().ok()?;
@@ -415,6 +424,7 @@ fn in_an_open_pane(
     std::thread::scope(|scope| {
         let mail = scope.spawn(|| {
             meanwhile();
+            wait_for_the_commands(h, commands.len());
             let mail = finish_mail(&state);
             std::fs::write(&end, "").unwrap();
             mail
@@ -448,13 +458,12 @@ fn remove_the_sockets(h: &Harness) {
 #[test]
 fn a_finish_goes_on_without_the_socket_of_its_pane_and_mails_the_result() {
     let gate = tempfile::tempdir().unwrap();
-    let (asked, go) = (gate.path().join("asked"), gate.path().join("go"));
+    let go = gate.path().join("go");
     let h = finish_world("pane-fin", &until(&go));
-    let ask = format!("{{ echo x > '{}'; }}", asked.display());
-    let finish = "horch ledger finish";
+    let commands = ["horch ledger finish"; 2];
 
-    let (results, mail) = finish_in_an_open_pane(&h, &[finish, finish, &ask], || {
-        wait_for("both requests", || asked.exists().then_some(()));
+    let (results, mail) = finish_in_an_open_pane(&h, &commands, || {
+        wait_for_the_commands(&h, WORK.len() + commands.len());
         assert_eq!(landed_file(&h), None, "the check still runs");
         remove_the_sockets(&h);
         std::fs::write(&go, "").unwrap();
@@ -470,14 +479,13 @@ fn a_finish_goes_on_without_the_socket_of_its_pane_and_mails_the_result() {
 
 fn finish_lands_after(name: &str, meanwhile: &str, kind: &str, part: &str) {
     let gate = tempfile::tempdir().unwrap();
-    let (asked, go) = (gate.path().join("asked"), gate.path().join("go"));
+    let go = gate.path().join("go");
     let h = finish_world(name, &until(&go));
     std::fs::write(h.project.join("next.md"), "# Next\nread a.rs\n").unwrap();
-    let ask = format!("{{ echo x > '{}'; }}", asked.display());
 
-    let commands = ["horch ledger finish", meanwhile, &ask];
+    let commands = ["horch ledger finish", meanwhile];
     let (results, mail) = finish_in_an_open_pane(&h, &commands, || {
-        wait_for("both commands", || asked.exists().then_some(()));
+        wait_for_the_commands(&h, WORK.len() + commands.len());
         assert_eq!(landed_file(&h), None, "the check still runs");
         std::fs::write(&go, "").unwrap();
     });
@@ -564,15 +572,13 @@ const JOIN: &str = "{ set -- $(horch ledger worktree new pair); cd \"$2\" && pwd
 fn the_finish_of_the_last_member_in_the_parent_lands_the_group() {
     let h = fleet("pane-group");
     queue_a_group_of_2(&h);
-    let committed = h.root.join("committed");
     let cancelled = h.root.join("cancelled");
-    let tell = format!("{{ echo x > '{}'; }}", committed.display());
     let wait = until(&cancelled);
-    let work = [WORK[0], JOIN, WORK[1], WORK[2], &tell, &wait];
+    let work = [WORK[0], JOIN, WORK[1], WORK[2], &wait];
     let commands = [&work[..], &["horch ledger finish"]].concat();
 
     let (results, mail) = in_an_open_pane(&h, &commands, || {
-        wait_for("the commit", || committed.exists().then_some(()));
+        wait_for_the_commands(&h, work.len() - 1);
         ok(&h, &["ledger", "cancel", "T-2", "not needed"]);
         std::fs::write(&cancelled, "").unwrap();
     });

@@ -96,18 +96,15 @@ Each question has a default, so you can start with no answer.
 - `three_d`: say `yes` only when a flat picture cannot show the point. 3D scenes take longer to render.
 - `math`: say `yes` for a film that explains a formula, a graph or an algorithm with moving mathematics.
 
-There is 1 gate: "Approve the storyboard docs/video/02-storyboard.md and the tickets in docs/video/tickets/?" It has no time limit. No scene and no sound is made before your answer. Before you say yes, check these points:
+There is 1 gate: "Approve the storyboard docs/video/02-storyboard.md and the tickets in docs/video/tickets/?" It has no time limit. No scene and no sound is made before your answer. The run does not ask you anything about the look or the series before this gate. It takes its own recommendation and marks it as an assumption. Before you say yes, check these points:
+
+- The look is the one that you want. The director made 3 stills, D1, D2 and D3, and their paths are in the storyboard. To use another look, say no and name it.
 
 - The first 3 seconds show why a person must keep watching.
 - Each claim is true. The proofs are in `video/<name>/claims.md`.
 - The text, the length, the call to action and each assumption are right.
-- For a devblog, the script is right. `docs/video/01-series.md` gives its path. Your yes approves the script too.
+- For a devblog, the list of episodes, this episode, its channels, its call to action and its script are right. `docs/video/01-series.md` gives them or their paths. Your yes approves them.
 - No capture shows real customer data.
-
-The orchestrator can ask you 2 more things before the gate:
-
-- **The look.** The director makes 3 stills with different looks and recommends 1. Choose 1, or let the orchestrator choose.
-- **The series plan.** For a devblog, you approve the list of episodes and this episode. Name the channels and the call to action.
 
 ## When it goes wrong
 

@@ -1028,7 +1028,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn listing_error(body: &str) -> String {
+    fn listing_error(body: &str, limit: Duration) -> String {
         let tmp = tempfile::tempdir().unwrap();
         let bin = tmp.path().join("codex");
         let script = format!("#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n{body}\n");
@@ -1042,7 +1042,7 @@ mod tests {
             launch_args: &[],
             horch_commands: &[],
         };
-        let listed = list_hooks(&launch, tmp.path(), Duration::from_secs(2));
+        let listed = list_hooks(&launch, tmp.path(), limit);
         format!("{:#}", listed.unwrap_err())
     }
 
@@ -1068,24 +1068,33 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn each_failed_listing_names_its_cause() {
-        for (body, cause) in [
-            ("echo 'bad flag' >&2; exit 2", "bad flag"),
-            ("read a; exec sleep 30", "did not answer hooks/list in 2 s"),
-            ("echo oops; cat", "invalid JSON"),
+        let no_answer = Duration::from_secs(2);
+        let hang = Duration::from_secs(60);
+        for (body, limit, cause) in [
+            ("echo 'bad flag' >&2; exit 2", hang, "bad flag"),
+            (
+                "read a; exec sleep 30",
+                no_answer,
+                "did not answer hooks/list in 2 s",
+            ),
+            ("echo oops; cat", hang, "invalid JSON"),
             (
                 r#"echo '{"id":2,"error":{"message":"unknown method"}}'; cat"#,
+                hang,
                 "refused hooks/list: unknown method",
             ),
             (
                 r#"echo '{"id":2,"result":{"data":[{"hooks":[{"key":"k"}]}]}}'; cat"#,
+                hang,
                 "unknown hooks/list answer",
             ),
             (
                 r#"echo '{"id":2,"result":{"data":[]}}'; cat"#,
+                hang,
                 "listed no folder",
             ),
         ] {
-            let error = listing_error(body);
+            let error = listing_error(body, limit);
             assert!(error.contains(cause), "{body}: {error}");
         }
     }

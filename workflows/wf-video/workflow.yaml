@@ -57,7 +57,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Divide the git history into episodes, and choose the 1 episode that this run makes.
-    rule: Keep the series record in devblog/ as the skill says, commit it, and make no film. When the request does not agree with an answer in this ticket, ask first. Choose the episode that the request names, else the first one that has no film. Ask for the approval of the plan table, then write the script of the chosen episode yourself and queue no ticket. The operator approves the script later, at the gate of phase 04. Support each feature and number with a commit or a file. When the project is not a game, write for its users in place of players.
+    rule: Keep the series record in devblog/ as the skill says, commit it, and make no film. When the request does not agree with an answer in this ticket, ask first. Choose the episode that the request names, else the first one that has no film. For each series decision and for the plan table, do not wait, also when a skill says to wait. Take your recommendation and mark it as an assumption in 01-series.md. Then write the script of the chosen episode yourself and queue no ticket. The operator approves the plan table and the script later, at the gate of phase 04. Support each feature and number with a commit or a file. When the project is not a game, write for its users in place of players.
     done_when: The file has the plan table with the commit range, the purpose and the hero moment of each episode. It names the chosen episode, the path of its script, its length and its 1 call to action.
   - id: "02"
     title: Brief, direction and storyboard
@@ -76,7 +76,9 @@ phases:
       Mark each other choice that you make, such as the audience, the place or the call to action, as an assumption in 02-storyboard.md.
       Take the format from the length in the request. 15 to 90 seconds is short, 180 to 900 seconds is long, and any other length is a question.
       When form is reel and the request names no aspect, use 9:16. When form is devblog, take the words from the script that 01-series.md names.
-      Send the 3 key frames with your recommendation, and wait for the pick.
+      Send the 3 key frames with your recommendation to the orchestrator as a note and not as a question.
+      Take your recommendation and do not wait, also when a skill says to wait.
+      Mark the look as an assumption in 02-storyboard.md, name the 2 other looks, and give the absolute path of each of the 3 key frames in the media folder.
       Write claims.md with the evidence of each fact that the film shows, and remove each claim that you cannot prove.
       Plan a 3D scene only when three_d is yes, and animated mathematics only when math is yes.
       When voice is yes, speak each line into a temporary file and give its scene a length that holds it, because the pictures are built before the sound.
@@ -135,7 +137,7 @@ phases:
         - video-capture
         - blender-cinematographer
         - motion-engineer
-    gate: { ask: "Approve the storyboard docs/video/02-storyboard.md and the tickets in docs/video/tickets/?" }
+    gate: { ask: "The film uses the recommended look as an assumption, and you can pick another one here from its 3 key frames D1, D2 and D3. For a devblog, a yes also approves the plan table and the script. Approve the storyboard docs/video/02-storyboard.md and the tickets in docs/video/tickets/?" }
     review: none
     checks: [repo]
     goal: Build each ticket of the map.

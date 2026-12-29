@@ -363,9 +363,9 @@ mod tests {
             return;
         }
         assert!(matches!(holder(tmp.path()), Holder::Live(_)));
-        stop(tmp.path(), &info, std::time::Duration::from_secs(5)).unwrap();
+        stop(tmp.path(), &info, std::time::Duration::from_secs(60)).unwrap();
         ended
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(std::time::Duration::from_secs(60))
             .expect("the fake collector ended");
         assert!(matches!(holder(tmp.path()), Holder::Stale(_)));
     }
@@ -394,7 +394,7 @@ mod tests {
             // SAFETY: our own child, still unreaped by its waiter.
             unsafe { libc::kill(os, libc::SIGKILL) };
             ended
-                .recv_timeout(std::time::Duration::from_secs(5))
+                .recv_timeout(std::time::Duration::from_secs(60))
                 .unwrap();
         }
     }

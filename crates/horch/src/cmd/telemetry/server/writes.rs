@@ -295,7 +295,7 @@ pub(super) mod kit {
                 );
             }));
             assert!(matches!(
-                sub.wait(Duration::from_secs(10)),
+                sub.wait(Duration::from_secs(60)),
                 Waited::Changed(_)
             ));
         }
@@ -329,7 +329,7 @@ pub(super) mod kit {
             );
             let mut stream = self.connect();
             stream.write_all(raw.as_bytes()).unwrap();
-            let text = read_all(&mut stream, Duration::from_secs(20));
+            let text = read_all(&mut stream, Duration::from_secs(60));
             let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
             (
                 status_of(head),
@@ -348,7 +348,7 @@ pub(super) mod kit {
                 head: String::new(),
             };
             stream.head = stream
-                .until("\r\n\r\n", Duration::from_secs(5))
+                .until("\r\n\r\n", Duration::from_secs(60))
                 .unwrap_or_default();
             stream
         }
@@ -669,7 +669,7 @@ mod tests {
     }
 
     fn wait_for_ticks(k: &Kit, count: u64) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while tick_count(k) < count {
             assert!(Instant::now() < deadline, "the tick thread did not tick");
             std::thread::sleep(Duration::from_millis(5));

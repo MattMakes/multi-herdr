@@ -996,9 +996,14 @@ fn worker_whose_push_is_refused(h: &Harness, then: &str) -> Agent {
     Agent(worker.spawn().unwrap())
 }
 
-fn assert_the_push_was_refused(h: &Harness) {
-    let stderr = std::fs::read_to_string(h.root.join("tell.err")).unwrap();
-    assert!(stderr.contains("PermissionDenied"), "{stderr}");
+fn wait_for_the_refused_push(h: &Harness) {
+    let log = h.root.join("tell.err");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    horch_e2e::harness::wait_for_or(
+        "the refused push of the worker",
+        || stderr().contains("PermissionDenied").then_some(()),
+        stderr,
+    );
 }
 
 fn typed_lines(h: &Harness, part: &str) -> usize {
@@ -1031,8 +1036,8 @@ fn a_question_that_a_live_worker_could_not_push_still_arrives() {
         release.display()
     );
     let mut worker = worker_whose_push_is_refused(&h, &wait);
+    wait_for_the_refused_push(&h);
     assert_the_question_arrives_1_time(&h);
-    assert_the_push_was_refused(&h);
     assert!(worker.0.try_wait().unwrap().is_none(), "the worker ended");
     std::fs::write(&release, "").unwrap();
     let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
@@ -1046,7 +1051,7 @@ fn a_question_that_the_last_worker_could_not_push_still_arrives() {
     let mut worker = worker_whose_push_is_refused(&h, "exit 0");
     let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
     assert!(ended.success(), "{ended}");
-    assert_the_push_was_refused(&h);
+    wait_for_the_refused_push(&h);
     assert_the_question_arrives_1_time(&h);
 }
 

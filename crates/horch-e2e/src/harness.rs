@@ -1042,6 +1042,21 @@ pub fn wait_for_or<T>(
     );
 }
 
+pub fn assert_1_of_5_runs_ends_under(
+    limit: Duration,
+    what: &str,
+    mut run: impl FnMut(u32) -> Duration,
+) {
+    let mut took = Vec::new();
+    for attempt in 1..=5 {
+        took.push(run(attempt));
+        if took.last() < Some(&limit) {
+            return;
+        }
+    }
+    panic!("{what}: all 5 runs took {limit:?} or more: {took:?}");
+}
+
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

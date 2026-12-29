@@ -1280,6 +1280,13 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
+    fn keep_fresh(lock: &Path) {
+        let ahead = SystemTime::now() + Duration::from_secs(600);
+        std::fs::File::open(lock)
+            .and_then(|dir| dir.set_modified(ahead))
+            .unwrap();
+    }
+
     #[test]
     fn arc_29_claude_entry_written_when_missing_and_other_keys_kept() {
         let f = Fake::new();
@@ -1637,6 +1644,7 @@ mod tests {
         std::fs::write(f.claude_file(), "{}").unwrap();
         let lock = f.home.join(".claude.json.lock");
         std::fs::create_dir(&lock).unwrap();
+        keep_fresh(&lock);
         let written = std::thread::scope(|scope| {
             scope.spawn(|| {
                 std::thread::sleep(Duration::from_secs(3));
@@ -1748,6 +1756,7 @@ mod tests {
             lock.push(".lock");
             let lock = PathBuf::from(lock);
             std::fs::create_dir(&lock).unwrap();
+            keep_fresh(&lock);
             let wait = Duration::from_millis(200);
             let started = Instant::now();
             assert_eq!(

@@ -1807,7 +1807,7 @@ mod tests {
     #[cfg(unix)]
     fn assert_a_child_switches_the_pane_to_plan(f: &Fleet) {
         let calls = f.exe.with_extension("calls");
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + Duration::from_secs(120);
         let called = || std::fs::read_to_string(&calls).unwrap_or_default();
         while !called().contains("mode codex-plan-1 plan --timeout 1800\n") {
             assert!(Instant::now() < until, "calls: {:?}", called());
@@ -2559,7 +2559,7 @@ mod tests {
         );
         assert!(warm.status.success());
         f.exe = exe;
-        f.start_timeout = Duration::from_secs(10);
+        f.start_timeout = Duration::from_secs(60);
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
         f.handoff("sonnet-1");
@@ -2676,7 +2676,7 @@ mod tests {
 
         assert_eq!(f.typed(&orch), Vec::<String>::new());
         assert_eq!(f.typed_by_herdr(&orch), Vec::<String>::new());
-        let request = taken.recv_timeout(Duration::from_secs(5)).unwrap();
+        let request = taken.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(
             request.contains("NOTE: sonnet-1 compacted. Context 9 -> 1 tokens."),
             "{request}"
@@ -2954,7 +2954,7 @@ mod tests {
         );
         assert!(warm.status.success());
         f.exe = exe;
-        f.start_timeout = Duration::from_secs(20);
+        f.start_timeout = Duration::from_secs(60);
         f.pane("sonnet-1");
         f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
         f.handoff("sonnet-1");

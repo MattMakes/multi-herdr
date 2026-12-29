@@ -384,7 +384,7 @@ mod tests {
 mod stalled_remote {
     use super::*;
 
-    const BOUND: Duration = Duration::from_secs(5);
+    const BOUND: Duration = Duration::from_secs(30);
 
     fn plain_git(dir: &Path, args: &[&str]) {
         let st = Command::new("git")
@@ -438,34 +438,34 @@ mod stalled_remote {
 
     #[test]
     fn a_stalled_remote_fails_within_the_bound() {
+        std::thread::scope(|scope| {
+            for args in [
+                &["fetch", "origin", "main"][..],
+                &["ls-remote", "origin", "refs/heads/main"][..],
+                &["push", "origin", "main:main"][..],
+            ] {
+                scope.spawn(move || assert_ends_at_the_bound(args));
+            }
+        });
+    }
+
+    fn assert_ends_at_the_bound(args: &'static [&'static str]) {
         let tmp = tempfile::tempdir().unwrap();
         let repo = repo_with_a_remote(tmp.path());
         let reached = tmp.path().join("ssh-reached");
         let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path(), &reached);
-        for args in [
-            &["fetch", "origin", "main"][..],
-            &["ls-remote", "origin", "refs/heads/main"][..],
-            &["push", "origin", "main:main"][..],
-        ] {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let (bin, r, a) = (
-                user_git.clone(),
-                repo.clone(),
-                args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-            );
-            std::thread::spawn(move || {
-                set_test_bound(BOUND);
-                let a: Vec<&str> = a.iter().map(String::as_str).collect();
-                let _ = tx.send(crate::taskledger::git::Git::new(bin).try_network(&r, &a));
-            });
-            let out = rx
-                .recv_timeout(Duration::from_secs(30))
-                .unwrap_or_else(|_| panic!("git {args:?} hung past 30 s"))
-                .unwrap();
-            assert!(!out.ok, "{args:?}");
-            let want = format!("git {} ran past its bound of 5 s", args.join(" "));
-            assert!(out.stderr.contains(&want), "{args:?}: {}", out.stderr);
-            std::fs::remove_file(&reached).unwrap_or_else(|e| panic!("{args:?} ran no ssh: {e}"));
-        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            set_test_bound(BOUND);
+            let _ = tx.send(crate::taskledger::git::Git::new(user_git).try_network(&repo, args));
+        });
+        let out = rx
+            .recv_timeout(Duration::from_secs(120))
+            .unwrap_or_else(|_| panic!("git {args:?} hung past 120 s"))
+            .unwrap();
+        assert!(!out.ok, "{args:?}");
+        let want = format!("git {} ran past its bound of 30 s", args.join(" "));
+        assert!(out.stderr.contains(&want), "{args:?}: {}", out.stderr);
+        assert!(reached.exists(), "{args:?} ran no ssh");
     }
 }

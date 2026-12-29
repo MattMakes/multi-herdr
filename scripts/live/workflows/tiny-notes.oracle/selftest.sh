@@ -38,6 +38,21 @@ login_added() {
 }
 login_added_over_the_faults() { seed_git "$1" checkout -q -- . && login_added "$1"; }
 
+film_of() {
+    ffmpeg -v error -y -f lavfi -i "$2" -f lavfi -i "sine=frequency=220:duration=15" \
+        -c:v mpeg4 -q:v 5 -c:a aac "$1/video/launch/render/master.mp4"
+}
+still_film() { film_of "$1" "color=c=white:s=640x360:r=30:d=15"; }
+moving_film() {
+    film_of "$1" "nullsrc=s=640x360:r=15:d=15,geq=lum='if(lt(mod(X+20*N,80),40),235,16)':cb=128:cr=128,fps=30"
+}
+no_sudden_change_with() (
+    judge_changed_solution tiny-notes wf-video "$1"
+    grep -qx "ORACLE sudden-changes: fail the master has 0 sudden picture changes" "$log" ||
+        selftest_stop "$id" "$change counts as sudden picture changes"
+    echo "SELFTEST $id with $change: pass"
+)
+
 refuses_bad_text() (
     make_work
     seed_project tiny-notes "$1" "$WORK/project"
@@ -95,7 +110,9 @@ test_workflow() {
             need "$1" ffmpeg
             need "$1" ffprobe
             apply_solution() { bash "$1/make-master.sh" "$2"; }
-            selftest tiny-notes "$1" ffprobe length streams not-black scene-changes
+            no_sudden_change_with still_film || exit 1
+            no_sudden_change_with moving_film || exit 1
+            selftest tiny-notes "$1" ffprobe length streams not-black sudden-changes
             ;;
         *) die "selftest.sh: tiny-notes has no workflow $1" ;;
     esac

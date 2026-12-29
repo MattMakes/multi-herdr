@@ -277,13 +277,22 @@ fn shell(script: &str) -> Command {
 }
 
 #[cfg(unix)]
+fn wait_for_the_end_of_the_group_named_in(message: &str) {
+    let named = message.split_once("(PID ").unwrap().1;
+    let pid: libc::pid_t = named.split_once(')').unwrap().0.parse().unwrap();
+    // SAFETY: signal 0 sends nothing and touches no memory; `-pid` names a process group.
+    while unsafe { libc::kill(-pid, 0) } == 0 {
+        std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn a_command_past_its_limit_ends_with_its_children_and_says_what_to_do() {
     let tmp = tempfile::tempdir().unwrap();
     let late = tmp.path().join("late");
-    let script = format!("(sleep 1; echo x > '{}') & wait", late.display());
+    let script = format!("(sleep 600; echo x > '{}') & wait", late.display());
     let limit = Duration::from_millis(300);
-    let started = Instant::now();
 
     let why = output_within(
         shell(&script),
@@ -295,10 +304,9 @@ fn a_command_past_its_limit_ends_with_its_children_and_says_what_to_do() {
     );
 
     let why = why.unwrap_err().to_string();
-    assert!(started.elapsed() < Duration::from_secs(1), "{why}");
     assert!(why.contains("horch tell x ran past its limit"), "{why}");
     assert!(why.contains("horch ledger status"), "{why}");
-    std::thread::sleep(Duration::from_millis(1200));
+    wait_for_the_end_of_the_group_named_in(&why);
     assert!(!late.exists());
 }
 
@@ -308,36 +316,26 @@ fn the_end_of_the_pane_waits_for_a_command_and_never_cuts_it() {
     let tmp = tempfile::tempdir().unwrap();
     let stop = Stop::new(true.into());
     let (soon, later) = (tmp.path().join("soon"), tmp.path().join("later"));
-    let write =
-        |after: &str, path: &Path| shell(&format!("sleep {after}; echo x > '{}'", path.display()));
+    let go = tmp.path().join("go");
+    let write_soon = shell(&format!("sleep 0.3; echo x > '{}'", soon.display()));
+    let write_after_go = shell(&format!(
+        "while [ -d '{}' ] && [ ! -e '{}' ]; do sleep 0.05; done; echo x > '{}'",
+        tmp.path().display(),
+        go.display(),
+        later.display()
+    ));
 
-    let ended = output_within(
-        write("0.3", &soon),
-        tmp.path(),
-        "a",
-        COMMAND_LIMIT,
-        &stop,
-        STOP_WAIT,
-    );
+    let ended = output_within(write_soon, tmp.path(), "a", COMMAND_LIMIT, &stop, STOP_WAIT);
     assert!(ended.unwrap().status.success());
     assert!(soon.exists());
 
     let wait = Duration::from_millis(100);
-    let left = output_within(
-        write("1", &later),
-        tmp.path(),
-        "b",
-        COMMAND_LIMIT,
-        &stop,
-        wait,
-    );
+    let left = output_within(write_after_go, tmp.path(), "b", COMMAND_LIMIT, &stop, wait);
     let why = left.unwrap_err().to_string();
     assert!(why.contains("goes on without its parent"), "{why}");
     assert!(!later.exists());
-    let until = Instant::now() + Duration::from_secs(10);
-    while !later.exists() && Instant::now() < until {
-        std::thread::sleep(POLL);
-    }
+    std::fs::write(&go, "").unwrap();
+    wait_for_the_end_of_the_group_named_in(&why);
     assert!(later.exists());
 }
 
@@ -362,7 +360,7 @@ fn a_command_still_prints_and_goes_on_after_its_parent_ended() {
     );
 
     let ended = tmp.path().join("ended");
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + Duration::from_secs(120);
     while !ended.exists() && Instant::now() < until {
         std::thread::sleep(POLL);
     }

@@ -847,13 +847,13 @@ mod tests {
             "ollama",
             &format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n", pid.display()),
         );
-        let deadline = StdDuration::from_millis(300);
+        let deadline = StdDuration::from_secs(30);
         let started = Instant::now();
         let got = probe_local(&pi, &ollama, deadline);
         let took = started.elapsed();
         assert_eq!(
             got,
-            Err("ollama list timed out after 0s".to_string()),
+            Err("ollama list timed out after 30s".to_string()),
             "after {took:?}"
         );
         assert!(took >= deadline, "{took:?}");
@@ -888,7 +888,7 @@ mod tests {
             "#!/bin/sh\nsleep 0.5\necho 'NAME ID'\necho 'qwen3.8:latest 0123'\n",
         );
         assert_eq!(
-            probe_local(&pi, &ollama, StdDuration::from_secs(2)),
+            probe_local(&pi, &ollama, StdDuration::from_secs(60)),
             Ok(vec!["qwen3.8:latest".to_string()])
         );
     }

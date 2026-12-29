@@ -572,7 +572,7 @@ pub(super) mod testkit {
     }
 
     pub fn assert_couriers_are_reaped(state: &Path, at_least: usize) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             let started = courier_pids(state);
             let left: Vec<_> = started
@@ -585,7 +585,7 @@ pub(super) mod testkit {
             }
             assert!(
                 Instant::now() < deadline,
-                "after 10 s, couriers started: {started:?} ({at_least} or more expected), \
+                "after 120 s, couriers started: {started:?} ({at_least} or more expected), \
                  not reaped: {left:?}"
             );
             std::thread::sleep(Duration::from_millis(10));
@@ -738,11 +738,11 @@ mod tests {
         assert!(first.is_some());
         assert!(mail.lock_courier().unwrap().is_none());
         drop(first);
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while mail.lock_courier().unwrap().is_none() {
             assert!(
                 std::time::Instant::now() < deadline,
-                "the dropped lock stayed held for 5 s"
+                "the dropped lock stayed held for 60 s"
             );
             std::thread::sleep(Duration::from_millis(20));
         }

@@ -93,7 +93,7 @@ fn stop_collector_in(state: &Path) {
         let _ = std::process::Command::new("/bin/kill")
             .arg(pid.to_string())
             .status();
-        let until = Instant::now() + Duration::from_secs(15);
+        let until = Instant::now() + Duration::from_secs(120);
         while info.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(100));
         }

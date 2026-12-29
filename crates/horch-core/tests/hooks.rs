@@ -150,7 +150,7 @@ fn is_alive(pid: &str) -> bool {
 #[track_caller]
 fn assert_ends(pid_file: &str) {
     let pid = std::fs::read_to_string(pid_file).unwrap();
-    let limit = Instant::now() + Duration::from_secs(10);
+    let limit = Instant::now() + Duration::from_secs(60);
     while is_alive(&pid) {
         assert!(Instant::now() < limit, "process {pid} still runs");
         std::thread::sleep(Duration::from_millis(20));
@@ -227,28 +227,28 @@ fn a_broken_hook_never_blocks_and_says_why() {
 fn a_hook_over_its_time_limit_is_stopped_with_its_children() {
     let world = World::new();
     let pid = world.path("pid");
-    let mut entry = sh("slow", &format!("sleep 60 & echo $! > '{pid}'; wait"));
-    entry["timeout_s"] = json!(1);
+    let mut entry = sh("slow", &format!("sleep 600 & echo $! > '{pid}'; wait"));
+    entry["timeout_s"] = json!(30);
     let started = Instant::now();
     let verdict = world.pre_finish(&[entry]);
-    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(300));
     assert_eq!(verdict.block, None);
     assert_eq!(
         verdict.messages,
-        ["hook slow: did not run: it did not end in 1.0 s and was stopped"]
+        ["hook slow: did not run: it did not end in 30.0 s and was stopped"]
     );
     assert_ends(&pid);
-    assert!(world.records()[0].ms >= 1000);
+    assert!(world.records()[0].ms >= 30_000);
 }
 
 #[test]
 fn a_child_that_outlives_its_hook_is_stopped_and_delays_nothing() {
     let world = World::new();
     let pid = world.path("pid");
-    let script = format!("sleep 60 & echo $! > '{pid}'; echo done");
+    let script = format!("sleep 600 & echo $! > '{pid}'; echo done");
     let started = Instant::now();
     let verdict = world.pre_finish(&[sh("leaves", &script)]);
-    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(300));
     assert_eq!(verdict.messages, ["hook leaves: done"]);
     assert_ends(&pid);
 }

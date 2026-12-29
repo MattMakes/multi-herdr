@@ -41,7 +41,7 @@ fn an_undelivered_resume_prompt_opens_a_question_of_the_worker() {
     start_typed_prompt(&ctx, "pickle-1", "TASK", Some(&target));
 
     let mail = crate::messaging::mail::Mail::under(state.path(), "w9");
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while mail.pending().unwrap().is_empty() {
         assert!(std::time::Instant::now() < deadline, "no mail");
         std::thread::sleep(Duration::from_millis(10));

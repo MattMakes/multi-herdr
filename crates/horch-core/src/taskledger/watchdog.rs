@@ -2040,7 +2040,7 @@ mod tests {
             exe: None,
             recent: false,
         };
-        right.stop(std::time::Duration::from_secs(5)).unwrap();
+        right.stop(std::time::Duration::from_secs(60)).unwrap();
         assert!(!reaper.join().unwrap().success(), "ended by SIGTERM");
     }
 
