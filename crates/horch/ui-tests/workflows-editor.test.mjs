@@ -221,8 +221,10 @@ test('a saved workflow that the orchestrator cannot find says that it is a draft
   assert.doesNotMatch(toolbar, /state-ok/);
 });
 
+const storeFromDisk = problems => storeWith(contextWith({ list: [ROW], disk: { ...ON_DISK, problems } }));
+
 test('a draft with problems says so in a page that only reads', async () => {
-  const store = await storeWith(contextWith({ list: [ROW], disk: { ...ON_DISK, problems: [NO_DESCRIPTION, NO_DESCRIPTION] } }));
+  const store = await storeFromDisk([NO_DESCRIPTION, NO_DESCRIPTION]);
   assert.match(toolbarMarkup({ ...viewOf(store), isEditable: false, isWritable: false }), /Draft, 2 problems/);
 });
 
