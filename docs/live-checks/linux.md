@@ -49,7 +49,7 @@ Steps:
   `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1` and 16 test threads, as in
   CI. The container installs `sqlite3`, `bubblewrap` and `socat` (Claude
   Code's Linux sandbox needs the last 2, and a test checks the host for
-  them), `lsof`, clippy and `uv` 0.11.6 (tests run them), then runs the
+  them), `lsof`, clippy and `uv` 0.13.17 (tests run them), then runs the
   tests as a
   normal user: root ignores file modes, and
   `pro_07_cleanup_failure_recorded_history_intact` makes a directory

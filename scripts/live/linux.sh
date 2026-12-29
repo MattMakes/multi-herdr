@@ -90,7 +90,7 @@ if want cargo-test; then
         apt-get update -qq >/dev/null
         apt-get install -y -qq sqlite3 bubblewrap socat lsof python3-venv >/dev/null
         rustup component add clippy >/dev/null 2>&1
-        python3 -m venv /opt/uv && /opt/uv/bin/pip install --quiet uv==0.11.6
+        python3 -m venv /opt/uv && /opt/uv/bin/pip install --quiet uv==0.13.17
         export PATH="/opt/uv/bin:$PATH"
         useradd -m -u 1000 dev
         mkdir -p /work/home && chown -R dev: /work
