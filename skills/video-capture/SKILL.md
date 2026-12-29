@@ -23,9 +23,9 @@ API (`h`) and the gotchas.
   scene `id`, `kind`, `duration_sec`), the capture notes in `STORYBOARD.md`
   (URL or command, start state, actions), and the app or CLI under test.
 - Output, per `capture` scene: `captures/<scene-id>.mp4`,
-  `captures/<scene-id>.json`, and the take script
-  `captures/src/<scene-id>.mjs`. The scene's `plate` in `timeline.json` is
-  `captures/<scene-id>.mp4`.
+  `captures/<scene-id>.json`, and in `captures/src/` the action list
+  `<scene-id>-actions.md` and the take script `<scene-id>.mjs`. The scene's
+  `plate` in `timeline.json` is `captures/<scene-id>.mp4`.
 - Brand materials, when the task asks for them: `materials/` (see below).
 - Output, per desktop app or engine clip: `plates/<clip>.mp4` and its sidecar
   `plates/<clip>.json` (`references/app-engine-capture.md`).
@@ -48,9 +48,9 @@ section "Browser lock".
 ## Workflow
 
 1. Read the capture scenes in `timeline.json` and their notes in
-   `STORYBOARD.md`. List the actions of each scene with a time budget.
-   **Budget each caption first: 1 s plus 0.4 s for each word, in text of
-   56 px or more at `1920x1080` (Rule 6).** Write its seconds in the list.
+   `STORYBOARD.md`. Before any take, write `captures/src/<scene-id>-actions.md`:
+   1 line per action with its seconds, and the sum against `duration_sec`.
+   **Budget each caption first: 1 s plus 0.4 s for each word (Rule 6).**
 2. Write `captures/src/<scene-id>.mjs`: a `config` object and 1 async
    function that calls the `h` helpers. Start from
    `<skill-dir>/scripts/example-take.mjs`. Record fixtures for every API call.
@@ -61,7 +61,13 @@ section "Browser lock".
    the last frame as PNGs. For a desktop app or engine clip, write the sidecar
    `plates/<clip>.json` first (`references/app-engine-capture.md`, section
    "Clip sidecar"): the gate validates it.
-5. Fix and run again until the gate passes. Then report the plates.
+5. Fix and run again until the gate passes.
+6. Report to the orchestrator, for each scene: the plate path, its gate JSON
+   line, the G7 result or its skip reason, and the counts of clicks, keys,
+   zoom keyframes and speed ramps in `captures/<scene-id>.json`. Name each
+   scene that has no plate, and each take that does not fit its
+   `duration_sec` with the measured length. With captured materials, add the
+   `materials.md` path and the `--check` JSON line.
 
 If the harness fails for a reason that is not the take, run
 `node "<skill-dir>/scripts/capture.mjs" --self-test`. Add
@@ -80,8 +86,7 @@ If the harness fails for a reason that is not the take, run
 
 ## Rule 2: stabilize before frame 0
 
-Every source of change that is not the take script is locked before the
-first frame:
+Every other source of change is locked before the first frame:
 
 - Clock: `Date` is fixed at `config.clockIso`. `setTimeout`, `setInterval`,
   `requestAnimationFrame` and `performance.now` run on the virtual clock.
@@ -138,7 +143,7 @@ dead time.
 
 ## Rule 6: a caption stays until it is read
 
-This holds for each caption, label and title that you add to the picture.
+This holds for each caption, label and title you add.
 
 - Time: at least 1 s plus 0.4 s for each word: 3 s for 5 words. Add
   up the words of texts that show at the same time.
@@ -154,9 +159,8 @@ This holds for each caption, label and title that you add to the picture.
   then zoom. After `h.zoom(1)`, `h.hold(500)` before the next caption.
 - G8 cannot see text that you add another way. Check its time and size by hand.
 
-The numbers are our choice: 150 words per minute, slower than the 160 to 180 of
-subtitle guides, because the viewer also watches the change, and the phone text
-limit of `video-qa`.
+The numbers are our choice: 150 words per minute, because the viewer also
+watches the change, and the phone text limit of `video-qa`.
 
 ## Telemetry: `captures/<scene-id>.json`
 
@@ -199,7 +203,7 @@ It prints 1 JSON line: `{"scene_id", "duration_sec", "fails": [...]}`.
 | G8 captions | Each caption in the telemetry shows at 1.0x zoom for 1 s plus 0.4 s for each word. |
 
 `check_plate.py` checks G1 to G6 and G8. G7 is required. Skip it only for a take that the operator accepts as different
-between runs (a live `ttyd` page); then the hand-off names the scene and that
+between runs (a live `ttyd` page); then the report names the scene and that
 reason.
 
 ## Brand and material capture
@@ -217,12 +221,3 @@ with its source URL. A site that is not local needs `--allow-network`, and
 only when the operator allows that site in the task.
 `<skill-dir>/references/materials.md` explains each file, the network rule
 and the gotchas.
-
-## Hand-off
-
-Report to the orchestrator: each plate path, its gate JSON line, the G7
-result or its skip reason, the
-telemetry counts (clicks, keys, zoom keyframes, speed ramps), and any scene
-whose take does not fit its `duration_sec`, with the measured length. When
-you captured materials, also report the `materials.md` path and the
-`--check` JSON line.

@@ -20,7 +20,7 @@ chord) land on the picture's beats. You cannot hear. Every choice cites a measur
 ## Steps
 
 1. Measure each candidate: `{{PY}} -I {{SKILL}}/scripts/analyze.py <track> --music --png out/audio-review/music`;
-   `{{PY}} -I {{SKILL}}/scripts/arrange.py <track> --film-bpm {{BPM}} --arc audio/arc.json --out out/audio-review/music/<name>.json`;
+   `{{PY}} -I {{SKILL}}/scripts/arrange.py <track> --cues out/cues.json --film-bpm {{BPM}} --arc audio/arc.json --out out/audio-review/music/<name>.json`;
    `{{HARK}} describe <track>` (mood, instruments); `{{HARK}} timeline <track>` (events, sections, loudness).
 2. Confirm the grid by measurement: tempo residual and inlier share (steadiness), the downbeat phase and its
    confidence (check it against low-band hits, the spectrogram and where the bar table shows harmony moving), and

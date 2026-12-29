@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-match
-source_digest: "sha256:1f3b6d090bfd70a956d9a5151527d7e6da65934edb9197e62751b0a9bc098b51"
+source_digest: "sha256:b153a5c255b33bda31f47d4512df0e1cdd5f45518eb7b310de917a1da5268162"
 kind: workflow
 category: video
 intent: >-
@@ -99,12 +99,10 @@ scenes:
         check: "the reference, fps, width, height and tokens are all known"
         source: {file: SKILL.md, section: Inputs}
       - id: write-fidelity
-        when: "the rebuild uses the project's own brand, copy or characters, or the operator wants a close recreation"
+        when: "the inputs are read and nothing of the reference is measured yet"
         do: "Write target, destination and fidelity (motion-faithful or pixel-faithful) at the top of motion-match/<scene-id>/spec.md before measuring."
         check: "spec.md holds 3 lines: target, destination and fidelity level"
         needs: [read-inputs]
-        optional: true
-        report_skip_reason: true
         source: {file: SKILL.md, section: 1. Decompose the reference}
   - id: decompose
     type: ACQUIRE
@@ -116,7 +114,7 @@ scenes:
         when: "the reference is a video file"
         do: "Run ffprobe to read width, height, r_frame_rate and duration."
         check: "ffprobe prints the JSON of the stream and the duration"
-        needs: [read-inputs]
+        needs: [write-fidelity]
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: extract-frames
         when: "the reference is probed"

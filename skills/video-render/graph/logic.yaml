@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-render
-source_digest: "sha256:696018334d15b0b70b9f9eb58b4d427a39915decdef2601b3a7604a76fe364fa"
+source_digest: "sha256:a5fb0a174a461d9c7404a5edb600976b152802ef753598c58d061e048bb41cef"
 kind: workflow
 category: video
 intent: >-
@@ -22,7 +22,7 @@ triggers:
   - phrase: "package 16x9, 9x16 and 1x1 exports, captions, cover and previews"
     when: "render/master.mp4 exists and the publish pack is missing"
     depth: 0
-    source: {file: SKILL.md, section: Step 4 - publish pack}
+    source: {file: SKILL.md, section: Step 5 - publish pack}
   - phrase: "render a scene through window.__seekToFrame"
     when: "an HTML scene must become an exact PNG sequence or a CFR MP4"
     depth: 1
@@ -42,7 +42,7 @@ triggers:
   - phrase: "fix round must not change other scenes"
     when: "a revision round re-renders scenes and the scope must stay inside the fix list"
     depth: 1
-    source: {file: SKILL.md, section: Step 5 - self-notes and revision scope}
+    source: {file: SKILL.md, section: Step 4 - self-notes and revision scope}
   - phrase: "motion blur with subframes"
     when: "the direction has smooth motion and the final master needs --subframes 8"
     depth: 2
@@ -169,11 +169,17 @@ scenes:
     entry_conditions: ["clips, overlays and audio/mix.wav exist"]
     exit_conditions: ["render/master.mp4 exists and the JSON report is read"]
     steps:
-      - id: assemble-master
+      - id: check-mix-length
         when: "the scene clips and overlays are ready"
-        do: "Read the mix length with ffprobe; a mix.wav shorter than meta.duration_sec by more than 1 frame goes back to video-audio. Then run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
-        check: "the mix is at most 1 frame short, the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
+        do: "Read the length of audio/mix.wav with ffprobe. A mix shorter than meta.duration_sec by more than 1 frame goes back to video-audio and nothing is assembled."
+        check: "the mix is at most 1 frame shorter than meta.duration_sec"
         needs: [render-scene, render-text-overlays]
+        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
+      - id: assemble-master
+        when: "the mix length is right"
+        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
+        check: "the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
+        needs: [check-mix-length]
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: write-master-timeline
         when: "the master is encoded"
@@ -220,13 +226,13 @@ scenes:
         needs: [probe-master]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Step 4 - publish pack}
+        source: {file: SKILL.md, section: Step 5 - publish pack}
       - id: publish-pack
         when: "the master passes the gates"
         do: "Run render_frames.mjs --package timeline.json --master render/master.mp4 --out-dir render with --aspects as the plan asks."
         check: "the report lists outputs and warnings, and every scene reframe is crop, fit or clip"
-        needs: [probe-master, gate-loudness]
-        source: {file: SKILL.md, section: Step 4 - publish pack}
+        needs: [write-self-notes]
+        source: {file: SKILL.md, section: Step 5 - publish pack}
       - id: review-cover
         when: "cover.jpg is written"
         do: "Look at the cover frame and set --cover-sec when the headline is not fully on screen or a transition is in progress."
@@ -244,7 +250,7 @@ scenes:
         do: "Run render_frames.mjs --scenes timeline.json --sample --out-dir qa/scope/round-<n>."
         check: "qa/scope/round-<n>/<scene-id>/ holds 5 frames per HTML scene and plate.sha256 per capture scene"
         needs: [render-scene]
-        source: {file: SKILL.md, section: Step 5 - self-notes and revision scope}
+        source: {file: SKILL.md, section: Step 4 - self-notes and revision scope}
       - id: scope-check
         when: "a fix round is rendered and before encoding"
         do: "Run render_frames.mjs --scope-check timeline.json --before <previous round> --after <this round> --fix <ids>."
@@ -254,10 +260,10 @@ scenes:
         report_skip_reason: true
         source: {file: references/blur-parallel-revision.md, section: Revision scope check}
       - id: write-self-notes
-        when: "the master is watched and the hand-off to the critic is next"
+        when: "the master passes its gates and the publish pack is next"
         do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes 1 time. When the gate fails, correct the note lines it names and run the gate again; that is not a second round."
         check: "render_frames.mjs --self-notes qa/self-notes.md --timeline timeline.json exits 0"
-        needs: [publish-pack]
+        needs: [probe-master, gate-loudness]
         report_skip_reason: true
         source: {file: references/blur-parallel-revision.md, section: Self-notes before the critic}
   - id: finalize

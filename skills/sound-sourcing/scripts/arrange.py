@@ -71,6 +71,20 @@ def read_arc(spec: str | None) -> tuple[list[float] | None, dict]:
     return [float(val) for val in spec.split(",") if val.strip()], {}
 
 
+def check_cues(path: str) -> None:
+    if not os.path.isfile(path):
+        raise ArrangeError(f"cue list not found: {path}. Step 0 writes it")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except ValueError as err:
+        raise ArrangeError(f"cue list {path} is not JSON: {err}")
+    if isinstance(doc, list):
+        doc = doc[0] if doc else {}
+    if not isinstance(doc, dict) or not doc.get("events"):
+        raise ArrangeError(f"cue list {path} has no events. Step 0 writes them")
+
+
 def fit_grid(beat_t: np.ndarray, tempo: float | None) -> dict:
     ibi = np.diff(beat_t)
     T0 = 60.0 / tempo if tempo else float(np.median(ibi))
@@ -509,6 +523,7 @@ def parse(argv):
     ap.add_argument("--beats-per-bar", type=int, default=4)
     ap.add_argument("--bars", type=int, default=30)
     ap.add_argument("--arc")
+    ap.add_argument("--cues", help="the cue list of step 0, out/cues.json (required)")
     ap.add_argument("--drop-film-bar", type=int)
     ap.add_argument("--drop", default="auto")
     ap.add_argument("--start-bar", type=int)
@@ -534,6 +549,7 @@ def _write_out(dest: str | None, rep: dict) -> None:
 
 def _run(cli) -> int:
     try:
+        check_cues(cli.cues)
         rep = arrange(cli)
     except ArrangeError as end_i:
         say(f"arrange.py: {end_i}", file=sys.stderr)
@@ -553,6 +569,10 @@ def main(argv=None) -> int:
     if not cli.track:
         say("arrange.py: give a TRACK", file=sys.stderr)
         return 2
+    if not cli.cues:
+        say("arrange.py: give --cues out/cues.json, the cue list that step 0 writes from the film's timeline",
+            file=sys.stderr)
+        return 2
     return _run(cli)
 
 
@@ -566,8 +586,19 @@ def _quiet(argv, err=False):
     return code, buf.getvalue()
 
 
-def _test_grid(ck, song: str, dest: str) -> None:
-    code, _ = _quiet([song, "--bars", "8", "--out", dest])
+def _test_cues(ck, song: str, tmp: str) -> None:
+    import fixtures as fx
+    code, err = _quiet([song, "--bars", "8"], err=True)
+    ck("no cue list: exit 2, the message names --cues and step 0", code == 2 and "--cues" in err and "step 0" in err)
+    code, err = _quiet([song, "--bars", "8", "--cues", os.path.join(tmp, "none.json")], err=True)
+    ck("a cue list that does not exist: exit 1 with its path", code == 1 and "none.json" in err)
+    empty = fx.put_json(os.path.join(tmp, "empty.json"), {"fps": 60, "events": []})
+    code, err = _quiet([song, "--bars", "8", "--cues", empty], err=True)
+    ck("a cue list with no events: exit 1", code == 1 and "no events" in err)
+
+
+def _test_grid(ck, song: str, dest: str, cues: str) -> None:
+    code, _ = _quiet([song, "--bars", "8", "--cues", cues, "--out", dest])
     rep = json.load(open(dest))
     ck("S11 bpm 120 +-0.05", code == 0 and abs(rep["bpm"] - 120) <= 0.05)
     down = rep["bars"][0]["t"]
@@ -580,11 +611,11 @@ def _test_grid(ck, song: str, dest: str) -> None:
     ck("S11 the drop bar is in the louder half", rep["bars"][drop]["t"] >= 19.5)
 
 
-def _test_errors(ck, song: str, tmp: str) -> None:
-    code, err = _quiet([song, "--bars", "8", "--drop", "99"], err=True)
+def _test_errors(ck, song: str, tmp: str, cues: str) -> None:
+    code, err = _quiet([song, "--bars", "8", "--cues", cues, "--drop", "99"], err=True)
     ck("S12 --drop 99 names the range 0..19", code == 1 and "0..19" in err)
-    ck("bad --drop word", _quiet([song, "--drop", "loud"], err=True)[0] == 1)
-    ck("missing track", _quiet([os.path.join(tmp, "none.wav")], err=True)[0] == 1)
+    ck("bad --drop word", _quiet([song, "--cues", cues, "--drop", "loud"], err=True)[0] == 1)
+    ck("missing track", _quiet([os.path.join(tmp, "none.wav"), "--cues", cues], err=True)[0] == 1)
 
 
 def self_test() -> int:
@@ -595,12 +626,14 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         song = fx.write(os.path.join(tmp, "song.wav"), fx.click_track(120, 20, louder_from=10))
         dest = os.path.join(tmp, "arr.json")
-        _test_grid(ck, song, dest)
-        _test_errors(ck, song, tmp)
+        cues = fx.put_json(os.path.join(tmp, "cues.json"), {"fps": 60, "events": [{"f": 240, "kind": "hit", "id": "reveal:hero:0"}]})
+        _test_cues(ck, song, tmp)
+        _test_grid(ck, song, dest, cues)
+        _test_errors(ck, song, tmp, cues)
         ck("default arc shape", default_arc(15, 9)[8] == 0.0 and default_arc(15, 9)[0] == -14.0)
         arcf = fx.put_json(os.path.join(tmp, "arc.json"), {"film_bpm": 120, "beats_per_bar": 4, "drop_film_bar": 3,
                                                          "arc": [-14, -10, 0, 0, -9]})
-        code, _ = _quiet([song, "--arc", arcf, "--out", dest])
+        code, _ = _quiet([song, "--cues", cues, "--arc", arcf, "--out", dest])
         rep = json.load(open(dest))
         ck("arc file: 5 film bars, drop on film bar 3", code == 0 and rep["film_bars"] == 5 and rep["drop_film_bar"] == 3)
     return ck.code()

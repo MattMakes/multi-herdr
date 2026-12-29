@@ -103,26 +103,31 @@ Keep caption text inside the safe zone that the plan checker enforces (bottom
 
 ## Step 3 - assemble render/master.mp4
 
-```sh
-node "<skill-dir>/scripts/assemble_master.mjs" --master timeline.json --out render/master.mp4
-```
+1. Read the mix length:
+   `ffprobe -v error -show_entries format=duration -of csv=p=0 audio/mix.wav`.
+   A mix shorter than `meta.duration_sec` by more than 1 frame is an audio
+   defect: send it back to video-audio and do not assemble.
+2. Assemble:
+   `node "<skill-dir>/scripts/assemble_master.mjs" --master timeline.json --out render/master.mp4`
+3. Write `timeline-master.json` in the scene order of the encoded master (`references/encoded-gates.md`, section "Real master timeline").
+4. Run every gate of `references/encoded-gates.md` on the real encoded files: loudness and true peak, frame counts, exact frame selection and audio length. Continue only when all pass.
 
-Every input path is relative to the folder of `timeline.json`:
+What the script reads, relative to the folder of `timeline.json`:
 
-1. Scene clip, first match wins: `render/scenes/<scene-id>.mp4` (the Step 1
-   render), then `captures/<scene-id>.mp4`. Each clip is normalized to
-   `meta.fps`, fitted and padded to `meta.width` x `meta.height`, and trimmed
-   by frame count. A short clip holds its last frame.
-2. Transitions come from each scene's `transition_out`. The transition starts
-   at the next scene's `start_sec`, so render each clip with its tail handle.
-   The accepted names and exact ffmpeg mapping are in
-   `references/ffmpeg-compositing.md`.
-3. Beat check: when `audio/beats.json` exists, every scene start after the
-   first must be within `1` frame of a value in `beats_sec` or
-   `downbeats_sec`. A miss fails. The script never shifts a cut.
-4. Text layers: every `render/overlays/<name>/frame_%06d.png` sequence (Step
-   2), frame 0 at film time 0, overlaid back to front in name order.
-5. `audio/mix.wav`, cut to the exact film length with `apad,atrim`, never with `-shortest`. The pad only closes the rounding gap of the encoder. Before you assemble, read the mix length with `ffprobe -v error -show_entries format=duration -of csv=p=0 audio/mix.wav`. A mix shorter than `meta.duration_sec` by more than 1 frame is an audio defect: send it back to video-audio and do not assemble.
+- Scene clip, first match wins: `render/scenes/<scene-id>.mp4` (the Step 1
+  render), then `captures/<scene-id>.mp4`. Each clip is normalized to
+  `meta.fps`, fitted and padded to `meta.width` x `meta.height`, and trimmed
+  by frame count. A short clip holds its last frame.
+- Transitions come from each scene's `transition_out`. The transition starts
+  at the next scene's `start_sec`, so render each clip with its tail handle.
+  The accepted names and exact ffmpeg mapping are in
+  `references/ffmpeg-compositing.md`.
+- Beat check: when `audio/beats.json` exists, every scene start after the
+  first must be within `1` frame of a value in `beats_sec` or
+  `downbeats_sec`. A miss fails. The script never shifts a cut.
+- Text layers: every `render/overlays/<name>/frame_%06d.png` sequence (Step
+  2), frame 0 at film time 0, overlaid back to front in name order.
+- `audio/mix.wav`, cut to the exact film length with `apad,atrim`, never with `-shortest`. The pad only closes the rounding gap of the encoder.
 
 The scripts pad a clip that does not fill the frame with black. A clip at the exact frame size gets no pad. When a plate must letterbox, normalize it first with the `DIRECTION.md` background colour (`references/ffmpeg-compositing.md` section 3) and save it as `render/scenes/<scene-id>.mp4`, which wins over `captures/`.
 
@@ -134,12 +139,19 @@ source and transition of each scene, and the overlays used.
 
 The filter graph is explained in `references/ffmpeg-compositing.md`.
 
-After the master is encoded:
+## Step 4 - self-notes and revision scope
 
-6. Write `timeline-master.json` in the scene order of the encoded master (`references/encoded-gates.md`, section "Real master timeline").
-7. Run every gate of `references/encoded-gates.md` on the real encoded files: loudness and true peak, frame counts, exact frame selection and audio length. Hand off to video-qa only when all pass.
+Rules and formats: `references/blur-parallel-revision.md`.
 
-## Step 4 - publish pack
+1. Every round: `--scenes timeline.json --sample --out-dir qa/scope/round-<n>`.
+2. Fix round, before encoding: `--scope-check timeline.json --before
+   qa/scope/round-<n-1> --after qa/scope/round-<n> --fix <ids>`. A changed
+   scene outside `--fix` fails with its id.
+3. Before the publish pack and the critic: watch the master and write
+   `qa/self-notes.md`, 3 or more timestamped notes. Route the fixes 1 time.
+   Gate: `--self-notes qa/self-notes.md --timeline timeline.json`. When the gate fails, correct the note lines it names and run the gate again. That is not a second self-notes round.
+
+## Step 5 - publish pack
 
 ```sh
 node "<skill-dir>/scripts/render_frames.mjs" --package timeline.json \
@@ -196,18 +208,6 @@ The script reads `meta.format` from `timeline.json`. Each rule below names its f
 Chapter warnings repeat the YouTube rules: 3 or more chapters, each 10 s or
 longer. Scenes are 2-8 s, so give `title` only to the scene that opens each
 chapter.
-
-## Step 5 - self-notes and revision scope
-
-Rules and formats: `references/blur-parallel-revision.md`.
-
-1. Every round: `--scenes timeline.json --sample --out-dir qa/scope/round-<n>`.
-2. Fix round, before encoding: `--scope-check timeline.json --before
-   qa/scope/round-<n-1> --after qa/scope/round-<n> --fix <ids>`. A changed
-   scene outside `--fix` fails with its id.
-3. Before the critic: write `qa/self-notes.md`, 3 or more timestamped
-   notes. Route the fixes 1 time. Gate: `--self-notes qa/self-notes.md
-   --timeline timeline.json`. When the gate fails, correct the note lines it names and run the gate again. That is not a second self-notes round.
 
 ## Self-test and gotchas
 
