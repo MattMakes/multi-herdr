@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-render
-source_digest: "sha256:a5fb0a174a461d9c7404a5edb600976b152802ef753598c58d061e048bb41cef"
+source_digest: "sha256:ea8132528bc1a81737ebe6d30889566bf950223948aef50d6b503a1db556ad96"
 kind: workflow
 category: video
 intent: >-
@@ -177,7 +177,7 @@ scenes:
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: assemble-master
         when: "the mix length is right"
-        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
+        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; it exits 1 on a mix more than 1 frame short, and --pad-mix is only for a film that ends in silence on purpose. Send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
         check: "the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
         needs: [check-mix-length]
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}

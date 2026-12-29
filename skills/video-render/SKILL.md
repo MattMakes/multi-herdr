@@ -108,7 +108,9 @@ Keep caption text inside the safe zone that the plan checker enforces (bottom
    A mix shorter than `meta.duration_sec` by more than 1 frame is an audio
    defect: send it back to video-audio and do not assemble.
 2. Assemble:
-   `node "<skill-dir>/scripts/assemble_master.mjs" --master timeline.json --out render/master.mp4`
+   `node "<skill-dir>/scripts/assemble_master.mjs" --master timeline.json --out render/master.mp4`.
+   It exits `1` on a short mix. `--pad-mix` is only for a film that ends in
+   silence on purpose.
 3. Write `timeline-master.json` in the scene order of the encoded master (`references/encoded-gates.md`, section "Real master timeline").
 4. Run every gate of `references/encoded-gates.md` on the real encoded files: loudness and true peak, frame counts, exact frame selection and audio length. Continue only when all pass.
 
@@ -134,7 +136,7 @@ The scripts pad a clip that does not fill the frame with black. A clip at the ex
 Output: CFR H.264 High@L4.2, `-crf 16`, `yuv420p`, AAC `320 kbps`,
 `48 kHz`, stereo, `round(meta.duration_sec x meta.fps)` frames. A missing
 clip or `audio/mix.wav` exits `1` with a list of each missing path. The
-script prints a JSON report: `frames`, `duration_sec`, `beat_checked`, the
+script prints a JSON report: `frames`, `duration_sec`, `mix_sec`, `beat_checked`, the
 source and transition of each scene, and the overlays used.
 
 The filter graph is explained in `references/ffmpeg-compositing.md`.

@@ -194,7 +194,8 @@ Notes:
   (`encoded-gates.md`, section "Audio length"). That pad closes only the
   rounding gap. A `mix.wav` shorter than `meta.duration_sec` by more than 1
   frame is an audio defect. Send it back to video-audio. Do not pad it to hide
-  the gap.
+  the gap: `assemble_master.mjs` exits `1` on it. `--pad-mix` is for a film that
+  ends in silence on purpose.
 - Do not run `loudnorm` on the master. `audio/mix.wav` is already mastered to
   `-14 LUFS` and `-1.0 dBTP`. AAC encoding can raise the true peak by up to
   `+4 dB` with native `aac`. The scripts prefer macOS `aac_at`. Check the

@@ -5,5 +5,8 @@
   in the report.
 - `arrange.py` of the `sound-sourcing` skill now needs the cue list:
   `--cues out/cues.json`. Without it the script stops with a clear message.
+- `assemble_master.mjs` of the `video-render` skill now fails on an audio mix
+  that is more than 1 frame shorter than the film. Before, it filled the gap
+  with silence. Pass `--pad-mix` when the film ends in silence on purpose.
 - The ducking command of the `video-audio` skill no longer loses a random part
   of the end of the mix, up to 1.3 s.

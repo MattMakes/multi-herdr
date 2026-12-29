@@ -120,6 +120,7 @@ export function findInputs(root, plan) {
   return { clips, overlays: overlayDirs(root), mix: MIX };
 }
 
+const secText = (v) => Number(v).toFixed(3);
 const secs = (frames, fps) => (frames / fps).toFixed(6);
 
 const normalizeChain = (s, i, p) =>
@@ -184,21 +185,37 @@ function writeMasterTimeline(root, timeline) {
   return file;
 }
 
-function prepareMaster(timelineFile) {
+async function mixSeconds(root) {
+  const text = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", join(root, MIX)]);
+  const sec = Number(text);
+  check(sec > 0, `${MIX}: ffprobe returned invalid duration ${json(text.trim())}`);
+  return sec;
+}
+
+async function checkMix(root, plan, padMix) {
+  const mix = await mixSeconds(root);
+  const film = plan.frames / plan.fps;
+  const short = film - mix > 1 / plan.fps + 1e-6;
+  check(padMix || !short, `${MIX} is ${secText(mix)} s, the film is ${secText(film)} s: more than 1 frame short; send the mix back to video-audio, or pass --pad-mix when the film ends in silence on purpose`);
+  return mix;
+}
+
+async function prepareMaster(timelineFile, padMix) {
   const root = dirname(resolve(timelineFile));
   const timeline = loadTimeline(timelineFile);
   const plan = planMaster(timeline);
   const inputs = findInputs(root, plan);
-  return { root, timeline, plan, inputs, beatChecked: checkBeats(root, timeline, plan.fps) };
+  const mixSec = await checkMix(root, plan, padMix);
+  return { root, timeline, plan, inputs, mixSec, beatChecked: checkBeats(root, timeline, plan.fps) };
 }
 
-function masterReport(out, masterTimeline, { plan, inputs, beatChecked }) {
+function masterReport(out, masterTimeline, { plan, inputs, mixSec, beatChecked }) {
   const scenes = plan.scenes.map(sceneReport(inputs, plan.fps));
-  return { out, master_timeline: masterTimeline, frames: plan.frames, duration_sec: plan.frames / plan.fps, beat_checked: beatChecked, scenes, overlays: inputs.overlays };
+  return { out, master_timeline: masterTimeline, frames: plan.frames, duration_sec: plan.frames / plan.fps, mix_sec: mixSec, beat_checked: beatChecked, scenes, overlays: inputs.overlays };
 }
 
-export async function assembleMaster(timelineFile, out) {
-  const job = prepareMaster(timelineFile);
+export async function assembleMaster(timelineFile, out, padMix = false) {
+  const job = await prepareMaster(timelineFile, padMix);
   mkdirSync(dirname(resolve(out)), { recursive: true });
   await ffmpeg(ffmpegArgs(job.root, job.plan, job.inputs, resolve(out)));
   return masterReport(out, writeMasterTimeline(job.root, job.timeline), job);
@@ -283,10 +300,12 @@ async function writeOverlay(root) {
   await ffmpeg(["-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=${FPS}`, "-vf", `format=rgba,${box}`, "-frames:v", "90", "-start_number", "0", join(dir, "frame_%06d.png")]);
 }
 
+const writeMix = (root, sec) => ffmpeg(["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=44100:duration=${sec}`, "-ac", "2", join(root, MIX)]);
+
 async function writeAudio(root, beats) {
   mkdirSync(join(root, "audio"), { recursive: true });
   writeFileSync(join(root, "audio/beats.json"), json(beats));
-  await ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2.8", "-ac", "2", join(root, "audio/mix.wav")]);
+  await writeMix(root, 3.0);
 }
 
 async function writeProject(root) {
@@ -308,7 +327,6 @@ const VIDEO_SPEC = ["h264", "High", 42, "yuv420p", W, H, `${FPS}/1`, `${FPS}/1`,
 const AUDIO_SPEC = ["aac", "48000", 2];
 const videoSpec = (v) => [v.codec_name, v.profile, v.level, v.pix_fmt, v.width, v.height, v.r_frame_rate, v.avg_frame_rate, v.nb_frames];
 const audioSpec = (a) => [a?.codec_name, a?.sample_rate, a?.channels];
-const secText = (v) => Number(v).toFixed(3);
 
 async function checkStreams(file) {
   const p = await probe(file);
@@ -343,6 +361,21 @@ async function testAssemble(root) {
   return `${await checkStreams(file)}; ${await checkPictures(file)}`;
 }
 
+const assembledShortMix = () => fail("a mix 0.2 s shorter than the film assembled");
+
+function shortMixError(e) {
+  check(e.message.includes("audio/mix.wav is 2.800 s, the film is 3.000 s"), `error was: ${e.message}`);
+}
+
+async function testShortMix(root) {
+  await writeMix(root, 2.8);
+  await assembleMaster(join(root, "timeline.json"), join(root, "render/short.mp4")).then(assembledShortMix, shortMixError);
+  const padded = await assembleMaster(join(root, "timeline.json"), join(root, "render/padded.mp4"), true);
+  assertEq(padded.mix_sec, 2.8, "mix_sec with --pad-mix");
+  await writeMix(root, 2.98);
+  await assembleMaster(join(root, "timeline.json"), join(root, "render/rounding.mp4"));
+}
+
 const assembledOffBeat = () => fail("an off-grid cut assembled");
 
 function offBeatError(e) {
@@ -368,6 +401,7 @@ const TESTS = [
   ["plan gives frame counts and tail handles", testPlan],
   ["beat check passes on-grid cuts and names off-grid cuts", testBeats],
   ["--master assembles a 3-scene project with an xfade, a cut, a text layer and mix.wav", testAssemble],
+  ["--master fails on a mix more than 1 frame short, unless --pad-mix, and pads a smaller gap", testShortMix],
   ["--master fails on a cut off the beat grid", testOffBeat],
   ["--master exits 1 and names each missing input", testMissingInput],
 ];
@@ -393,7 +427,7 @@ async function selfTest() {
   return passed === results.length ? 0 : 1;
 }
 
-const OPTIONS = { master: { type: "string" }, out: { type: "string" }, "self-test": { type: "boolean" }, help: { type: "boolean", short: "h" } };
+const OPTIONS = { master: { type: "string" }, out: { type: "string" }, "pad-mix": { type: "boolean" }, "self-test": { type: "boolean" }, help: { type: "boolean", short: "h" } };
 
 const uncomment = (line) => line.replace(/^\/\/ ?/, "");
 
@@ -405,7 +439,7 @@ function showHelp() {
 
 async function masterMode(v) {
   check(v.out, "--master needs --out", UsageError);
-  const report = await assembleMaster(v.master, v.out);
+  const report = await assembleMaster(v.master, v.out, v["pad-mix"]);
   console.log(JSON.stringify({ ...report, out: relative(process.cwd(), resolve(report.out)) || report.out }, null, 2));
   return 0;
 }
