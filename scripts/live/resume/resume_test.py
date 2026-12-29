@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -14,7 +15,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "workflow")]
 
 import selftest
 from fire import DEFAULT_LIMIT_MINUTES
-from host import wait_until
+from host import environments, wait_until
 from ledger import jsonl
 from recall import recall
 from selftest import ANSWERING_TURN, EARLIER_TURN, HELD_QUESTION, NAMED_REPLY, REWORDED, WORKFLOW, Case, at
@@ -23,6 +24,7 @@ from selftest import change_plan, check, failures, finished, gate_player, make_f
 GATE = "Approve docs/stub/late.md and docs/stub/interviews/after-kill.md?"
 AFTER_KILL = "docs/stub/interviews/after-kill.md"
 KILL_WAIT_SECS = 240
+STOP_WAIT_SECS = 30
 OLD_LIMIT, NEW_LIMIT, THIRD_LIMIT = (str(DEFAULT_LIMIT_MINUTES + extra) for extra in range(3))
 CI_JOB_WITHOUT_BINARIES = "scripts"
 STUB_PROGRAMS = [selftest.ROOT / "target/debug" / name for name in ("horch", "fake-herdr")]
@@ -41,15 +43,28 @@ MEMORY_CASES = (
 def main() -> int:
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
-    for number, case in enumerate(MEMORY_CASES):
-        check_memory(base / f"memory-{number}", *case)
-    check_with_the_stub(base)
+    try:
+        for number, case in enumerate(MEMORY_CASES):
+            check_memory(base / f"memory-{number}", *case)
+        check_with_the_stub(base)
+    finally:
+        clean_up(base)
     print(f"resume test: {len(failures)} failures")
-    if failures:
-        print(f"kept: {base}")
-        return 1
+    return 1 if failures else 0
+
+
+def clean_up(base: Path) -> None:
+    wait_until(lambda: stop_started(base), STOP_WAIT_SECS, 0.2)
     shutil.rmtree(base, ignore_errors=True)
-    return 0
+
+
+def stop_started(base: Path) -> bool:
+    marks = (f" HOME={base}/", f" HORCH_STATE_DIR={base}/")
+    started = [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
+    for pid in started:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    return not started
 
 
 def check_with_the_stub(base: Path) -> None:
