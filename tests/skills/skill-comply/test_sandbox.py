@@ -17,6 +17,7 @@ from comply_lib.text import ComplyError
 from comply_lib.workflows import Workflows
 
 
+CHMOD = os.chmod
 SIMULATED = (*sandbox.STAND_INS, *sandbox.HOST_COMMANDS)
 
 
@@ -128,7 +129,26 @@ class PathTest(TempCase):
         self.assertEqual(safe_path(self.tmp, "a/.gitignore"), self.tmp / "a/.gitignore")
 
 
+def linux_chmod(path, mode, *, follow_symlinks=True):
+    if not follow_symlinks:
+        raise NotImplementedError("chmod: follow_symlinks unavailable on this platform")
+    CHMOD(path, mode)
+
+
 class FixtureTest(TempCase):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(os, "chmod", linux_chmod)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_copy_keeps_the_mode_and_the_owner_can_write_it(self):
+        self.write("fix/run.sh", "x").chmod(0o555)
+        goal = self.tmp / "goal"
+        goal.mkdir()
+        copy_fixtures(self.tmp / "fix", goal)
+        self.assertEqual((goal / "run.sh").stat().st_mode & 0o777, 0o755)
+
     def test_leaves_out_git_metadata_at_each_depth(self):
         self.write("fix/nested/.GiT/config", "x")
         self.write("fix/.git /config", "x")
@@ -146,7 +166,8 @@ class FixtureTest(TempCase):
         self.assertTrue((goal / "logs/old").is_dir())
 
     def test_a_link_that_appears_during_the_copy_is_refused(self):
-        self.write("fix/a.txt", "x")
+        fixture = self.write("fix/a.txt", "x")
+        fixture.chmod(0o444)
         goal = self.tmp / "goal"
         goal.mkdir()
 
@@ -155,6 +176,7 @@ class FixtureTest(TempCase):
 
         with mock.patch.object(shutil, "copyfile", swapped), self.assertRaises(ComplyError):
             copy_fixtures(self.tmp / "fix", goal)
+        self.assertEqual(fixture.stat().st_mode & 0o777, 0o444)
 
     def test_refuses_a_link_and_a_settings_folder(self):
         secret = self.write("secret.txt", "secret")

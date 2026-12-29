@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-comply
-source_digest: "sha256:b2313abf62fabcc5c39e8813ce30a84ec37f9e13d108470e2a61a947587261ad"
+source_digest: "sha256:c4026d4265f1340347a8135b6ebdd7b3237229d71703a8bb00ab1ab0ec1d6bba"
 kind: procedure
 category: fleet
 intent: >-

@@ -13,7 +13,7 @@ from itertools import accumulate
 from pathlib import Path
 
 from comply_lib.target import install_target
-from comply_lib.text import ComplyError, explaining, head_tail, redact, require, require_none
+from comply_lib.text import ComplyError, explaining, head_tail, redact, require, require_none, system_reason
 
 HOST_VARIABLES = (
     "HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM",
@@ -241,7 +241,13 @@ def copy_fixtures(source, goal):
 
 def copy_file(source, goal):
     shutil.copyfile(source, goal, follow_symlinks=False)
-    goal.chmod(source.stat().st_mode & 0o777 | 0o600, follow_symlinks=False)
+    explained = explaining(OSError, f"{source}: the mode was not copied", system_reason)
+    with explained, open(goal, "rb", opener=open_no_link) as copy:
+        os.fchmod(copy.fileno(), source.stat().st_mode & 0o777 | 0o600)
+
+
+def open_no_link(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW)
 
 
 def fixture_entries(source):
