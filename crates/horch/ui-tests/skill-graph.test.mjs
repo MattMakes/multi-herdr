@@ -448,6 +448,6 @@ test('the skill page says so when the workflows cannot be read', async () => {
 
 test('the skill page starts a workflow with its skill', () => {
   const requests = [];
-  skillGraph.actions['start-workflow']({ dataset: { id: 'tdd' } }, { openWorkflow: request => requests.push(request) });
+  skillGraph.actions['start-workflow']({ dataset: { id: 'tdd' } }, { openWorkflow: pusher(requests) });
   assert.deepEqual(requests, [{ skill: 'tdd' }]);
 });

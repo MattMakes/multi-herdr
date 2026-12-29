@@ -292,16 +292,17 @@ const startButton = view => `<button class="primary" data-action="start-workflow
 const skillIntro = view =>
   `<div class="skill-head"><h2>${esc(view.id)}</h2>${digestBadge(view.digest)}${view.kind ? `<span class="badge">${esc(view.kind)}</span>` : ''}${categoryBadge(view.category)}${startButton(view)}</div>${view.intent ? `<p class="skill-intent">${esc(view.intent)}</p>` : ''}${skillStats(view)}`;
 
+const usesSection = uses => section('Your workflows', usesMarkup(uses), 'The named workflows that use this skill.');
+const logicSections = (view, ctx) => [...stepSections(view, ctx), ...topicSections(view), ...noLogic(view)];
+
 function skillBody(view, ctx, uses) {
   return [
     `<section class="card">${skillIntro(view)}</section>`,
     section('Entry triggers', triggerList(view.triggers), 'A deep branch (depth 1 or more) is a trigger that the description does not name.'),
     section('Neighbors', neighborGraph(view), 'Teammates that link this skill on the left, typed skill links on the right. Select a node to open it.'),
     section('Teammate links', linkTable('skill-graph-teammates', view.teammates, ctx, ['teammate', TEAMMATE_NAME])),
-    section('Your workflows', usesMarkup(uses), 'The named workflows that use this skill.'),
-    ...stepSections(view, ctx),
-    ...topicSections(view),
-    ...noLogic(view),
+    usesSection(uses),
+    ...logicSections(view, ctx),
     section('Findings', findingList(view.findings, skillFinding))
   ];
 }

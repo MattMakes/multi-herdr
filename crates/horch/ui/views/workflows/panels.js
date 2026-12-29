@@ -21,11 +21,10 @@ const problemCount = workflow => workflow.problems ? `<span class="rb-tag rb-tag
 const listItem = current => workflow =>
   `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" aria-pressed="${workflow.id === current}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')} ${problemCount(workflow)}</span></button></li>`;
 const matching = text => workflow => `${workflow.name} ${workflow.description}`.toLowerCase().includes(text.trim().toLowerCase());
-const listGroup = (view, source, title, none) => {
-  const rows = view.list.filter(workflow => workflow.source === source).filter(matching(view.search));
-  const items = rows.map(listItem(view.id)).join('');
-  return `<section class="rb-ws"><h2>${title}</h2>${items ? `<ul class="rb-runs">${items}</ul>` : emptyState(view.search.trim() ? 'No match.' : none)}</section>`;
-};
+const listRows = (view, source) => view.list.filter(workflow => workflow.source === source).filter(matching(view.search));
+const listItems = (view, rows, none) => rows.length
+  ? `<ul class="rb-runs">${rows.map(listItem(view.id)).join('')}</ul>` : emptyState(view.search.trim() ? 'No match.' : none);
+const listGroup = (view, source, title, none) => `<section class="rb-ws"><h2>${title}</h2>${listItems(view, listRows(view, source), none)}</section>`;
 export const listMarkup = view =>
   `${listGroup(view, 'yours', 'Yours', 'You have no workflow yet.')}${listGroup(view, 'built-in', 'Built-in', 'No built-in workflow.')}`;
 
@@ -102,11 +101,9 @@ const reasonOf = text => text ? `<section><h3>In the skill graph</h3><p class="n
 const linkPanel = (view, edge) => `<h2 tabindex="-1" id="wf-panel-title">Link</h2><p class="note">The second node starts after the first one is done, and reads its report.</p>
 ${reasonOf(linkText(view, edge))}${endPicker(view, edge, 'from', 'First')}${endPicker(view, edge, 'to', 'Second')}${view.isEditable ? '<button data-wf="delete" id="wf-delete">Delete link</button>' : ''}`;
 
-export function inspectorMarkup(view) {
-  if (view.selection?.edge) return linkPanel(view, view.selection.edge);
-  const node = nodeOf(view.graph, view.selection?.node);
-  return node ? nodePanel(view, node) : workflowPanel(view);
-}
+const nodeOrWorkflow = (view, node) => node ? nodePanel(view, node) : workflowPanel(view);
+export const inspectorMarkup = view =>
+  view.selection?.edge ? linkPanel(view, view.selection.edge) : nodeOrWorkflow(view, nodeOf(view.graph, view.selection?.node));
 
 const namesOf = (view, ids) => ids.map(id => titleOf(nodeOf(view.graph, id))).join(', ');
 const afterText = (view, ids) => ids.length ? `Starts after ${namesOf(view, ids)}.` : 'Starts at once.';

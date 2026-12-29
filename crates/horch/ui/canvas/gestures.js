@@ -7,42 +7,64 @@ const CONTROLS = 'select, button, input';
 const idOf = element => element?.closest?.('[data-node]')?.dataset.node;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function panGesture(canvas, start) {
-  const from = canvas.viewport;
-  let last = start;
-  return {
-    move(point) {
-      last = point;
-      canvas.setViewport(panned(from, point.x - start.x, point.y - start.y));
-    },
-    end: () => distance(start, last) < MOVED && canvas.choose(null),
-    cancel: () => canvas.setViewport(from)
-  };
+class PanGesture {
+  constructor(canvas, start) {
+    Object.assign(this, { canvas, start, last: start, from: canvas.viewport });
+  }
+
+  move(point) {
+    this.last = point;
+    this.canvas.setViewport(panned(this.from, point.x - this.start.x, point.y - this.start.y));
+  }
+
+  end() {
+    return distance(this.start, this.last) < MOVED && this.canvas.choose(null);
+  }
+
+  cancel() {
+    this.canvas.setViewport(this.from);
+  }
 }
 
-const touching = (canvas, id) => canvas.wireElements().filter(wire => wire.dataset.from === id || wire.dataset.to === id);
+const touches = id => wire => wire.dataset.from === id || wire.dataset.to === id;
+const byId = node => [node.id, node];
 
-function dragGesture(canvas, start, id) {
-  const node = canvas.nodeOf(id);
-  const element = canvas.nodeElement(id);
-  const wires = touching(canvas, id);
-  const places = new Map(canvas.nodes.map(item => [item.id, item]));
-  const { zoom } = canvas.viewport;
-  let place = node;
-  const moveTo = next => {
-    place = next;
-    places.set(id, next);
-    placeNode(element, next);
-    drawWires(places, wires);
-  };
-  return {
-    move(point) {
-      if (place === node && distance(start, point) < MOVED) return;
-      moveTo({ x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) });
-    },
-    end: () => place !== node && canvas.hooks.onMove(id, { x: place.x, y: place.y }),
-    cancel: () => moveTo(node)
-  };
+class DragGesture {
+  constructor(canvas, start, id) {
+    const node = canvas.nodeOf(id);
+    Object.assign(this, { canvas, start, node, place: node, element: canvas.nodeElement(id) });
+    this.wires = canvas.wireElements().filter(touches(id));
+    this.places = new Map(canvas.nodes.map(byId));
+  }
+
+  moveTo(place) {
+    this.place = place;
+    this.places.set(this.node.id, place);
+    placeNode(this.element, place);
+    drawWires(this.places, this.wires);
+  }
+
+  placeAt(point) {
+    const { node, start, canvas: { viewport: { zoom } } } = this;
+    return { x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) };
+  }
+
+  isStill(point) {
+    return this.place === this.node && distance(this.start, point) < MOVED;
+  }
+
+  move(point) {
+    return this.isStill(point) || this.moveTo(this.placeAt(point));
+  }
+
+  end() {
+    const { x, y } = this.place;
+    return this.place !== this.node && this.canvas.hooks.onMove(this.node.id, { x, y });
+  }
+
+  cancel() {
+    this.moveTo(this.node);
+  }
 }
 
 const pairFor = (fixed, other) => fixed.side === 'out' ? { from: fixed.id, to: other } : { from: other, to: fixed.id };
@@ -55,56 +77,65 @@ function wireStart(selection, side, id) {
 }
 
 const looseFrom = (node, side) => side === 'out' ? point => wirePath(outPort(node), point) : point => wirePath(point, inPort(node));
-const clearTargets = canvas => canvas.world.querySelectorAll('.is-refused, .is-target').forEach(element => element.classList.remove('is-refused', 'is-target'));
+const refusalFrom = (canvas, { fixed, old }) => node => [node.id, canvas.hooks.refusal(pairFor(fixed, node.id), old)];
+const markRefused = canvas => (refused, id) => canvas.nodeElement(id).classList.toggle('is-refused', Boolean(refused));
+const clearMarks = element => element.classList.remove('is-refused', 'is-target');
 
-function markTargets(canvas, refusals) {
-  for (const [id, refused] of refusals) canvas.nodeElement(id).classList.toggle('is-refused', Boolean(refused));
+class WireGesture {
+  constructor(canvas, start, side, id) {
+    const ends = wireStart(canvas.selection, side, id);
+    Object.assign(this, { canvas, start, id, ...ends, isOpen: false });
+    this.refusals = new Map(canvas.nodes.map(refusalFrom(canvas, ends)));
+    this.draw = looseFrom(canvas.nodeOf(ends.fixed.id), ends.fixed.side);
+    this.loose = canvas.world.querySelector('.cv-loose');
+  }
+
+  open() {
+    this.canvas.stage.classList.add('is-linking');
+    this.refusals.forEach(markRefused(this.canvas));
+    return true;
+  }
+
+  move(point, event) {
+    return (!this.isOpen && distance(this.start, point) < MOVED) || this.follow(point, idOf(this.canvas.elementAt(event)));
+  }
+
+  follow(point, target) {
+    this.isOpen ||= this.open();
+    this.loose.setAttribute('d', this.draw(toGraph(this.canvas.viewport, point)));
+    this.canvas.world.querySelector('.is-target')?.classList.remove('is-target');
+    return target && !this.refusals.get(target) && this.canvas.nodeElement(target).classList.add('is-target');
+  }
+
+  end(point, event) {
+    this.cancel();
+    return this.isOpen ? this.land(point, this.canvas.elementAt(event)) : this.canvas.choose({ node: this.id });
+  }
+
+  land(point, element) {
+    const target = idOf(element);
+    return target ? this.drop(target) : this.dropOutside(point, element);
+  }
+
+  drop(target) {
+    const refused = this.refusals.get(target);
+    return refused ? this.canvas.say(refused) : this.canvas.hooks.onConnect(pairFor(this.fixed, target), this.old);
+  }
+
+  dropOutside(point, element) {
+    return !this.old && this.canvas.stage.contains(element) && this.canvas.hooks.onDropOutside(point, this.fixed);
+  }
+
+  cancel() {
+    this.loose.removeAttribute('d');
+    this.canvas.stage.classList.remove('is-linking');
+    this.canvas.world.querySelectorAll('.is-refused, .is-target').forEach(clearMarks);
+  }
 }
 
-function markTarget(canvas, id, refusals) {
-  canvas.world.querySelector('.is-target')?.classList.remove('is-target');
-  if (id && !refusals.get(id)) canvas.nodeElement(id).classList.add('is-target');
-}
-
-function wireGesture(canvas, start, side, id) {
-  const { fixed, old } = wireStart(canvas.selection, side, id);
-  const refusals = new Map(canvas.nodes.map(node => [node.id, canvas.hooks.refusal(pairFor(fixed, node.id), old)]));
-  const draw = looseFrom(canvas.nodeOf(fixed.id), fixed.side);
-  const loose = canvas.world.querySelector('.cv-loose');
-  let last = start;
-  const clear = () => {
-    loose.removeAttribute('d');
-    canvas.stage.classList.remove('is-linking');
-    clearTargets(canvas);
-  };
-  const begin = () => {
-    canvas.stage.classList.add('is-linking');
-    markTargets(canvas, refusals);
-  };
-  const drop = target => refusals.get(target) ? canvas.say(refusals.get(target)) : canvas.hooks.onConnect(pairFor(fixed, target), old);
-  return {
-    move(point, event) {
-      if (last === start && distance(start, point) < MOVED) return;
-      if (last === start) begin();
-      last = point;
-      loose.setAttribute('d', draw(toGraph(canvas.viewport, point)));
-      markTarget(canvas, idOf(canvas.elementAt(event)), refusals);
-    },
-    end(point, event) {
-      clear();
-      if (last === start) return canvas.choose({ node: id });
-      const element = canvas.elementAt(event);
-      if (idOf(element)) return drop(idOf(element));
-      if (!old && canvas.stage.contains(element)) canvas.hooks.onDropOutside(point, fixed);
-    },
-    cancel: clear
-  };
-}
-
-function nodeGesture(canvas, start, target, id) {
-  if (!canvas.isEditable) return null;
+function nodeGesture(canvas, target, start) {
   const port = target.closest('[data-port]');
-  return port ? wireGesture(canvas, start, port.dataset.port, id) : dragGesture(canvas, start, id);
+  return port ? new WireGesture(canvas, start, port.dataset.port, idOf(target)) : new DragGesture(canvas, start, idOf(target));
 }
 
 function chooseWire(canvas, { dataset }) {
@@ -112,10 +143,11 @@ function chooseWire(canvas, { dataset }) {
   return null;
 }
 
-export function gestureFor(canvas, target, start) {
-  if (target.closest(CONTROLS)) return null;
-  const id = idOf(target);
-  if (id) return nodeGesture(canvas, start, target, id);
+function groundGesture(canvas, target, start) {
   const wire = target.closest('.cv-wire');
-  return wire ? chooseWire(canvas, wire) : panGesture(canvas, start);
+  return wire ? chooseWire(canvas, wire) : new PanGesture(canvas, start);
 }
+
+const editableGesture = (canvas, target, start) => canvas.isEditable ? nodeGesture(canvas, target, start) : null;
+const graphGesture = (canvas, target, start) => idOf(target) ? editableGesture(canvas, target, start) : groundGesture(canvas, target, start);
+export const gestureFor = (canvas, target, start) => target.closest(CONTROLS) ? null : graphGesture(canvas, target, start);

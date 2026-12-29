@@ -33,22 +33,32 @@ export function placeNode(element, place) {
   element.style.transform = `translate(${place.x}px, ${place.y}px)`;
 }
 
-function placeDot(dot, from, to) {
+function placeDot(from, to, dot) {
   dot.setAttribute('cx', (from.x + to.x) / 2);
   dot.setAttribute('cy', (from.y + to.y) / 2);
 }
 
+const setPath = path => line => line.setAttribute('d', path);
 function drawWire(places, group) {
   const [from, to] = [outPort(places.get(group.dataset.from)), inPort(places.get(group.dataset.to))];
-  const path = wirePath(from, to);
-  group.querySelectorAll('path').forEach(line => line.setAttribute('d', path));
-  group.querySelectorAll('circle').forEach(dot => placeDot(dot, from, to));
+  group.querySelectorAll('path').forEach(setPath(wirePath(from, to)));
+  group.querySelectorAll('circle').forEach(placeDot.bind(null, from, to));
 }
 
 export const drawWires = (places, groups) => groups.forEach(group => drawWire(places, group));
 
+const byId = node => [node.id, node];
+const placeFrom = places => element => placeNode(element, places.get(element.dataset.node));
 export function placeAll(world, nodes) {
-  const places = new Map(nodes.map(node => [node.id, node]));
-  world.querySelectorAll('[data-node]').forEach(element => placeNode(element, places.get(element.dataset.node)));
+  const places = new Map(nodes.map(byId));
+  world.querySelectorAll('[data-node]').forEach(placeFrom(places));
   drawWires(places, world.querySelectorAll('.cv-wire'));
+}
+
+const focusedIn = region => region.contains(region.ownerDocument.activeElement) ? region.ownerDocument.activeElement.id : '';
+const refocus = (region, id, fallback) => (region.querySelector(`#${CSS.escape(id)}`) ?? fallback)?.focus({ preventScroll: true });
+export function rewrite(region, markup, fallback) {
+  const id = focusedIn(region);
+  region.innerHTML = markup;
+  return id && refocus(region, id, fallback);
 }

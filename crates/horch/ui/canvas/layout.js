@@ -10,45 +10,43 @@ export const targetsOf = (graph, id) => graph.edges.filter(edge => edge.from ===
 
 const isPlaced = node => Number.isFinite(node.x) && Number.isFinite(node.y);
 
+function depthOf(graph, depths, id) {
+  if (depths.has(id)) return depths.get(id);
+  depths.set(id, 0);
+  const before = sourcesOf(graph, id).map(depthOf.bind(null, graph, depths));
+  depths.set(id, 1 + Math.max(-1, ...before));
+  return depths.get(id);
+}
+
+const idOf = node => node.id;
 function depthsOf(graph) {
   const depths = new Map();
-  const depthOf = id => {
-    if (depths.has(id)) return depths.get(id);
-    depths.set(id, 0);
-    depths.set(id, 1 + Math.max(-1, ...sourcesOf(graph, id).map(depthOf)));
-    return depths.get(id);
-  };
-  graph.nodes.forEach(node => depthOf(node.id));
+  graph.nodes.map(idOf).forEach(depthOf.bind(null, graph, depths));
   return depths;
 }
 
-export function columnsOf(graph) {
-  const depths = depthsOf(graph);
-  return Object.values(Object.groupBy(graph.nodes, node => depths.get(node.id)));
-}
+const depthIn = depths => node => depths.get(node.id);
+export const columnsOf = graph => Object.values(Object.groupBy(graph.nodes, depthIn(depthsOf(graph))));
 
 const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-function byRowOfSources(graph, rows) {
-  const rowOf = node => {
-    const sources = sourcesOf(graph, node.id);
-    return sources.length ? average(sources.map(id => rows.get(id))) : 0;
-  };
-  return (a, b) => rowOf(a) - rowOf(b);
-}
+const averageRow = (rows, ids) => ids.length ? average(ids.map(id => rows.get(id))) : 0;
+const byRowOfSources = (graph, rows) => (a, b) => averageRow(rows, sourcesOf(graph, a.id)) - averageRow(rows, sourcesOf(graph, b.id));
 
 const centredRow = (index, count) => (index - (count - 1) / 2) * ROW;
 
+const keepRow = (rows, count) => (node, index) => rows.set(node.id, centredRow(index, count));
+const placeIn = (rows, index) => node => [node.id, { x: index * COLUMN, y: rows.get(node.id) }];
 function placeColumn(graph, rows, column, index) {
   const sorted = column.toSorted(byRowOfSources(graph, rows));
-  sorted.forEach((node, row) => rows.set(node.id, centredRow(row, sorted.length)));
-  return sorted.map(node => [node.id, { x: index * COLUMN, y: rows.get(node.id) }]);
+  sorted.forEach(keepRow(rows, sorted.length));
+  return sorted.map(placeIn(rows, index));
 }
 
+const movedTo = places => node => ({ ...node, ...places.get(node.id) });
 export function columnLayout(graph) {
-  const rows = new Map();
-  const places = new Map(columnsOf(graph).flatMap((column, index) => placeColumn(graph, rows, column, index)));
-  return { ...graph, nodes: graph.nodes.map(node => ({ ...node, ...places.get(node.id) })) };
+  const placeNext = placeColumn.bind(null, graph, new Map());
+  const places = new Map(columnsOf(graph).flatMap(placeNext));
+  return { ...graph, nodes: graph.nodes.map(movedTo(places)) };
 }
 
 export const placed = graph => graph.nodes.every(isPlaced) ? graph : columnLayout(graph);
@@ -63,9 +61,11 @@ export function freePlace(nodes, place) {
 export const outPort = node => ({ x: node.x + NODE_W, y: node.y + PORT_Y });
 export const inPort = node => ({ x: node.x, y: node.y + PORT_Y });
 
+const xOf = node => node.x;
+const yOf = node => node.y;
 export function boundsOf(nodes) {
-  const xs = nodes.map(node => node.x);
-  const ys = nodes.map(node => node.y);
+  const xs = nodes.map(xOf);
+  const ys = nodes.map(yOf);
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
   return { left, top, width: Math.max(...xs) + NODE_W - left, height: Math.max(...ys) + NODE_H - top };
 }

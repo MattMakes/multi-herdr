@@ -25,14 +25,22 @@ const labelOf = (graph, node) => [
   titleOf(node), node.teammate || 'no teammate', `starts after ${plural(sourcesOf(graph, node.id).length, 'node')}`, `leads to ${plural(targetsOf(graph, node.id).length, 'node')}`
 ].join(', ');
 
+const marksOf = (view, node) => [
+  ...markOf('note', node.instructions ? ['Has instructions'] : []), ...markOf('hint', textsFor(view.hints, node)), ...markOf('problem', textsFor(view.problems, node))
+];
+const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
+const portsOf = (graph, { id }) => ({ in: portOf('After', sourcesOf(graph, id)), out: portOf('Report', targetsOf(graph, id)) });
+const teammateLine = (view, node) => view.isEditable ? teammatePicker(view, node) : plainTeammate(node);
+
+const isProblem = mark => mark.kind === 'problem';
 function cardOf(view, node) {
-  const problems = textsFor(view.problems, node);
+  const marks = marksOf(view, node);
   return {
     id: node.id, x: node.x, y: node.y, title: titleOf(node), label: labelOf(view.graph, node), color: skillColor(view.parts, skillsOf(node)[0]),
-    isAlert: problems.length > 0,
-    marks: [...markOf('note', node.instructions ? ['Has instructions'] : []), ...markOf('hint', textsFor(view.hints, node)), ...markOf('problem', problems)],
-    ports: { in: { label: 'After', isLinked: sourcesOf(view.graph, node.id).length > 0 }, out: { label: 'Report', isLinked: targetsOf(view.graph, node.id).length > 0 } },
-    foot: skillLine(node) + (view.isEditable ? teammatePicker(view, node) : plainTeammate(node))
+    isAlert: marks.some(isProblem),
+    marks,
+    ports: portsOf(view.graph, node),
+    foot: skillLine(node) + teammateLine(view, node)
   };
 }
 

@@ -18,10 +18,12 @@ const byLink = (a, b) =>
   || (b.load_rate ?? 0) - (a.load_rate ?? 0) || a.teammate.localeCompare(b.teammate);
 const rankedTeammates = detail => detail?.teammates.toSorted(byLink).map(link => link.teammate) ?? [];
 
+const isIn = names => name => names.includes(name);
+const isOutside = names => name => !names.includes(name);
 export function linkedTeammates(parts, known, skill) {
   const listed = skillOf(parts, skill)?.teammates ?? [];
-  const ranked = rankedTeammates(known.get(skill)).filter(name => listed.includes(name));
-  return [...ranked, ...listed.filter(name => !ranked.includes(name)).sort()];
+  const ranked = rankedTeammates(known.get(skill)).filter(isIn(listed));
+  return [...ranked, ...listed.filter(isOutside(ranked)).sort()];
 }
 
 export const otherTeammates = (parts, linked) => parts.teammates.map(teammate => teammate.id).filter(id => !linked.includes(id)).sort();

@@ -40,23 +40,26 @@ test('a link to the same node and a second equal link are refused', () => {
   assert.match(connect(graph, 'n1', 'n2').refused, /already/);
 });
 
+const laterPairs = (node, index, nodes) => nodes.slice(index + 1).map(later => [node.id, later.id]);
+const idOf = node => node.id;
+
 test('node 61 and link 401 are refused by the limits of the graph file', () => {
   const full = withNodes(60);
   assert.equal(addNode(full, { skill: 'tdd', teammate: 'opus', x: 0, y: 0 }), full);
-  const pairs = full.nodes.flatMap((a, i) => full.nodes.slice(i + 1).map(b => [a.id, b.id])).slice(0, 400);
+  const pairs = full.nodes.flatMap(laterPairs).slice(0, 400);
   const next = connect(linked(full, pairs), 'n59', 'n60');
   assert.match(next.refused, /400/);
 });
 
 test('deleting a node deletes its links in both directions and keeps the others', () => {
   const graph = removeNode(linked(withNodes(4), [['n1', 'n2'], ['n2', 'n3'], ['n3', 'n4']]), 'n2');
-  assert.deepEqual(graph.nodes.map(node => node.id), ['n1', 'n3', 'n4']);
+  assert.deepEqual(graph.nodes.map(idOf), ['n1', 'n3', 'n4']);
   assert.deepEqual(pairsOf(graph), [['n3', 'n4']]);
 });
 
 test('a new node never takes the id of a node that is present', () => {
   const graph = addNode(removeNode(withNodes(3), 'n2'), { skill: 'check', teammate: 'opus', x: 0, y: 0 });
-  assert.equal(new Set(graph.nodes.map(node => node.id)).size, 3);
+  assert.equal(new Set(graph.nodes.map(idOf)).size, 3);
 });
 
 test('disconnect removes only the named link', () => {

@@ -11,12 +11,12 @@ const isPageKey = (event, body) => event.target === body && Boolean(store.editor
 function fulfilRequest() {
   const { request } = store;
   store.request = null;
-  if (request) store.editor.fulfil(request);
+  return request && store.editor.fulfil(request);
 }
 
 export function requestWorkflow(request) {
   store.request = request;
-  if (store.editor?.host.isConnected) fulfilRequest();
+  return store.editor?.host.isConnected && fulfilRequest();
 }
 
 function defineEditor(registry, Base) {
@@ -29,7 +29,7 @@ function defineEditor(registry, Base) {
     }
 
     onPageKey(event) {
-      if (isPageKey(event, this.ownerDocument.body)) store.editor.onKey(event);
+      return isPageKey(event, this.ownerDocument.body) && store.editor.onKey(event);
     }
 
     disconnectedCallback() {

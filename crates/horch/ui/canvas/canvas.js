@@ -1,6 +1,6 @@
 import { gestureFor } from './gestures.js';
 import { GRID, neighbour } from './layout.js';
-import { placeAll, worldMarkup } from './markup.js';
+import { placeAll, rewrite, worldMarkup } from './markup.js';
 import { fitted, opening, revealing, zoomedAt } from './viewport.js';
 
 const NOTICE_MS = 6000;
@@ -13,10 +13,23 @@ const SHELL = `<div class="cv-world"></div><p class="cv-hint" hidden></p><p clas
 const NO_HOOKS = { onSelect() {}, onMove() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
 const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;
 const isInput = target => Boolean(target.closest('input, textarea, select, button'));
+const isCommand = event => event.metaKey || event.ctrlKey || event.altKey || isInput(event.target);
+const hasId = id => node => node.id === id;
+
+const setTab = tab => control => control.setAttribute('tabindex', tab);
+const paintNode = (active, selected) => element => {
+  const tab = element.dataset.node === active ? '0' : '-1';
+  element.classList.toggle('is-selected', element.dataset.node === selected);
+  setTab(tab)(element);
+  element.querySelectorAll('select, button').forEach(setTab(tab));
+};
+const paintWire = edge => wire => wire.classList.toggle('is-selected', samePair(edge, wire));
 
 const KEYS = {
   f: canvas => canvas.fit(), '+': canvas => canvas.zoom(ZOOM_STEP), '=': canvas => canvas.zoom(ZOOM_STEP), '-': canvas => canvas.zoom(1 / ZOOM_STEP)
 };
+const arrowRun = event => canvas => canvas.onArrow(DIRECTIONS[event.key], event.shiftKey);
+const runFor = event => DIRECTIONS[event.key] ? arrowRun(event) : KEYS[event.key];
 const ZOOMS = { in: KEYS['+'], out: KEYS['-'], fit: KEYS.f, full: canvas => canvas.zoom(1 / canvas.viewport.zoom) };
 
 export class GraphCanvas {
@@ -53,7 +66,8 @@ export class GraphCanvas {
 
   show({ nodes, wires, isEditable = false, hint = '' }) {
     Object.assign(this, { nodes, isEditable });
-    this.write(worldMarkup({ nodes, wires }));
+    const markup = worldMarkup({ nodes, wires });
+    if (markup !== this.markup) this.write(markup);
     placeAll(this.world, nodes);
     this.showHint(hint);
     this.paintSelection();
@@ -61,12 +75,8 @@ export class GraphCanvas {
   }
 
   write(markup) {
-    if (markup === this.markup) return;
     this.markup = markup;
-    const active = this.stage.ownerDocument.activeElement;
-    const focused = this.world.contains(active) ? active.id : '';
-    this.world.innerHTML = markup;
-    if (focused) (this.world.querySelector(`#${CSS.escape(focused)}`) ?? this.stage).focus({ preventScroll: true });
+    rewrite(this.world, markup, this.stage);
   }
 
   showHint(text) {
@@ -76,7 +86,7 @@ export class GraphCanvas {
   }
 
   nodeOf(id) {
-    return this.nodes.find(node => node.id === id);
+    return this.nodes.find(hasId(id));
   }
 
   nodeElement(id) {
@@ -99,13 +109,8 @@ export class GraphCanvas {
 
   paintSelection() {
     const active = this.nodeOf(this.selection?.node)?.id ?? this.nodes[0]?.id;
-    this.world.querySelectorAll('[data-node]').forEach(element => {
-      const isActive = element.dataset.node === active;
-      element.classList.toggle('is-selected', element.dataset.node === this.selection?.node);
-      element.tabIndex = isActive ? 0 : -1;
-      element.querySelectorAll('select, button').forEach(control => control.setAttribute('tabindex', isActive ? '0' : '-1'));
-    });
-    this.wireElements().forEach(wire => wire.classList.toggle('is-selected', samePair(this.selection?.edge, wire)));
+    this.world.querySelectorAll('[data-node]').forEach(paintNode(active, this.selection?.node));
+    this.wireElements().forEach(paintWire(this.selection?.edge));
   }
 
   size() {
@@ -171,9 +176,12 @@ export class GraphCanvas {
   }
 
   onDown(event) {
-    if (event.button !== 0 || !this.isGraph(event.target)) return;
+    return event.button === 0 && this.isGraph(event.target) && this.startGesture(event);
+  }
+
+  startGesture(event) {
     this.gesture = gestureFor(this, event.target, this.pointOf(event));
-    if (this.gesture) this.stage.setPointerCapture(event.pointerId);
+    return this.gesture && this.stage.setPointerCapture(event.pointerId);
   }
 
   onMove(event) {
@@ -188,7 +196,7 @@ export class GraphCanvas {
   }
 
   onLeave() {
-    if (!this.gesture) this.pointer = null;
+    this.pointer = this.gesture ? this.pointer : null;
   }
 
   cancelGesture() {
@@ -197,7 +205,7 @@ export class GraphCanvas {
   }
 
   onDouble(event) {
-    if (event.target === this.stage) this.hooks.onBlank(this.pointOf(event));
+    return event.target === this.stage && this.hooks.onBlank(this.pointOf(event));
   }
 
   onWheel(event) {
@@ -211,18 +219,20 @@ export class GraphCanvas {
 
   onFocus(event) {
     const id = event.target.dataset.node;
-    if (id && id !== this.selection?.node) this.choose({ node: id });
+    return id && id !== this.selection?.node && this.choose({ node: id });
   }
 
   onClick(event) {
     const button = event.target.closest('[data-zoom]');
-    if (button) ZOOMS[button.dataset.zoom](this);
+    return button && ZOOMS[button.dataset.zoom](this);
   }
 
   onKey(event) {
-    if (event.metaKey || event.ctrlKey || event.altKey || isInput(event.target)) return;
-    const run = DIRECTIONS[event.key] ? canvas => canvas.onArrow(DIRECTIONS[event.key], event.shiftKey) : KEYS[event.key];
-    if (!run) return;
+    const run = isCommand(event) ? null : runFor(event);
+    return run && this.runKey(event, run);
+  }
+
+  runKey(event, run) {
     event.preventDefault();
     event.stopPropagation();
     run(this);
@@ -230,10 +240,20 @@ export class GraphCanvas {
 
   onArrow(direction, isMove) {
     const node = this.nodeOf(this.selection?.node);
-    if (!node) return this.nodes.length && this.goTo(this.nodes[0].id);
-    if (isMove) return this.isEditable && this.nudge(node, direction);
+    return node ? this.arrowFrom(node, direction, isMove) : this.goToFirst();
+  }
+
+  arrowFrom(node, direction, isMove) {
+    return isMove ? this.isEditable && this.nudge(node, direction) : this.goNext(node, direction);
+  }
+
+  goToFirst() {
+    return this.nodes.length && this.goTo(this.nodes[0].id);
+  }
+
+  goNext(node, direction) {
     const next = neighbour(this.nodes, node, direction);
-    if (next) this.goTo(next.id);
+    return next && this.goTo(next.id);
   }
 
   nudge(node, [dx, dy]) {

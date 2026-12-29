@@ -27,24 +27,38 @@ const PARTS = { skills: [{ id: 'tdd', description: 'Test first', teammates: ['zo
 const ON_DISK = { source: 'yours', revision: 'r1', problems: [], hints: [], graph: { ...named('Ship'), id: 'ship' } };
 const ROW = { id: 'ship', name: 'Ship', description: '', source: 'yours', nodes: 2, problems: 0 };
 
-function memory() {
-  const kept = new Map();
-  return { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) };
+class Memory {
+  kept = new Map();
+
+  getItem(key) {
+    return this.kept.get(key) ?? null;
+  }
+
+  setItem(key, value) {
+    this.kept.set(key, value);
+  }
+
+  removeItem(key) {
+    this.kept.delete(key);
+  }
 }
 
 const SAVED = { id: 'made-by-server', revision: 'r2', problems: [], hints: [] };
-function contextWith(routes = {}, storage = memory()) {
+const always = value => async () => value;
+async function recordSave(sent, answer, body) {
+  sent.push(body);
+  return answer(body);
+}
+
+const ROUTES = { list: [], disk: ON_DISK, parts: PARTS, links: TDD, save: always(SAVED) };
+const diskAt = revision => ({ ...ON_DISK, revision });
+const readsOf = routes => ({
+  workflows: always({ workflows: routes.list }), workflowParts: always(routes.parts), workflow: always(routes.disk), graphSkill: always(routes.links)
+});
+function contextWith(changes = {}, storage = new Memory()) {
+  const routes = { ...ROUTES, ...changes };
   const sent = [];
-  const answer = routes.save ?? (() => SAVED);
-  const api = {
-    canWrite: () => true, workflows: async () => ({ workflows: routes.list ?? [] }), workflowParts: async () => PARTS,
-    workflow: async () => routes.disk ?? ON_DISK, graphSkill: async () => TDD,
-    saveWorkflow: async body => {
-      sent.push(body);
-      return answer(body);
-    }
-  };
-  return { api, storage, sent };
+  return { api: { ...readsOf(routes), canWrite: () => true, saveWorkflow: recordSave.bind(null, sent, routes.save) }, storage, sent };
 }
 
 async function storeWith(ctx) {
@@ -64,8 +78,13 @@ const refuse = (status, message) => () => {
   throw new ApiError(message, status);
 };
 
+const inTurn = (...answers) => body => answers.shift()(body);
+
+const placeOfRow = row => [row.id, row.place];
+const groupParts = ({ title, rows }) => [title, rows.map(placeOfRow)];
+
 test('a skill suggests what goes well, what it needs first and what replaces it', () => {
-  const groups = suggestionGroups(TDD, 'out').map(({ title, rows }) => [title, rows.map(row => [row.id, row.place])]);
+  const groups = suggestionGroups(TDD, 'out').map(groupParts);
   assert.deepEqual(groups, [['Goes well with', [['check', 'out'], ['plan', 'out']]], ['Needs first', [['debug', 'in']]], ['Instead of', [['spec', 'replace']]]]);
 });
 
@@ -99,14 +118,13 @@ test('a rename keeps the id and sends the revision that was opened', async () =>
 });
 
 test('a change on disk gives a conflict that keeps the changes, and replacing sends the new revision', async () => {
-  const answers = [refuse(409, 'changed'), () => SAVED];
-  const ctx = contextWith({ list: [ROW], save: body => answers.shift()(body) });
+  const ctx = contextWith({ list: [ROW], save: inTurn(refuse(409, 'changed'), always(SAVED)) });
   const store = await storeWith(ctx);
   change(store, { ...graphOf(store), name: 'Mine' });
   assert.equal(await save(store), false);
   assert.equal(store.status, 'conflict');
   assert.equal(graphOf(store).name, 'Mine');
-  ctx.api.workflow = async () => ({ ...ON_DISK, revision: 'r9' });
+  ctx.api.workflow = always(diskAt('r9'));
   await overwrite(store);
   assert.equal(ctx.sent[1].revision, 'r9');
 });
@@ -117,19 +135,20 @@ test('a name that the server refuses shows its reason at the name field', async 
   assert.deepEqual([store.field, store.message], ['name', 'the name is taken']);
 });
 
-test('a missing, a reserved and a taken name are refused before the server is asked', async () => {
+const refusedField = async name => {
   const { store, ctx } = await storeWithGraph({ list: [{ ...ROW, name: 'SHIP' }] });
   startNew(store);
-  for (const name of [' ', '???', 'wf-mine', 'ship']) {
-    change(store, named(name));
-    assert.equal(await save(store), false, name);
-    assert.equal(store.field, 'name', name);
-  }
-  assert.equal(ctx.sent.length, 0);
+  change(store, named(name));
+  return [await save(store), store.field, ctx.sent.length];
+};
+
+test('a missing, a reserved and a taken name are refused before the server is asked', async () => {
+  const answers = await Promise.all([' ', '???', 'wf-mine', 'ship'].map(refusedField));
+  assert.deepEqual(answers, Array(4).fill([false, 'name', 0]));
 });
 
 test('unsaved work comes back in a new page and a discard forgets it', async () => {
-  const storage = memory();
+  const storage = new Memory();
   change(await storeWith(contextWith({}, storage)), named('Half done'));
   const back = await storeWith(contextWith({}, storage));
   assert.equal(graphOf(back).name, 'Half done');
@@ -154,16 +173,19 @@ test('opening another workflow drops the place and the zoom of the last one', as
   assert.equal(store.viewport, null);
 });
 
-test('no text of a graph becomes markup', () => {
-  const graph = { ...twoNodes(), name: HOSTILE, description: HOSTILE };
-  graph.nodes = graph.nodes.map(item => ({ ...item, skill: HOSTILE, teammate: HOSTILE, instructions: HOSTILE }));
+const hostileNode = item => ({ ...item, skill: HOSTILE, teammate: HOSTILE, instructions: HOSTILE });
+function hostileView() {
+  const graph = { ...twoNodes(), name: HOSTILE, description: HOSTILE, nodes: twoNodes().nodes.map(hostileNode) };
   const marks = [{ node: 'n1', text: HOSTILE }];
-  const view = {
-    ...createStore(), graph, parts: PARTS, problems: marks, hints: marks, list: [{ ...ROW, name: HOSTILE }], isEditable: true, isWritable: true,
-    history: startHistory(graph), isDirty: true
-  };
-  const selections = [null, { node: 'n1' }, { edge: { from: 'n1', to: 'n2' } }];
-  const markup = [worldMarkup(canvasModel(view)), listMarkup(view), toolbarMarkup(view), outlineMarkup(view), ...selections.map(selection => inspectorMarkup({ ...view, selection }))].join('');
+  const list = [{ ...ROW, name: HOSTILE }];
+  return { ...createStore(), graph, parts: PARTS, problems: marks, hints: marks, list, isEditable: true, isWritable: true, history: startHistory(graph), isDirty: true };
+}
+const panelFor = view => selection => inspectorMarkup({ ...view, selection });
+
+test('no text of a graph becomes markup', () => {
+  const view = hostileView();
+  const panels = [null, { node: 'n1' }, { edge: { from: 'n1', to: 'n2' } }].map(panelFor(view));
+  const markup = [worldMarkup(canvasModel(view)), listMarkup(view), toolbarMarkup(view), outlineMarkup(view), ...panels].join('');
   assert.doesNotMatch(markup, /<img/);
   assert.match(markup, /&lt;img/);
 });

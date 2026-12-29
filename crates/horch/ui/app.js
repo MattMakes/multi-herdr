@@ -87,6 +87,8 @@ const ctxPushDive = (app, entry) => commit(app, model.pushDive(app.state, entry)
 const ctxPopDive = app => commit(app, model.popDive(app.state), { push: true });
 const ctxCopy = (app, text) => app.win.navigator.clipboard.writeText(text);
 
+const messageActions = app => ({ openDialog: ctxDialog.bind(null, app), toast: ctxToast.bind(null, app) });
+const linkActions = app => ({ openSkill: ctxOpenSkill.bind(null, app), openWorkflow: ctxOpenWorkflow.bind(null, app) });
 const runActions = app => ({
   navigateToRun: ctxNavigateToRun.bind(null, app),
   setRuns: ctxSetRuns.bind(null, app),
@@ -103,10 +105,8 @@ function contextActions(app) {
     navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
-    openSkill: ctxOpenSkill.bind(null, app),
-    openWorkflow: ctxOpenWorkflow.bind(null, app),
-    openDialog: ctxDialog.bind(null, app),
-    toast: ctxToast.bind(null, app),
+    ...linkActions(app),
+    ...messageActions(app),
     refresh: reload.bind(null, app)
   };
 }

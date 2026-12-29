@@ -27,7 +27,9 @@ export const disconnect = (graph, from, to) => ({ ...graph, edges: graph.edges.f
 
 export function reaches(graph, from, goal) {
   const seen = new Set([from]);
-  for (const id of seen) targetsOf(graph, id).forEach(seen.add, seen);
+  for (const id of seen) {
+    targetsOf(graph, id).forEach(seen.add, seen);
+  }
   return seen.has(goal);
 }
 

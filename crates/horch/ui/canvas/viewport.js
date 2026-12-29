@@ -37,10 +37,7 @@ function fullSize(bounds, size) {
 }
 export const opening = (nodes, size) => nodes.length && nodes.length <= FEW_NODES ? fullSize(boundsOf(nodes), size) : fitted(nodes, size);
 
-const shiftInto = (start, length, limit) => {
-  if (start < FIT_MARGIN) return FIT_MARGIN - start;
-  return Math.min(0, limit - FIT_MARGIN - start - length);
-};
+const shiftInto = (start, length, limit) => start < FIT_MARGIN ? FIT_MARGIN - start : Math.min(0, limit - FIT_MARGIN - start - length);
 
 export function revealing(port, node, size) {
   const dx = shiftInto(node.x * port.zoom + port.x, NODE_W * port.zoom, size.width);

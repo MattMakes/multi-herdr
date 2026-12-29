@@ -28,17 +28,11 @@ const draftOf = store => ({ id: store.id, revision: store.saved.revision, graph:
 const keepDraft = store => storageOf(store).setItem(DRAFT_KEY, JSON.stringify(draftOf(store)));
 const syncDraft = store => isDirty(store) ? keepDraft(store) : forgetDraft(store);
 
-function parseDraft(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
+const nothing = () => null;
+const parseDraft = async text => JSON.parse(text);
 const isDraft = draft => Array.isArray(draft?.graph?.nodes) && Array.isArray(draft.graph.edges);
-function readDraft(store) {
-  const draft = parseDraft(storageOf(store).getItem(DRAFT_KEY));
+async function readDraft(store) {
+  const draft = await parseDraft(storageOf(store).getItem(DRAFT_KEY)).catch(nothing);
   return isDraft(draft) ? draft : null;
 }
 
@@ -47,13 +41,15 @@ export function setHistory(store, history) {
   syncDraft(store);
 }
 
-export const change = (store, graph, group) => setHistory(store, record(store.history, graph, group));
+const QUIET = Object.freeze({ status: 'idle', message: '', field: '' });
+const clearError = store => store.status === 'error' && Object.assign(store, QUIET);
+export function change(store, graph, group) {
+  clearError(store);
+  setHistory(store, record(store.history, graph, group));
+}
 
-function show(store, { id, source, revision, problems, hints, graph }) {
-  Object.assign(store, {
-    id, source, saved: { graph, revision, problems, hints }, history: startHistory(graph),
-    selection: null, viewport: null, status: 'idle', message: '', field: '', opened: true
-  });
+function show(store, { id, source, ...saved }) {
+  Object.assign(store, { id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, opened: true });
 }
 
 const newBase = () => ({ source: YOURS, revision: null, problems: [], hints: [], graph: emptyGraph() });
@@ -91,21 +87,25 @@ function startId(store) {
 }
 
 async function openFirst(store, signal) {
-  const draft = readDraft(store);
+  const draft = await readDraft(store);
   if (draft) return restoreDraft(store, draft, signal);
   const id = startId(store);
   return id ? openWorkflow(store, id, signal) : startNew(store);
 }
 
-async function refreshOpen(store, signal) {
-  if (isDirty(store) || !store.id) return;
-  const { viewport, selection, saved } = store;
-  const body = await fetchKnown(store, store.id, signal);
-  if (isDirty(store) || store.saved !== saved) return;
-  if (!body) return startNew(store);
+function showAgain(store, body) {
+  const { viewport, selection } = store;
   show(store, opened(store.id, body));
   Object.assign(store, { viewport, selection });
 }
+
+const showOrLeave = (store, body) => body ? showAgain(store, body) : startNew(store);
+async function readAgain(store, signal) {
+  const { saved } = store;
+  const body = await fetchKnown(store, store.id, signal);
+  return !isDirty(store) && store.saved === saved && showOrLeave(store, body);
+}
+const refreshOpen = async (store, signal) => store.id && !isDirty(store) && readAgain(store, signal);
 
 const readList = async (store, signal) => (await store.ctx.api.workflows(signal)).workflows;
 
@@ -117,7 +117,7 @@ export async function loadStore(store, ctx, signal) {
 
 export function discard(store) {
   setHistory(store, startHistory(store.saved.graph));
-  Object.assign(store, { status: 'idle', message: '', field: '', selection: null });
+  Object.assign(store, { ...QUIET, selection: null });
 }
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -135,13 +135,12 @@ const onDisk = ({ id, skill, teammate, instructions, x, y }) => ({ id, skill, te
 const fileOf = (graph, id) => ({ ...graph, id, name: graph.name.trim(), nodes: graph.nodes.map(onDisk) });
 
 const isNameRefusal = (store, error) => error.status === BAD_REQUEST || (error.status === CONFLICT && !store.id);
-const failure = (store, error) => {
-  if (isNameRefusal(store, error)) return { status: 'error', message: error.message, field: 'name' };
-  return { status: error.status === CONFLICT ? 'conflict' : 'error', message: error.message, field: '' };
-};
+const nameFailure = error => ({ status: 'error', message: error.message, field: 'name' });
+const otherFailure = error => ({ status: error.status === CONFLICT ? 'conflict' : 'error', message: error.message, field: '' });
+const failure = (store, error) => isNameRefusal(store, error) ? nameFailure(error) : otherFailure(error);
 
 function keepSaved(store, graph, body) {
-  Object.assign(store, { id: body.id, status: 'idle', message: '', field: '', saved: { graph, revision: body.revision, problems: body.problems, hints: body.hints ?? [] } });
+  Object.assign(store, { id: body.id, ...QUIET, saved: { graph, revision: body.revision, problems: body.problems, hints: body.hints ?? [] } });
   storageOf(store).setItem(LAST_KEY, body.id);
   syncDraft(store);
 }
@@ -152,20 +151,16 @@ const keepList = store => list => {
 const keepOldList = () => {};
 const refreshList = store => readList(store).then(keepList(store), keepOldList);
 
+const keepAnswer = (store, saved, graph) => body => store.saved === saved && keepSaved(store, graph, body);
+const keepFailure = store => error => Object.assign(store, failure(store, error));
 async function send(store, revision) {
-  const { saved } = store;
   const graph = graphOf(store);
-  const id = store.id || slugOf(graph.name);
+  const file = fileOf(graph, store.id || slugOf(graph.name));
   store.status = 'saving';
-  try {
-    const body = await store.ctx.api.saveWorkflow({ graph: fileOf(graph, id), revision });
-    if (store.saved === saved) keepSaved(store, graph, body);
-  } catch (error) {
-    Object.assign(store, failure(store, error));
-    return false;
-  }
-  await refreshList(store);
-  return true;
+  await store.ctx.api.saveWorkflow({ graph: file, revision }).then(keepAnswer(store, store.saved, graph), keepFailure(store));
+  const isSaved = store.status === 'idle';
+  await (isSaved && refreshList(store));
+  return isSaved;
 }
 
 function refuseSave(store, [, message, field]) {
@@ -173,11 +168,8 @@ function refuseSave(store, [, message, field]) {
   return false;
 }
 
-export async function save(store, revision = store.saved.revision) {
-  if (store.status === 'saving') return false;
-  const rule = brokenRule(store);
-  return rule ? refuseSave(store, rule) : send(store, revision);
-}
+const checkAndSend = (store, rule, revision) => rule ? refuseSave(store, rule) : send(store, revision);
+export const save = async (store, revision = store.saved.revision) => store.status !== 'saving' && checkAndSend(store, brokenRule(store), revision);
 
 const revisionOf = body => body?.revision ?? null;
 export const overwrite = async store => fetchKnown(store, store.id).then(body => save(store, revisionOf(body)));
@@ -195,15 +187,15 @@ export const problemsOf = store => store.saved.problems.filter(isCurrent(store))
 export const hintsOf = store => store.saved.hints.filter(isCurrent(store));
 
 const skillsIn = graph => [...new Set(graph.nodes.flatMap(node => node.skills ?? [node.skill]))];
-const nothingKnown = () => null;
 async function learn(store, id) {
   store.known.set(id, null);
-  const detail = await store.ctx.api.graphSkill(id, {}).catch(nothingKnown);
+  const detail = await store.ctx.api.graphSkill(id, {}).catch(nothing);
   store.known.set(id, detail);
 }
 
+const isUnknown = store => id => !store.known.has(id) && Boolean(skillOf(store.parts, id));
 export async function learnLinks(store, ids = skillsIn(graphOf(store))) {
-  const missing = ids.filter(id => !store.known.has(id) && skillOf(store.parts, id));
-  await Promise.all(missing.map(id => learn(store, id)));
+  const missing = ids.filter(isUnknown(store));
+  await Promise.all(missing.map(learn.bind(null, store)));
   return missing.length > 0;
 }

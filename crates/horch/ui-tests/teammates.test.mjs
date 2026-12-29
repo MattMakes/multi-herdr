@@ -393,13 +393,16 @@ test('a median of 60 minutes or more shows as a duration', () => {
   assert.equal(medianText(null), '—');
 });
 
+const idOf = item => item.id;
+const refuseBusy = () => Promise.reject(new Error('busy'));
+
 test('the drawer lists only the named workflows of the operator that use the teammate', async () => {
   const { uses } = await teammate.load('opus', fakeContext(), new AbortController().signal);
-  assert.deepEqual(uses.map(workflow => workflow.id), ['ship']);
+  assert.deepEqual(uses.map(idOf), ['ship']);
 });
 
 test('the drawer still loads when the workflows cannot be read', async () => {
   const ctx = fakeContext();
-  ctx.api.workflows = () => Promise.reject(new Error('busy'));
+  ctx.api.workflows = refuseBusy;
   assert.equal((await teammate.load('opus', ctx, new AbortController().signal)).uses, null);
 });

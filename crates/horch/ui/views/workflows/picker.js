@@ -12,6 +12,18 @@ const describedRow = skill => ({ kind: 'skill', id: skill.id, text: skill.descri
 const hitRow = hit => ({ kind: hit.kind, id: hit.id, text: hit.why || hit.description, place: null });
 const clampInside = (value, size, limit) => Math.max(EDGE, Math.min(value, limit - size - EDGE));
 
+const failedSearch = error => ({ hits: [], error: error.message });
+const noteOf = answer => answer.error ?? (answer.hits.length ? '' : 'No skill or teammate matches.');
+const rowsOf = group => group.rows;
+
+const colorOf = (parts, row) => row.kind === 'skill' ? skillColor(parts, row.id) : 'cv-plain';
+const kindBadge = row => row.kind === 'teammate' ? '<span class="badge">teammate</span>' : '';
+const optionMarkup = (picker, row, number) =>
+  `<div role="option" class="wf-option ${colorOf(picker.store.parts, row)}" id="wf-option-${number}" aria-selected="${number === picker.index}" data-pick="${number}"><strong>${esc(row.id)}</strong>${kindBadge(row)}<span class="wf-option-text">${esc(row.text)}</span></div>`;
+const optionsOf = (picker, rows) => rows.map(row => optionMarkup(picker, row, picker.rows.indexOf(row))).join('');
+const groupMarkup = picker => ({ title, rows }, number) =>
+  `<div role="group" aria-labelledby="wf-group-${number}"><h3 id="wf-group-${number}">${esc(title)}</h3>${optionsOf(picker, rows)}</div>`;
+
 export class SkillPicker {
   constructor(canvas, { store, point, spot, near, onPick }) {
     Object.assign(this, { store, spot, near, onPick, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [] });
@@ -33,27 +45,18 @@ export class SkillPicker {
     this.show([...suggested, rest], skills.length > ALL_LIMIT ? 'Type to search all skills and teammates.' : '');
   }
 
+  isUntouched() {
+    return !this.input.value.trim() && !this.teammate && this.index === 0;
+  }
+
   refresh() {
-    if (!this.input.value.trim() && !this.teammate && this.index === 0) this.showStart();
+    return this.isUntouched() && this.showStart();
   }
 
   show(groups, note) {
-    Object.assign(this, { groups, index: 0, rows: groups.flatMap(({ rows }) => rows) });
+    Object.assign(this, { groups, index: 0, rows: groups.flatMap(rowsOf) });
     this.box.querySelector('#wf-count').textContent = note;
-    this.draw();
-  }
-
-  draw() {
-    let index = 0;
-    const row = item => {
-      const id = index;
-      index += 1;
-      const color = item.kind === 'skill' ? skillColor(this.store.parts, item.id) : 'cv-plain';
-      const kind = item.kind === 'teammate' ? '<span class="badge">teammate</span>' : '';
-      return `<div role="option" class="wf-option ${color}" id="wf-option-${id}" aria-selected="${id === this.index}" data-pick="${id}"><strong>${esc(item.id)}</strong>${kind}<span class="wf-option-text">${esc(item.text)}</span></div>`;
-    };
-    const group = ({ title, rows }, number) => `<div role="group" aria-labelledby="wf-group-${number}"><h3 id="wf-group-${number}">${esc(title)}</h3>${rows.map(row).join('')}</div>`;
-    this.box.querySelector('#wf-options').innerHTML = this.groups.map(group).join('');
+    this.box.querySelector('#wf-options').innerHTML = groups.map(groupMarkup(this)).join('');
     this.input.setAttribute('aria-activedescendant', this.rows.length ? `wf-option-${this.index}` : '');
   }
 
@@ -69,17 +72,22 @@ export class SkillPicker {
 
   search() {
     const text = this.input.value.trim();
-    const turn = this.turn += 1;
+    this.turn += 1;
     clearTimeout(this.timer);
-    if (!text) return this.teammate ? this.showTeammate(this.teammate) : this.showStart();
-    this.timer = setTimeout(() => this.find(text, turn), SEARCH_WAIT_MS);
+    return text ? this.findLater(text, this.turn) : this.showEmpty();
+  }
+
+  showEmpty() {
+    return this.teammate ? this.showTeammate(this.teammate) : this.showStart();
+  }
+
+  findLater(text, turn) {
+    this.timer = setTimeout(this.find.bind(this), SEARCH_WAIT_MS, text, turn);
   }
 
   async find(text, turn) {
-    const answer = await this.store.ctx.api.searchParts({ q: text }).catch(error => ({ hits: [], error: error.message }));
-    if (turn !== this.turn) return;
-    const note = answer.error ?? (answer.hits.length ? '' : 'No skill or teammate matches.');
-    this.show([{ title: 'Results', rows: answer.hits.map(hitRow) }], note);
+    const answer = await this.store.ctx.api.searchParts({ q: text }).catch(failedSearch);
+    return turn === this.turn && this.show([{ title: 'Results', rows: answer.hits.map(hitRow) }], noteOf(answer));
   }
 
   showTeammate(name) {
@@ -91,9 +99,11 @@ export class SkillPicker {
 
   pick(index = this.index) {
     const row = this.rows[index];
-    if (!row) return;
-    if (row.kind === 'teammate') return this.showTeammate(row.id);
-    this.onPick(row, this);
+    return row && this.take(row);
+  }
+
+  take(row) {
+    return row.kind === 'teammate' ? this.showTeammate(row.id) : this.onPick(row, this);
   }
 
   close() {
