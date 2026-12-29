@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-architecture-optimization
-source_digest: "sha256:ad75e948b841cdea4a8d978f7e6ce728bb4ae7642d9e9b78505580e1caeb8fb6"
+source_digest: "sha256:3dd6d727a91f65e3e1089aff7f22a74b5a9ab056ef2f59f66c79ca913a2090fb"
 kind: workflow
 category: general
 intent: >-
