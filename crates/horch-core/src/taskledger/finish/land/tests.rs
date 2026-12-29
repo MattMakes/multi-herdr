@@ -990,6 +990,35 @@ fn a_commit_made_while_the_land_waits_for_the_lock_does_not_join_the_next_rebase
 }
 
 #[cfg(unix)]
+#[test]
+fn a_commit_and_a_push_in_a_test_repository_start_no_git_maintenance() {
+    let w = World::without_commit(|_| {});
+    w.remote(false);
+    let trace = w._tmp.path().join("trace.json");
+    let traced = |args: &[&str]| {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&w.wt)
+            .args(args)
+            .env("GIT_TRACE2_EVENT", &trace)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+
+    traced(&["commit", "--quiet", "--allow-empty", "-m", "traced"]);
+    traced(&["push", "--quiet", "origin", "HEAD:refs/heads/traced"]);
+
+    let ran = std::fs::read_to_string(&trace).unwrap();
+    assert!(ran.contains("git-receive-pack"), "{ran}");
+    let started: Vec<&str> = ran
+        .lines()
+        .filter(|l| l.contains("child_start") && l.contains(r#""maintenance""#))
+        .collect();
+    assert!(started.is_empty(), "{started:#?}");
+}
+
+#[cfg(unix)]
 fn serve_broker(w: &mut World) -> crate::messaging::report::Server {
     let env = crate::runtime::MapEnv::default()
         .with("PATH", &std::env::var("PATH").unwrap())
