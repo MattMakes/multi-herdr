@@ -1839,9 +1839,20 @@ echo built > "target/debug/$4"
 """
 
 
+SLOW_CARGO_STAND_IN = """#!/bin/sh
+mkdir -p target/debug
+mkdir target/first 2>/dev/null || exit 0
+rm -f "target/debug/$4"
+: > target/removed
+until [ -e target/release ]; do sleep 0.05; done
+echo built > "target/debug/$4"
+"""
+SECOND_START_SECS = 5
+
+
 @contextlib.contextmanager
-def cargo_stand_in(program: Path):
-    write(program, CARGO_STAND_IN, 0o755)
+def cargo_stand_in(program: Path, script: str = CARGO_STAND_IN):
+    write(program, script, 0o755)
     real, runfolder.CARGO = runfolder.CARGO, str(program)
     yield
     runfolder.CARGO = real
@@ -1861,6 +1872,31 @@ def check_built_before_copy(folder: Path) -> None:
     with cargo_stand_in(folder / "cargo"), contextlib.suppress(runfolder.Refused):
         runfolder.copy_horch(places, run)
     check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
+
+
+def tester_start(places: Places, folder: Path):
+    run = RunFolder(base=folder, state=folder / "state", session="unit")
+    run.horch.parent.mkdir(parents=True)
+    return functools.partial(runfolder.build_ui_prop_tester, places, run)
+
+
+def faults_of_2_starts(starts: list, target: Path) -> list:
+    pool = ThreadPoolExecutor(2)
+    first = pool.submit(starts[0])
+    wait_until((target / "removed").exists, HANG_SECS, 0.05)
+    second = pool.submit(starts[1])
+    awaited_futures([second], SECOND_START_SECS)
+    (target / "release").touch()
+    pool.shutdown()
+    return [first.exception(), second.exception()]
+
+
+def check_copy_past_a_second_build(folder: Path) -> None:
+    places, _ = unbuilt_fire(folder)
+    starts = [tester_start(places, folder / side) for side in ("a", "b")]
+    with cargo_stand_in(folder / "cargo", SLOW_CARGO_STAND_IN):
+        faults = faults_of_2_starts(starts, places.root / "target")
+    check("a fire copies no binary that the build of a 2nd fire removed", faults == [None, None], str(faults))
 
 
 HANGING_HORCH = "#!/bin/sh\nexec sleep 30\n"
@@ -1994,6 +2030,7 @@ def check_refusals(base: Path) -> None:
     check_remote(Case(base, "d", "yes", fixture="remote"))
     check_slots(base)
     check_built_before_copy(base / "build-first")
+    check_copy_past_a_second_build(base / "build-twice")
     check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
     check_hanging_calls(base / "hanging")
     check_shared_record(Case(base, "v", "none"))
