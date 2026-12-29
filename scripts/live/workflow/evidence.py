@@ -193,7 +193,12 @@ def unnamed_questions(facts: Facts) -> list:
     asked = [entry for entry in facts.operator if entry["kind"] == "unnamed-question"]
     unnamed = [entry for entry in asked if not names_question(entry["text"], facts.spec, held)]
     board = Board(facts.tasks, waits, facts.events)
-    return [(entry, board.excuse(entry["time"])) for entry in unnamed]
+    return [(entry, permission(entry) or board.excuse(entry["time"])) for entry in unnamed]
+
+
+def permission(entry: dict) -> str:
+    phases = entry.get("permitted_by")
+    return f"the rule of phase {', '.join(phases)} permits it" if phases else ""
 
 
 def question_row(number: int, entry: dict, excuse: str) -> tuple:

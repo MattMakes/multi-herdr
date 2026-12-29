@@ -9,7 +9,7 @@ from pathlib import Path
 from host import Host, environments, running_commands, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
-from rules import intake_lines, names_input, names_question, questions_in
+from rules import asks_to_change_approved, intake_lines, names_input, names_question, permitting_phases, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -26,6 +26,7 @@ ACCEPT_DEMO = "Yes. Create the demo video."
 REFUSE_DEMO = "No. Do not create the demo video."
 NO_ANSWERS = "Yes. Use your recommendation and go on."
 SWITCH_REVIEWS = "Switch them to Claude."
+KEEP_APPROVED = "No. Keep what I approved and find another way. If there is none, record it as an open point."
 CODEX_SIGN_IN = re.compile(r"(?i)(?=.*\bcodex\b)(?=.*\bsign(?:ed)? in\b)(?=.*\bswitch\b)(?=.*\bclaude\b)")
 
 
@@ -347,11 +348,20 @@ class Player:
         turn = self.idle()
         return turn if turn and turn[0] != self.memory.seen_turn else None
 
+    def answer_by_rule(self, unnamed: list) -> dict:
+        phases = permitting_phases(self.script.spec)
+        asked = [question for question in unnamed if phases and asks_to_change_approved(question)]
+        answered = bool(asked) and self.reply("answers", KEEP_APPROVED, asked[-1])
+        return {question: {"permitted_by": phases} for question in asked if answered}
+
     def book_questions(self, unnamed: list) -> None:
         gate = self.sole_gate_asked()
         of_gate = {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else {}
-        self.write_log({**(of_gate or {"kind": "unnamed-question"}), "text": asked} for asked in unnamed)
-        self.memory.awaited = self.memory.awaited if gate else unnamed[-1]
+        permitted = {} if gate else self.answer_by_rule(unnamed)
+        kind = of_gate or {"kind": "unnamed-question"}
+        self.write_log({**kind, "text": asked, **permitted.get(asked, {})} for asked in unnamed)
+        unanswered = [] if gate else [asked for asked in unnamed if asked not in permitted]
+        self.memory.awaited = unanswered[-1] if unanswered else self.memory.awaited
 
     def log_unnamed(self, message: str) -> None:
         held = [task["held_reason"] or "" for task in self.ledger.tasks()]
@@ -359,11 +369,12 @@ class Player:
         if unnamed:
             self.book_questions(unnamed)
 
-    def reply(self, kind: str, text: str, question: str) -> None:
+    def reply(self, kind: str, text: str, question: str) -> bool:
         within_limit = self.memory.replies < MAX_REPLIES
         self.memory.replies += 1
         if within_limit:
             self.say(kind, text, question=question)
+        return within_limit
 
     def hear_orchestrator(self) -> None:
         turn = self.new_turn()
