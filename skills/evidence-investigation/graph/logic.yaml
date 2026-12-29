@@ -1,6 +1,6 @@
 schema_version: 1
 skill: evidence-investigation
-source_digest: "sha256:f702aa7d0967b4ce3f2f5d3ae485cded6fac4824c2f7e827001fe1aabdf9472d"
+source_digest: "sha256:0cd40c5ab0b5cd8d506348e3fe418aea8d93c912dc2e3baa37f01283b38b1b9f"
 kind: procedure
 category: general
 intent: >-
