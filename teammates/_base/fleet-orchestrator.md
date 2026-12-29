@@ -480,10 +480,17 @@ Both writers talk only in file paths: read the file, not the message.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
-  its question. Release it only after the operator approves:
-  horch ledger requeue T-<n> '<answer>'. For a ticket with Fan-out, run
+  its question. Release it with horch ledger requeue T-<n> '<answer>'. For a
+  ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- Only the operator answers a gate that asks for an approval or a choice,
+  after you put the question to them. The request is never an approval of
+  work that did not exist when the operator wrote it.
+- A gate that asks for facts takes the words of the operator, when the
+  request or a file that it names holds them. Start that answer with
+  "From the request:" and quote the words. When a fact is missing, ask the
+  operator.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

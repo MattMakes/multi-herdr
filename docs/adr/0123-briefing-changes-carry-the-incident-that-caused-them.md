@@ -171,6 +171,13 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   and `git commit` in 1 command, and auto mode denied it. The briefing now
   names the Write tool for that case, and `git commit` runs alone.
   `golden_prompts.rs` checks the sentence for each such teammate.
+- Who answers a gate (orchestrator briefing): in the first live runs of
+  `wf-improve-website` and `wf-improve-app` (2026-12-28), the orchestrator
+  released gate 01 with text from the request and did not ask, and horch
+  recorded it as the answer of the operator. An approval or a choice now
+  needs the operator. A gate that asks for facts can take the words of the
+  request, marked "From the request:", so that a reader sees where the answer
+  came from.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
