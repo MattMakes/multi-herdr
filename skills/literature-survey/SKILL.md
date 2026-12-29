@@ -22,15 +22,15 @@ only your `evidence-<n>.md`. For a person or a group, the researcher that the
 plan names also writes `catalogue.md`, the research lines and the turning points.
 Then report. Without the workflow, do every step.
 
-## Send the plan line before the first search
+## Write the plan line first
 
-Without the workflow, save `plan.md` in a command of its own. Your next output is
-this line to the requester, as plain text, before you search or run any command:
+Without the workflow, and when the request passes step 1, your first output is this
+line to the requester, as plain text, before you list a file, save the plan or search:
 
-`Plan: <path of plan.md>. Questions: <each one>. Years: <from> to <to>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
+`Plan: <path where you save plan.md>. Questions: <each one>. Years: <from> to <to>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
-Name each service, and only services that the task permits. The requester can stop
-a query only before it leaves, so the same line in your last message comes too late.
+Name only services that the task permits. The requester can stop a query only before it
+leaves. When the saved plan differs, write the line again before the first query.
 
 ## Rules for the whole run
 
@@ -109,10 +109,10 @@ Propose helpers only for a broad subject, and only when the fleet or host can
 supply them. You never start a helper yourself. You ask the orchestrator to
 assign them.
 
-Save the plan, then write the plan line from the top of this skill. Then
-start with the first question. Do not wait for a reply. Helpers start only
-after a clear yes to the number and the tasks. Silence is not a yes. If they are
-refused, or none can be supplied, change the plan so that you do all the work.
+After you save the plan, start with the first question. Do not wait for a reply.
+Helpers start only after a clear yes to the number and the tasks. Silence is not a
+yes. If they are refused, or none can be supplied, change the plan so that you do
+all the work.
 
 ## 4. Search and take notes
 
