@@ -9,10 +9,14 @@ use super::branch::{Branch, Change, FileState};
 use super::command::{self, in_codex_sandbox};
 use super::text::{listed, quoted};
 use super::{Call, Ended};
+use crate::fsx;
 use crate::harness::pane_check::CheckCommand;
 use crate::harness::HarnessKind;
 
 const TOOLCHAIN_FILES: [&str; 2] = ["rust-toolchain", "rust-toolchain.toml"];
+const RUSTFMT_FILES: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
+const NO_RUSTFMT_FILE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+const OUTSIDE_EACH_PROJECT: &str = "/";
 const MANIFEST: &str = "Cargo.toml";
 const EDITION_WITHOUT_A_KEY: &str = "2015";
 const NO_INSTALL: (&str, &str) = ("RUSTUP_AUTO_INSTALL", "0");
@@ -91,7 +95,7 @@ impl Formatter<'_> {
         let command = Rustfmt {
             program: self.program_for(folder)?,
             edition: self.settings.edition_of(folder)?,
-            folder: change.folder_in(self.branch.worktree()),
+            config: self.settings.rustfmt_file_of(folder)?,
         };
         if self.is_formatted(&command, &change.after)? {
             return Ok(false);
@@ -144,7 +148,7 @@ impl Formatter<'_> {
 
 struct Rustfmt {
     program: PathBuf,
-    folder: PathBuf,
+    config: PathBuf,
     edition: Option<String>,
 }
 
@@ -152,9 +156,10 @@ impl Rustfmt {
     fn command(&self, call: &Call<'_>, worktree: &Path) -> Result<CheckCommand> {
         let mut command = Command::new(&self.program);
         command
-            .args(["--emit", "stdout"])
+            .args(["--emit", "stdout", "--config-path"])
+            .arg(&self.config)
             .envs([NO_INSTALL])
-            .current_dir(&self.folder);
+            .current_dir(OUTSIDE_EACH_PROJECT);
         if let Some(edition) = &self.edition {
             command.args(["--edition", edition]);
         }
@@ -174,7 +179,8 @@ struct Settings<'a> {
 impl Settings<'_> {
     fn of(branch: &Branch) -> Result<Settings<'_>> {
         let [plain, toml] = TOOLCHAIN_FILES;
-        let mut files = branch.committed_files(&[plain, toml, MANIFEST])?;
+        let [hidden, visible] = RUSTFMT_FILES;
+        let mut files = branch.committed_files(&[plain, toml, hidden, visible, MANIFEST])?;
         files.retain(|_, file| file.is_regular());
         Ok(Settings {
             branch,
@@ -205,6 +211,25 @@ impl Settings<'_> {
             }
         }
         Ok(None)
+    }
+
+    fn rustfmt_file_of(&mut self, folder: &Path) -> Result<PathBuf> {
+        for dir in folder.ancestors() {
+            for file in RUSTFMT_FILES.map(|name| dir.join(name)) {
+                let Some(committed) = self.text(&file)? else {
+                    continue;
+                };
+                let on_the_disk = self.branch.worktree().join(&file);
+                let text = fsx::read_regular_bounded(&on_the_disk);
+                ensure!(
+                    matches!(text, Ok(Some(text)) if text == committed),
+                    "{} is not the file of the commit",
+                    quoted(&file)
+                );
+                return Ok(on_the_disk);
+            }
+        }
+        Ok(NO_RUSTFMT_FILE.into())
     }
 
     fn edition_of(&mut self, folder: &Path) -> Result<Option<String>> {

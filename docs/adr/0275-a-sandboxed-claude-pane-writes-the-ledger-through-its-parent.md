@@ -55,9 +55,11 @@ was not chosen either, because the land would still trust the pane.
   the project. The list is from the documentation and the program text of Claude
   Code 2.1.355 and the source of its sandbox. The patterns are tested on macOS
   and not on Linux.
-- A built-in hook of the finish starts its programs in the recorded worktree
-  too, and changes to a subfolder only inside the sandbox. It reads the settings
-  of the project from the commit and not from the disk.
+- A built-in hook of the finish starts the sandbox of its programs in the
+  recorded worktree too. It reads the settings of the project from the commit
+  and not from the disk. `rust-format` runs `rustfmt` in `/`, where no toolchain
+  file of the worktree applies. It passes `rustfmt` the settings file on the
+  disk only when that file equals the one of the commit, and else it is broken.
 - A command of the pane ends after 60 min, and `horch ledger finish` after 3
   times the longest check limit and 60 min. The message says how to go on. When
   the pane ends, the parent waits 30 s for a running command and then leaves it.

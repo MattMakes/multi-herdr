@@ -2751,7 +2751,8 @@ mod tests {
 
         start_orchestrator_of(&f, "/project-b", "r-b");
         let pane_b = f.pane("orchestrator");
-        horch_core::execution::records::place_orchestrator(f.w.ledger.db(), "w1", &pane_b).unwrap();
+        horch_core::execution::records::place_orchestrator(f.w.ledger.db(), "w1", &pane_b, None)
+            .unwrap();
 
         let o = f.run("orchestrator", |a| a.force = true);
         assert_eq!(

@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -118,6 +118,7 @@ pub struct PaneCheck {
     codex: PathBuf,
     socket: PathBuf,
     scratch: Arc<Scratch>,
+    gives_a_version: Arc<OnceLock<bool>>,
 }
 
 impl PaneCheck {
@@ -127,6 +128,7 @@ impl PaneCheck {
             codex: codex.to_path_buf(),
             socket: socket.to_path_buf(),
             scratch: Arc::new(Scratch(scratch)),
+            gives_a_version: Arc::default(),
         }
     }
 
@@ -171,7 +173,8 @@ impl PaneCheck {
             .stderr(Stdio::null())
             .env("CODEX_HOME", self.scratch.folder("codex")?);
         scrub_child_env(&mut version);
-        if !ends_well(version, VERSION_LIMIT) {
+        let gives_a_version = || ends_well(version, VERSION_LIMIT);
+        if !self.gives_a_version.get_or_init(gives_a_version) {
             bail!(
                 "the check of this pane runs only in the sandbox of codex, and {} does not start \
                  or gives no version in {} s. Tell the orchestrator that this host needs codex",

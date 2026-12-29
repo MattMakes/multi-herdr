@@ -176,16 +176,6 @@ impl Change {
             after: FileState::new(mode_after, blob_after),
         })
     }
-
-    pub(super) fn folder_in(&self, top: &Path) -> PathBuf {
-        let folder = top.join(&self.path);
-        folder
-            .ancestors()
-            .skip(1)
-            .find(|folder| folder.is_dir())
-            .unwrap_or(top)
-            .to_path_buf()
-    }
 }
 
 #[derive(PartialEq, Eq)]

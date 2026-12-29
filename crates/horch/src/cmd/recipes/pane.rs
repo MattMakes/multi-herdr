@@ -146,7 +146,12 @@ fn register_pane_then(
         .transpose()?;
     before_route(ctx, mailbox.workspace_id(), &pane)?;
     if role == orchestrator::ROLE {
-        records::place_orchestrator(&session_db(&ctx.paths), mailbox.workspace_id(), &pane)?;
+        records::place_orchestrator(
+            &session_db(&ctx.paths),
+            mailbox.workspace_id(),
+            &pane,
+            identity.record_id.as_deref(),
+        )?;
     }
     mailbox.register_role(role, &pane)?;
     Ok((mailbox, pane, lock))
@@ -556,6 +561,34 @@ mod tests {
         let mailbox = Mailbox::in_context(&ctx, "w2");
         mailbox.register_role("orchestrator", "p7").unwrap();
         assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
+    }
+
+    #[test]
+    fn a_restarted_orchestrator_keeps_its_record_after_a_newer_one_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ctx, ..) = held_run_fixture(dir.path());
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        for id in ["restarted", "newer"] {
+            let record = Record {
+                record_id: id.into(),
+                role: "orchestrator".into(),
+                kind: KIND_ORCHESTRATOR.into(),
+                workspace_id: Some("w2".into()),
+                ..Record::default()
+            };
+            store.start(record).unwrap();
+        }
+        store.finish("newer", "ended").unwrap();
+        let identity = PaneIdentity {
+            record_id: Some("restarted".into()),
+            ..PaneIdentity::default()
+        };
+
+        register_pane(&mut ctx, "orchestrator", &identity, true).unwrap();
+
+        let restarted = store.get("restarted").unwrap();
+        assert!(restarted.execution_status().is_live());
+        assert_eq!(restarted.pane_id.as_deref(), Some("p2"));
     }
 
     fn held_run_fixture(

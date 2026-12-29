@@ -17,6 +17,7 @@ use crate::warm::write_warmed;
 const RUN_BRANCH: &str = "fleet/run";
 const GOOD: &str = "fn good() {}\n";
 const BAD: &str = "fn  bad( ){}\n";
+const INDENTED_WITH_SPACES: &str = "fn good() {\n    good();\n}\n";
 
 struct World {
     _tmp: tempfile::TempDir,
@@ -724,8 +725,7 @@ fn rust_format_of_a_codex_worker_starts_in_the_codex_sandbox() {
     assert!(argv.contains("\nrustfmt\n--emit\nstdout\n"), "{argv}");
     let worktree = format!("\n-C\n{}\n--\n", world.repo().display());
     assert!(argv.contains(&worktree), "{argv}");
-    let folder = format!("\nsh\n{}\nrustfmt\n", world.repo().join("src").display());
-    assert!(argv.contains(&folder), "{argv}");
+    assert!(argv.contains("\nsh\n/\nrustfmt\n"), "{argv}");
 }
 
 #[test]
@@ -747,7 +747,54 @@ fn rust_format_reads_the_settings_of_the_commit_and_not_the_files_on_the_disk() 
     assert!(!verdict.messages.concat().contains("of-another-folder"));
     world.passes(&verdict);
     let argv = std::fs::read_to_string(seen).unwrap();
-    assert_eq!(argv, "--emit stdout --edition 2021\n");
+    assert_eq!(
+        argv,
+        "--emit stdout --config-path /dev/null --edition 2021\n"
+    );
+}
+
+#[test]
+fn rust_format_does_not_read_a_rustfmt_file_that_git_ignores() {
+    let world = cargo_world(&[(".gitignore", "rustfmt.toml\n")]);
+    world.commit(&[("src/lib.rs", INDENTED_WITH_SPACES)], "work");
+    world.write("src/rustfmt.toml", "hard_tabs = true\n");
+    world.passes(&world.rust_format());
+}
+
+#[test]
+fn rust_format_uses_the_committed_rustfmt_file_and_not_an_ignored_nearer_one() {
+    let tabs = ("rustfmt.toml", "hard_tabs = true\n");
+    let world = cargo_world(&[(".gitignore", "src/rustfmt.toml\n"), tabs]);
+    world.commit(&[("src/lib.rs", INDENTED_WITH_SPACES)], "work");
+    world.write("src/rustfmt.toml", "hard_tabs = false\n");
+    let verdict = world.rust_format();
+    assert!(reason(&verdict).contains("'src/lib.rs'"));
+}
+
+#[test]
+fn rust_format_is_broken_when_the_rustfmt_file_differs_from_the_commit() {
+    let world = cargo_world(&[("rustfmt.toml", "hard_tabs = false\n")]);
+    world.commit(&[("src/lib.rs", INDENTED_WITH_SPACES)], "work");
+    world.write("rustfmt.toml", "hard_tabs = true\n");
+    world.is_broken(
+        &world.rust_format(),
+        "'rustfmt.toml' is not the file of the commit",
+    );
+}
+
+#[test]
+fn rust_format_starts_rustfmt_where_no_toolchain_file_of_the_disk_applies() {
+    let mut world = cargo_world(&[(".gitignore", "rust-toolchain.toml\n")]);
+    let like_the_rustup_proxy = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\ndir=$(pwd)\n\
+         while [ -n \"$dir\" ]; do\n\
+         [ ! -e \"$dir/rust-toolchain.toml\" ] || exit 1\ndir=${dir%/*}\ndone\ncat\n";
+    world.host.rustfmt = world.script("rustfmt", like_the_rustup_proxy);
+    world.commit(&[("src/lib.rs", GOOD)], "work");
+    world.write(
+        "rust-toolchain.toml",
+        "[toolchain]\nchannel = \"another\"\n",
+    );
+    world.passes(&world.rust_format());
 }
 
 #[test]
@@ -780,11 +827,10 @@ fn rust_format_in_the_parent_of_a_pane_starts_each_program_in_the_check_of_the_p
         started.iter().all(|line| line.starts_with(&worktree)),
         "{seen}"
     );
-    let folder = format!(" sh {} ", world.repo().join("src").display());
-    assert!(started[1].contains(&folder), "{seen}");
+    assert!(started[1].contains(" sh / "), "{seen}");
     let which = "/rustup which --toolchain 1.90 rustfmt";
     assert!(started[0].ends_with(which), "{seen}");
-    let format = "/pinned-rustfmt --emit stdout --edition 2021";
+    let format = "/pinned-rustfmt --emit stdout --config-path /dev/null --edition 2021";
     assert!(started[1].ends_with(format), "{seen}");
 }
 

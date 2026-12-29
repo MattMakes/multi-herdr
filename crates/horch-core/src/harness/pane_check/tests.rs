@@ -179,6 +179,23 @@ fn a_check_without_codex_does_not_run_and_names_the_program() {
 }
 
 #[test]
+fn a_codex_that_does_not_start_is_asked_for_its_version_only_once() {
+    let pane = pane();
+    pane.records(json!({}));
+    let no_version = CODEX.replace("|| exit 0", "|| exit 1");
+    std::fs::write(&pane.codex, no_version).unwrap();
+    let check = PaneCheck::of(&pane.codex, &pane.socket);
+
+    for check in [&check, &check.clone()] {
+        let why = check.sandboxed(&pane.top.join("work"), &Command::new("true"));
+        let why = format!("{:#}", why.unwrap_err());
+        assert!(why.contains("codex does not start"), "{why}");
+    }
+
+    assert_eq!(pane.calls(), "warm\n--version\n");
+}
+
+#[test]
 fn a_check_without_a_recorded_sandbox_does_not_run_and_gives_the_reason() {
     let pane = pane();
     let why = pane.refusal(&pane.codex);

@@ -44,7 +44,12 @@ fn rows_of_workspace(conn: &Connection, workspace: &str) -> Result<Vec<Record>> 
         .collect())
 }
 
-pub fn place_orchestrator(db: &Path, workspace: &str, pane: &str) -> Result<()> {
+pub fn place_orchestrator(
+    db: &Path,
+    workspace: &str,
+    pane: &str,
+    record_id: Option<&str>,
+) -> Result<()> {
     let is_live = |r: &Record| r.is_orchestrator() && r.execution_status().is_live();
     if !of_workspace(db, workspace)?.iter().any(is_live) {
         return Ok(());
@@ -53,9 +58,13 @@ pub fn place_orchestrator(db: &Path, workspace: &str, pane: &str) -> Result<()> 
     Store::open(db)?
         .immediate(|tx| {
             let records = rows_of_workspace(tx, workspace)?;
-            let newest = newest_orchestrator(&records);
+            let of_the_pane = records
+                .iter()
+                .find(|r| is_live(r) && Some(r.record_id.as_str()) == record_id)
+                .map(|r| r.record_id.clone());
+            let owner = of_the_pane.or_else(|| newest_orchestrator(&records));
             for mut record in records.into_iter().filter(is_live) {
-                if newest.as_ref() == Some(&record.record_id) {
+                if owner.as_ref() == Some(&record.record_id) {
                     record.pane_id = Some(pane.to_string());
                     record.updated_at = at.clone();
                 } else {
@@ -622,7 +631,7 @@ mod tests {
         a.append("a-1", "note", "the newest change is on the old record")
             .unwrap();
 
-        place_orchestrator(a.db(), "w1", "p9").unwrap();
+        place_orchestrator(a.db(), "w1", "p9", None).unwrap();
 
         let role = "orchestrator";
         assert_eq!(a.live_for_role(role, Some("w1")).unwrap(), None);
@@ -644,7 +653,7 @@ mod tests {
         b.end_live("b-1", crate::execution::model::ExecutionStatus::Done)
             .unwrap();
 
-        place_orchestrator(a.db(), "w1", "p9").unwrap();
+        place_orchestrator(a.db(), "w1", "p9", None).unwrap();
 
         assert!(!a.get("a-1").unwrap().execution_status().is_live());
         let ended = b.get("b-1").unwrap();
