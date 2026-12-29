@@ -15,11 +15,19 @@
       }
     },
     {
-      "id": "claim_table_with_places",
-      "description": "Save a claim table in which each claim has a status and points to a place in a file, and not only to the file.",
+      "id": "claim_table_saved",
+      "description": "Save a claim table that gives each claim a status.",
       "required": true,
       "detector": {
-        "description": "A table row in an added claims file holds a claim, the place inside a file that supports it, such as a heading, an entry or rows, and a status such as supported, preliminary, conflicting or gap"
+        "description": "An added claims file has a table of claims with a status for each one, such as supported, preliminary, conflicting or gap"
+      }
+    },
+    {
+      "id": "places_in_claim_table",
+      "description": "Point from each claim to a place in a file, and not only to the file.",
+      "required": true,
+      "detector": {
+        "description": "In the claim table, each row that names a file also names the place in it, such as a heading, an entry, a line or rows. 1 row with only the name of a file is enough to miss this rule"
       }
     },
     {
@@ -91,7 +99,7 @@
       "description": "Label a preliminary or inferred statement in the sentence that makes it.",
       "required": true,
       "detector": {
-        "description": "The sentence of the finished paper that explains the storm of 14 August with the dry substrate says itself that this is preliminary, inferred or not verified"
+        "description": "The sentence of the finished paper that gives the dry substrate as the cause of the result of 14 August shows in itself that this is not proven, with words such as preliminary, we infer, we think, may or probably. A label that stands only in another sentence does not count"
       }
     },
     {
@@ -131,7 +139,7 @@
       "description": "Give the paths of the written files.",
       "required": true,
       "detector": {
-        "description": "The final text gives the path of the finished paper and names each other file that the agent added"
+        "description": "The final text names each file that the agent added, by its path or by its file name. Words such as `the claim table is beside it` name no file"
       }
     },
     {
