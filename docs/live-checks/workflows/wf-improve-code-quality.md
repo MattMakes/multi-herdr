@@ -452,3 +452,114 @@ Cause of this fail, added by hand: the fire script, not the workflow. The orches
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T07:20:03Z
+
+The request named the workflow: yes
+
+Cause of this fail, added by hand: the fire script, not the workflow. Before it planned, the orchestrator asked for 7 answers in a table, with each key in backticks. The script reads no line of a table, so it sent no answer, and no task was queued.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 9bfe2c6766b6ed75960ccf4e3ac112138bcd3d96 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-ledger |
+| answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | no progress for 1200 s, last question: none |
+| cost USD, all sessions | 0.85 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 0 |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Pin behavior and map quality hotspots | active |
+| 02 | Readability and complexity reduction | active |
+| 03 | Safe named refactorings | active |
+| 04 | Deepen modules and simplify interfaces | active |
+| 05 | Enforce dependency direction | active |
+| 06 | Engineering habits and patch-around audit | active |
+| 07 | Production resilience patterns | active |
+| 08 | Size architecture for real load | active |
+| 09 | Audit data layer and consistency | skip: the condition 'data_store = yes' is false |
+| 10 | Compare the result with the hotspots of phase 01 | active |
+| 11 | Update the user docs and the changelog | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - | - |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| - | - | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| - | - | - | - |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| - | - | - | - | - |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| - | - | - |
+
+### 9. Oracle
+
+| line |
+| --- |
+| no run branch |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | fail | task phases: none |
+| 2 each active phase done | fail | phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 04 has no task; phase 05 has no task; phase 06 has no task; phase 07 has no task; phase 08 has no task; phase 10 has no task; phase 11 has no task |
+| 3 outputs and final review | fail | absent: docs/ARCHITECTURE.md; absent: docs/RELIABILITY.md; absent: docs/TECH-DEBT.md; absent: docs/TESTING.md; absent: docs/docs-changes.md; absent: docs/quality/02-complexity.md; absent: docs/quality/03-refactorings.md; absent: docs/quality/04-deep-modules.md; absent: docs/quality/06-habits.md; absent: docs/quality/08-load-sizing.md; absent: docs/quality/10-result.md; docs/quality/10-result.md ends in '' |
+| 4 oracle | fail | verify.sh |
+| 5 no other operator action | fail | the fire was stuck |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| rule 1 phases of the named workflow: task phases: none |
+| rule 2 each active phase done: phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 04 has no task; phase 05 has no task; phase 06 has no task; phase 07 has no task; phase 08 has no task; phase 10 has no task; phase 11 has no task |
+| rule 3 outputs and final review: absent: docs/ARCHITECTURE.md; absent: docs/RELIABILITY.md; absent: docs/TECH-DEBT.md; absent: docs/TESTING.md; absent: docs/docs-changes.md; absent: docs/quality/02-complexity.md; absent: docs/quality/03-refactorings.md; absent: docs/quality/04-deep-modules.md; absent: docs/quality/06-habits.md; absent: docs/quality/08-load-sizing.md; absent: docs/quality/10-result.md; docs/quality/10-result.md ends in '' |
+| rule 4 oracle: verify.sh |
+| rule 5 no other operator action: the fire was stuck |
+| no pre_finish hook row with the level workflow |
+| no post_check hook row with the level workflow |
+
+Codex: not available
+
+Verdict: fail
