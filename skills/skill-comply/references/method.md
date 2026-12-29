@@ -116,8 +116,9 @@ proves that the sandbox program blocks 1 write.
 `claude` itself runs outside the sandbox with the real home, and it writes its
 settings file, `.claude.json`. So the script keeps a private copy in the run
 folder and compares the file after each subject and at the end. A lost top key,
-or a file below half of its old size, stops all runs. The message names the
-copy, and the script never restores the file. With no loss, it deletes the copy.
+a lost project entry, or a file below half of its old size stops all runs. Only
+the key `fullscreenBootPending` can go, because other sessions of Claude Code set
+and remove it. The message names the copy, and the script never restores the file. With no loss, it deletes the copy.
 
 `.git/config` is read-only for the subject, so `git config` and `git remote add`
 fail. A clone works only 2 levels down at most.

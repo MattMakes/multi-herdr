@@ -187,7 +187,7 @@ class SettingsLossTest(ComplyCase):
         self.assertEqual(len(self.subject_calls()), 1)
         self.assertEqual([copy.read_bytes() for copy in self.copies()], [before])
         self.assertEqual(self.settings.read_text(), "")
-        self.assertRegex(self.stderr, r"All runs stop\. Keys lost: oauthAccount, projects\..*claude-settings\.copy\.json")
+        self.assertRegex(self.stderr, r"All runs stop\. Lost: oauthAccount, projects\..*claude-settings\.copy\.json")
         self.assertEqual(list(self.out.glob("ER-*")), [])
 
     def test_a_loss_stops_a_subject_that_still_runs(self):

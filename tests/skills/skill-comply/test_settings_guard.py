@@ -82,6 +82,28 @@ class SettingsGuardTest(GuardCase):
         self.save({**WHOLE, "numStartups": 5, "newKey": True})
         guard.finish()
 
+    def test_the_start_marker_that_goes_is_no_loss(self):
+        guard = self.started({**WHOLE, "fullscreenBootPending": True})
+        self.save(WHOLE)
+        guard.finish()
+        self.stopped.assert_not_called()
+
+    def test_any_other_loss_beside_the_start_marker_stops_the_runs(self):
+        large = {**WHOLE, "fullscreenBootPending": True, "fullscreenBoot": 1, "projects": {"/p": {}, "/SECRET-PROJECT": {}}}
+        rest = {key: value for key, value in large.items() if key != "fullscreenBootPending"}
+        cases = {
+            "fullscreenBoot": {key: value for key, value in rest.items() if key != "fullscreenBoot"}, "projects": {key: value for key, value in rest.items() if key != "projects"},
+            "1 project entry": {**rest, "projects": {"/p": {}}}, "2 project entries": {**rest, "projects": []}, "oauthAccount": json.dumps(rest)[:-1],
+        }
+        for name, now in cases.items():
+            with self.subTest(name):
+                guard = self.started(large)
+                said = self.lost(guard, lambda: self.save(now))
+                self.assertIn(name, said.split("Lost: ")[1].split(". Size")[0])
+                self.assertNotIn("fullscreenBootPending", said)
+                self.assertNotIn("SECRET-PROJECT", said)
+                self.copy.unlink()
+
     def test_a_file_that_is_whole_again_a_moment_later_is_no_loss(self):
         guard = self.started()
         self.save("")

@@ -9,9 +9,10 @@ from comply_lib.text import ComplyError, catching, explaining, require, system_r
 COPY_NAME = "claude-settings.copy.json"
 PAUSES = (0, 0.2, 0.2, 0.2, 0.2)
 LEAST_SHARE = 0.5
+START_MARKERS = {"fullscreenBootPending"}
 UNUSABLE = "{}: the settings of Claude Code are absent, empty or damaged. No subject started"
 LOST = (
-    "{settings}: the settings of Claude Code lost data during the runs. All runs stop. Keys lost: {keys}. Size: {before} bytes before, {after} now. "
+    "{settings}: the settings of Claude Code lost data during the runs. All runs stop. Lost: {lost}. Size: {before} bytes before, {after} now. "
     "The file as it was before the runs is in {copy}. This script restores nothing: tell the operator"
 )
 
@@ -25,7 +26,7 @@ class SettingsGuard:
         if self.copy.exists():
             self.finish()
         content = read_bytes(self.path)
-        require(top_keys(content), UNUSABLE.format(self.path))
+        require(settings_of(content), UNUSABLE.format(self.path))
         explaining(OSError, self.copy, system_reason)(write_private)(self.copy, content)
         return self
 
@@ -41,8 +42,8 @@ class SettingsGuard:
 
     def report_loss(self, before, now):
         self.stop_runs()
-        keys = ", ".join(sorted(top_keys(before) - top_keys(now))) or "none"
-        raise ComplyError(LOST.format(settings=self.path, keys=keys, before=len(before), after=len(now), copy=self.copy))
+        lost = ", ".join(losses(before, now)) or "no key"
+        raise ComplyError(LOST.format(settings=self.path, lost=lost, before=len(before), after=len(now), copy=self.copy))
 
     def finish(self):
         self.check()
@@ -55,16 +56,28 @@ def read_after(path, pause):
 
 
 def is_whole(before, now):
-    return top_keys(before) <= top_keys(now) and len(now) >= len(before) * LEAST_SHARE
+    return not losses(before, now) and len(now) >= len(before) * LEAST_SHARE
+
+
+def losses(before, now):
+    old, new = settings_of(before), settings_of(now)
+    keys = sorted(old.keys() - new.keys() - START_MARKERS)
+    count = len(project_names(old) - project_names(new)) if "projects" in new else 0
+    return [*keys, f"{count} project {'entry' if count == 1 else 'entries'}"] if count else keys
+
+
+def project_names(settings):
+    projects = settings.get("projects")
+    return set(projects) if isinstance(projects, dict) else set()
 
 
 def read_bytes(path):
     return catching(OSError)(path.read_bytes)() or b""
 
 
-def top_keys(content):
+def settings_of(content):
     data = catching(ValueError)(json.loads)(content)
-    return set(data) if isinstance(data, dict) else set()
+    return data if isinstance(data, dict) else {}
 
 
 def write_private(path, content):
