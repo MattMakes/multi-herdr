@@ -1,7 +1,10 @@
 #![cfg(unix)]
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 use std::time::Duration;
 
 use horch_core::clock;
@@ -16,11 +19,16 @@ const NO_APP_HERDR: &str = "#!/bin/sh\n\
      echo 'Error: the app is not open' >&2\n\
      exit 1\n";
 
+const REFUSED_HC: &str = "#!/bin/sh\n\
+     [ \"$1\" = warm ] && exit 0\n\
+     echo '{\"error\":{\"kind\":\"unavailable\",\"message\":\"core did not stop or start within 15 s\"}}' >&2\n\
+     exit 5\n";
+
 #[test]
 fn a_finish_in_a_sandbox_leaves_the_reviewer_to_the_watchdog_and_says_so_1_time() {
     let task = Task::with_a_commit("closed-pane");
 
-    let finish = task.finish_with(REFUSED_HERDR);
+    let finish = task.finish_behind_a_closed_herdr_socket();
 
     let notes = task.events("woke");
     assert_eq!(notes.len(), 1, "{notes:?}\n{}", text(&finish));
@@ -47,7 +55,7 @@ fn a_finish_in_a_sandbox_of_a_paused_run_asks_the_orchestrator_to_start_the_revi
     let task = Task::with_a_commit("paused-pane");
     passes(&task.h.run(&["ledger", "auto-spawn", "pause"]));
 
-    task.finish_with(REFUSED_HERDR);
+    task.finish_behind_a_closed_herdr_socket();
 
     let notes = task.events("woke");
     let of_the_finish: Vec<_> = notes
@@ -58,6 +66,19 @@ fn a_finish_in_a_sandbox_of_a_paused_run_asks_the_orchestrator_to_start_the_revi
     let note = of_the_finish[0];
     assert!(note.contains("Automatic spawning is paused"), "{note}");
     assert!(!note.contains("watchdog"), "{note}");
+}
+
+#[test]
+fn a_finish_in_a_sandbox_on_hc_leaves_the_reviewer_to_the_watchdog() {
+    let task = Task::with_a_commit("closed-hc-pane");
+
+    let finish = task.finish_behind_a_closed_hc_socket();
+
+    let notes = task.events("woke");
+    assert_eq!(notes.len(), 1, "{notes:?}\n{}", text(&finish));
+    let sandbox = "sonnet-1 cannot start panes from its sandbox";
+    assert!(notes[0].contains(sandbox), "{}", notes[0]);
+    assert_eq!(task.workers_of("comment-remover"), 0, "a spawn was tried");
 }
 
 #[test]
@@ -129,11 +150,49 @@ impl Task {
 
     fn finish_with(&self, herdr: &str) -> Output {
         let herdr = self.h.write_warmed("herdr-of-the-pane", herdr.as_bytes());
+        self.finish(|finish| {
+            finish
+                .env("HERDR_PANE_ID", "w1:p1")
+                .env("HORCH_HERDR_BIN", herdr);
+        })
+    }
+
+    fn finish_behind_a_closed_herdr_socket(&self) -> Output {
+        let herdr = self
+            .h
+            .write_warmed("herdr-of-the-pane", REFUSED_HERDR.as_bytes());
+        let (socket, _listener) = self.closed_socket();
+        self.finish(|finish| {
+            finish
+                .env("HERDR_PANE_ID", "w1:p1")
+                .env("HERDR_SOCKET_PATH", socket)
+                .env("HORCH_HERDR_BIN", herdr);
+        })
+    }
+
+    fn finish_behind_a_closed_hc_socket(&self) -> Output {
+        let hc = self.h.write_warmed("hc-of-the-pane", REFUSED_HC.as_bytes());
+        let (socket, _listener) = self.closed_socket();
+        self.finish(|finish| {
+            finish
+                .env("HORCH_BACKEND", "hc")
+                .env("HC_TERMINAL_ID", "t1")
+                .env("HC_TERMINAL_SOCKET", socket)
+                .env("HORCH_HC_BIN", hc);
+        })
+    }
+
+    fn closed_socket(&self) -> (PathBuf, UnixListener) {
+        let socket = self.h.root.join("host.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, Permissions::from_mode(0o000)).unwrap();
+        (socket, listener)
+    }
+
+    fn finish(&self, in_the_pane: impl FnOnce(&mut Command)) -> Output {
         let mut finish = self.h.horch(&["ledger", "finish", "--json"]);
-        finish
-            .env("HORCH_WORKER_ID", &self.worker)
-            .env("HERDR_PANE_ID", "w1:p1")
-            .env("HORCH_HERDR_BIN", herdr);
+        finish.env("HORCH_WORKER_ID", &self.worker);
+        in_the_pane(&mut finish);
         let output = finish.output().unwrap();
         let report: Value = serde_json::from_slice(&output.stdout)
             .unwrap_or_else(|e| panic!("{e}: {}", text(&output)));

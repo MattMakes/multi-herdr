@@ -19,11 +19,12 @@ use horch_core::taskledger::tasks;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
 use horch_core::vcs::outside_root;
+use horch_core::workspace::host::sandbox_closes_the_socket;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{
     codex_personas, evidence_root, exit_of, json, reviewers_down, stop_grace, tools,
-    tools_with_hooks, within_the_answer_limit, worker_id, HerdrPanes,
+    tools_with_hooks, worker_id, HerdrPanes,
 };
 use crate::output;
 
@@ -399,9 +400,9 @@ fn spawn_reviewers_of(
     wid: &str,
     report: &finish::FinishReport,
 ) {
-    let Some(pane) = &ctx.herdr.pane else {
+    if ctx.herdr.pane.is_none() {
         return;
-    };
+    }
     let spawned = workers::get(store.conn(), wid).and_then(|w| {
         let run_id = w.run_id.as_deref().context("this worker has no run")?;
         let run = runs::get(store.conn(), run_id)?;
@@ -410,7 +411,7 @@ fn spawn_reviewers_of(
             report.stopped_at.as_deref().unwrap_or("code-sweep"),
             report.task
         );
-        if sandbox_closes_the_pane_host(ctx, pane.as_str()) {
+        if sandbox_closes_the_socket(ctx) {
             let worker = w.role.as_deref().unwrap_or(wid);
             return leave_reviews_queued(ctx, store, &run, worker, &of, &report.queued_reviews);
         }
@@ -427,12 +428,6 @@ fn spawn_reviewers_of(
         Ok(note) => eprintln!("horch ledger: {note}"),
         Err(e) => eprintln!("horch ledger: horch did not spawn the reviewers: {e:#}"),
     }
-}
-
-fn sandbox_closes_the_pane_host(ctx: &RuntimeContext, pane: &str) -> bool {
-    within_the_answer_limit(ctx, PaneHost::of(ctx))
-        .pane_get(pane)
-        .is_err_and(|e| format!("{e:#}").contains("Operation not permitted"))
 }
 
 fn leave_reviews_queued(

@@ -98,6 +98,23 @@ pub fn is_installed(ctx: &RuntimeContext, backend: Backend) -> bool {
     .is_some()
 }
 
+#[cfg(unix)]
+pub fn sandbox_closes_the_socket(ctx: &RuntimeContext) -> bool {
+    let socket = match ctx.herdr.backend {
+        Backend::Herdr => &ctx.inherited.herdr_socket_path,
+        Backend::Hc => &ctx.inherited.hc_terminal_socket,
+    };
+    socket.as_ref().is_some_and(|socket| {
+        std::os::unix::net::UnixStream::connect(socket)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    })
+}
+
+#[cfg(not(unix))]
+pub fn sandbox_closes_the_socket(_ctx: &RuntimeContext) -> bool {
+    false
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Caps {
     pub geometry: bool,
