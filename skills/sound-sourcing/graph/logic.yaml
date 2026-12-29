@@ -1,6 +1,6 @@
 schema_version: 1
 skill: sound-sourcing
-source_digest: "sha256:7ff469f411d41450be651f89207a5fe7bcf859d344b1bbbc7899fcb9d3c7c63c"
+source_digest: "sha256:00ddc02add60905865804fff176c2c71015b7442997a779a4d109d08c52dcb03"
 kind: workflow
 category: audio
 intent: >-
