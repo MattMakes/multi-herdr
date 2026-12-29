@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -165,8 +166,9 @@ class Page {
   }
 
   async focus(role, name) {
-    const fault = await poll(this.faultOfFocus.bind(this, role, name), CONTROL_MS, isEmpty);
-    if (fault) throw new Error(fault);
+    const read = this.faultOfFocus.bind(this, role, name);
+    const fault = await poll(read, CONTROL_MS, isEmpty);
+    assert.equal(fault, "", fault);
   }
 
   async press(role, name) {
