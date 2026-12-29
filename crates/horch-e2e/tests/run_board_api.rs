@@ -306,13 +306,6 @@ impl Drop for Served {
     }
 }
 
-fn write_token(h: &Harness) -> String {
-    let dir = horch_core::harness::codex::page_key_dir(&h.state).unwrap();
-    let text = std::fs::read_to_string(dir.join("telemetry.json")).unwrap();
-    let access: Value = serde_json::from_str(&text).unwrap();
-    access["token"].as_str().unwrap().to_string()
-}
-
 fn serve(h: &Harness) -> Served {
     let child = h
         .horch(&["telemetry"])
@@ -325,10 +318,11 @@ fn serve(h: &Harness) -> Served {
     let info: Value = harness::wait_for("telemetry/server.json", || {
         serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()
     });
+    let port = u16::try_from(info["port"].as_u64().expect("port")).expect("a port");
     let served = Served {
         child,
-        port: u16::try_from(info["port"].as_u64().expect("port")).expect("a port"),
-        token: write_token(h),
+        port,
+        token: harness::page_token(&h.state, port),
     };
     harness::wait_for("a snapshot after 1 tick", || {
         let got = get(&served, "/api/snapshot");

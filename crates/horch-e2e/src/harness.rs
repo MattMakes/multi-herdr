@@ -947,6 +947,47 @@ fn warm_built_fakes() {
 
 pub const DEADLINE: Duration = Duration::from_secs(120);
 
+pub fn page_key_socket(state: &Path) -> PathBuf {
+    let folder = horch_core::messaging::broker::closed_folder(state).unwrap();
+    folder.join("page-key.sock")
+}
+
+#[cfg(unix)]
+pub fn page_token(state: &Path, port: u16) -> String {
+    use std::io::Read;
+
+    let mut link = String::new();
+    std::os::unix::net::UnixStream::connect(page_key_socket(state))
+        .and_then(|mut socket| {
+            socket.shutdown(std::net::Shutdown::Write)?;
+            socket.read_to_string(&mut link)
+        })
+        .unwrap();
+    let (_, key) = link.trim_end().split_once("#key=").unwrap();
+    unlock_page(port, key)
+}
+
+#[cfg(unix)]
+fn unlock_page(port: u16, key: &str) -> String {
+    use std::io::{Read, Write};
+
+    let body = serde_json::json!({ "key": key }).to_string();
+    let mut page = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        page,
+        "POST /api/unlock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+         Origin: http://127.0.0.1:{port}\r\nConnection: close\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    page.read_to_string(&mut reply).unwrap();
+    let (_, body) = reply.split_once("\r\n\r\n").unwrap();
+    let access: Value = serde_json::from_str(body).unwrap();
+    access["token"].as_str().unwrap().to_string()
+}
+
 pub fn wait_for<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
     wait_for_or(what, f, String::new)
 }
@@ -1028,7 +1069,7 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+pub fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };

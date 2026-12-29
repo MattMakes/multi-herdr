@@ -20,6 +20,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `ui/views/runs/` and `ui/runs.css`: the `Runs` view of the page. `lanes.js` draws the Triage lanes `By worktree` and `By resource` (`lanes=worktree|resource` in the URL, else `default_lanes_mode` of the board). `checkin.js` draws the `G-<group>` badge with the number of workers in the shared worktree
 - `src/cmd/review/server.rs`: the review page HTTP server on `127.0.0.1`. It reuses `server/http.rs` and `server/security.rs` of the telemetry server, and adds the `X-Horch-Review: 1` header check on every `POST`
 - `src/cmd/telemetry/server/security.rs`: the checks of a request, the Content-Security-Policy and the write token of both servers (`PageLock`)
+- `src/cmd/telemetry/server/key_socket.rs`: the Unix socket in `<state root>-broker` that gives `horch telemetry open` its link. No file holds the token or a key
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `review-ui/`: the review page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area

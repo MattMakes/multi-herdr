@@ -54,9 +54,17 @@ fn locations(home: PathBuf) -> Locations {
 }
 
 pub fn write_token(state: &Path) -> String {
-    let text = std::fs::read_to_string(key_file(state).unwrap()).unwrap();
-    let access: WriteAccess = serde_json::from_str(&text).unwrap();
-    access.token
+    let text = std::fs::read_to_string(server_file(state)).unwrap();
+    let info: ServerInfo = serde_json::from_str(&text).unwrap();
+    let link = write_link(state, &info.url, &info.url).unwrap();
+    let origin = format!("http://127.0.0.1:{}", info.port);
+    let got = post_to(
+        info.port,
+        security::UNLOCK_PATH,
+        &[("Origin", &origin)],
+        &key_in(&link),
+    );
+    got.json()["token"].as_str().unwrap().to_string()
 }
 
 fn serve() -> Fixture {
@@ -69,6 +77,19 @@ fn serve_with(idle: Duration) -> Fixture {
 
 fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let state = tmp.path().join("state");
+    let (server, live) = start_at(&tmp, &state, idle);
+    let text = std::fs::read_to_string(server_file(&state)).unwrap();
+    Fixture {
+        info: serde_json::from_str(&text).unwrap(),
+        token: write_token(&state),
+        _tmp: tmp,
+        state,
+        server: Some(server),
+        live,
+    }
+}
+
+fn start_at(tmp: &tempfile::TempDir, state: &Path, idle: Duration) -> (Server, Live) {
     let env = MapEnv::new("/")
         .with("HOME", &tmp.path().join("home").to_string_lossy())
         .with("HORCH_STATE_DIR", &state.to_string_lossy())
@@ -82,15 +103,7 @@ fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
         wake: Arc::default(),
     };
     let server = start_with(&ctx, live.clone(), idle).expect("the server starts");
-    let text = std::fs::read_to_string(server_file(&state)).unwrap();
-    Fixture {
-        info: serde_json::from_str(&text).unwrap(),
-        token: write_token(&state),
-        _tmp: tmp,
-        state,
-        server: Some(server),
-        live,
-    }
+    (server, live)
 }
 
 struct Got {
@@ -168,9 +181,13 @@ fn get(f: &Fixture, path: &str) -> Got {
 }
 
 fn post(f: &Fixture, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
+    post_to(f.info.port, path, headers, body)
+}
+
+fn post_to(port: u16, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
     let mut raw = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        f.info.port,
+        port,
         body.len()
     );
     for (field, value) in headers {
@@ -178,7 +195,7 @@ fn post(f: &Fixture, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
     }
     raw.push_str("\r\n");
     raw.push_str(body);
-    call(f.info.port, &raw)
+    call(port, &raw)
 }
 
 fn good_post(f: &Fixture) -> Vec<(&'static str, String)> {
@@ -218,7 +235,7 @@ fn bind_falls_through_a_held_port() {
 }
 
 #[test]
-fn the_server_files_are_private_and_only_1_holds_the_token() {
+fn the_server_file_and_the_key_socket_are_private_and_the_file_has_no_token() {
     let f = serve();
     assert_ne!(f.info.port, 0);
     assert_eq!(f.info.url, format!("http://127.0.0.1:{}/", f.info.port));
@@ -226,7 +243,7 @@ fn the_server_files_are_private_and_only_1_holds_the_token() {
     assert!(f.token.chars().all(|c| c.is_ascii_hexdigit()));
     let served = std::fs::read_to_string(server_file(&f.state)).unwrap();
     assert!(!served.contains(&f.token), "{served}");
-    let key = key_file(&f.state).unwrap();
+    let key = key_socket::path(&f.state).unwrap();
     assert!(!key.starts_with(&f.state), "{}", key.display());
     #[cfg(unix)]
     for (path, want) in [
@@ -243,7 +260,7 @@ fn the_server_files_are_private_and_only_1_holds_the_token() {
 #[test]
 fn a_stopped_server_removes_its_files() {
     let mut f = serve();
-    let files = [server_file(&f.state), key_file(&f.state).unwrap()];
+    let files = [server_file(&f.state), key_socket::path(&f.state).unwrap()];
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
     drop(f.server.take());
     assert!(!files.iter().any(|file| file.exists()), "{files:?}");
@@ -294,6 +311,20 @@ fn a_wrong_key_gets_no_token() {
     for body in ["", "{}", r#"{"key":1}"#] {
         assert_eq!(unlock(&f, &own, body).status, 400, "{body}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_state_root_with_no_room_for_a_socket_serves_a_page_that_only_reads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("s".repeat(100));
+    let server = start_at(&tmp, &state, IDLE).0;
+    let text = std::fs::read_to_string(server_file(&state)).unwrap();
+    let info: ServerInfo = serde_json::from_str(&text).unwrap();
+    assert_eq!(server.url(), info.url);
+    let host = format!("127.0.0.1:{}", info.port);
+    assert_eq!(get_as(info.port, "/", &host).status, 200);
+    assert_eq!(write_link(&state, &info.url, &info.url), None);
 }
 
 #[test]

@@ -52,7 +52,7 @@ fn socket_path(state_root: &Path, record_id: &str) -> Option<PathBuf> {
     Some(closed_folder(state_root)?.join(socket))
 }
 
-pub(crate) fn closed_folder(state_root: &Path) -> Option<PathBuf> {
+pub fn closed_folder(state_root: &Path) -> Option<PathBuf> {
     let mut name = state_root.file_name()?.to_os_string();
     name.push("-broker");
     Some(state_root.with_file_name(name))

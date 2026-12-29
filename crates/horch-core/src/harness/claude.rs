@@ -42,9 +42,6 @@ impl Harness for Claude {
         if req.teammate.sandbox.is_some() && req.teammate.horch_access == HorchAccess::Full {
             super::codex::make_read_only_state_dirs(&ctx.paths.state_root)?;
         }
-        if req.teammate.sandbox.is_some() {
-            super::codex::make_page_key_dir(&ctx.paths.state_root)?;
-        }
         if let Some(path) = install_system_prompt(&ctx.paths.state_root, req.teammate)? {
             prepared.extra_args.extend([
                 "--append-system-prompt-file".to_owned(),
@@ -843,7 +840,6 @@ fn overlay_horch_paths(
         }
         changed |= close_horch_dirs(env, settings)?;
     }
-    changed |= close_page_key(env, settings)?;
     changed |= overlay_sandbox_dirs(env, teammate, settings)?;
     if let Some(bundle) = &env.skill_bundle {
         changed |= overlay_bundle_paths(bundle, settings)?;
@@ -880,24 +876,6 @@ fn close_horch_dirs(
         changed |= deny_writes(ledger, settings)?;
     }
     Ok(changed)
-}
-
-fn close_page_key(env: &LaunchEnv, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
-    let Some(dir) = env
-        .state_root
-        .as_deref()
-        .and_then(super::codex::page_key_dir)
-    else {
-        return Ok(false);
-    };
-    let dir = dir.to_string_lossy();
-    add_entries(
-        settings,
-        [
-            (FS, "denyRead", dir.to_string()),
-            (PERMS, "deny", format!("Read(/{dir}/**)")),
-        ],
-    )
 }
 
 fn overlay_handoff_dir(
@@ -1540,8 +1518,6 @@ mod tests {
         "/home/op/.horch",
     ];
 
-    const PAGE_KEY_DIR: &str = "/state/horch-broker/page-key";
-
     fn sandbox_envs(tmp: &Path) -> [LaunchEnv; 2] {
         [true, false].map(|tools| LaunchEnv {
             path: Some(sandbox_tools_path(&tmp.join(tools.to_string()), tools)),
@@ -1592,8 +1568,7 @@ mod tests {
                     },
                     "filesystem": {
                         "allowRead": ["~/.config/horch/asc", "/state/horch", "/home/op/.horch"],
-                        "denyWrite": CLOSED_DIRS,
-                        "denyRead": [PAGE_KEY_DIR]
+                        "denyWrite": CLOSED_DIRS
                     }
                 })
             );
@@ -2352,39 +2327,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_launch_does_not_read_the_page_key() {
-        let tmp = tempfile::tempdir().unwrap();
-        let [env, _] = sandbox_envs(tmp.path());
-        if !host_can_sandbox(&env) {
-            return;
-        }
-        let full = sandboxed(json!({}));
-        let mut report = full.clone();
-        report.horch_access = HorchAccess::Report;
-        for t in [full, report] {
-            let mut via_skills = t.clone();
-            via_skills.settings = Some(skills_settings(&t, None).unwrap().to_string());
-            for t in [&t, &via_skills] {
-                assert_page_key_is_closed(&env, t);
-            }
-        }
-    }
-
-    fn assert_page_key_is_closed(env: &LaunchEnv, t: &Teammate) {
-        let built =
-            super::super::launch::command_in(env, t, Session::Fresh("id"), "go", None).unwrap();
-        let settings = settings_arg(&built);
-        let fs = &settings["sandbox"]["filesystem"];
-        assert!(listed(&fs["denyRead"], PAGE_KEY_DIR), "{settings}");
-        assert!(!listed(&fs["allowRead"], PAGE_KEY_DIR), "{settings}");
-        let rule = format!("Read(/{PAGE_KEY_DIR}/**)");
-        assert!(
-            listed(&settings["permissions"]["deny"], &rule),
-            "{settings}"
-        );
-    }
-
-    #[test]
     fn a_full_sandboxed_launch_reads_but_does_not_write_its_roster() {
         let tmp = tempfile::tempdir().unwrap();
         let [env, _] = sandbox_envs(tmp.path());
@@ -2531,12 +2473,7 @@ mod tests {
             settings["sandbox"]["network"]["allowUnixSockets"],
             json!([])
         );
-        let rule = format!("Read(/{PAGE_KEY_DIR}/**)");
-        let rest = settings
-            .to_string()
-            .replacen(&json!(rule).to_string(), "", 1)
-            .replacen(&json!(PAGE_KEY_DIR).to_string(), "", 1);
-        assert!(!rest.contains("/state/horch"), "{settings}");
+        assert!(!settings.to_string().contains("/state/horch"), "{settings}");
         assert!(!built.get_envs().any(|(k, _)| k == "HORCH_REPORT_SOCKET"));
 
         t.horch_access = HorchAccess::Full;

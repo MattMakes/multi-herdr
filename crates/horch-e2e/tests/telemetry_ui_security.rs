@@ -3,7 +3,8 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
@@ -166,17 +167,6 @@ fn read_info(h: &Harness) -> Value {
     })
 }
 
-fn key_file(state: &Path) -> PathBuf {
-    let dir = horch_core::harness::codex::page_key_dir(state).unwrap();
-    dir.join("telemetry.json")
-}
-
-fn write_token(state: &Path) -> String {
-    let text = std::fs::read_to_string(key_file(state)).unwrap();
-    let access: Value = serde_json::from_str(&text).unwrap();
-    access["token"].as_str().unwrap().to_string()
-}
-
 fn serve(h: &Harness) -> Served {
     let collector = Collector::start(h);
     let info = read_info(h);
@@ -185,7 +175,7 @@ fn serve(h: &Harness) -> Served {
         collector,
         state: h.state.clone(),
         port,
-        token: write_token(&h.state),
+        token: harness::page_token(&h.state, port),
     };
     harness::wait_for("a snapshot after 1 tick", || {
         let got = get(&served, "/api/snapshot");
@@ -324,6 +314,25 @@ fn telemetry_open_gives_the_browser_a_key_that_works_1_time() {
     let written = send(s.port, "POST", "/api/quota/override", &headers, SET_80);
     assert_eq!(written.status, 200, "{}", written.body);
     assert_forbidden(&unlock(&s, key), "a used key");
+}
+
+#[test]
+fn no_file_holds_the_write_token_or_a_key() {
+    let h = with_a_browser("tsec-disk");
+    let s = serve(&h);
+    let (_, link) = open_page(&h);
+    std::fs::remove_file(h.root.join("opened")).unwrap();
+    let key = link.split_once("#key=").unwrap().1;
+    let mut files = Vec::new();
+    harness::walk(&h.root, &mut files);
+    files.retain(|file| file.symlink_metadata().is_ok_and(|kind| kind.is_file()));
+    assert!(files.contains(&h.state.join("telemetry/server.json")));
+    for file in files {
+        let text = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
+        for secret in [s.token.as_str(), key] {
+            assert!(!text.contains(secret), "{} holds it", file.display());
+        }
+    }
 }
 
 #[test]
@@ -570,7 +579,7 @@ fn the_server_files_are_private_and_the_listener_is_on_loopback_only() {
     let h = world("tsec-private");
     let s = serve(&h);
     let file = h.state.join("telemetry/server.json");
-    let key = key_file(&h.state);
+    let key = harness::page_key_socket(&h.state);
     for (path, want) in [
         (file.as_path(), 0o600),
         (&key, 0o600),
@@ -595,12 +604,11 @@ fn the_server_files_are_private_and_the_listener_is_on_loopback_only() {
 }
 
 #[test]
-fn a_new_collector_takes_a_new_token_and_skips_a_port_that_is_held() {
+fn a_new_collector_replaces_a_left_key_socket_and_skips_a_port_that_is_held() {
     let mut h = world("tsec-port");
     h.without("HORCH_TELEMETRY_PORT");
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = held.local_addr().unwrap().port();
-    let old_token = "0".repeat(32);
     let recorded = serde_json::json!({
         "schema": 1, "url": format!("http://127.0.0.1:{taken}/"), "host": "127.0.0.1",
         "port": taken, "pid": 1, "pid_start": null,
@@ -608,9 +616,9 @@ fn a_new_collector_takes_a_new_token_and_skips_a_port_that_is_held() {
     });
     std::fs::create_dir_all(h.state.join("telemetry")).unwrap();
     std::fs::write(h.state.join("telemetry/server.json"), recorded.to_string()).unwrap();
-    let old = serde_json::json!({ "url": recorded["url"], "token": old_token });
-    std::fs::create_dir_all(key_file(&h.state).parent().unwrap()).unwrap();
-    std::fs::write(key_file(&h.state), old.to_string()).unwrap();
+    let left = harness::page_key_socket(&h.state);
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    drop(UnixListener::bind(&left).unwrap());
     let c = Collector::start(&h);
     let file = h.state.join("telemetry/server.json");
     let info: Value = harness::wait_for("a new server.json", || {
@@ -618,7 +626,7 @@ fn a_new_collector_takes_a_new_token_and_skips_a_port_that_is_held() {
         (info["port"] != taken).then_some(info)
     });
     let port = u16::try_from(info["port"].as_u64().unwrap()).unwrap();
-    assert_ne!(write_token(&h.state), old_token, "the token was reused");
+    assert_eq!(harness::page_token(&h.state, port).len(), 32);
     let page = send(
         port,
         "GET",

@@ -1087,9 +1087,10 @@ the server sends no CORS header.
 | `quota-history-YYYY-MM.jsonl` | 1 line per change of a pool window or state, and per manual action | 400 days |
 | `quota-overrides.json` | the active manual overrides | until cleared or expired |
 
-The write token is in `<state root>-broker/page-key/telemetry.json`, mode
-`0600`. Sandboxed Claude workers and the checks of Codex workers cannot read
-that folder.
+No file holds the write token. The collector gives `horch telemetry open` a key
+through the Unix socket `<state root>-broker/page-key.sock`, which a sandboxed
+Claude worker and a Codex worker cannot open. On Windows the page only reads:
+set an override with `horch quota set`.
 
 The collector deletes a month file at start when the whole month is older
 than 400 days.

@@ -544,8 +544,13 @@ fn print_url(root: &Path) -> ExitCode {
     }
 }
 
+#[cfg(unix)]
 const NO_KEY: &str = "horch: this page only reads, because horch has no key for it. \
                       Restart the telemetry collector, then run 'horch telemetry open' again";
+
+#[cfg(not(unix))]
+const NO_KEY: &str = "horch: this page only reads, because its key needs a Unix host. \
+                      Set an override with 'horch quota set'";
 
 fn open(ctx: &RuntimeContext, screen: Option<&RunScreen>) -> Result<ExitCode> {
     let address = match served_url(&ctx.paths.state_root) {

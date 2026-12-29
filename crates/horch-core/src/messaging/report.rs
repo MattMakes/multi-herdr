@@ -147,7 +147,7 @@ fn read_request(stream: &UnixStream, most: usize, limit: Duration) -> std::io::R
 }
 
 #[cfg(unix)]
-pub(super) type Answer = dyn Fn(std::io::Result<Vec<u8>>, &Arc<AtomicBool>) -> String + Send;
+pub type Answer = dyn Fn(std::io::Result<Vec<u8>>, &Arc<AtomicBool>) -> String + Send;
 
 #[cfg(unix)]
 fn require_short(path: &Path) -> Result<()> {
@@ -196,7 +196,7 @@ impl Server {
         )
     }
 
-    pub(super) fn serve(path: PathBuf, most: usize, answer: Box<Answer>) -> Result<Server> {
+    pub fn serve(path: PathBuf, most: usize, answer: Box<Answer>) -> Result<Server> {
         require_short(&path)?;
         let dir = path.parent().context("the socket has no folder")?;
         crate::fsx::ensure_private_dir(dir)?;
