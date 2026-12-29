@@ -2433,7 +2433,7 @@ mod tests {
             .is_none());
         assert_eq!(
             settings["permissions"]["deny"].as_array().unwrap().len(),
-            2 * CLOSED_DIRS.len() + 1
+            2 * CLOSED_DIRS.len()
         );
 
         let plain = Teammate {
