@@ -199,7 +199,7 @@ fn a_reaped_worker_that_a_safeguard_stopped_leaves_its_task_held_for_the_operato
 
 #[test]
 fn an_agent_that_exits_after_a_safeguard_stop_leaves_its_task_held_for_the_operator() {
-    let mut w = World::new();
+    let w = World::new();
     w.transcript(&stopped(), Duration::ZERO);
     let db = w.store.path().to_path_buf();
     let ended = supervisor::agent_exited(&db, &w.worker, Some(0)).unwrap();
