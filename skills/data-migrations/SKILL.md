@@ -51,7 +51,7 @@ Small changes can merge steps, but only when you can show that old and new code 
 
 6. **Write the backfill as a batched, resumable job.** Not as one `UPDATE` over the whole table, also when the table is small or triggers keep new rows in step: 1 statement holds its lock until its last row.
    - Process rows in key order, in batches small enough to finish in well under a second each (start with about 1,000 rows and measure).
-   - Commit each batch. Record progress (the last key done) so that a restart continues.
+   - Commit each batch. Save the last key done in a small table or a file, so that a restart continues from it. A variable in memory is lost. Give the job an option to start from the first key again, for the last full pass.
    - Make it idempotent: running it twice gives the same result. When the 2 shapes differ, the old shape wins until the first deploy that writes only the new shape. From the start of that deploy the new shape wins, and the backfill never runs again. So write the converted old value into each row where the 2 differ, with a null-safe comparison (`IS DISTINCT FROM` on PostgreSQL, `NOT (a <=> b)` on MySQL, `IS NOT` on SQLite). Compare and write in 1 statement, so that a concurrent write is not overwritten. A filter that skips filled rows (`WHERE new_col IS NULL`) keeps a stale value: new code wrote both shapes, then old code wrote only the old one.
    - Throttle between batches, and stop when replica lag or error rate rises, if the repo has a way to see them.
    - Keep it out of the schema migration, so a slow backfill does not block deploys. Run it as a job or a script with a dry-run mode that prints the count it would change.
@@ -68,11 +68,11 @@ Small changes can merge steps, but only when you can show that old and new code 
 
 9. **Verify the result.** After the last backfill pass and before the switch of reads, compare: row counts, the old and the new value of every row with the null-safe comparison of step 6 (0 rows may differ), and the constraint validation. Between 2 stores, compare a checksum of all rows per key range. A sample is not a proof. When a full compare is too slow, run it range by range, on a replica or a restored copy taken after that pass, and do not switch reads until every range is compared. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
 
-10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. Then give these 7 items in the final message (`DONE:` in a fleet), 1 or 2 lines each when the reader wants it short. A runbook file does not replace them.
+10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. Then write the final message (`DONE:` in a fleet) with these 7 headings, 1 or 2 lines under each when the reader wants it short. A runbook file does not replace them.
     - Steps: numbered, each with its deploy, why it is safe with the previous code running, and how to roll it back. Name a step that waits for a release cycle (the contract step), and do not do it in the same change.
     - Locks: what each statement locks and for how long.
     - Sizes: the row count of each table and its source.
-    - Readers and writers, with paths.
+    - Readers and writers: the path of each one, also of those you did not change.
     - Bad rows: each kind, its count and the decision.
     - Backfill: the command and its dry-run output.
     - Verification: the queries and their result.
