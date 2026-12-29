@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:10aead63db01a2bced67daaaa4c836671cf9938ab3704c91ce0b35979680c0a1"
+source_digest: "sha256:20bef701b4c27c8ad275237d6724f01a5ab8713d168268f2217a5931cbd86ab2"
 kind: procedure
 category: general
 intent: >-
@@ -82,7 +82,7 @@ scenes:
         needs: [save-plan]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: 3. Plan}
+        source: {file: SKILL.md, section: Send the plan line before the first search}
       - id: propose-helpers
         when: "the subject is broad and the run has no workflow"
         do: "Name the helper tasks in the plan notice, and go on with the first question."
