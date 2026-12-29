@@ -19,7 +19,6 @@ from ledger import append_text
 SLOTS = tuple(f"slot-{number}" for number in range(1, 21))
 FIRST_PORT = 41001
 FIXTURE_PORT = "8080"
-LOAD_LIMIT = 60
 ENGINES = {"xcode", "godot", "blender", "unreal"}
 ORCHESTRATOR_TEAMMATES = ("orchestrator.md", "game-design-juicer.md")
 ORCHESTRATOR_MODEL = "opus"
@@ -41,6 +40,7 @@ STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE
 
 
 LOAD_FACTOR = 4
+LOAD_LIMIT = LOAD_FACTOR * os.cpu_count()
 PACE_LIMIT = 3
 CARGO = "cargo"
 ZSH_STARTUP = (".zshenv", ".zprofile", ".zshrc", ".zlogin")

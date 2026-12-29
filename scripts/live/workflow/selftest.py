@@ -154,8 +154,8 @@ OLD_HOLDERS = HOLDERS[:6]
 BUSY_EXIT = 4
 HELD_EXIT = 5
 LOW_LOAD = "1"
-HIGH_LOAD = "75"
-LIMIT_LOAD = "60"
+LIMIT_LOAD = str(4 * os.cpu_count())
+HIGH_LOAD = str(4 * os.cpu_count() + 15)
 failures = []
 
 
@@ -1350,7 +1350,7 @@ def check_waiting_for_load(shared: Path, fires: list) -> None:
     time.sleep(2)
     running = [process.poll() is None for process in fires]
     idle = all(running) and not started_orchestrators(shared)
-    check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
+    check("no fire starts while the load is above 4 for each core", idle, f"{running} {started_orchestrators(shared)}")
 
 
 def check_run_past_running_fires(base: Path, shared: Path) -> None:
