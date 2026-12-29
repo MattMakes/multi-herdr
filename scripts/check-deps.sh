@@ -32,4 +32,14 @@ check horch "$allowed_horch"
 if cargo tree -p horch-marketplace --depth 0 >/dev/null 2>&1; then
   check horch-marketplace "$allowed_marketplace"
 fi
+targets=$(awk '$1 == "targets:" && $2 !~ /\$/ { gsub(/,/, " ", $2); print $2 }' .github/workflows/release.yml)
+[ -n "$targets" ] || { echo "lock: no release target in .github/workflows/release.yml" >&2; exit 2; }
+built=$(for t in $targets; do cargo tree --workspace --locked --target "$t" -e normal,build,dev --prefix none -f '{p}'; done |
+  awk 'NF { print $1, substr($2, 2) }' | sort -u)
+locked=$(awk -F'"' '/^name = / { n = $2 } /^version = "/ { print n " " $2 }' "${HORCH_CARGO_LOCK:-Cargo.lock}" | sort -u)
+extra=$(comm -23 <(echo "$locked") <(echo "$built"))
+if [ -n "$extra" ]; then
+  sed "s/.*/lock: Cargo.lock holds '&', which no release target builds/" <<<"$extra"
+  fail=1
+fi
 exit $fail

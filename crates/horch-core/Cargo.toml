@@ -25,11 +25,8 @@ anyhow.workspace = true
 horch-marketplace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
 serde-saphyr.workspace = true
-sha2 = "0.11"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-uuid = { version = "1", features = ["v4"] }
+sha2.workspace = true
 rusqlite.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -39,8 +36,8 @@ libc = "0.2"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Time"] }
 
 [build-dependencies]
-sha2 = "0.11"
+sha2.workspace = true
 
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }
-tempfile = "3"
+tempfile.workspace = true

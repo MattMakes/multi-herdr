@@ -10,10 +10,8 @@ workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
 serde-saphyr.workspace = true
-sha2 = "0.11"
-thiserror = "2"
+sha2.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true

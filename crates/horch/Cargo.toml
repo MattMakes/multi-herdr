@@ -23,20 +23,12 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-tempfile = "3"
-ureq = { version = "3.6", default-features = false, features = ["rustls"] }
-sha2 = "0.11"
+tempfile.workspace = true
+sha2.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 horch-marketplace.workspace = true
-serde_yaml.workspace = true
-serde-saphyr.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-tar = { version = "0.4", default-features = false }
-
-[target.'cfg(windows)'.dependencies]
-zip = { version = "9", default-features = false, features = ["deflate"] }

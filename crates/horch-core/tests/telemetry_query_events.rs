@@ -620,7 +620,7 @@ topics:
             logic_path: PathBuf::from(format!("{id}/graph/logic.yaml")),
             state,
             triggers: Vec::new(),
-            logic: logic.map(|y| serde_yaml::from_str(y).unwrap()),
+            logic: logic.map(|y| serde_saphyr::from_str(y).unwrap()),
         };
         (id.into(), node)
     }
