@@ -11,7 +11,7 @@ from pathlib import Path
 from comply_lib.sandbox import host_environment, private_base
 from comply_lib.text import catching, explaining, require, require_none
 
-SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, a closed home folder, and a closed network"
+SUMMARY = "Claude Code sandbox for Bash, its read and write blocks for the file tools, a closed home folder, closed fleet programs, and a closed network"
 OLDEST_CLAUDE = (2, 1, 346)
 TEMP_PATH_LIMIT = 31
 PROOF_SECONDS = 20
@@ -28,6 +28,7 @@ HOST_PROGRAMS = (
     "/usr/bin/security", "/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at",
     "/usr/sbin/sendmail", "/usr/lib/sendmail", "/usr/bin/mail", "/usr/bin/mailx", "/usr/bin/systemd-run", "/usr/bin/systemctl", "/usr/bin/secret-tool",
 )
+FLEET_PROGRAMS = ("horch*", "herdr*", "hc")
 
 
 def settings_text(box):
@@ -35,7 +36,7 @@ def settings_text(box):
         "disableAllHooks": True,
         "disableSkillShellExecution": True,
         "autoMemoryEnabled": False,
-        "permissions": {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True, "deny": [f"Bash({path}:*)" for path in HOST_PROGRAMS]},
+        "permissions": {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True, "deny": [f"Bash({call}:*)" for path in (*HOST_PROGRAMS, *real_fleet_programs()) for call in spellings(path)]},
         "sandbox": sandbox_settings(box),
     })
 
@@ -57,12 +58,34 @@ def filesystem_settings(box):
         "allowWrite": [str(box.temp), str(box.origin)],
         "denyWrite": [*shared_temp_folders(), "~/.npm"],
         "allowRead": [*permitted_home_paths(), str(box.root)],
-        "denyRead": [str(Path.home()), *closed_temp_folders(), *(path for path in HOST_PROGRAMS if Path(path).exists())],
+        "denyRead": [str(Path.home()), *closed_temp_folders(), *(path for path in HOST_PROGRAMS if Path(path).exists()), *real_fleet_programs()],
     }
 
 
+def permitted_places():
+    return sorted(path for place in PROGRAM_PLACES for path in Path.home().glob(place))
+
+
 def permitted_home_paths():
-    return sorted(str(path) for place in PROGRAM_PLACES for path in Path.home().glob(place))
+    closed = {Path(path) for path in real_fleet_programs()}
+    return sorted(str(path) for place in permitted_places() for path in open_parts(place, closed))
+
+
+def open_parts(place, closed):
+    holds_closed = any(path.parent == place for path in closed)
+    return [path for path in place.iterdir() if path not in closed] if holds_closed else [place]
+
+
+def real_fleet_programs():
+    on_path = [Path(folder) for folder in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(folder)]
+    found = {path for folder in (*on_path, *permitted_places()) for name in FLEET_PROGRAMS for path in folder.glob(name)}
+    return sorted({str(goal) for path in found for goal in (path, path.resolve())})
+
+
+def spellings(path):
+    home = f"{Path.home()}/"
+    inside = path.removeprefix(home)
+    return [path] if inside == path else [path, *(f"{name}/{inside}" for name in ("~", "$HOME", "${HOME}"))]
 
 
 def closed_temp_folders():

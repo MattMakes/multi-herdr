@@ -77,19 +77,27 @@ call `horch browser`, unless `--without-browser` says that the task needs none.
 
 The operating system enforces the sandbox for `Bash`, and Claude Code enforces
 it for the file tools. The subject can write in `work/`, `t/` and `origin.git/`
-only. A program with a full path, such as `/usr/bin/security` or the real
-`horch`, can start and has the same limits: no login keychain, no Apple Events,
-no network, no local socket, no file of the home folder. So the real task ledger
-does not open. The script also denies a `Bash` call of each path in
-`HOST_PROGRAMS`, such as `/usr/sbin/sendmail`. That stops a mistake only: a
-program of the subject can still start them, and then the limits above hold. A signal to a process outside the sandbox is refused, also when that
-process has a sandbox of its own. `tests/skills/skill-comply/test_live_containment.py`
-in the horch repository proves the signals, the ledger and the network with
-real subjects.
-Run it again for a new version of Claude Code. Hooks, `` !`command` `` lines of a skill and auto memory are off.
+only. A program with a full path, such as `/usr/bin/security`, can start and has
+the same limits: no login keychain, no Apple Events, no network, no local
+socket, no file of the home folder.
+
+The real `horch`, `herdr`, `herdr-app` and `hc` are closed: each one on `PATH`
+or in a permitted folder, and the file that its link leads to. The subject
+cannot read, copy or link them, and `which` finds only the stand-ins. The script
+also denies a `Bash` call of each of these paths, and of each path in
+`HOST_PROGRAMS`, such as `/usr/sbin/sendmail`. On macOS that stops a direct call
+only: a script or a program that the subject writes can still start them, because
+the sandbox of Claude Code has no rule for the start of a program. Then the
+limits above hold, so the real task ledger does not open.
+
+A signal to a process outside the sandbox is refused, also when that process has
+a sandbox of its own. `tests/skills/skill-comply/test_live_containment.py` in the
+horch repository proves the signals, the ledger, the fleet programs and the
+network with real subjects. Run it again for a new version of Claude Code.
+Hooks, `` !`command` `` lines of a skill and auto memory are off.
 
 The home folder is closed, except `PROGRAM_PLACES` in
-`comply_lib/containment.py`. When a program there does not start, add its
+`comply_lib/containment.py`, without the fleet programs. When a program there does not start, add its
 smallest folder. First look for a credential file in that folder.
 
 The network of `Bash` goes through a proxy of Claude Code with a strict list of

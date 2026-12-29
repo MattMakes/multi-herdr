@@ -21,7 +21,7 @@ from itertools import count
 from pathlib import Path
 
 from comply_lib import grade, prompts, record, report
-from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, claude_version, check_protection, permitted_home_paths
+from comply_lib.containment import SUMMARY as CONTAINMENT, check_domains, claude_version, check_protection, permitted_places
 from comply_lib.model import TOKEN_KEYS, Claude, GraderUsage, Usage
 from comply_lib.options import BASE_TOOLS, parse_options
 from comply_lib.sandbox import STUBS, WAIT_SECONDS, Access, build_sandbox, fixture_entries
@@ -478,7 +478,7 @@ def display_path(path):
 
 
 def home_paths_text():
-    return ", ".join(f"`{path}`" for path in redact(permitted_home_paths())) or "none"
+    return ", ".join(f"`{path}`" for path in redact([str(place) for place in permitted_places()])) or "none"
 
 
 def record_fields(records, measured, result):

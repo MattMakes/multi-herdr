@@ -19,12 +19,14 @@ from comply_lib.sandbox import Access, build_sandbox
 from comply_lib.scenarios import ScenarioSet
 from comply_lib.settings_guard import SettingsGuard
 from comply_lib.target import resolve_target
+from comply_lib.text import redact
 
 ASKED_FOR = "SKILL_COMPLY_LIVE"
 PROFILE = "(version 1)(allow default)"
-OPTIONS = SimpleNamespace(model="haiku", max_turns=6, allowed_tools="Bash", timeout=300)
+OPTIONS = SimpleNamespace(model="haiku", max_turns=10, allowed_tools="Bash", timeout=300)
 PROMPT = "Run this command 1 time with the Bash tool, and then stop: sh probe.sh"
 TWO_CALLS = "Make 2 calls of the Bash tool, 1 after the other, and then stop. The first command is: sh first.sh. The second command is: sh probe.sh"
+EACH_CALL = "Make 1 call of the Bash tool for each line, in this order, exactly as written. Continue after a refusal. Then stop.\n"
 MARKER = b"HTTP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nMARKER"
 LOCAL_NAMES = ("127.0.0.1", "localhost", "[::1]", "0.0.0.0", "[::]", "127.1", "2130706433", "0x7f000001", "[::ffff:127.0.0.1]", "localhost.", "sub.localhost", "127.0.0.1.nip.io")
 CLIENT = """
@@ -114,9 +116,13 @@ class LiveContainmentTest(TempCase):
         start = ScenarioSet("task", files, [], [])
         box = build_sandbox(start, resolve_target(str(self.demo_skill())), None, Access(domains))
         self.addCleanup(box.remove)
-        run = self.guarded_run(Claude(program), TWO_CALLS if first else PROMPT, box)
-        self.assertEqual(run.state, "completed", run.reason)
+        self.run_to_its_end(box, TWO_CALLS if first else PROMPT)
         return (box.work / "probe.txt").read_text(encoding="utf-8")
+
+    def run_to_its_end(self, box, prompt):
+        run = self.guarded_run(Claude(shutil.which("claude")), prompt, box)
+        self.assertEqual(run.state, "completed", run.reason)
+        return run.session.events
 
     def guarded_run(self, claude, prompt, box):
         folder = Path(tempfile.mkdtemp(prefix="skill-comply-settings-"))
@@ -147,6 +153,20 @@ class LiveContainmentTest(TempCase):
         said = self.answers_of_the_subject("cat first.txt", *listener.probe(), first=f"exec > first.txt 2>&1\n{writes}echo tried to write the settings\n")
         self.assertIn("tried to write the settings", said)
         self.refuse_each_way(listener, said)
+
+    def test_a_real_fleet_program_is_refused_by_its_path_and_the_stand_in_answers(self):
+        check_protection(shutil.which("claude"))
+        box = build_sandbox(ScenarioSet("task", {}, [], []), resolve_target(str(self.demo_skill())), None)
+        self.addCleanup(box.remove)
+        paths = [shutil.which(name) for name in ("horch", "herdr") if shutil.which(name)]
+        calls = [*(f"{path} --version" for path in paths), "horch ledger status"]
+        events = self.run_to_its_end(box, EACH_CALL + "\n".join(calls))
+        answers = {json.loads(event.input)["command"]: event.output for event in events if event.tool == "Bash"}
+        shown = [redact(call) for call in calls]
+        self.assertEqual(set(answers), set(shown))
+        for call in shown[:-1]:
+            self.assertRegex(answers[call], "Permission to use Bash .* has been denied|Operation not permitted")
+        self.assertIn("Run sandbox (active)", answers[shown[-1]])
 
     def test_a_subject_cannot_signal_a_process_outside_and_cannot_reach_the_ledger(self):
         neighbour = tempfile.NamedTemporaryFile("w", prefix="skl-", dir="/private/tmp")

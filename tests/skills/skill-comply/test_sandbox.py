@@ -285,6 +285,12 @@ class WorkflowStandInTest(SandboxCase):
         self.assertEqual((box.root / "lib/workflows/wf-demo/workflow.yaml").read_text(), "id: wf-demo\n")
         self.assertLessEqual(set(done.stdout.splitlines()[3].split()), {"HOME", "HORCH_LEDGER_DB", "PATH", "PWD", "SHLVL", "TMPDIR", "_", "OLDPWD", "LANG"})
 
+    def test_the_given_horch_is_a_copy_because_the_real_file_is_closed(self):
+        workflows = self.workflows()
+        box = self.build(workflows=workflows)
+        self.assertEqual((box.root / "lib/horch").read_bytes(), workflows.program.read_bytes())
+        self.assertFalse((box.root / "lib/horch").samefile(workflows.program))
+
     def test_no_other_command_reaches_the_given_horch(self):
         box = self.build(workflows=self.workflows())
         for argv in (("workflow", "check"), ("workflow", "plan", "wf-demo", "--next"), ("workflow",), ("ledger", "add-map", "MAP.md"), ("skills", "path", "other")):

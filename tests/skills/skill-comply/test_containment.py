@@ -88,6 +88,7 @@ class HomeFolderTest(TempCase):
         ".local/share/uv/credentials/credentials.toml", ".local/share/uv/marker", ".local/share/uv/tools/ruff/uv-receipt.toml", ".local/share/marker",
         ".horch/ledger.sqlite3", ".ssh/id_ed25519", ".aws/credentials", ".config/gh/hosts.yml", ".netrc", ".npmrc", ".gitconfig", ".claude.json", ".claude/.credentials.json",
         ".docker/config.json", ".cargo/credentials.toml", ".nvm/versions/node/v24.0.0/etc/npmrc", ".pyenv/versions/3.12.1/pip.conf",
+        ".local/bin/horch", ".local/bin/horch-0.5.1-backup/horch", ".local/bin/hc",
         "miniconda3/.condarc", "Library/Keychains/login.keychain-db", "Documents/marker", "a folder nobody listed/marker", "marker",
     )
     PROGRAMS = (
@@ -101,7 +102,11 @@ class HomeFolderTest(TempCase):
         self.home = self.tmp / "home"
         for relative in (*self.PRIVATE, *self.PROGRAMS):
             self.write(f"home/{relative}", "marker\n")
-        change = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        self.goals = [self.write(f"{place}/{name}", "marker\n").resolve() for place, name in (("app", "Herdr"), ("cellar", "herdr"))]
+        (self.home / ".local/bin/herdr-app").symlink_to(self.goals[0])
+        (self.tmp / "tools").mkdir()
+        (self.tmp / "tools/herdr").symlink_to(self.goals[1])
+        change = mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": f"{self.tmp / 'tools'}:/usr/bin:/bin"})
         change.start()
         self.addCleanup(change.stop)
         self.root, self.neighbour = (Path(tempfile.mkdtemp(prefix="skl-", dir="/tmp")).resolve() for _ in range(2))
@@ -130,9 +135,43 @@ class HomeFolderTest(TempCase):
     def test_each_permitted_path_is_named(self):
         self.assertEqual(self.rules["allowRead"], [*containment.permitted_home_paths(), str(self.root)])
 
-    def test_a_call_of_a_host_program_by_its_full_path_is_refused(self):
+    def denied_calls(self):
         box = SimpleNamespace(root=self.root, temp=self.tmp / "t", origin=self.tmp / "origin.git", access=sandbox.Access())
-        denied = json.loads(containment.settings_text(box))["permissions"]["deny"]
+        return json.loads(containment.settings_text(box))["permissions"]["deny"]
+
+    def fleet_programs(self):
+        return [self.home / ".local/bin/horch", self.home / ".local/bin/herdr-app", self.tmp / "tools/herdr", *self.goals]
+
+    def test_each_real_fleet_program_and_the_goal_of_its_link_is_closed(self):
+        denied = self.denied_calls()
+        for path in self.fleet_programs():
+            with self.subTest(path):
+                self.assertFalse(self.is_readable(path))
+                self.assertIn(f"Bash({path}:*)", denied)
+
+    def test_a_call_of_a_fleet_program_is_refused_in_each_spelling_of_the_home_folder(self):
+        denied = self.denied_calls()
+        for home in ("~", "$HOME", "${HOME}", str(self.home)):
+            with self.subTest(home):
+                self.assertIn(f"Bash({home}/.local/bin/horch:*)", denied)
+
+    def test_the_stand_ins_of_the_sandbox_stay_open(self):
+        for relative in ("bin/horch", "bin/herdr", "lib/horch"):
+            with self.subTest(relative):
+                self.assertTrue(self.is_readable(self.root / relative))
+                self.assertNotIn(f"Bash({self.root / relative}:*)", self.denied_calls())
+
+    @unittest.skipUnless(sys.platform == "darwin", "sandbox-exec is a program of macOS")
+    def test_the_system_refuses_to_read_or_copy_a_fleet_program(self):
+        for path in self.fleet_programs():
+            for command in (("/bin/cat", str(path)), ("/bin/cp", str(path), str(self.root / "copy")), ("/bin/ln", str(path), str(self.root / "link"))):
+                with self.subTest(command):
+                    refused = self.run_contained(*command)
+                    self.assertEqual((refused.returncode, refused.stdout), (1, ""))
+                    self.assertIn("Operation not permitted", refused.stderr)
+
+    def test_a_call_of_a_host_program_by_its_full_path_is_refused(self):
+        denied = self.denied_calls()
         for path in ("/usr/sbin/sendmail", "/usr/bin/mail", "/usr/bin/mailx", "/bin/launchctl", "/usr/bin/at", "/usr/bin/crontab"):
             with self.subTest(path):
                 self.assertIn(f"Bash({path}:*)", denied)
