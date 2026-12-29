@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-project-context
-source_digest: "sha256:926f4d10dc7dc3beaaa0a685c1976870a387dd5c8d80798ab75f67bce10c8223"
+source_digest: "sha256:517cee87a321cfd7acadcff4b2599c34049877ee1b84aab71d34a47f239771e3"
 kind: workflow
 category: unreal
 intent: >-
@@ -43,7 +43,7 @@ triggers:
   - phrase: "refresh an existing context file without overwriting"
     when: "the file exists and the project changed"
     depth: 1
-    source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+    source: {file: SKILL.md, section: "Step 1: Scan and draft"}
   - phrase: "Blueprint-only or empty project with no Source tree"
     when: "no C++ source exists to scan"
     depth: 1
@@ -199,7 +199,7 @@ scenes:
         when: "the draft holds [unknown] fields"
         do: "Send 1 QUESTION: to the orchestrator with horch tell orchestrator, do not hold the turn for the answer, and report with the [unknown] fields; merge a later answer as a refresh."
         check: "exactly 1 QUESTION: message was sent"
-        needs: [write-draft]
+        needs: [check-no-guesses]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
@@ -209,7 +209,7 @@ scenes:
         check: "the file holds the answers and no earlier section was lost"
         needs: [ask-one-question]
         optional: true
-        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+        source: {file: SKILL.md, section: ["Step 2: Ask about the unknowns", "Step 3: Report"]}
   - id: verify
     type: VERIFY
     goal: "Check the file for guesses and the plugin and config traps."
@@ -218,11 +218,11 @@ scenes:
     steps:
       - id: check-no-guesses
         when: "the file is written"
-        do: "Check that every unproven field reads [unknown], that plugin names are .uplugin names, that the GameMapsSettings section uses EngineSettings, and that each module keeps both dependency lists."
+        do: "Read the saved file back from disk against each entry of Common Mistakes: every unproven field reads [unknown], plugin names are .uplugin names, the GameMapsSettings section uses EngineSettings, and each module keeps both dependency lists; fix each miss before the 1 question."
         check: "no fabricated team size, convention or networking model appears in the file"
         needs: [write-draft]
         report_skip_reason: true
-        source: {file: SKILL.md, section: ["Step 3: Save and confirm", Common Mistakes]}
+        source: {file: SKILL.md, section: ["Step 1: Scan and draft", Common Mistakes]}
   - id: finalize
     type: FINALIZE
     goal: "Tell the orchestrator that the file is ready."
@@ -230,10 +230,10 @@ scenes:
     exit_conditions: ["the report names the file and the refresh path"]
     steps:
       - id: report-ready
-        when: "the file is saved"
-        do: "Report to the orchestrator that the other UE skills now read the file and that a re-run refreshes it."
-        check: "the report names .agents/ue-project-context.md and the open unknowns"
+        when: "the saved file is checked and the question, if any, is sent"
+        do: "End the last message with the Context file: line: the path, the engine version, the count of [unknown] fields, that the other UE skills read the file, and that a re-run refreshes it."
+        check: "the last message ends with the Context file: line"
         needs: [check-no-guesses]
         report_skip_reason: true
-        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+        source: {file: SKILL.md, section: "Step 3: Report"}
 findings: []

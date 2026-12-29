@@ -24,7 +24,8 @@ The default path is **scan first, then one question**. Build a draft from the co
 | What to read and what to pull out of each file | [What to scan](#what-to-scan) |
 | Naming a plugin the project has enabled | [Plugin checklist](#plugin-checklist) |
 | Asking the orchestrator about the unknowns | [Step 2: Ask about the unknowns](#step-2-ask-about-the-unknowns) |
-| Saving or refreshing an existing context file | [Step 3: Save and confirm](#step-3-save-and-confirm) |
+| Refreshing an existing context file | [Step 1: Scan and draft](#step-1-scan-and-draft) |
+| What the last message says | [Step 3: Report](#step-3-report) |
 | No C++ source to scan (Blueprint-only, or a new empty project) | [Fallback: no source tree](#fallback-no-source-tree) |
 | The shape of the output file | [Document template](#document-template) |
 
@@ -33,7 +34,8 @@ The default path is **scan first, then one question**. Build a draft from the co
 1. Check whether `.agents/ue-project-context.md` exists. If it does, read it and treat it as the previous draft rather than starting over.
 2. Scan the files in [What to scan](#what-to-scan). Fill every field you can prove from a file.
 3. Mark anything the files cannot answer as `[unknown]` in the draft. Never invent a team size, a coding rule or a networking model.
-4. Write the whole draft to `.agents/ue-project-context.md`, then move to [Step 2](#step-2-ask-about-the-unknowns).
+4. Write the whole draft to `.agents/ue-project-context.md`, creating `.agents/` if needed. Stamp the engine version and the date at the top. On a refresh, keep the sections that the scan did not revisit.
+5. Read the saved file back from disk, against each entry of [Common Mistakes](#common-mistakes). Check: every unproven field reads `[unknown]`, plugin names are `.uplugin` names with their maturity label, and each module keeps both dependency lists. Fix each miss, then move to [Step 2](#step-2-ask-about-the-unknowns).
 
 A partial scan is still worth writing. Engine version, module list and plugin list come out of the files almost entirely, which removes most of the unknowns.
 
@@ -86,13 +88,13 @@ Send **one** `QUESTION:` to the orchestrator (`horch tell orchestrator "[<role>]
 
 If the orchestrator answers, fill those fields and keep the rest. If it does not answer, `[unknown]` and "not yet established" are valid final answers. In a fleet pane, do not hold your turn for the answer: complete Step 3 with the `[unknown]` fields and report. When an `[orchestrator re #<id>]` line arrives later, merge its answers into the file as a refresh. A field the team has not decided is more useful written down as undecided than filled with a plausible invention. Never guess.
 
-## Step 3: Save and confirm
+## Step 3: Report
 
-- Write the file to `.agents/ue-project-context.md`, creating `.agents/` if needed. Update it when the orchestrator answers.
-- Stamp the engine version and the date at the top.
-- Before you report, read the saved file against each entry of [Common Mistakes](#common-mistakes). Check: every unproven field reads `[unknown]`, plugin names are `.uplugin` names with their maturity label, and each module keeps both dependency lists. Fix each miss before the report.
-- Report to the orchestrator that the other UE skills now read this file automatically, and that re-running this skill refreshes it as the project changes.
-- On a refresh, keep the sections the scan and the orchestrator did not revisit and update the date.
+End your last message with this line, with each value filled in:
+
+`Context file: .agents/ue-project-context.md, engine <version>, <n> fields [unknown]. The other UE skills read this file. Run ue-project-context again when the project changes.`
+
+When an answer of the orchestrator changes the file, update the date and send the line again.
 
 The skills in this repo target UE 5.8. Record the project's actual engine version verbatim from `EngineAssociation` so that advice can be adjusted when the project sits on a different version, and note whether it is a launcher build or a source build.
 
