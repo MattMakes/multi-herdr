@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import runfolder
-from evidence import Facts, append, collect_logs, newest_section, save_cost, section, verify_section
+from evidence import Facts, append, cells, collect_logs, newest_section, save_cost, section
+from evidence import tables_of, verify_section
 from host import EXIT_NO_ANSWER, Host, limited_run
 from ledger import HELD_BY_QUOTA, Ledger
 from player import IDLE_LIMIT_SECS, NOT_STARTED, SETTLED, START_LIMIT_SECS, WAIT_LIMIT_SECS
@@ -371,12 +372,33 @@ def scored_section(places: runfolder.Places, fire: dict) -> str:
     return with_codex_note(section(Facts(fire), verify, note), fire)
 
 
+def earlier_section(record: Path, base: str) -> str:
+    text = record.read_text() if record.is_file() else ""
+    sections = re.split(r"(?m)^(?=## )", text)[1:]
+    return next((found for found in reversed(sections) if f"| {base} |" in found), "")
+
+
+def results_of(section: str) -> dict:
+    rows = map(cells, tables_of(section).get("Pass rules", "").splitlines())
+    return {row[0]: row[1] for row in rows if row and row[0][:1].isdigit()}
+
+
+def change_note(earlier: str, text: str) -> str:
+    if not earlier:
+        return "This record has no earlier section of this run."
+    old, new = results_of(earlier), results_of(text)
+    changed = [f"rule {name}, {old.get(name, '-')} to {new[name]}" for name in new if old.get(name) != new[name]]
+    return f"Old verdict: {verdict_of(earlier)}. Changed: {'; '.join(changed) or 'no rule'}."
+
+
 def score_again(job: Job) -> int:
     folder = Path(job.args.score).resolve()
     fire = ended_run(folder)
     workflow = fire["spec"]["id"]
     scored = Job(job.places, argparse.Namespace(workflow=workflow, trial=fire["trial"]))
     text = scored_section(job.places, fire)
+    compared = change_note(earlier_section(evidence_file(scored), fire["base"]), text)
+    text = text.replace("no new run\n", f"no new run\n\n{compared}\n", 1)
     append(evidence_file(scored), workflow, text)
     return announce(scored, folder, fire, text)
 

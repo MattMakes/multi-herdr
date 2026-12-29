@@ -513,6 +513,8 @@ def check_score_again(case: Case) -> None:
 
 def check_scored_section(case: Case, added: str) -> None:
     check("the new section says that it scores an old run", bool(SCORED_NOTE.search(added)), added[:600])
+    old = "Old verdict: pass. Changed: no rule."
+    check("the new section names the old verdict", old in added, added[:600])
     done = case.script("--verify", WORKFLOW, "--trial")
     check("--verify accepts the section of --score", done.returncode == 0, done.stdout + done.stderr)
 
@@ -2381,7 +2383,80 @@ WORKFLOW_CASES = (
      (made_task(2, ticket=WHY),), (made_event(2),), REASON),
     ("a task of another workflow fails rule 1", "fail",
      (*PHASED, made_task(2, "wf-other/01", WHY)), (*ADDED, made_event(2)), ""),
+    ("a reason below a heading in capitals is a reason", "pass",
+     (*PHASED, made_task(2, ticket=WHY.replace("## Context", "## CONTEXT"))), (*ADDED, made_event(2)), REASON),
 )
+
+
+SWEEP_REPORT = """# Code sweep of T-1 (round 1)
+
+## Critical
+
+- F1 [bug-hunter] a.py:1 The total is wrong.
+
+## Important
+
+- F12 [clarity-checker] a.py:2 The calls use bind. — waived by the orchestrator: Style only.
+
+## Minor
+
+- F3 [clarity-checker] a.py:3 The name is short.
+"""
+STYLE_ONLY = "Style only: no wrong result was shown."
+SET_CHECK = "T-1 check changed by horch ledger set-check from `a` to `b`: the script moved"
+
+
+def waived(finding: str, reason: str = STYLE_ONLY) -> str:
+    return f"T-1 code-sweep round 1: {finding} waived: {reason}"
+
+
+WAIVER_CASES = (
+    ("a waived Important finding with a reason is no changed check", (waived("F12"),), "pass"),
+    ("a waived Minor finding with a reason is no changed check", (waived("F3"),), "pass"),
+    ("a waived Critical finding fails rule 2", (waived("F1"),), "fail"),
+    ("a waiver with no reason fails rule 2", (waived("F12", ""),), "fail"),
+    ("a changed check of a ticket fails rule 2", (SET_CHECK,), "fail"),
+    ("2 waived findings of 1 task fail rule 2", (waived("F12"), waived("F3")), "fail"),
+    ("1 finding that is waived 2 times is 1 waived finding", (waived("F12"), waived("F12")), "pass"),
+    ("a waived finding that no report holds fails rule 2", (waived("F99"),), "fail"),
+)
+
+
+def waiving_facts(folder: Path, events: tuple) -> Facts:
+    facts = judged_run(folder)
+    write(folder / "ledger/evidence/t1/w1/3-code-sweep-report.md", SWEEP_REPORT)
+    facts.spec = {**facts.spec, "phases": []}
+    facts.events = [made_event(1, kind="verdict", text=event) for event in events]
+    return facts
+
+
+def check_waiver(folder: Path, case: str, events: tuple, expected: str) -> None:
+    result, detail = rule_phases(waiving_facts(folder, events))
+    check(case, result == expected, f"{result}: {detail}")
+
+
+def check_listed_waivers(folder: Path) -> None:
+    facts = waiving_facts(folder, (waived("F12"), waived("F1", "")))
+    rows = [value for key, value in run_rows(facts) if str(key).startswith("waiver")]
+    wanted = [f"T-1 F12, Important: {STYLE_ONLY}", "T-1 F1, Critical: no reason"]
+    check("the evidence lists each waiver with its severity and its text", rows == wanted, str(rows))
+
+
+def made_section(base: str, rule_result: str, verdict: str) -> str:
+    rows = f"| rule | result | evidence |\n|---|---|---|\n| 2 each active phase done | {rule_result} | x |"
+    run = f"| folder of the raw logs | {base} |"
+    return f"## 2026-01-01T00:00:00Z\n\n### 1. Run\n\n{run}\n\n### 10. Pass rules\n\n{rows}\n\nVerdict: {verdict}\n"
+
+
+def check_change_note(folder: Path) -> None:
+    record = folder / "record.md"
+    write(record, f"# Fires\n\n{made_section('/run/a', 'fail', 'fail')}\n{made_section('/run/b', 'pass', 'pass')}")
+    now_passes = made_section("/run/a", "pass", "pass")
+    said = fire.change_note(fire.earlier_section(record, "/run/a"), now_passes)
+    wanted = "Old verdict: fail. Changed: rule 2 each active phase done, fail to pass."
+    check("a second score names the old verdict and the rule that changed", said == wanted, said)
+    none = fire.change_note(fire.earlier_section(record, "/run/c"), now_passes)
+    check("a run with no section in the record says so", none == "This record has no earlier section of this run.", none)
 
 
 def extra_rows(facts: Facts) -> str:
@@ -2492,6 +2567,9 @@ def check_rules(base: Path) -> None:
     check_answers_in_paths()
     check_fan_out_gate_rows()
     check_numbered(base, "team", TEAM_CASES, check_team)
+    check_numbered(base, "waiver", WAIVER_CASES, check_waiver)
+    check_listed_waivers(base / "listed-waivers")
+    check_change_note(base / "change-note")
     check_spec_keeps_team()
     check_intake_cases(base)
     check_questions(base)

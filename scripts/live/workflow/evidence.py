@@ -32,7 +32,10 @@ COLUMNS = {
 }
 REREAD = ("Tasks", "Gates", "Hooks", "Outputs")
 PASSING = ("pass", "not applicable")
-CHANGED_CHECK = ("check changed by horch ledger set-check", " waived: ")
+CHANGED_CHECK = "check changed by horch ledger set-check"
+WAIVED = " waived: "
+WAIVER = re.compile(r"(?s)^(T-\d+) code-sweep round \d+: (F\d+) waived:(.*)$")
+WAIVABLE = ("Important", "Minor")
 VIDEOS = (".mp4", ".webm", ".mov")
 HOOK_EVENTS = ("pre_finish", "post_check")
 HOOK_KEYS = ("event", "hook", "level", "task", "outcome")
@@ -237,7 +240,7 @@ def extra_tasks(facts: Facts) -> list:
 
 
 def section_text(ticket: str, name: str) -> str:
-    found = re.search(rf"(?ms)^## {name}[ \t]*$(.*?)(?=^##? |\Z)", ticket)
+    found = re.search(rf"(?msi)^## {name}[ \t]*$(.*?)(?=^##? |\Z)", ticket)
     lines = found[1].splitlines() if found else []
     return " ".join(word for line in lines if not line.startswith("#") for word in line.split())
 
@@ -281,7 +284,7 @@ def run_rows(facts: Facts) -> list:
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
     started = fixed_rows(facts) + [skipped_row(facts)] + setting_rows(facts)
     asked = long_wait_rows(facts) + prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
-    return started + ended + replaced + extra_rows(facts) + asked
+    return started + ended + replaced + extra_rows(facts) + waiver_rows(facts) + asked
 
 
 def checked_workers(facts: Facts) -> list:
@@ -523,12 +526,57 @@ def phase_faults(facts: Facts, phase: dict) -> list:
 
 
 def is_changed_check(event: dict) -> bool:
-    return any(mark in event["text"] for mark in CHANGED_CHECK)
+    unread = WAIVED in event["text"] and not WAIVER.match(event["text"])
+    return CHANGED_CHECK in event["text"] or unread
+
+
+def severities(report: str, finding: str) -> list:
+    heading, found = "", []
+    for line in report.splitlines():
+        heading = line.removeprefix("## ") if line.startswith("## ") else heading
+        found += [heading] if line.startswith(f"- {finding} ") else []
+    return found
+
+
+def severity_of(facts: Facts, task_id: str, finding: str) -> str:
+    reports = (facts.run.base / "ledger/evidence" / task_id).rglob("*code-sweep-report.md")
+    found = {name for report in reports for name in severities(report.read_text(errors="replace"), finding)}
+    return "Critical" if "Critical" in found else min(found, default="unknown")
+
+
+def waivers(facts: Facts) -> list:
+    matched = ((event, WAIVER.match(event["text"])) for event in facts.events)
+    found = [
+        (match[1], match[2], severity_of(facts, event["task_id"], match[2]), match[3].strip())
+        for event, match in matched
+        if match
+    ]
+    return list({waiver[:2]: waiver for waiver in found}.values())
+
+
+def waiver_fault(task: str, finding: str, severity: str, reason: str) -> list:
+    refused = severity not in WAIVABLE or not reason
+    said = f"{task} waived {finding} of severity {severity}: {reason or 'no reason'}"
+    return [said] if refused else []
+
+
+def waiver_faults(facts: Facts) -> list:
+    found = waivers(facts)
+    per_task = Counter(waiver[0] for waiver in found).items()
+    crowded = [f"{task} has {count} waived findings, more than 1" for task, count in per_task if count > 1]
+    return [fault for waiver in found for fault in waiver_fault(*waiver)] + crowded
+
+
+def waiver_rows(facts: Facts) -> list:
+    return [
+        (f"waiver {number}", f"{task} {finding}, {severity}: {reason or 'no reason'}")
+        for number, (task, finding, severity, reason) in enumerate(waivers(facts), 1)
+    ]
 
 
 def rule_phases(facts: Facts) -> tuple:
     faults = [fault for phase in facts.active_phases() for fault in phase_faults(facts, phase)]
-    faults += [event["text"] for event in facts.events if is_changed_check(event)]
+    faults += [event["text"] for event in facts.events if is_changed_check(event)] + waiver_faults(facts)
     return judged(faults, "each active phase is done")
 
 
