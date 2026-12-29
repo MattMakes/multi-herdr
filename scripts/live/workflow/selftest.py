@@ -2259,6 +2259,15 @@ REQUEST_QUOTE = (
     ' use the main action." The source, from README.md, which the request names: "`docs/visits.csv` has the last 200'
     ' visits, from the log of our own server. The visits are invented for a test: no person made them."'
 )
+FIRE_REQUEST = (
+    "Users find tiny-notes awkward. Use the 5 comments in docs/user-comments.md, find the faults and fix them."
+    " README.md names the check command. Use the workflow wf-improve-app for this."
+)
+FIRE_ANSWER = (
+    'Yes. The operator said in the request: "Use the 5 comments in docs/user-comments.md, find the faults and fix'
+    ' them." The evidence is docs/user-comments.md. No other evidence is known.'
+)
+VISITS_WORDS = '"docs/visits.csv has the last 200 visits."'
 ASKED_GATE = {"kind": "gate", "task": "T-1", "question": FACTS_QUESTION}
 OTHER_GATE = {**ASKED_GATE, "question": "Go on?"}
 ASKED_DEMO = {"kind": "demo", "task": "t1"}
@@ -2271,6 +2280,14 @@ RELEASE_CASES = (
     ("quoted words that the request does not hold fail rule 5", ("06", 'From the request: "We asked 12."', []), "fail"),
     ("an answer from the request with no quoted words fails rule 5", ("06", "From the request: the table.", []), "fail"),
     ("a later gate takes no answer from the request", ("07", REQUEST_QUOTE, []), "fail"),
+    ("words said to be in the request count after other words", ("06", FIRE_ANSWER, []), "pass", FIRE_REQUEST),
+    ("the request can be named with a capital letter", ("06", f"In the request: {VISITS_WORDS}", []), "pass"),
+    ("words that the request lacks fail when said to be in it", ("06", 'In the request: "We asked 12."', []), "fail"),
+    ("an answer said to be in the request needs a quote", ("06", "It is in the request.", []), "fail"),
+    ("a quote that names no source fails rule 5", ("06", VISITS_WORDS, []), "fail"),
+    ("the request named after the quote does not count", ("06", f"{VISITS_WORDS} is in the request.", []), "fail"),
+    ("a later gate takes no words said to be in the request", ("07", FIRE_ANSWER, []), "fail", FIRE_REQUEST),
+    ("a yes to an approval with no operator answer fails rule 5", ("06", "yes", []), "fail"),
 )
 
 
@@ -2286,8 +2303,10 @@ def released_facts(folder: Path, phase: str, answer: str, log: list, copies: int
     return facts
 
 
-def check_release(folder: Path, case: str, release: tuple, expected: str) -> None:
-    result, detail = rule_operator(released_facts(folder, *release))
+def check_release(folder: Path, case: str, release: tuple, expected: str, request: str = FACTS_REQUEST) -> None:
+    facts = released_facts(folder, *release)
+    facts.spec["request"] = request
+    result, detail = rule_operator(facts)
     found = (result, "was released" in detail)
     check(case, found == (expected, expected == "fail"), f"{result}: {detail}")
 
