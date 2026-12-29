@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use horch_core::execution::SessionMode;
 use horch_core::prompts;
-use horch_core::roster::Roster;
+use horch_core::roster::{Roster, Teammate};
 
 fn golden_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -82,6 +82,39 @@ fn every_worker_briefing_matches_its_golden() {
             let got = crate::common::worker_prompt(&r, t, "r-1", task, &session).unwrap();
             assert_matches_golden(&r, &format!("worker-{name}-{label}"), &got);
         }
+    }
+}
+
+fn writes_with_no_edit_tool(teammate: &Teammate) -> bool {
+    let denies = |tool: &str| teammate.disallowed_tools.iter().any(|name| name == tool);
+    denies("Edit") && !denies("Write")
+}
+
+fn unwrapped_worker_brief(r: &Roster, teammate: &Teammate) -> String {
+    let session = SessionMode::Fresh(None);
+    let brief = crate::common::worker_prompt(r, teammate, "r-1", "a task", &session).unwrap();
+    brief.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_teammate_with_no_edit_tool_is_told_to_change_its_file_with_write() {
+    let r = roster();
+    let told = "When your role has no Edit tool, write your own file again with the Write tool.";
+    let writers: Vec<&Teammate> = r
+        .names()
+        .into_iter()
+        .map(|name| r.require(name).unwrap())
+        .filter(|teammate| writes_with_no_edit_tool(teammate))
+        .collect();
+    assert!(!writers.is_empty());
+    for teammate in writers {
+        let brief = unwrapped_worker_brief(&r, teammate);
+        assert!(brief.contains(told), "{}", teammate.name);
+        assert!(
+            brief.contains("Run git commit as its own command."),
+            "{}",
+            teammate.name
+        );
     }
 }
 

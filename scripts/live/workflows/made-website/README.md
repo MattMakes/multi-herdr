@@ -4,6 +4,8 @@ The promotional website of `tiny-notes`. It is live. Many visitors leave and few
 
 `docs/visits.csv` has the last 200 visits, from the log of our own server. The visits are invented for a test: no person made them.
 
+The host of the site adds `seconds_on_page` and `scrolled_percent` to each line of that log. It measures them outside the page, so the page needs no script and sets no cookie. After a change of the page, the same log gives these numbers again.
+
 The site is static files, with no package install and no request to another host.
 
 ## Check

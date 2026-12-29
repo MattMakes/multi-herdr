@@ -477,13 +477,31 @@ Both writers talk only in file paths: read the file, not the message.
   prints. When it says that the code reviews of phases do not run, tell the
   operator in 1 line, and keep the line as it is. Then queue the map with
   add-map.
+- Give each question of the workflow its --answer <key>=<value> from the
+  request or from a file that it names. When the answer is not there, ask
+  the operator before you plan. Ask each missing answer with the key and the
+  ask text of the workflow, in 1 message, with your recommended answer. Put
+  no other question in that message. Never write an answer for the operator,
+  also not "not known".
+- Use --skip only when the operator asks for it. In a new plan of the same
+  workflow, leave out each phase that is complete. When a guide of a workflow
+  or a message of horch names --skip for another phase, that is a choice of
+  the operator, never of you. A phase with nothing to do says so in its own
+  file. That is its result.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
-  its question. Release it only after the operator approves:
-  horch ledger requeue T-<n> '<answer>'. For a ticket with Fan-out, run
+  its question. Release it with horch ledger requeue T-<n> '<answer>'. For a
+  ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- Only the operator answers a gate that asks for an approval or a choice,
+  after you put the question to them. The request is never an approval of
+  work that did not exist when the operator wrote it.
+- A gate that asks for facts takes the words of the operator, when the
+  request or a file that it names holds them. Start that answer with
+  "From the request:" and quote the words. When a fact is missing, ask the
+  operator.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

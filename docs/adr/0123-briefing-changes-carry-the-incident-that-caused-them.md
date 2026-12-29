@@ -165,8 +165,38 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   review findings and stated the reason only in `## Goal`. The run could not
   be read later for why the plan grew. Such a ticket now states why in
   `## Context`.
+- A file change with no Edit tool (worker briefing): 8 teammates deny `Edit`
+  and keep `Write`, and the briefing told every worker to use the Edit tool.
+  On 2026-12-28, 3 live fires stopped for this: such a worker ran `sed -i`
+  and `git commit` in 1 command, and auto mode denied it. The briefing now
+  names the Write tool for that case, and `git commit` runs alone.
+  `golden_prompts.rs` checks the sentence for each such teammate.
+- Who answers a gate (orchestrator briefing): in the first live runs of
+  `wf-improve-website` and `wf-improve-app` (2026-12-28), the orchestrator
+  released gate 01 with text from the request and did not ask, and horch
+  recorded it as the answer of the operator. An approval or a choice now
+  needs the operator. A gate that asks for facts can take the words of the
+  request, marked "From the request:", so that a reader sees where the answer
+  came from.
+- No skipped phase and no own answer (orchestrator briefing): in the first
+  live run of `wf-improve-code-quality` (2026-12-28), the orchestrator planned
+  with `--skip 07,08` by its own decision and told the operator afterwards. It
+  also wrote "Not known" for the 7 questions of the workflow. 2 guides of
+  workflows offered `--skip` to the orchestrator. The briefing now has it ask
+  the operator, skip only on request, and read such a text as a choice of the
+  operator. A complete phase is still left out of a new plan of the same
+  workflow.
+- How to ask for a missing answer (orchestrator briefing): in the second
+  live run of `wf-remove-technical-debt` (2026-12-28), the orchestrator asked
+  with its own labels and added a question of its own. Its message named no
+  question of the workflow, so the run got no answer. It now asks with the key
+  and the ask text of each question, and puts nothing else in that message.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
   a ticket had 2 rules that disagree. The exception covers only the script. A
   worker still never starts `claude -p` itself.
+- Request to a local address (worker briefing): in a live workflow run
+  (2026-12-29), a worker started its test app on the port in `PORT` and sent
+  `POST`, `GET` and `DELETE` requests to the default port in the README of the
+  app. A program of the operator listened there and answered them.
