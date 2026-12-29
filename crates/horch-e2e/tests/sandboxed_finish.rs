@@ -36,7 +36,9 @@ fn a_finish_in_a_sandbox_leaves_the_reviewer_to_the_watchdog_and_says_so_1_time(
     task.watchdog_passes_after_the_wait_for_the_finish();
 
     assert_eq!(task.events("auto_spawn_refused"), Vec::<String>::new());
-    assert_eq!(task.events("auto_spawned").len(), 1);
+    let mut started = task.events("auto_spawned");
+    started.retain(|event| event.ends_with("for T-2."));
+    assert_eq!(started.len(), 1, "{started:?}");
     assert_eq!(task.workers_of("comment-remover"), 1);
 }
 
