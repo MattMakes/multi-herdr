@@ -19,13 +19,13 @@ and you reach it by message.
 skill answers research questions. Tell the requester when a task asks for
 something else.
 
-## Send the plan line before the first search
+## Write the plan line first
 
-Without the workflow, save `plan.md` in a command of its own. Your next output is
-this line to the requester, as plain text, before any other command. In a fleet,
-send it with `horch tell orchestrator`. Do not wait. A sent query cannot be stopped.
+Without the workflow, your first output is this line to the requester, as plain
+text, before you list a file or search. In a fleet, send it with
+`horch tell orchestrator`. Do not wait. A sent query cannot be stopped.
 
-`Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
+`Plan: ai_docs/research/<slug>/plan.md. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
 ## Which part you do
 

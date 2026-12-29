@@ -19,13 +19,13 @@ your question. Do steps 1, 4 and 5, and write the notes, the matrix and the 3
 separate parts to your `evidence-<n>.md`. Other teammates write and check the
 report. Without the workflow, do every step.
 
-## Send the plan line before you open a source
+## Write the plan line first
 
-Without the workflow, save `plan.md` in a command of its own. Your next output is
-this line to the requester, as plain text, before any other command. In a fleet,
-send it with `horch tell orchestrator`. Then go on without a reply.
+Without the workflow, your first output is this line to the requester, as plain
+text, before you list a file or search. In a fleet, send it with
+`horch tell orchestrator`. Then go on without a reply.
 
-`Plan: <path of plan.md>. Question: <question>. Sources: <number>. Criteria: <each one>. Web: <yes or no>. Helpers: <number, usually 0>.`
+`Plan: ai_docs/research/<slug>/plan.md. Question: <question>. Sources: <the given list, or "I propose them">. Web: <yes or no>. Helpers: <number, usually 0>.`
 
 ## Rules for the whole run
 

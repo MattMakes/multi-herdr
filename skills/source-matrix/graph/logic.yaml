@@ -46,15 +46,15 @@ scenes:
     steps:
       - id: settle-question
         when: "the request arrives"
-        do: "Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
+        do: "Send the Plan: line as the first output, except in wf-research. Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
         check: "every source is marked as given or proposed"
-        source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
+        source: {file: SKILL.md, section: ["Write the plan line first", "Step 1: Settle the question and the sources"]}
       - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, send the Plan: line as the next output, and go on."
+        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, and go on."
         check: "no source was opened before the plan was saved"
         needs: [settle-question]
-        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan", "Send the plan line before you open a source"]}
+        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
   - id: read
     type: ACQUIRE
     goal: "Read each source and note the same fields for each."

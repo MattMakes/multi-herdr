@@ -68,8 +68,14 @@ scenes:
     type: PREPARE
     goal: "Fix the question, the limits, the size and the slug."
     entry_conditions: ["a broad question needs a cited report"]
-    exit_conditions: ["the plan is saved and its path is sent"]
+    exit_conditions: ["the plan is saved"]
     steps:
+      - id: send-plan-line
+        when: "a run without wf-research starts"
+        do: "Send the requester the Plan: line with the path, the questions, the services and the helpers as the first output, and go on without waiting."
+        check: "the line stands before the first query"
+        optional: true
+        source: {file: SKILL.md, section: Write the plan line first}
       - id: choose-slug
         when: "the run starts"
         do: "Take the slug from the task, or build one of 1 to 5 words, and look for its folder in ai_docs/research/. Append a suffix when another run has it."
@@ -81,13 +87,6 @@ scenes:
         check: "the plan file exists before any query is sent"
         needs: [choose-slug]
         source: {file: references/planning-and-staffing.md, section: [Choose the size, Plan file]}
-      - id: send-plan-line
-        when: "the plan is saved in a run without wf-research"
-        do: "Send the requester the Plan: line with the path, the questions, the services and the helpers as the next output, and go on without waiting."
-        check: "the line stands before the first query"
-        needs: [save-plan]
-        optional: true
-        source: {file: SKILL.md, section: Send the plan line before the first search}
       - id: ask-for-helpers
         when: "a run without wf-research proposes helpers"
         do: "Send 1 staffing message with the number, the tasks, the cost and a recommendation, and go on with your own part."
