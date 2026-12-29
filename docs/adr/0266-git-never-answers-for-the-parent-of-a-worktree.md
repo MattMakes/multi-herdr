@@ -25,8 +25,12 @@ caller can forget it, and the file can go away between the check and the call.
 - A subfolder of a worktree still works, because a worker runs `horch` there.
   The folder that the ledger records is the root of the worktree, so nothing
   between it and `.worktrees` has a `.git` entry.
-- A worktree in a folder outside the repository gets no guard. No repository is
-  above it.
+- This guard does not cover each folder. A worktree outside the project can
+  have another repository above it, and a folder can be inside another
+  worktree. Worktree triage closes this gap with its own check
+  (`not_a_worktree` in `taskledger/triage/facts.rs`): the top folder that git
+  reports must be the folder itself. If it is not, `apply` takes only `KEEP`
+  ([ADR 0097](0097-worktree-triage-never-loses-work.md)).
 - The hardened git of the broker does not use this function. It compares the
   `.git` file with the admin folder before each command.
 - A drop whose `git worktree remove` stops halfway restores the missing files

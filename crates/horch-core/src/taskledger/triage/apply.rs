@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
 use super::reply::Decided;
-use super::{human_bytes, listed_worktrees, refs, Row};
+use super::{facts, human_bytes, listed_worktrees, refs, Row};
 use crate::taskledger::finish::{self, cleanup, locks, WorktreeRow};
 use crate::taskledger::gh;
 use crate::taskledger::git::{dir_bytes, Git};
@@ -93,6 +93,11 @@ pub fn apply(
 }
 
 fn apply_one(store: &mut Store, env: &Env<'_>, row: &Row, d: &Decided) -> Result<Applied> {
+    if d.decision != TriageDecision::Keep {
+        if let Some(why) = facts::not_a_worktree(env.git, Path::new(&row.path)) {
+            return Ok(refused(d, format!("not a worktree: {why}")));
+        }
+    }
     let wt = adopt(store.conn(), env.root, row)?;
     let result = match d.decision {
         TriageDecision::Keep => Ok(Done {
@@ -124,6 +129,17 @@ fn apply_one(store: &mut Store, env: &Env<'_>, row: &Row, d: &Decided) -> Result
         text,
         queued,
     })
+}
+
+fn refused(d: &Decided, text: String) -> Applied {
+    Applied {
+        id: d.id.clone(),
+        name: d.name.clone(),
+        decision: d.decision,
+        ok: false,
+        text,
+        queued: None,
+    }
 }
 
 fn direction(d: &Decided) -> &str {

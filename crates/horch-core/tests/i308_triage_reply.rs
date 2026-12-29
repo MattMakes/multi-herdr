@@ -19,6 +19,7 @@ fn row(id: &str, name: &str, branch: Option<&str>) -> Row {
         base: "main".into(),
         tip: None,
         on_disk: false,
+        not_a_worktree: None,
         age: Age::default(),
         disk: None,
         ahead: 0,

@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 
-use super::{Measure, Row};
+use super::{canonical, Measure, Row};
 use crate::taskledger::git::Git;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -46,6 +46,21 @@ pub(super) fn created_at(dir: &Path) -> Option<String> {
     meta.created().or_else(|_| meta.modified()).ok().map(stamp)
 }
 
+pub(super) fn not_a_worktree(git: &Git, dir: &Path) -> Option<String> {
+    if !dir.exists() {
+        return None;
+    }
+    let why = match git.try_run(dir, &["rev-parse", "--show-toplevel"]) {
+        Ok(top) if top.ok && canonical(&top.stdout) == canonical(&dir.to_string_lossy()) => {
+            return None;
+        }
+        Ok(top) if top.ok => format!("git takes {} for a part of {}", dir.display(), top.stdout),
+        Ok(failed) => failed.stderr,
+        Err(e) => format!("{e:#}"),
+    };
+    Some(format!("{why}; choose KEEP"))
+}
+
 fn tip(git: &Git, root: &Path, row: &Row) -> Option<String> {
     if row.on_disk {
         if let Ok(head) = git.rev(Path::new(&row.path), "HEAD") {
@@ -56,6 +71,14 @@ fn tip(git: &Git, root: &Path, row: &Row) -> Option<String> {
 }
 
 pub(super) fn measure(git: &Git, root: &Path, row: &mut Row, measure: Measure) {
+    let dir = PathBuf::from(&row.path);
+    row.not_a_worktree = not_a_worktree(git, &dir);
+    if row.not_a_worktree.is_some() {
+        if measure == Measure::Full {
+            row.disk = Some(disk(&dir, &HashSet::new()).0);
+        }
+        return;
+    }
     row.tip = tip(git, root, row);
     if measure == Measure::Ids {
         return;
@@ -64,9 +87,8 @@ pub(super) fn measure(git: &Git, root: &Path, row: &mut Row, measure: Measure) {
         history(git, root, row, &tip);
     }
     if row.on_disk {
-        let dir = PathBuf::from(&row.path);
         row.uncommitted = uncommitted(git, &dir);
-        let (disk, newest) = disk(git, &dir);
+        let (disk, newest) = disk(&dir, &ignored(git, &dir));
         row.disk = Some(disk);
         row.age.newest_mtime = newest;
     }
@@ -188,10 +210,9 @@ fn ignored(git: &Git, dir: &Path) -> HashSet<PathBuf> {
         .collect()
 }
 
-fn disk(git: &Git, dir: &Path) -> (Disk, Option<String>) {
-    let ignored = ignored(git, dir);
+fn disk(dir: &Path, ignored: &HashSet<PathBuf>) -> (Disk, Option<String>) {
     let mut walk = Walk {
-        ignored: &ignored,
+        ignored,
         disk: Disk::default(),
         newest: None,
     };
