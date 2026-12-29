@@ -102,8 +102,8 @@ scenes:
         source: {file: SKILL.md, section: Start}
       - id: open-program
         when: "no tracker exists"
-        do: "Ask the 7 opening questions, prepare a tracker with all 8 stages pending, and save it after the requester confirms."
-        check: "the tracker exists with 8 pending rows"
+        do: "Ask the 7 opening questions, prepare a tracker with all 8 stages pending, and save it after the requester confirms. When the requester approved the edits, left the choices to you and cannot reply, ask nothing: add characterization tests, measure, change, measure again and log the verdict, in this order."
+        check: "the tracker exists with 8 pending rows, or the PERFORMANCE.md change log has a verdict row and the last message names each choice"
         needs: [choose-mode]
         optional: true
         report_skip_reason: true
