@@ -3,8 +3,7 @@
 ## Format
 
 Each `evidence-<n>.md` has this shape, whether you or a helper writes it. Create
-it with its headings when you open the first source, and add the findings after at
-most 5 sources:
+it before the draft, with a row for every source that you opened:
 
 ```markdown
 # Evidence <n>: <task>
@@ -40,8 +39,8 @@ Rejected sources: <link and reason>
 
 ## Rules
 
-- Write the rows and findings of at most 5 sources before you open more. Do not
-  collect findings to write them at the end.
+- Write the rows and findings before the draft. The draft uses only what this
+  file holds.
 - Quote the passage or the number that carries a finding, so that the citation
   check can find it.
 - Count origins, not sources. 10 articles that repeat 1 study are 1 origin. Stop

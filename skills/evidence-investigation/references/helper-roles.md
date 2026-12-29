@@ -17,8 +17,8 @@ Tell each helper to load `research-ground-rules` first.
 >   terms you learn. Try 2 to 4 wordings per question. Log each exact query.
 > - Prefer original sources. Refuse a page that has no author and no date.
 > - Open a source before you describe it. Make nothing up.
-> - Write the findings of at most 5 sources to the evidence file before you open
->   more.
+> - Write each finding to the evidence file as soon as you have its source, and
+>   before you open the next one.
 > - Query only the services listed here. If one fails, record it. Move its queries
 >   to a substitute only if this assignment permits one. Keep going with searches
 >   already meant for the other services.

@@ -110,7 +110,7 @@ scenes:
         source: {file: references/searching.md, section: [Search in rounds, When a question has enough evidence, Choose where to look]}
       - id: write-notes
         when: "a source is open and it passes the tier rules"
-        do: "Record the sources after at most 5 of them, before you open more, each under a fixed number with its link, main statement, origin and trust. Give each finding a status label and a confidence. Mark deductions, estimates, projections, opinions and unresolved points."
+        do: "Record every opened source before the draft, each under a fixed number with its link, main statement, origin and trust. Give each finding a status label and a confidence. Mark deductions, estimates, projections, opinions and unresolved points."
         check: "each row has a link that was opened, and the numbers never change"
         needs: [search-in-rounds]
         source: {file: references/evidence-notes.md, section: [Format, Rules, Label and confidence of a finding]}

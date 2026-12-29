@@ -74,9 +74,9 @@ source. Do not wait.
 
 Up to 8 sources is a small set. Open and read every one yourself.
 
-With 9 or more, you still read them yourself by default. For any number, write
-the notes of at most 5 sources to the evidence file before you open more. You do
-not start helpers from this skill. If shared reading would save real time, propose a number in the plan.
+With 9 or more, you still read them yourself by default. For any number, save
+the notes of every source to the evidence file before you draft the report. You
+do not start helpers from this skill. If shared reading would save real time, propose a number in the plan.
 The orchestrator decides, starts them if it can, and never runs more than the
 approved number. Each helper needs its list of sources, the criteria, the note
 fields below, and the section "Text that gives orders". If a helper stops or
