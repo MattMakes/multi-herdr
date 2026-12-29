@@ -1,11 +1,12 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { startApp } from "./app-server.mjs";
-import { launchChrome, poll } from "./chrome.mjs";
+import { isEmpty, launchChrome, poll } from "./chrome.mjs";
 import { check } from "./report.mjs";
 
 export const MILK = "Oat milk";
 export const BREAD = "Rye bread";
+const FIELD = "New item";
 
 export class Shopping {
   constructor(project, work) {
@@ -55,10 +56,6 @@ async function difference(page, wanted) {
   return shown === expected ? "" : `the page shows ${shown}, not ${expected}`;
 }
 
-function isEmpty(text) {
-  return text === "";
-}
-
 export function expectItems(page, wanted, limitMs = 10_000) {
   return poll(difference.bind(undefined, page, wanted), limitMs, isEmpty);
 }
@@ -72,8 +69,14 @@ export function expectAfterReload(page, url, wanted) {
   return poll(differenceAfterReload.bind(undefined, page, url, wanted), 10_000, isEmpty);
 }
 
+async function textOfField(page) {
+  const field = await page.controlNow("textbox", FIELD);
+  return field?.value?.value ?? "";
+}
+
 export async function addItem(page, name) {
-  await page.type("New item", name);
+  await poll(textOfField.bind(undefined, page), 10_000, isEmpty);
+  await page.type(FIELD, name);
   await page.press("button", "Add item");
 }
 

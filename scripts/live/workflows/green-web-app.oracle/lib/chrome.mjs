@@ -40,6 +40,10 @@ export async function poll(read, limitMs = LIMIT_MS, done = Boolean) {
   return value;
 }
 
+export function isEmpty(text) {
+  return text === "";
+}
+
 function within(work, name) {
   const late = sleep(LIMIT_MS, undefined, { ref: false }).then(() => {
     throw new Error(`no answer to ${name} in ${LIMIT_MS} ms`);
@@ -152,11 +156,17 @@ class Page {
     return value;
   }
 
+  async faultOfFocus(role, name) {
+    const found = await this.controlNow(role, name);
+    if (!found) return `the page has no ${role} "${name}"`;
+    const focused = this.send("DOM.focus", { backendNodeId: found.backendDOMNodeId });
+    const [{ reason }] = await Promise.allSettled([focused]);
+    return reason ? `the ${role} "${name}" takes no focus: ${reason.message}` : "";
+  }
+
   async focus(role, name) {
-    const read = this.controlNow.bind(this, role, name);
-    const found = await poll(read, CONTROL_MS);
-    if (!found) throw new Error(`the page has no ${role} "${name}"`);
-    await this.send("DOM.focus", { backendNodeId: found.backendDOMNodeId });
+    const fault = await poll(this.faultOfFocus.bind(this, role, name), CONTROL_MS, isEmpty);
+    if (fault) throw new Error(fault);
   }
 
   async press(role, name) {

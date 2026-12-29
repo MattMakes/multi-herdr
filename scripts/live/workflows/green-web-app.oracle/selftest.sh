@@ -3,6 +3,7 @@ source "$(dirname "$0")/lib/common.sh"
 source "$(dirname "$0")/lib/need-chrome.sh"
 
 LIB="$WORKFLOWS/green-web-app.oracle/lib"
+JUDGE_A_CLONE=1
 
 answers_once() {
     cp "$WORKFLOWS/green-web-app.oracle/faults/answer-once.mjs" "$1/server.mjs"
@@ -12,6 +13,13 @@ answers_once() {
 chrome_is_no_program() {
     : >"$WORK/no-program"
     export HORCH_BROWSER_CHROME="$WORK/no-program"
+}
+
+page_is_late() {
+    local page="$1/public/index.html"
+    perl -0pi -e 's/^  form\.reset/  await new Promise((done) => setTimeout(done, 300));\n  form.reset/m;
+        s/^show\(\);/const add = form.querySelector("button");\nadd.disabled = true;\nform.oninput = () => setTimeout(() => { add.disabled = false; }, 100);\nshow();/m' "$page"
+    grep -q "setTimeout(done, 300)" "$page" && grep -q "add.disabled = false" "$page"
 }
 
 error_without_text_is_a_fault() (
@@ -67,5 +75,6 @@ error_without_text_is_a_fault || FAULTS=1
 bounded_stops_each_process || FAULTS=1
 selftest_fault green-web-app wf-web-app answers_once add tick remove restart check-script || FAULTS=1
 selftest_fault green-web-app wf-web-app chrome_is_no_program add tick remove restart || FAULTS=1
+selftest_good green-web-app wf-web-app page_is_late || FAULTS=1
 [ "$FAULTS" -eq 0 ] || exit 1
 selftest green-web-app wf-web-app add tick remove restart check-script
