@@ -3,9 +3,10 @@ use rusqlite::{Connection, Transaction};
 
 use super::debug;
 use super::gates::{self, Gate};
-use super::model::{OutboxEvent, TaskStatus};
+use super::model::{EventKind, OutboxEvent, TaskStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
+use super::sql_words;
 use super::status;
 use super::stop::ReapReport;
 use super::tasks::{self, GateAnswer, Task};
@@ -103,14 +104,34 @@ fn stuck(conn: &Connection, run: &Run) -> Result<Option<Wake>> {
         return Ok(None);
     };
     let line = tagged(&text);
-    let prefix = format!("{}:{}:stuck", run.run_id, OutboxEvent::Held.as_str());
+    let subject = format!("stuck:{}", last_state_change(conn, run)?);
+    let prefix = format!("{}:{}:{subject}:", run.run_id, OutboxEvent::Held.as_str());
     if outbox::last_text(conn, &run.run_id, &prefix)?.as_deref() == Some(line.as_str()) {
         return Ok(None);
     }
     let board = outbox::board(conn, &run.run_id, true)?;
     Ok(Some(
-        Wake::new(OutboxEvent::Held, "stuck", line).on_board(board),
+        Wake::new(OutboxEvent::Held, subject, line).on_board(board),
     ))
+}
+
+fn last_state_change(conn: &Connection, run: &Run) -> Result<i64> {
+    let kinds = sql_words::list(&[
+        EventKind::Claimed,
+        EventKind::Done,
+        EventKind::Unlanded,
+        EventKind::Requeued,
+        EventKind::Cancelled,
+        EventKind::Blocked,
+    ]);
+    Ok(conn.query_row(
+        &format!(
+            "SELECT coalesce(max(event_id), 0) FROM events
+              WHERE run_id = ?1 AND task_id IS NOT NULL AND mail_id IS NULL AND kind IN ({kinds})"
+        ),
+        [&run.run_id],
+        |r| r.get(0),
+    )?)
 }
 
 fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
@@ -436,7 +457,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::model::{Actor, EventKind, WorkerStatus};
+    use crate::taskledger::model::{Actor, WorkerStatus};
     use crate::taskledger::outbox::Written;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::stop::StopReport;
