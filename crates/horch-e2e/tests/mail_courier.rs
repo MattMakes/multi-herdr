@@ -416,7 +416,7 @@ fn g60_ledger_done_and_wake_queue_without_registration_then_courier_delivers() {
     assert!(
         pending
             .iter()
-            .any(|m| m.from == "worker-1" && m.text.contains("DONE: review complete")),
+            .any(|m| m.from == "worker-1" && m.text.contains("DONE: T-1: review complete")),
         "{pending:?}"
     );
     fake(
@@ -509,7 +509,7 @@ fn ledger_done_finds_the_orchestrator_in_a_copied_old_registry() {
             && c["argv"][2] == "w1:p1"
             && c["argv"][3]
                 .as_str()
-                .is_some_and(|t| t.contains("DONE: review complete"))
+                .is_some_and(|t| t.contains("DONE: T-1: review complete"))
     });
     assert!(
         reported,

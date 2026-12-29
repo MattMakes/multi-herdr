@@ -208,8 +208,12 @@ impl ExecutionStore {
     }
 
     pub fn finish_recorded(&self, key: &str) -> Result<bool> {
-        Ok(self
-            .get(key)?
+        let stored = self.read_file()?;
+        let record = stored
+            .iter()
+            .rfind(|r| r.matches(key))
+            .with_context(|| format!("no record matches {key}"))?;
+        Ok(record
             .history
             .iter()
             .rev()

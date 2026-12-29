@@ -34,7 +34,10 @@ The underlying agent session stays on disk and resumable.
   as a new error, because the CLI's sandbox hint looks for the underlying
   herdr failure in the error chain.
 - A retry after a `done` that recorded its summary and then could not close
-  the pane only closes the pane (`DoneSteps::recorded`).
+  the pane only closes the pane (`DoneSteps::recorded`). Only the stored
+  session record counts (`ExecutionStore::finish_recorded`). The summary that
+  a read adds from the worker row of the task ledger does not: `horch ledger
+  done` writes that row before it queues the report.
 - Once the record holds the summary, the dataset coordinator closes the
   pane of a candidate whose record is done, so it can close this pane first,
   at any step of `close`. A pane that is gone counts as closed: the steps

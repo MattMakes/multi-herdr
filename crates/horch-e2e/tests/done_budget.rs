@@ -260,7 +260,7 @@ fn ledger_done_finishes_in_time_against_a_stuck_orchestrator() {
     );
     assert!(
         mail.iter()
-            .any(|m| m.contains("[opus-1] DONE: finished the task")),
+            .any(|m| m.contains("[opus-1] DONE: T-1: finished the task")),
         "{mail:?}"
     );
     assert_eq!(record(&h)["status"], "done", "{}", record(&h));
@@ -296,7 +296,7 @@ fn ledger_done_killed_during_the_wake_push_has_recorded_the_report() {
     let mail = pending(&h);
     assert!(
         mail.iter()
-            .any(|m| m.contains("[opus-1] DONE: finished the task")),
+            .any(|m| m.contains("[opus-1] DONE: T-1: finished the task")),
         "{mail:?}"
     );
     assert!(

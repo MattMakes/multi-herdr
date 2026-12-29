@@ -1247,7 +1247,8 @@ Continue?`, which has no default.
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
   `workers.summary`, `status = done`; an `events` row; then tells the
-  orchestrator `[<role>] DONE: ...` as today.
+  orchestrator `[<role>] DONE: T-<n>: <summary>`. A `ledger done` that stopped
+  after the ledger write and before this report sends it when it runs again.
 - `horch done` then starts a detached, hidden `horch close-pane <pane>`,
   prints that the pane closes in 2 s, and exits 0. The child waits until
   the `horch done` process ends (end of file on its stdin), waits 2 s, and

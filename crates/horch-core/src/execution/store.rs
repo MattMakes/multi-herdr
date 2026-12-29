@@ -1124,7 +1124,7 @@ impl ExecutionStore {
         Ok(rows.into_iter().map(|r| r.record).collect())
     }
 
-    fn read_file(&self) -> Result<Vec<LedgerRecordV1>> {
+    pub(super) fn read_file(&self) -> Result<Vec<LedgerRecordV1>> {
         Ok(merge_legacy(self.read_legacy()?, self.read_stored()?))
     }
 
@@ -2243,6 +2243,20 @@ mod trf_44_tests {
             .history
             .iter()
             .any(|h| h.event == "done" && h.text == "fixed it"));
+    }
+
+    #[test]
+    fn the_end_of_a_worker_row_does_not_record_that_its_done_was_reported() {
+        let f = fixture();
+        add_record(&f, "r1", "opus-1", "Run horch ledger claim.");
+        add_worker(
+            &f,
+            worker("opus-1", Some("r1")),
+            "status = 'done', task_id = ?2, summary = 'fixed it', ended_at = '2099-01-01T00:00:00Z'",
+        );
+        assert!(!f.ledger.finish_recorded("r1").unwrap());
+        f.ledger.finish("r1", "fixed it").unwrap();
+        assert!(f.ledger.finish_recorded("r1").unwrap());
     }
 
     #[test]

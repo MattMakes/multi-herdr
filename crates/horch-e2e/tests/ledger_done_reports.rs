@@ -98,7 +98,7 @@ fn worker_with_landed_task(h: &Harness) -> PaneWorker {
         h,
         &["ledger", "run", "new", "alpha", "--steps", "land,cleanup"],
     );
-    queue(h, "01-a", "codex-terra", &[]);
+    queue(h, "01-a", "codex-terra", &["--check", "true"]);
     let worker = PaneWorker::spawn(h, "codex-terra");
     ok_as(h, &worker.worker, &["ledger", "claim"]);
     let made = ok_as(h, &worker.worker, &["ledger", "worktree", "new", "parser"]);
@@ -117,7 +117,12 @@ fn ledger_done_of_a_pane_worker_sends_1_report_with_its_task_number() {
     let first = worker.run(&h, &["ledger", "done", SUMMARY]);
     assert!(first.status.success(), "{}", text(&first));
     let report = worker.report(&format!("T-1: {SUMMARY}"));
-    assert_eq!(worker.done_reports(&h), [report.clone()], "{}", text(&first));
+    assert_eq!(
+        worker.done_reports(&h),
+        [report.clone()],
+        "{}",
+        text(&first)
+    );
 
     let again = worker.run(&h, &["ledger", "done", SUMMARY]);
     assert!(again.status.success(), "{}", text(&again));
@@ -146,7 +151,12 @@ fn ledger_done_that_stopped_before_its_report_sends_it_when_it_runs_again() {
     for _ in 0..2 {
         let again = worker.run(&h, &["ledger", "done", SUMMARY]);
         assert!(again.status.success(), "{}", text(&again));
-        assert_eq!(worker.done_reports(&h), [report.clone()], "{}", text(&again));
+        assert_eq!(
+            worker.done_reports(&h),
+            [report.clone()],
+            "{}",
+            text(&again)
+        );
     }
 }
 
