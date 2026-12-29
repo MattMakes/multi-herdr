@@ -44,6 +44,34 @@ The run ended `fail`. It has 3 separate causes. The oracle passed each of its
   `horch ledger claim` failed for this reason. The probe of the script uses
   `zsh -c`, so it does not see this.
 
+## Notes on the fire of 2026-12-29 (section `2026-12-29T02:49:57Z`)
+
+The run ended `fail` at the gate of phase 05. The gate question did not reach
+the orchestrator, so nobody asked the operator. Phases 06, 09, 10, 11 and 13
+did not start. The failed rules 2 to 6 and the 3 failed oracle lines follow
+from this.
+
+### The gate question was never delivered
+
+- The ticket writer runs on `agy`, in its sandbox. Its `horch ledger finish`
+  of T-3 raised the gate on T-4 at 02:29:19Z.
+- The wake failed (events 110 and 112 of the scratch ledger):
+  `herdr pane send-text w2:p1 ... failed (exit status: 1)`,
+  `kind: PermissionDenied, message: "Operation not permitted"`.
+- Both messages are still in the `pending` mail of the run
+  (`~/.local/state/hwf/f32727/mail/w2/pending/`). Nothing delivered them in the
+  next 20 minutes.
+- The orchestrator ended its turn at 02:27:26Z. No worker was live after
+  02:29:42Z, and no heartbeat woke the orchestrator.
+- The fire of `2026-12-29T01:10:30Z` had the same failed wake at 23:49:55Z.
+  It went on because the orchestrator ran `horch inbox` at 23:50:03Z, in a turn
+  that was still open.
+- Not proven: why no courier delivered the mail. A likely cause is that the
+  courier that a sandboxed pane starts is in the same sandbox.
+- This is a fault of horch, not of the script. The script waits for the
+  orchestrator to receive the question before it answers. So this fire did not
+  test the script fix `7d296a205`.
+
 ## 2026-12-29T01:10:30Z
 
 The request named the workflow: yes
@@ -362,6 +390,174 @@ The request named the workflow: yes
 | rule 2 each active phase done: phase 10: T-6 is queued; phase 11: T-7 is queued; phase 13: T-8 is queued; T-16 code-sweep round 1: F1 waived: The finding is correct and the author fixes it now: readText becomes synchronous. The waiver only opens the last round. The orchestrator checks the fix in the diff at DONE. |
 | rule 3 outputs and final review: absent: docs/demo/README.md; absent: docs/docs-changes.md; absent: docs/feature/10-acceptance.md; docs/feature/10-acceptance.md ends in '' |
 | rule 5 no other operator action: the fire was stuck |
+| rule 6 demo: demo yes, 0 videos longer than 3 s |
+
+Codex: not available
+
+Verdict: fail
+
+## 2026-12-29T02:49:57Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 3d32df4f7403abb032788fa6c01a901a55c5e85f |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-notes |
+| answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | no progress for 1200 s, last question: gate: Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/? |
+| cost USD, all sessions | 5.49 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 0 |
+| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a857adf0-ed97-4ca5-ba8b-9b076b74cf70 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 41530328-e283-47e9-81b4-84d9893dc35b | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fbdea36e-1015-4855-8d9b-1c8f7026ecd1 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 8cd1038f-0b8f-4e45-b44f-3c82be1e55ae | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Map the code that the feature touches | active |
+| 02 | Spec with acceptance criteria | active |
+| 03 | Design, contracts and rollback | skip: the condition 'size = large' is false |
+| 04 | Schema change and migration order | skip: the condition 'data_change = yes' is false |
+| 05 | Tickets as thin vertical slices | active |
+| 06 | Build the slices | active |
+| 07 | Build the small change, test first | skip: the condition 'size = small' is false |
+| 08 | Security review of the new trust boundary | skip: the condition 'trust_boundary = yes' is false |
+| 09 | Accessibility and visual review | active |
+| 10 | Prove each acceptance criterion end to end | active |
+| 11 | Update the user docs and the changelog | active |
+| 13 | Record a demo video of the changes | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | researcher | 1 | 1.8 | 1.04 | done |
+| T-2 | 02 | spec-writer | 1 | 21.5 | 0.82 | done |
+| T-3 | 05 | ticket-writer | 1 | 32.1 | 1.12 | done |
+| T-4 | 06 | opus | 0 | 0.0 | 0.00 | queued |
+| T-5 | 09 | design-critic | 0 | 0.0 | 0.00 | queued |
+| T-6 | 10 | qa-engineer | 0 | 0.0 | 0.00 | queued |
+| T-7 | 11 | technical-writer | 0 | 0.0 | 0.00 | queued |
+| T-8 | 13 | frontend-developer | 0 | 0.0 | 0.00 | queued |
+| T-9 | - | comment-remover | 1 | 0.7 | 0.45 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/feature/01-research.md | 0 |
+| T-1 | test -s docs/feature/01-research.md | 0 |
+| T-2 | test -s docs/feature/02-spec.md | 0 |
+| T-2 | test -s docs/feature/02-spec.md | 0 |
+| T-3 | test -n "$(ls -A docs/feature/tickets/)" && horch ledger add-map --dry-run docs/feature/tickets/MAP.md | 0 |
+| T-3 | test -n "$(ls -A docs/feature/tickets/)" && horch ledger add-map --dry-run docs/feature/tickets/MAP.md | 0 |
+| T-4 | node --test | - |
+| T-5 | test -s docs/feature/09-ui-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/09-ui-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/09-ui-review.md \| grep -Eqx "Verdict: ($w)"; } | - |
+| T-6 | test -s docs/feature/10-acceptance.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/10-acceptance.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/10-acceptance.md \| grep -Eqx "Verdict: ($w)"; } | - |
+| T-7 | test -s docs/docs-changes.md && node --test | - |
+| T-8 | test -s docs/demo/README.md | - |
+| T-9 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| - | - | - | - |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 13 | Create a demo video of the changes? | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/feature/01-research.md | 12249 | d8a76770330a354554d047c43e2effecd7ebf620e786ba6fb5067710ffc7d1a4 |
+| docs/feature/02-spec.md | 18886 | 353fe453ea8e4301328dda2bb0e2cb4fb78aac7ff585b9309205016d06d179ca |
+| docs/feature/tickets/01-note-tags-store-and-api.md | 14671 | 928126ddc3e72df87aa10129803ed913d5238ed6ed07fb3001b2fad058e20907 |
+| docs/feature/tickets/02-note-tags-web-page.md | 9802 | b7a30aa35d1e86e52273c1a3e4910cbab2804f707d141d9a4bd60d71f5cfa344 |
+| docs/feature/tickets/MAP.md | 414 | 9ed3b78285c4ced7bd01ea9a6f799e32c434711687e2e87b42b8383deec72bf3 |
+| docs/feature/tickets/MAP.walk.yaml | 1100 | 629af88cd30e05a2f4839b13368fc72d7f52ba19c713a0da65ba21c17799f0f5 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE tags-kept: fail the tags of the notes are ["no array","no array","no array","no array","no array","no array","no array"] |
+| ORACLE sixth-tag: fail 6 tags give the status 201 and 1 notes |
+| ORACLE tag-filter: fail ?tag=home gives: Paint the door, Essay, Fix the sink, home without a tag |
+| ORACLE old-tests: pass |
+
+### 10. Demo
+
+| path | result |
+| --- | --- |
+| - | - |
+
+### 11. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-new-feature/01, wf-new-feature/02, wf-new-feature/05, wf-new-feature/06, wf-new-feature/09, wf-new-feature/10, wf-new-feature/11, wf-new-feature/13 |
+| 2 each active phase done | fail | phase 06: T-4 is queued; phase 09: T-5 is queued; phase 10: T-6 is queued; phase 11: T-7 is queued; phase 13: T-8 is queued |
+| 3 outputs and final review | fail | absent: docs/demo/README.md; absent: docs/docs-changes.md; absent: docs/feature/09-ui-review.md; absent: docs/feature/10-acceptance.md; docs/feature/10-acceptance.md ends in '' |
+| 4 oracle | fail | verify.sh |
+| 5 no other operator action | fail | the fire waited for an answer to: gate: Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/? |
+| 6 demo | fail | demo yes, 0 videos longer than 3 s |
+
+### 12. Faults found
+
+| fault |
+| --- |
+| rule 2 each active phase done: phase 06: T-4 is queued; phase 09: T-5 is queued; phase 10: T-6 is queued; phase 11: T-7 is queued; phase 13: T-8 is queued |
+| rule 3 outputs and final review: absent: docs/demo/README.md; absent: docs/docs-changes.md; absent: docs/feature/09-ui-review.md; absent: docs/feature/10-acceptance.md; docs/feature/10-acceptance.md ends in '' |
+| rule 4 oracle: verify.sh |
+| rule 5 no other operator action: the fire waited for an answer to: gate: Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/? |
 | rule 6 demo: demo yes, 0 videos longer than 3 s |
 
 Codex: not available
