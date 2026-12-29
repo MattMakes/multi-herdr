@@ -45,7 +45,7 @@ SHORT_WAIT_SECS = "8"
 WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
 CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT);
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT);
 CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
 CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '');
@@ -1951,6 +1951,33 @@ def check_fan_out_gate_rows() -> None:
     check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
 
 
+TEAM = {"map": "docs/MAP.md", "team": ["video-illustrator", "video-capture"]}
+TEAMED_PHASE = {"id": "06", "active": True, "primary": "sonnet", "fallback": "opus", "fan_out": TEAM}
+SOLO_PHASE = {**TEAMED_PHASE, "fan_out": None}
+KEPT_PHASE = {"id": "04", "active": True, "primary": "video-animator", "fallback": "video-illustrator"}
+TEAM_CASES = (
+    ("a task of a fan-out phase may run as a member of its team", WORKFLOW, TEAMED_PHASE, "video-capture", "pass"),
+    ("a teammate outside the team of a fan-out phase fails rule 2", WORKFLOW, TEAMED_PHASE, "video-editor", "fail"),
+    ("a phase with no fan-out takes only its own teammates", WORKFLOW, SOLO_PHASE, "video-capture", "fail"),
+    ("a kept run takes the team from its workflow", "wf-video", KEPT_PHASE, "video-capture", "pass"),
+    ("a kept run still refuses a teammate outside the team", "wf-video", KEPT_PHASE, "video-editor", "fail"),
+)
+
+
+def check_team(folder: Path, case: str, workflow: str, phase: dict, teammate: str, expected: str) -> None:
+    worker = {"worker_id": "w1", "task_id": "t1", "spawned_at": at(0), "persona": teammate}
+    facts = judged_run(folder, tasks=[made_task(1, f"{workflow}/{phase['id']}")], workers=[worker])
+    facts.spec = {**facts.spec, "id": workflow, "phases": [phase]}
+    result, detail = rule_phases(facts)
+    named = expected == "pass" or f"ran as {teammate}" in detail
+    check(case, result == expected and named, f"{result}: {detail}")
+
+
+def check_spec_keeps_team() -> None:
+    found = phase_rows([{"id": "06"}], [{"id": "06", "fan_out": TEAM}])[0].get("fan_out")
+    check("the spec of a fire keeps the team of a fan-out phase", found == TEAM, str(found))
+
+
 GATE_HOLD = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
 OPERATOR_HOLD = ("t1", "held", "operator_hold", "operator: which name?", at(40))
 EARLY_ASK = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
@@ -2132,6 +2159,8 @@ def check_rules(base: Path) -> None:
     check_declared_artifact()
     check_answers_in_paths()
     check_fan_out_gate_rows()
+    check_numbered(base, "team", TEAM_CASES, check_team)
+    check_spec_keeps_team()
 
 
 def check_short_cases(base: Path) -> None:

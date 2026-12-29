@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 UI_PROP_TESTER = "ui-prop-tester"
-PLANNED_KEYS = ("primary", "fallback", "skills", "artifacts", "gate", "step")
+PLANNED_KEYS = ("primary", "fallback", "fan_out", "skills", "artifacts", "gate", "step")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
