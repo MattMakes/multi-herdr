@@ -35,7 +35,7 @@ The default path is **scan first, then one question**. Build a draft from the co
 2. Scan the files in [What to scan](#what-to-scan). Fill every field you can prove from a file.
 3. Mark anything the files cannot answer as `[unknown]` in the draft. Never invent a team size, a coding rule or a networking model.
 4. Write the whole draft to `.agents/ue-project-context.md`, creating `.agents/` if needed. Stamp the engine version and the date at the top. On a refresh, keep the sections that the scan did not revisit.
-5. Read the saved file back from disk, against each entry of [Common Mistakes](#common-mistakes). Check: every unproven field reads `[unknown]`, plugin names are `.uplugin` names with their maturity label, and each module keeps both dependency lists. Fix each miss, then move to [Step 2](#step-2-ask-about-the-unknowns).
+5. Run `grep -nE '\[unknown\]|^\|' .agents/ue-project-context.md`. It prints each open field and each module and plugin row of the saved file. Check these lines against [Common Mistakes](#common-mistakes): every unproven field reads `[unknown]`, plugin names are `.uplugin` names with their maturity label, and each module keeps both dependency lists. Fix each miss, then move to [Step 2](#step-2-ask-about-the-unknowns).
 
 A partial scan is still worth writing. Engine version, module list and plugin list come out of the files almost entirely, which removes most of the unknowns.
 

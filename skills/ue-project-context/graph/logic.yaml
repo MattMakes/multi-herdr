@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-project-context
-source_digest: "sha256:517cee87a321cfd7acadcff4b2599c34049877ee1b84aab71d34a47f239771e3"
+source_digest: "sha256:0dd5354087509b2595eb9a3c1f2d503abc0344399539e3061a9f79afde75f42b"
 kind: workflow
 category: unreal
 intent: >-
