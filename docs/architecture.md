@@ -47,6 +47,7 @@ open first.
 | module | owns | start at |
 |---|---|---|
 | `ids` | typed identities (`ExecutionId`, `RoleName`, `PaneId`, ...) | `crates/horch-core/src/ids.rs` |
+| `random` | 16 random bytes from the operating system | `crates/horch-core/src/random.rs` |
 | `clock` | the one clock horch reads (`HORCH_NOW` pins it) | `crates/horch-core/src/clock.rs` |
 | `fsx` | durable file writes and the cross-process directory lock (`DirLock`) | `crates/horch-core/src/fsx.rs` |
 | `procid` | process identity: a pid with its start time, and the signal to that exact process | `crates/horch-core/src/procid.rs` |
@@ -70,6 +71,7 @@ open first.
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<state root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
+| `yaml` | the YAML values of a file that horch writes back (a rule file): the key order, the tags and the numbers stay. Every YAML text is read by `horch_marketplace::yaml::from_str`, which sets the limits for aliases and depth | `crates/horch-core/src/yaml.rs` |
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |

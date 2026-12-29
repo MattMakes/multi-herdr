@@ -386,7 +386,7 @@ horch quota clear <pool> [--window <name>] [--scope <model>] [--state]
 }
 ```
 
-- `token`: 128-bit cryptographically random value encoded as 32 lowercase hex characters (generated from OS entropy via `uuid::Uuid::new_v4().simple().to_string()`, which is already in `horch-core`).
+- `token`: 128-bit cryptographically random value encoded as 32 lowercase hex characters (generated from OS entropy via `horch_core::mint_uuid()`, without the hyphens).
 - **Port selection**:
   1. If `HORCH_TELEMETRY_PORT` env var is set (test seam): bind `127.0.0.1:<val>` only (supports `0` for OS-assigned ephemeral port).
   2. Otherwise, if an existing `server.json` parses a valid `port` in `1024..=65535`: try `127.0.0.1:<port>` first.

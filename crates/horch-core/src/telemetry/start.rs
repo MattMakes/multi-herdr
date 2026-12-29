@@ -63,7 +63,7 @@ fn write<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
 }
 
 pub fn new_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
+    crate::ids::Uuid::new_v4().simple()
 }
 
 pub fn record(state_root: &Path, request: &Request) -> anyhow::Result<()> {

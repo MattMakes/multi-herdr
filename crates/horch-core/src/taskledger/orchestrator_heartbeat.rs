@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
@@ -338,9 +339,7 @@ pub fn transcript_written_at(w: &Worker) -> Option<String> {
     let modified = std::fs::metadata(w.transcript_path.as_deref()?)
         .and_then(|m| m.modified())
         .ok()?;
-    Some(crate::clock::stamp(chrono::DateTime::<chrono::Utc>::from(
-        modified,
-    )))
+    Some(crate::clock::stamp(DateTime::<Utc>::from(modified)))
 }
 
 #[cfg(test)]
@@ -348,6 +347,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::{Actor, ProgressSource};
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::store::Store;
@@ -580,7 +580,7 @@ mod tests {
             .iter()
             .copied()
             .filter(|m| {
-                let at = crate::clock::stamp(t0 + chrono::Duration::minutes(*m));
+                let at = crate::clock::stamp(t0 + TimeDelta::minutes(*m));
                 sent(s, run, lists, &at)
             })
             .collect()
@@ -614,7 +614,7 @@ mod tests {
         tasks::hold(s.conn(), &t, "wait for the API").unwrap();
         let t0 = crate::clock::parse(NOW).unwrap();
         for tick in 0..3 {
-            let at = crate::clock::stamp(t0 + chrono::Duration::minutes(31 * tick));
+            let at = crate::clock::stamp(t0 + TimeDelta::minutes(31 * tick));
             let written_at = |_: &Worker| None;
             let lists = Lists::read(s.conn(), &run, &at, &written_at).unwrap();
             assert!(lists.is_empty(), "tick {tick}: {lists:?}");

@@ -242,9 +242,9 @@ def test_at_40_ml_command_without_torch_non_tty(fake_command, hide_ml, monkeypat
 
 def test_install_command_text():
     cmd = install_command("ml")
-    assert "--index-url https://download.pytorch.org/whl/cpu" in cmd and '"torch>=2.6"' in cmd
-    assert cmd.split(" && ")[1].endswith('-m pip install "transformers>=4.40"')
-    assert install_command("mcp").endswith('-m pip install "mcp>=2"')
+    assert "--index-url https://download.pytorch.org/whl/cpu" in cmd and '"torch>=2.13"' in cmd
+    assert cmd.split(" && ")[1].endswith('-m pip install "transformers>=5.25"')
+    assert install_command("mcp").endswith('-m pip install "mcp>=2.2"')
 
 
 def test_require_extra_mcp(monkeypatch):

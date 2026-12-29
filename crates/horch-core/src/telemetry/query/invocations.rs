@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{bail, ensure, Result};
-use chrono::{DateTime, Datelike, Timelike, Utc};
 use serde::Serialize;
 
 use super::{

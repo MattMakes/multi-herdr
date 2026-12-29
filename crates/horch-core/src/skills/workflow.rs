@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 use serde::Serialize;
 
 use crate::roster::{PermissionMode, Roster, Teammate};
@@ -1145,7 +1146,7 @@ pub fn skill_links(catalog: &SkillCatalog, id: &str) -> Vec<SkillEdge> {
     reading::read(catalog, id, LOGIC_FILE)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
-        .and_then(|t| serde_yaml::from_str::<LogicGraph>(&t).ok())
+        .and_then(|t| yaml::from_str::<LogicGraph>(&t).ok())
         .map(|g| g.skill_links)
         .unwrap_or_default()
 }

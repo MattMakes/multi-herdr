@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use crate::error::{MarketplaceError, Result};
 use crate::model::is_valid_skill_name;
+use crate::yaml;
 
 pub const MAX_DESCRIPTION_BYTES: usize = 1024;
 
@@ -19,7 +20,7 @@ pub struct SkillManifest {
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
     #[serde(default, rename = "allowed-tools")]
-    pub allowed_tools: Option<serde_yaml::Value>,
+    pub allowed_tools: Option<serde_json::Value>,
 }
 
 impl SkillManifest {
@@ -30,7 +31,7 @@ impl SkillManifest {
             .and_then(|s| s.split_once("\n---").map(|p| p.0))
             .ok_or_else(|| MarketplaceError::Manifest("missing YAML frontmatter".to_owned()))?;
         let manifest: Self =
-            serde_yaml::from_str(front).map_err(|e| MarketplaceError::Manifest(e.to_string()))?;
+            yaml::from_str(front).map_err(|e| MarketplaceError::Manifest(e.to_string()))?;
         if let Some(why) = manifest.rule_violation(expected_name) {
             return Err(MarketplaceError::SkillMd(why));
         }

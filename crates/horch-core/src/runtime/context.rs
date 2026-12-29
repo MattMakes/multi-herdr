@@ -3,8 +3,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 
 use super::backend::Backend;
 use super::bins::{BinOverrides, HarnessBins};

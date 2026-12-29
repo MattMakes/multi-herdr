@@ -6,9 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use tungstenite::handshake::derive_accept_key;
-use tungstenite::protocol::Role;
-use tungstenite::{Message, WebSocket};
+use super::websocket_support::{switching_protocols, Message, ServerSocket};
 
 #[derive(Debug, Clone)]
 pub struct Request {
@@ -253,31 +251,27 @@ fn serve(
             }
             Reply::Socket { messages, interval } if upgrade => {
                 let key = request.header("sec-websocket-key").unwrap_or_default();
-                let accept = derive_accept_key(key.as_bytes());
-                let head = format!(
-                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
-                );
+                let head = switching_protocols(key);
                 if writer.write_all(head.as_bytes()).is_err() {
                     return;
                 }
-                let mut socket = WebSocket::from_raw_socket(writer, Role::Server, None);
+                let mut socket = ServerSocket { stream: writer };
                 for message in messages {
                     thread::sleep(interval);
-                    if socket.send(Message::text(message)).is_err() {
+                    if socket.send(&message).is_err() {
                         return;
                     }
                 }
                 let _ = socket
-                    .get_mut()
+                    .stream
                     .set_read_timeout(Some(Duration::from_millis(200)));
                 while !stop.load(Ordering::SeqCst) {
                     match socket.read() {
-                        Ok(Message::Close(_)) => return,
+                        Ok(Message::Close) => return,
                         Ok(Message::Text(text)) => {
-                            let _ = socket.send(Message::text(format!("echo:{}", text.as_str())));
+                            let _ = socket.send(&format!("echo:{text}"));
                         }
-                        Ok(_) => {}
-                        Err(tungstenite::Error::Io(error))
+                        Err(error)
                             if matches!(
                                 error.kind(),
                                 std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut

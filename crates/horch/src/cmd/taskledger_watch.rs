@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context, Result};
 use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::exeid::exe_identity;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
@@ -117,7 +118,7 @@ fn transcript_facts(w: &Worker) -> (Option<i64>, Option<String>) {
     (
         meta.as_ref().map(|m| m.len() as i64),
         meta.and_then(|m| m.modified().ok())
-            .map(|t| horch_core::clock::stamp(chrono::DateTime::<chrono::Utc>::from(t))),
+            .map(|t| horch_core::clock::stamp(DateTime::<Utc>::from(t))),
     )
 }
 
@@ -1068,6 +1069,7 @@ mod tests {
 mod reconcile_tests {
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::Actor;
     use horch_core::taskledger::runs::NewRun;
@@ -1111,8 +1113,8 @@ mod reconcile_tests {
         (dir, ctx, store, run)
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn rows(store: &Store, run: &Run, event: &str) -> Vec<String> {
@@ -1391,6 +1393,7 @@ mod reconcile_tests {
 mod trf_51_tests {
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::{Actor, TaskKind};
     use horch_core::taskledger::runs::NewRun;
@@ -1463,8 +1466,8 @@ mod trf_51_tests {
         id
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn pass(ctx: &RuntimeContext, store: &Store, run: &Run, now: &str) {
@@ -1661,6 +1664,7 @@ mod orchestrator_tests {
     use std::cell::{Cell, RefCell};
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
@@ -1748,8 +1752,8 @@ mod orchestrator_tests {
         (dir, ctx, store, run)
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        horch_core::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        horch_core::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn registered(store: &Store, run: &Run) {

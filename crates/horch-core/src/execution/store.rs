@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 
 use crate::execution::legacy::{
     HistoryEntry, LedgerRecordV1, LedgerWindow, KIND_ORCHESTRATOR, KIND_WORKER, STATUS_WORKING,
@@ -67,7 +67,7 @@ pub fn read_all_ledgers(state_root: &Path) -> Vec<(PathBuf, Vec<LedgerRecordV1>)
 
 const JUDGE_LABEL: &str = "judge:";
 
-pub const ABANDONED_AFTER: chrono::Duration = chrono::Duration::minutes(5);
+pub const ABANDONED_AFTER: TimeDelta = TimeDelta::minutes(5);
 
 fn spawner_gone(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
     match (r.spawner_pid, r.spawner_started) {

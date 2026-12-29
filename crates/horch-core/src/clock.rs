@@ -1,6 +1,9 @@
 use std::sync::{Once, OnceLock};
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use civil::{DateTime, NaiveDate, SecondsFormat, Utc};
+
+pub mod civil;
+pub mod local;
 
 #[derive(Debug)]
 enum Pin {
@@ -53,7 +56,7 @@ pub fn parse(raw: &str) -> Option<DateTime<Utc>> {
     if let Ok(t) = DateTime::parse_from_rfc3339(raw) {
         return Some(t.with_timezone(&Utc));
     }
-    let date = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
+    let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
     Some(date.and_hms_opt(0, 0, 0)?.and_utc())
 }
 

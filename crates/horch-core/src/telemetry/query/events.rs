@@ -1,8 +1,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{bail, Result};
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::{median, select, Bucket, Buckets, EventKey, Filter, Hit, TimeRange, TimeWindow};

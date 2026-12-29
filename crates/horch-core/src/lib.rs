@@ -16,6 +16,7 @@ pub mod messaging;
 pub mod procid;
 pub mod project_notes;
 pub mod prompts;
+mod random;
 pub mod review;
 pub mod roster;
 pub mod routing;
@@ -28,9 +29,10 @@ pub mod telemetry;
 pub mod usage;
 pub mod vcs;
 pub mod workspace;
+pub mod yaml;
 
 pub fn mint_uuid() -> String {
-    uuid::Uuid::new_v4().to_string()
+    ids::Uuid::new_v4().to_string()
 }
 
 #[cfg(all(test, unix))]

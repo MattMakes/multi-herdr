@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use horch_core::execution::records::IDLE_TASK;
 use horch_core::execution::ExecutionStatus;

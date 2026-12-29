@@ -139,7 +139,7 @@ impl Mailbox {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("registry"),
-            uuid::Uuid::new_v4().simple()
+            crate::ids::Uuid::new_v4().simple()
         ));
         let copied = (|| {
             private::ensure_dir(&staging)?;

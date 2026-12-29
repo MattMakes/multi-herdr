@@ -44,7 +44,7 @@ available_skills: [blender-baking, ue-editor-scripting]
 # resolves the same set on every launch. The resolved set is in
 # docs/live-checks/blender.md.
 mcp_servers:
-  blender: {"type":"stdio","command":"uvx","args":["--python","3.12","--exclude-newer","2026-10-07T00:00:00Z","--with","mcp[cli]==1.30.0","--with","docutils==0.23","--with","pyyaml==6.0.3","--from","git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp","blender-mcp"]}
+  blender: {"type":"stdio","command":"uvx","args":["--python","3.12","--exclude-newer","2026-12-22T00:00:00Z","--with","mcp[cli]==1.30.0","--with","docutils==0.23.2","--with","pyyaml==6.0.3","--from","git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp","blender-mcp"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.

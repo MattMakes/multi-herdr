@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 use serde::Serialize;
 
 use super::headline::duration_text;

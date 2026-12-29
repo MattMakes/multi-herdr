@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::clock::civil::Utc;
 use serde::{Deserialize, Serialize};
 
 pub const PRIVATE_FILE: u32 = 0o600;
@@ -179,7 +180,7 @@ fn read_bounded(file: std::fs::File) -> Option<Vec<u8>> {
 
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let (parent, name) = parent_and_name(path)?;
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = crate::ids::Uuid::new_v4().simple();
     let tmp = parent.join(format!(
         ".{name}.tmp-{}-{}",
         std::process::id(),
@@ -218,7 +219,7 @@ fn create_immutable_with(
     written: impl FnOnce(),
 ) -> Result<Created> {
     let (parent, name) = parent_and_name(path)?;
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = crate::ids::Uuid::new_v4().simple();
     let tmp = parent.join(format!(
         ".{name}.new-{}-{}",
         std::process::id(),
@@ -387,7 +388,7 @@ fn read_owner(lock: &Path) -> Option<LockOwner> {
 }
 
 fn remove_lock(path: &Path) -> bool {
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = crate::ids::Uuid::new_v4().simple();
     let mut tomb = path.as_os_str().to_owned();
     tomb.push(format!(".gone-{}", &nonce[..12]));
     let tomb = PathBuf::from(tomb);
@@ -467,13 +468,13 @@ fn publish(
         return Ok(None);
     }
     let (parent, name) = parent_and_name(path)?;
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = crate::ids::Uuid::new_v4().simple();
     let stage = parent.join(format!(".{name}.new-{}", &nonce[..12]));
     io(&stage, std::fs::create_dir(&stage))?;
     let owner = LockOwner {
         pid: std::process::id(),
         host: host_name(),
-        acquired_at: crate::clock::stamp(chrono::Utc::now()),
+        acquired_at: crate::clock::stamp(Utc::now()),
         nonce,
         started: crate::procid::start_time(std::process::id()),
         stale_after_s: Some(stale_after.as_secs()),

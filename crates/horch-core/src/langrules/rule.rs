@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 use serde::Deserialize;
-use serde_yaml::{Mapping, Value};
 
 use super::glob::{self, pattern_problem};
 use crate::digest::sha256_bytes;
 use crate::roster::parser::split_frontmatter;
+use crate::yaml::{to_string, Mapping, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -131,11 +132,10 @@ pub fn parse(stem: &str, level: Level, source: &Path, text: &str) -> Result<Rule
     let mut extra: Mapping = if front_text.trim().is_empty() {
         Mapping::new()
     } else {
-        serde_yaml::from_str(front_text).context("parsing the frontmatter")?
+        yaml::from_str(front_text).context("parsing the frontmatter")?
     };
-    let front: Front =
-        serde_yaml::from_value(Value::Mapping(extra.clone())).context("parsing the frontmatter")?;
-    extra.retain(|key, _| !key.as_str().is_some_and(|k| KNOWN_KEYS.contains(&k)));
+    let front: Front = yaml::from_str(front_text).context("parsing the frontmatter")?;
+    extra.retain(|key| !key.as_str().is_some_and(|k| KNOWN_KEYS.contains(&k)));
     if let Some(format) = front.format.filter(|f| *f > FORMAT) {
         bail!("this horch is too old for rule format {format}");
     }
@@ -182,8 +182,10 @@ pub fn to_text(rule: &Rule, extra: &Mapping) -> String {
     if let Some(replaces) = &rule.replaces {
         front.insert("replaces".into(), replaces.as_str().into());
     }
-    front.extend(extra.iter().map(|(k, v)| (k.clone(), v.clone())));
-    let yaml = serde_yaml::to_string(&front).unwrap_or_default();
+    for (key, value) in extra.iter() {
+        front.insert(key.clone(), value.clone());
+    }
+    let yaml = to_string(&front).unwrap_or_default();
     let body = if rule.body.is_empty() {
         String::new()
     } else {

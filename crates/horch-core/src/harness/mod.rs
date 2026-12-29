@@ -446,9 +446,12 @@ mod tests {
             assert_eq!(json, format!("\"{old}\""));
             assert_eq!(serde_json::from_str::<HarnessKind>(&json).unwrap(), kind);
 
-            let yaml = serde_yaml::to_string(&kind).unwrap();
+            let yaml = serde_saphyr::to_string(&kind).unwrap();
             assert_eq!(yaml.trim(), old);
-            assert_eq!(serde_yaml::from_str::<HarnessKind>(old).unwrap(), kind);
+            assert_eq!(
+                horch_marketplace::yaml::from_str::<HarnessKind>(old).unwrap(),
+                kind
+            );
         }
         assert!(serde_json::from_str::<HarnessKind>(r#""open_code""#).is_err());
 

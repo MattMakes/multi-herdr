@@ -25,7 +25,7 @@ inherit_plugins: false
 mcp_servers:
   playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
   chrome-devtools: {"type":"stdio","command":"horch","args":["browser","mcp","chrome-devtools"]}
-  context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
+  context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.9.15"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.

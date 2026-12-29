@@ -1020,6 +1020,7 @@ pub fn status_line(conn: &Connection, run_id: &str) -> Result<Option<String>> {
 mod tests {
     use super::super::presence::tests::Facts;
     use super::*;
+    use crate::clock::civil::{DateTime, TimeDelta, Utc};
     use crate::taskledger::runs::NewRun;
     use crate::taskledger::Store;
     use std::cell::Cell;
@@ -1106,8 +1107,8 @@ mod tests {
         (dir, store, run_id)
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        crate::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        crate::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     const STATE: &str = "/no-such-state-root";
@@ -1188,7 +1189,7 @@ mod tests {
     fn write_at(path: &Path, secs_from_now: i64) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "x").unwrap();
-        let t = SystemTime::from(crate::clock::now() + chrono::Duration::seconds(secs_from_now));
+        let t = SystemTime::from(crate::clock::now() + TimeDelta::seconds(secs_from_now));
         std::fs::File::options()
             .write(true)
             .open(path)

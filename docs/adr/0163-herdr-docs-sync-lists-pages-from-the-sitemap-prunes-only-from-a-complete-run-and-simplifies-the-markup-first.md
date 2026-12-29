@@ -12,9 +12,13 @@ every source. The `herdr-core` and `herdr-app` docs come from GitHub
 
 The docs site is Astro Starlight with Expressive Code, which wraps content
 in presentation markup that a generic HTML-to-markdown pass turns into
-noise. `crates/herdr-docs-sync/src/clean.rs` therefore walks the DOM once
-and re-serialises it into simple HTML that htmd can convert faithfully,
-instead of converting the page as served.
+noise. `crates/herdr-docs-sync/src/clean.rs` therefore reduces the page to a
+small content tree first, and `page.rs` renders that tree as markdown.
+
+The parser in `html.rs` is our own and reads only the well-formed markup that
+the site serves. It is not a general HTML parser. A page with an unclosed or
+unexpected tag fails, so a layout change shows as an error and not as a
+damaged page.
 
 ## Consequences
 
@@ -36,7 +40,5 @@ instead of converting the page as served.
   split into 1 element per line and 1 `<span>` per token. Converting that
   directly loses the language, gains a blank line per token, and picks up
   the "Terminal window" caption and the copy-to-clipboard button.
-- htmd has no table support and flattens a table into a run of loose cell
-  text. `clean.rs` renders tables to markdown itself and swaps in a
-  placeholder that is stitched back after conversion. The placeholder is
-  plain alphanumeric, so no markdown escaping can alter it.
+- `clean.rs` renders a table to markdown itself, and the content tree holds
+  the finished text, so no markdown escaping can alter it.

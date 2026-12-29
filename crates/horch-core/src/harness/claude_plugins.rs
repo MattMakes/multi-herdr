@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::yaml;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -198,7 +199,7 @@ fn skill_dirs(root: &Path) -> Result<Vec<(String, String, PathBuf)>> {
         let front: SkillFront = text
             .strip_prefix("---\n")
             .and_then(|s| s.split_once("\n---").map(|p| p.0))
-            .and_then(|f| serde_yaml::from_str(f).ok())
+            .and_then(|f| yaml::from_str(f).ok())
             .unwrap_or(SkillFront {
                 name: None,
                 description: None,

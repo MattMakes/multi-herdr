@@ -1,8 +1,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::clock::civil::{DateTime, Duration, Months, NaiveDate, Utc};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::store::private_options;
@@ -75,7 +75,7 @@ fn month_of(name: &str) -> Option<NaiveDate> {
 
 fn last_day(first: NaiveDate) -> NaiveDate {
     first
-        .checked_add_months(chrono::Months::new(1))
+        .checked_add_months(Months::new(1))
         .and_then(|next| next.pred_opt())
         .unwrap_or(first)
 }

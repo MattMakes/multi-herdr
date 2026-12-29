@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use horch_marketplace::yaml;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -217,7 +218,7 @@ pub fn load(path: &Path) -> Result<Walkthrough, WalkError> {
     let parsed = if path.extension().is_some_and(|ext| ext == "json") {
         serde_json::from_str(&text).map_err(|e| e.to_string())
     } else {
-        serde_yaml::from_str(&text).map_err(|e| e.to_string())
+        yaml::from_str(&text).map_err(|e| e.to_string())
     };
     parsed.map_err(|message| WalkError::Parse {
         path: path.to_path_buf(),
@@ -473,7 +474,7 @@ steps:
 "#;
 
     fn sample() -> Walkthrough {
-        serde_yaml::from_str(YAML).unwrap()
+        yaml::from_str(YAML).unwrap()
     }
 
     fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
@@ -525,10 +526,7 @@ steps:
             YAML.replace("- code: \"cargo test\"", "- picture: x"),
             YAML.replace("kind: keep_drop", "kind: checkbox"),
         ] {
-            assert!(
-                serde_yaml::from_str::<Walkthrough>(&text).is_err(),
-                "{text}"
-            );
+            assert!(yaml::from_str::<Walkthrough>(&text).is_err(), "{text}");
         }
     }
 

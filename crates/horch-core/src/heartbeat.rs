@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::fsx;
@@ -45,7 +45,7 @@ pub fn liveness(
     now: DateTime<Utc>,
     stale_after: Duration,
 ) -> Liveness {
-    let stale = chrono::Duration::from_std(stale_after).unwrap_or(chrono::Duration::MAX);
+    let stale = TimeDelta::from(stale_after);
     let fresh = |at: DateTime<Utc>| now - at <= stale;
     if let Some(hb) = hb {
         let at = crate::clock::parse(&hb.at);

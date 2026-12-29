@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use crate::clock::civil::{DateTime, Duration, Utc};
 use serde::Serialize;
 
 use super::headline::duration_text;

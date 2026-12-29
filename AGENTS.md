@@ -96,7 +96,7 @@ The root owns what no child doc covers:
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate`, `/validate-skill` and `/before-after` (measure a finished change with rounds of questions and answers against the state before it)
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`, `release-retry.yml`
-- `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
+- `.github/dependabot.yml`: quarterly update pull requests for the crates, the GitHub actions and the Rust version
 - `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
 - `rust-toolchain.toml`: the Rust version of every build. The workflows `ci.yml`, `auto-release.yml` and `release.yml` repeat it as `toolchain:`. Change them together: a step of the CI job `scripts` fails when they differ
 - `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
@@ -131,7 +131,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Code carries no comments ([ADR 0004](docs/adr/0004-no-comments-in-code.md)). `scripts/comments/comment_lint.py check` fails on a new one. Never raise `scripts/comments/baseline.json` to pass
 - Code that nothing uses is deleted, not kept for later ([ADR 0198](docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)). `scripts/deadcode/dead_lint.py check` fails on it where the compiler does not look: a `pub` item only tests name, an `allow(dead_code)`, a script definition, a fixture, a test file no suite runs. Never add an entry to `scripts/deadcode/keep.json` to pass
 - A decision that the code cannot state goes in a new ADR in `docs/adr/`, with a line in `docs/adr/README.md`
-- Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crate is `ureq`
+- Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`, and fails when `Cargo.lock` holds a package that no release target builds ([ADR 0293](docs/adr/0293-a-small-need-is-built-here-and-the-lockfile-holds-only-crates-that-a-release-builds.md)). No async runtime. No HTTP crate: a fetch runs the system `curl`
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
 - Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
 - `.claude/rules/horch/` in a project is untracked output of horch (the mirror of the language rules, [ADR 0242](docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md)), kept out of git by 1 line of `.git/info/exclude`. This repository commits no file there, and `AGENTS.md` stays the only committed instruction file

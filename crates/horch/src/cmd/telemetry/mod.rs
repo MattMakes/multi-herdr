@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::telemetry::collect::{Collector, Probing};

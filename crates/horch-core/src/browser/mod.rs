@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

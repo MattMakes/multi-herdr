@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::clock::civil::NaiveDate;
 use anyhow::{bail, Context, Result};
-use chrono::NaiveDate;
 use serde::Deserialize;
 
 use super::candidates::Candidate;

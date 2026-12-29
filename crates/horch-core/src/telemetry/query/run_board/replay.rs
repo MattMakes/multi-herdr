@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 
 use super::types::{
     EventRow, FanOutGroup, HeldKind, QueueBatch, RunRow, RunSnapshot, TaskRow, TaskState, WaitKind,

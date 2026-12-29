@@ -462,6 +462,7 @@ pub(super) mod testkit {
 mod tests {
     use std::time::{Duration, SystemTime};
 
+    use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
     use horch_core::messaging::mail::{start_courier, Mail};
 
     use super::first_attempt_after;
@@ -510,13 +511,13 @@ mod tests {
         let mail = Mail::to_role(tmp.path(), "w1", "sonnet-1");
         mail.enqueue("horch", "the reviews are in").unwrap();
         let messages = mail.pending().unwrap();
-        let created: chrono::DateTime<chrono::Utc> = messages[0].created_at.into();
+        let created: DateTime<Utc> = messages[0].created_at.into();
         let mut attempts = super::Attempts::new();
         std::fs::write(&clock, horch_core::clock::stamp(created)).unwrap();
         super::redeliver_due(&ctx, &mut attempts, &messages, |_, _| {
             panic!("nothing is due at once")
         });
-        let later = created + chrono::Duration::seconds(31);
+        let later = created + TimeDelta::seconds(31);
         std::fs::write(&clock, horch_core::clock::stamp(later)).unwrap();
 
         let mut busy = 0;
@@ -823,11 +824,11 @@ mod tests {
         mail.enqueue("horch", "[horch] NOTE: the reviews are in")
             .unwrap();
         let messages = mail.pending().unwrap();
-        let created: chrono::DateTime<chrono::Utc> = messages[0].created_at.into();
+        let created: DateTime<Utc> = messages[0].created_at.into();
         let mut attempts = super::Attempts::new();
         let mut sent = Vec::new();
         for second in (0..=3600).step_by(5) {
-            let now = created + chrono::Duration::seconds(second);
+            let now = created + TimeDelta::seconds(second);
             std::fs::write(&clock, horch_core::clock::stamp(now)).unwrap();
             super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
                 sent.push(line.to_string());
@@ -857,11 +858,11 @@ mod tests {
         let mail = Mail::under(tmp.path(), "w1");
         let id = mail.enqueue("sonnet-1", "[sonnet-1] NOTE: x").unwrap();
         let messages = mail.pending().unwrap();
-        let created: chrono::DateTime<chrono::Utc> = messages[0].created_at.into();
+        let created: DateTime<Utc> = messages[0].created_at.into();
         let mut attempts = super::Attempts::new();
         let mut sent = Vec::new();
         for seconds in [0, 31, 91] {
-            let at = created + chrono::Duration::seconds(seconds);
+            let at = created + TimeDelta::seconds(seconds);
             std::fs::write(&clock, horch_core::clock::stamp(at)).unwrap();
             super::redeliver_due(&ctx, &mut attempts, &messages, |_, line| {
                 sent.push(line.to_string());

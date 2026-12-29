@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::str::FromStr;
 
+use crate::clock::civil::{DateTime, Duration, NaiveDate, Utc};
 use anyhow::{bail, ensure, Context, Result};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc};
 
 use super::store::{Kept, Row, Table};
 use crate::clock;
@@ -142,7 +142,8 @@ impl TimeKey {
         match self {
             TimeKey::Date => {
                 let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d").with_context(bad)?;
-                Ok(self.ordinal(date.and_time(chrono::NaiveTime::MIN).and_utc()))
+                let midnight = date.and_hms_opt(0, 0, 0).with_context(bad)?;
+                Ok(self.ordinal(midnight.and_utc()))
             }
             TimeKey::Hour => small(raw, 24).with_context(bad),
             TimeKey::Weekday => small(raw, 7).with_context(bad),

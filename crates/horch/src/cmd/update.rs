@@ -80,22 +80,10 @@ pub fn update(ctx: &RuntimeContext, names: &[String]) -> Result<std::process::Ex
 fn npm_packument(ctx: &RuntimeContext, package: &str) -> Result<Packument, String> {
     let registry = ctx.settings.npm_registry.as_deref();
     let url = cooldown::packument_url(registry.unwrap_or(cooldown::NPM_REGISTRY), package);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(REGISTRY_TIMEOUT))
-        .build()
-        .into();
-    let response = agent
-        .get(&url)
-        .header(
-            "User-Agent",
-            &format!("horch/{}", super::selfupdate::CURRENT),
-        )
-        .header("Accept", "application/json")
-        .header("Accept-Encoding", "gzip")
-        .call()
-        .map_err(|e| format!("cannot reach {url}: {e}"))?;
-    let raw = response.into_body().into_reader().take(MAX_PACKUMENT_BYTES);
-    read_packument(raw).map_err(|e| format!("reading {url}: {e}"))
+    let headers = ["Accept: application/json", "Accept-Encoding: gzip"];
+    let body = super::selfupdate::net::fetch(&url, &headers, REGISTRY_TIMEOUT, MAX_PACKUMENT_BYTES)
+        .map_err(|e| format!("{e:#}"))?;
+    read_packument(&body[..]).map_err(|e| format!("reading {url}: {e}"))
 }
 
 pub fn read_packument(raw: impl Read) -> std::io::Result<Packument> {
@@ -148,6 +136,7 @@ pub fn line(result: &UpdateResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 
     fn result(harness: HarnessKind, outcome: Outcome) -> UpdateResult {
         UpdateResult {
@@ -189,7 +178,7 @@ mod tests {
                 HarnessKind::Claude,
                 Outcome::Cooldown {
                     version: "2.1.311".into(),
-                    age: chrono::TimeDelta::hours(30),
+                    age: TimeDelta::hours(30),
                     days: 7,
                 }
             )),
@@ -206,9 +195,9 @@ mod tests {
             line(&result(HarnessKind::Codex, Outcome::Busy)),
             "update: codex: another horch is updating it (skipped)"
         );
-        let checked_at = chrono::DateTime::parse_from_rfc3339("2026-10-29T08:00:00Z")
+        let checked_at = DateTime::parse_from_rfc3339("2026-10-29T08:00:00Z")
             .unwrap()
-            .with_timezone(&chrono::Utc);
+            .with_timezone(&Utc);
         assert_eq!(
             line(&result(HarnessKind::Claude, Outcome::Fresh { checked_at })),
             "update: claude: updated at 2026-10-29T08:00:00Z, less than 24 h ago (skipped)"

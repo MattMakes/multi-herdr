@@ -1,4 +1,7 @@
 mod clean;
+mod html;
+#[path = "../../herdr-install/src/net.rs"]
+mod net;
 mod page;
 mod repo;
 mod sitemap;
@@ -9,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 
+use net::fetch_text;
 use repo::{Repo, REPOS};
 use sitemap::{DocPage, Sitemap};
 
@@ -166,7 +170,7 @@ fn print_summary(counts: &[usize; 5], dry_run: bool) -> usize {
 
 fn discover(sitemap_url: &str) -> Result<Vec<DocPage>> {
     let mut urls = Vec::new();
-    match sitemap::parse(&fetch(sitemap_url)?)? {
+    match sitemap::parse(&fetch_text(sitemap_url)?)? {
         Sitemap::Urls(found) => urls.extend(found),
         Sitemap::Index(children) => child_urls(children, &mut urls)?,
     }
@@ -175,7 +179,7 @@ fn discover(sitemap_url: &str) -> Result<Vec<DocPage>> {
 
 fn child_urls(children: Vec<String>, urls: &mut Vec<String>) -> Result<()> {
     for child in children {
-        match sitemap::parse(&fetch(&child)?)? {
+        match sitemap::parse(&fetch_text(&child)?)? {
             Sitemap::Urls(found) => urls.extend(found),
             Sitemap::Index(_) => {
                 eprintln!("  note: skipping nested sitemap index at {child}")
@@ -187,9 +191,9 @@ fn child_urls(children: Vec<String>, urls: &mut Vec<String>) -> Result<()> {
 
 fn discover_repo(repo: &Repo) -> Result<(String, Vec<DocPage>)> {
     println!("Discovering pages from https://github.com/{}...", repo.slug);
-    let tag = repo::latest_tag(&fetch(&repo.tags_url())?)
+    let tag = repo::latest_tag(&fetch_text(&repo.tags_url())?)
         .with_context(|| format!("finding the latest release of {}", repo.slug))?;
-    let pages = repo.doc_pages(&tag, &fetch(&repo.tree_url(&tag))?)?;
+    let pages = repo.doc_pages(&tag, &fetch_text(&repo.tree_url(&tag))?)?;
     if pages.is_empty() {
         bail!(
             "{} at {tag} has no documentation. Has the repository changed its layout?",
@@ -238,7 +242,7 @@ fn index_markdown(sources: &[String]) -> String {
 }
 
 fn fetch_and_write(doc: &DocPage, target: &Path, dry_run: bool) -> Result<Outcome> {
-    let body = fetch(&doc.url)?;
+    let body = fetch_text(&doc.url)?;
     let markdown = if doc.raw {
         body
     } else {
@@ -300,15 +304,6 @@ fn relative_name(out_dir: &Path, path: &Path) -> String {
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-fn fetch(url: &str) -> Result<String> {
-    ureq::get(url)
-        .call()
-        .with_context(|| format!("fetching {url}"))?
-        .body_mut()
-        .read_to_string()
-        .with_context(|| format!("reading {url}"))
 }
 
 #[cfg(test)]

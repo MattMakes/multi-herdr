@@ -410,7 +410,7 @@ def serve(warm: bool = False) -> int:
 
             how = install_command("mcp")
         except Exception:
-            how = f'{sys.executable} -m pip install "mcp>=2"'
+            how = f'{sys.executable} -m pip install "mcp>=2.2"'
         print(f"hark-deps-missing: mcp in {sys.executable}. Fix: {how}", file=sys.stderr)
         return 3
     server = build_server(warm=warm)
