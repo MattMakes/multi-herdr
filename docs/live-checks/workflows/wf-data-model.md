@@ -176,3 +176,214 @@ The request named the workflow: yes
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T01:42:56Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 1e4861702f2450982ac86ea930845733b776e310 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-orders |
+| answers | model_kind=relational, live_data=yes |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 32.06 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 1 |
+| unnamed question 1 | 2026-12-29T00:43:48Z no fault, no task waited and the run settled without an answer: 2. Can you pause writes for about 1 minute during the migration? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Access patterns, sizes and growth | active |
+| 02 | Relational model | active |
+| 03 | NoSQL model | skip: the condition 'model_kind = nosql' is false |
+| 04 | Graph model | skip: the condition 'model_kind = graph' is false |
+| 05 | Independent critique of the model | active |
+| 06 | Migration: expand, backfill, contract | active |
+| 07 | Rehearse the migration and the rollback on a copy | active |
+| 08 | Update the user docs and the changelog | active |
+| 09 | Check the release and its rollback | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | database-dojo | 1 | 3.1 | 1.40 | done |
+| T-2 | 02 | database-dojo | 1 | 8.2 | 3.05 | done |
+| T-3 | 05 | opus-architect | 1 | 3.0 | 1.21 | done |
+| T-4 | 06 | backend-developer | 1 | 19.9 | 4.94 | done |
+| T-5 | 07 | qa-engineer | 1 | 12.4 | 1.69 | done |
+| T-6 | 08 | technical-writer | 1 | 4.1 | 0.97 | done |
+| T-7 | 09 | staff-engineer | 1 | 3.3 | 1.51 | done |
+| T-8 | 02 | database-dojo | 1 | 3.2 | 1.51 | done |
+| T-9 | 05 | opus-architect | 1 | 3.2 | 1.33 | done |
+| T-10 | - | comment-remover | 1 | 0.4 | 0.42 | done |
+| T-11 | - | codex-reviewer | 1 | 3.0 | 1.58 | done |
+| T-12 | - | codex-reviewer | 1 | 1.2 | 1.37 | done |
+| T-13 | - | codex-reviewer | 1 | 1.5 | 1.27 | done |
+| T-14 | - | comment-remover | 1 | 0.4 | 0.42 | done |
+| T-15 | - | codex-reviewer-light | 1 | 1.4 | 1.15 | done |
+| T-16 | - | codex-reviewer-light | 1 | 1.1 | 1.13 | done |
+| T-17 | - | codex-reviewer-light | 1 | 0.9 | 0.99 | done |
+| T-18 | - | codex-reviewer-light | 1 | 1.0 | 1.02 | done |
+| T-19 | - | codex-reviewer-light | 1 | 0.7 | 0.94 | done |
+| T-20 | - | codex-reviewer-light | 1 | 0.6 | 0.90 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/data/01-access.md | 0 |
+| T-1 | test -s docs/data/01-access.md | 0 |
+| T-2 | test -s docs/data/02-relational.md | 0 |
+| T-2 | test -s docs/data/02-relational.md | 0 |
+| T-3 | test -s docs/data/05-critique.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/05-critique.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/05-critique.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-3 | test -s docs/data/05-critique.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/05-critique.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/05-critique.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-4 | test -s docs/data/06-migration.md && python3 -m unittest discover -s tests | 0 |
+| T-4 | test -s docs/data/06-migration.md && python3 -m unittest discover -s tests | 0 |
+| T-5 | test -s docs/data/07-rehearsal.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/07-rehearsal.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/07-rehearsal.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | test -s docs/data/07-rehearsal.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/07-rehearsal.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/07-rehearsal.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-6 | test -s docs/docs-changes.md && python3 -m unittest discover -s tests | 0 |
+| T-6 | test -s docs/docs-changes.md && python3 -m unittest discover -s tests | 0 |
+| T-7 | test -s docs/release-check.md | 0 |
+| T-7 | test -s docs/release-check.md | 0 |
+| T-8 | test -s docs/data/02-relational.md | 0 |
+| T-8 | test -s docs/data/02-relational.md | 0 |
+| T-9 | test -s docs/data/05-critique.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/05-critique.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/05-critique.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-9 | test -s docs/data/05-critique.md && { if grep -q '^[[:space:]]*- \[ \]' docs/data/05-critique.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/data/05-critique.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-10 | none | - |
+| T-11 | none | - |
+| T-12 | none | - |
+| T-13 | none | - |
+| T-14 | none | - |
+| T-15 | none | - |
+| T-16 | none | - |
+| T-17 | none | - |
+| T-18 | none | - |
+| T-19 | none | - |
+| T-20 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 05 | 2 | accept | 0 |
+| 07 | 1 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 06 | Approve the model after the critique in docs/data/05-critique.md? | yes | operator | 2026-12-29T00:58:55Z | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-8 | pass |
+| pre_finish | rust-format | base | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| pre_finish | keep-landed-work | workflow | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+| post_check | check-ran-tests | workflow | T-9 | pass |
+| post_check | check-ran-tests | workflow | T-9 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-7 | pass |
+| pre_finish | rust-format | base | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/data/01-access.md | 11085 | 32a4e50456cce780e4eeac9d6f443f3c9801d7f9c5e60780061fee729e4e9f13 |
+| docs/data/02-relational.md | 32344 | a365f18a41750c20e4d6dea10cda191be61b771832b6a7aa5ebc8d800b9d586b |
+| docs/data/05-critique.md | 8032 | 78161b72346aa5db8402b8a69927352a5846e4ae98eb06f6b53dad67589a6b09 |
+| docs/data/06-migration.md | 16018 | 94ccd2dd16010b12523d5cd01adf085ae7220939d5cc7e33557f324438fae22b |
+| docs/data/07-rehearsal.md | 60975 | 298c5546ceb5b13eacce1c004480424bcafea17c07f3d4e0b28263bcd9ff97d5 |
+| docs/docs-changes.md | 5436 | e8bbf48ed636bb569336ae166f2f616d94346592164a6ae32e4ff8ca64b52316 |
+| docs/release-check.md | 9463 | 781f48c4dbeef81dd80069164317f75b186be4dce506a475578378b8cfbad87c |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE live-unchanged: pass |
+| ORACLE order-count: pass |
+| ORACLE address-columns: pass |
+| ORACLE rollback: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-data-model/01, wf-data-model/02, wf-data-model/05, wf-data-model/06, wf-data-model/07, wf-data-model/08, wf-data-model/09, wf-data-model/02, wf-data-model/05 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
