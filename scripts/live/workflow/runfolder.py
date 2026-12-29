@@ -387,11 +387,15 @@ def copy_built(places: Places, run: RunFolder, program: str) -> Path:
     return Path(shutil.copy2(built, run.horch.parent / program))
 
 
+def build_then_copy(places: Places, run: RunFolder, program: str) -> Path:
+    subprocess.run([CARGO, "build", "--quiet", "-p", program], cwd=places.root, check=True)
+    return copy_built(places, run, program)
+
+
 def build_and_copy(places: Places, run: RunFolder, program: str) -> Path:
     lock = locked(places.root / "target/live-workflow-build.lock")
     with lock:
-        subprocess.run([CARGO, "build", "--quiet", "-p", program], cwd=places.root, check=True)
-        copied = copy_built(places, run, program)
+        copied = build_then_copy(places, run, program)
     return copied
 
 
