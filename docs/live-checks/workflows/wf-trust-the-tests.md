@@ -169,6 +169,29 @@ Codex: not available
 
 Verdict: fail
 
+## 2026-12-29T00:37:21Z
+
+The fire was stopped by hand. It has no verdict. This section is written by hand, because the script writes none when it is interrupted.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | a11e6d709401eb4ea285670801360a02e50636d8 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| fixture | tiny-csv |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T002406Z-5ca024 |
+| start of the script | 2026-12-29T00:24:06Z |
+| request sent to the orchestrator | 2026-12-29T00:33:23Z |
+| end of the script | stopped by hand by qa-engineer-73 at 2026-12-29T00:37:21Z, to rebase before a new fire |
+| tasks | 4 queued, T-1 claimed, 0 done |
+| cost USD, all sessions | 1.62 (orchestrator 1.18, qa-engineer 0.44) |
+
+### 2. Left behind
+
+`horch ledger watch` of this run stayed after the stop. It was stopped by hand with SIGTERM later.
+
 ## 2026-12-29T02:26:51Z
 
 The request named the workflow: yes
