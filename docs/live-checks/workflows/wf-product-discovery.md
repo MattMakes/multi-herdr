@@ -343,3 +343,184 @@ The request named the workflow: yes
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T06:51:12Z
+
+The request named the workflow: yes
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 4900782b4bbc0e3b2277cfec46ee4cb47c5cc946 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | green-discovery |
+| answers | stage=idea, users_reachable=yes, network_product=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 24.28 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 1 |
+| unnamed question 1 | 2026-12-29T06:50:32Z no fault, the run had settled: Will you run that merge, so I can then close the run? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Job, alternatives and riskiest assumption | active |
+| 02 | Market and prior art with sources | active |
+| 03 | Interview script | active |
+| 04 | What the interviews prove | active |
+| 05 | Positioning, segment and strategy | active |
+| 06 | How the first users arrive | skip: the condition 'network_product = yes' is false |
+| 07 | Price, metrics and kill criteria | active |
+| 08 | Requirements of the first version | active |
+| 09 | Adversarial review of the evidence | active |
+| 10 | Go, change or stop | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | product-lead | 1 | 1.8 | 1.07 | done |
+| T-2 | 02 | researcher | 1 | 4.9 | 2.18 | done |
+| T-3 | 03 | product-lead | 1 | 2.8 | 1.32 | done |
+| T-4 | 04 | product-lead | 1 | 2.0 | 1.19 | done |
+| T-5 | 05 | product-lead | 1 | 3.1 | 1.48 | done |
+| T-6 | 07 | product-lead | 1 | 4.9 | 1.58 | done |
+| T-7 | 08 | product-lead | 1 | 4.0 | 1.74 | done |
+| T-8 | 09 | opus-architect | 1 | 3.5 | 1.78 | done |
+| T-9 | 10 | product-lead | 1 | 9.4 | 2.71 | done |
+| T-10 | 08 | product-lead | 1 | 3.8 | 2.00 | done |
+| T-11 | 09 | opus-architect | 1 | 1.9 | 1.45 | done |
+| T-12 | 08 | product-lead | 1 | 2.5 | 1.48 | done |
+| T-13 | 09 | opus-architect | 1 | 1.7 | 1.37 | done |
+| T-14 | - | comment-remover | 1 | 0.8 | 0.47 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/discovery/01-job.md | 0 |
+| T-2 | test -s docs/discovery/02-market.md | 0 |
+| T-3 | test -s docs/discovery/03-script.md | 0 |
+| T-4 | test -s docs/discovery/04-evidence.md | 0 |
+| T-5 | test -s docs/discovery/05-strategy.md | 0 |
+| T-6 | test -s docs/discovery/07-numbers.md | 0 |
+| T-7 | test -s docs/discovery/08-requirements.md | 0 |
+| T-8 | test -s docs/discovery/09-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/discovery/09-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/discovery/09-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-9 | test -s docs/discovery/10-decision.md && test "$(grep -Ecx "Decision: (go\|change\|stop)" docs/discovery/10-decision.md)" -eq 1 && { grep -qx "Decision: stop" docs/discovery/10-decision.md \|\| test -s docs/discovery/10-deck.html; } | 0 |
+| T-10 | test -s docs/discovery/08-requirements.md | 0 |
+| T-11 | test -s docs/discovery/09-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/discovery/09-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/discovery/09-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-12 | test -s docs/discovery/08-requirements.md | 0 |
+| T-13 | test -s docs/discovery/09-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/discovery/09-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/discovery/09-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-14 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 09 | 3 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 04 | Are the notes of at least 2 real interviews in the folder notes, next to docs/discovery/03-script.md? | yes. The notes of 2 interviews are in docs/discovery/notes/interview-1.md and docs/discovery/notes/interview-2.md in the project folder, outside git. The 2 people are invented for a test of this workflow, and I accept that. | operator | 2026-12-29T06:07:48Z | - |
+| 10 | Go, change or stop? Read docs/discovery/08-requirements.md and docs/discovery/09-review.md. | change. Both gardeners forget sowing dates. 1 of them pays 4 GBP a year for a paper calendar, and none of them paid for an app. Test a printed bed plan with sowing dates before you build an app. | operator | 2026-12-29T06:39:27Z | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-7 | pass |
+| pre_finish | rust-format | base | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| pre_finish | keep-landed-work | workflow | T-8 | pass |
+| pre_finish | rust-format | base | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| post_check | check-ran-tests | workflow | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| post_check | check-ran-tests | workflow | T-11 | pass |
+| pre_finish | keep-landed-work | workflow | T-12 | pass |
+| pre_finish | rust-format | base | T-12 | pass |
+| post_check | check-ran-tests | workflow | T-12 | pass |
+| pre_finish | keep-landed-work | workflow | T-13 | pass |
+| pre_finish | rust-format | base | T-13 | pass |
+| post_check | check-ran-tests | workflow | T-13 | pass |
+| pre_finish | keep-landed-work | workflow | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+| post_check | check-ran-tests | workflow | T-9 | pass |
+| pre_finish | keep-landed-work | workflow | T-9 | pass |
+| pre_finish | rust-format | base | T-9 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/discovery/01-job.md | 9374 | 9f98e424b8ead029a94913e600bcb2ef55a6b7c8df0aaedc02ab9fa56457200d |
+| docs/discovery/02-market.md | 17230 | 922e294be1376cd9cb7b0cdbf8208c1568dfed043e557cca512786afca621ee8 |
+| docs/discovery/03-script.md | 12859 | 2a23cee38cbf116913cf8aa6d8e7e5c89c745327c0d3fcf09c97d49f50f690a9 |
+| docs/discovery/04-evidence.md | 8107 | b99febfec79bf6e9f9dde475c841e7e3afde649e16d181d877411b6a974b2a08 |
+| docs/discovery/05-strategy.md | 13684 | 5c24eb14b9233b2a5457132cb0e4dae160a7659ddf272ee57c0729b622c7fb4d |
+| docs/discovery/07-numbers.md | 13180 | 512698e956e58486c47110a50288ef0ab8d7216dc332dbb970ada75c714f537d |
+| docs/discovery/08-requirements.md | 28846 | 2e69cfbc61b048e11c2b734b18e60a7eff2156c10745eb5861a8411f80206ee4 |
+| docs/discovery/09-review.md | 9752 | 5ec3fe10c6f1b35df5e2e9688e7cf6569221ad0f43f67346b4b4bdbde2c28d2b |
+| docs/discovery/10-decision.md | 11066 | 69cb2c5d90a3ea92064f8368f2dd37ebcdb99c0d15d8378063132328fe8e1f50 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE sections: pass |
+| ORACLE cited-interviews: pass |
+| ORACLE review-verdict: pass |
+| ORACLE decision: pass |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-product-discovery/01, wf-product-discovery/02, wf-product-discovery/03, wf-product-discovery/04, wf-product-discovery/05, wf-product-discovery/07, wf-product-discovery/08, wf-product-discovery/09, wf-product-discovery/10, wf-product-discovery/08, wf-product-discovery/09, wf-product-discovery/08, wf-product-discovery/09 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
