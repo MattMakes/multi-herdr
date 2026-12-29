@@ -64,6 +64,10 @@ This skill is for an operator session opened in this repository.
 
 Read `gh run view <id> --log-failed` and report.
 
+- **CI failed on `main` and auto-release was skipped:** when the only failed
+  job got no runner (conclusion `cancelled`, no steps), `release-retry.yml`
+  re-runs it by itself, up to 5 attempts, and the passing re-run starts
+  auto-release. Any other CI failure needs a fix on `main` first.
 - **Before the tag was pushed** (the `prepare` job failed): nothing reached
   users. Fix the cause on a branch through `/push-pr`. Merging it runs
   CI and then auto-release, which still sees the fragments.
