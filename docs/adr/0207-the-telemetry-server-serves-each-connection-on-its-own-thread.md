@@ -37,5 +37,5 @@ refused, so horch has its own small server.
 - The skill graph loads on its own thread. Its load can take seconds, and
   the main thread sees a stop only between collector ticks. A stop during
   the load abandons it.
-- `tiny_http` is no longer a dependency. `ureq` is the only HTTP crate that
-  a crate may have.
+- `tiny_http` is no longer a dependency. No crate may have an HTTP crate
+  ([ADR 0296](0296-horch-fetches-over-https-with-the-curl-of-the-operating-system.md)).

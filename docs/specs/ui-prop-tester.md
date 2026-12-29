@@ -193,7 +193,7 @@ Following the repository's preference for testing at the highest seam and introd
 4. **The browser driver approach**:
    - **Question**: How should `ui-prop-tester` launch and control Chromium?
    - **Options**:
-     - **Option 1 (Direct CDP WebSocket client and browser process manager)**: Manage the local Chromium/Chrome child process (or attach to `--remote-debugger <URL>`) and speak the Chrome DevTools Protocol directly over a WebSocket connection (`tungstenite` + `serde_json`).
+     - **Option 1 (Direct CDP WebSocket client and browser process manager)**: Manage the local Chromium/Chrome child process (or attach to `--remote-debugger <URL>`) and speak the Chrome DevTools Protocol directly over a WebSocket connection (our own client + `serde_json`).
      - **Option 2 (High-level Rust browser crate such as `chromiumoxide` or `headless_chrome`)**: Use a third-party wrapper library around CDP.
      - **Option 3 (Playwright / WebDriver subprocess)**: Drive the browser through an external Playwright or WebDriver process.
    - **Recommendation**: **Option 1 (Direct CDP WebSocket client)**. Features required by the behavior spec—`Emulation.setVirtualTimePolicy`, `Profiler.startPreciseCoverage` with branch symbol mapping, `Performance.getMetrics` for sliding-window heap/DOM/listener/layout counters, `Debugger.paused` auto-resumption, `Page.handleJavaScriptDialog`, `Browser.setDownloadBehavior`, and attaching to existing targets without navigation in `test-external`—map directly to raw CDP methods and events that high-level wrapper crates either hide or complicate.

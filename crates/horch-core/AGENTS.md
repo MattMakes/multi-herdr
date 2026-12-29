@@ -9,7 +9,7 @@ The domain of horch: roster, harnesses, routing, executions, messaging, workspac
 - Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
 - `build.rs`: compiles `teammates/` and `skills/` into the crate
 - The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
-- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `hosttools`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `yaml`, `testkit`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `hosttools`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `skill_graph`, `langrules`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `yaml`, `random`, `testkit`
 
 ## Local Contracts
 

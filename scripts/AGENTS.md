@@ -7,7 +7,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 ## Ownership
 
 - `phase-gate.sh`: the gate, run by `just gate`. It prints 1 warning, and does not fail, when `rustc` is not the version in `rust-toolchain.toml`: a Homebrew `rustc` ignores that file
-- `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
+- `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-deps.sh` fails on a direct dependency that `nfr.rs` does not allow, and on a `Cargo.lock` package that no release target of `release.yml` builds. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
 - `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs all of it. The CI job `scripts` runs its parts `other`, `skill-intake` and `app-recreate` in parallel
 - `changelog/tests/`: the unit tests of `check-changelog-fragments.sh`, `release-prepare.sh`, `release-retry.sh` and the build steps of `release.yml`
 - `comments/`: the comment lint, its baseline and its tests

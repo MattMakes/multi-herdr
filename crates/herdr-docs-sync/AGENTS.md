@@ -12,6 +12,7 @@ Mirrors the Herdr documentation as local Markdown in `herdr-docs/`: the TUI page
 - `src/repo.rs`: the repositories (`REPOS`), the latest release tag of each and the files to mirror from it
 - `src/main.rs`: the flags (`--out`, default `herdr-docs`), the index `herdr-docs/README.md` and the prune
 - The output folder `herdr-docs/` at the repository root
+- Fetching is `net.rs` of `crates/herdr-install`, compiled here with `#[path]`. It runs the system `curl`
 
 ## Local Contracts
 

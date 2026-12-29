@@ -40,7 +40,7 @@ complexity is load-bearing.
   target triple, the same way the official installer names them.
 - The Windows asset is a zip that carries an app-local ConPTY runtime next
   to the binary. The whole archive is extracted, not just the executable.
-- `extract_zip` resolves every entry through zip's `enclosed_name`, which
+- `archive.rs` checks every entry before it writes the first file and
   rejects `../` and absolute paths. A hostile archive cannot write outside
   the release directory.
 - Path computation lives in pure functions so it can be verified off
