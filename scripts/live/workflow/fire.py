@@ -112,9 +112,9 @@ def require_programs(names: list, path: str = "") -> None:
 
 
 def tester_variables(job: Job, run: runfolder.RunFolder, spec: dict) -> dict:
-    if not uses_skill(spec, UI_PROP_TESTER):
-        return {}
-    return {"UI_PROP_TESTER_BIN": str(runfolder.build_ui_prop_tester(job.places, run))}
+    needed = uses_skill(spec, UI_PROP_TESTER)
+    tester = str(runfolder.build_ui_prop_tester(job.places, run)) if needed else ""
+    return {"UI_PROP_TESTER_BIN": tester} if needed else {}
 
 
 def prepare(job: Job) -> Stage:

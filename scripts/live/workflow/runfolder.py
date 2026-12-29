@@ -41,6 +41,12 @@ LOAD_FACTOR = 4
 PACE_LIMIT = 3
 CARGO = "cargo"
 ZSH_STARTUP = (".zshenv", ".zprofile", ".zshrc", ".zlogin")
+FIXED_VARIABLES = {
+    "TERM": "xterm-256color",
+    "HORCH_BACKEND": "herdr",
+    "HORCH_NO_UPDATE": "1",
+    "HORCH_NO_SELF_CHECK": "1",
+}
 
 
 class Skip(Exception):
@@ -324,10 +330,6 @@ def copy_roster(places: Places, run: RunFolder) -> None:
         set_model(roster / name)
 
 
-def build(places: Places, package: str) -> None:
-    subprocess.run([CARGO, "build", "--quiet", "-p", package], cwd=places.root, check=True)
-
-
 def copy_built(places: Places, run: RunFolder, program: str) -> Path:
     built = places.root / "target/debug" / program
     if not built.is_file():
@@ -335,29 +337,29 @@ def copy_built(places: Places, run: RunFolder, program: str) -> Path:
     return Path(shutil.copy2(built, run.horch.parent / program))
 
 
+def build_and_copy(places: Places, run: RunFolder, program: str) -> Path:
+    subprocess.run([CARGO, "build", "--quiet", "-p", program], cwd=places.root, check=True)
+    return copy_built(places, run, program)
+
+
 def copy_horch(places: Places, run: RunFolder) -> None:
-    if not places.stubbed:
-        build(places, "horch")
-    copy_built(places, run, "horch")
+    bring = copy_built if places.stubbed else build_and_copy
+    bring(places, run, "horch")
 
 
 def build_ui_prop_tester(places: Places, run: RunFolder) -> Path:
-    build(places, "ui-prop-tester")
-    return copy_built(places, run, "ui-prop-tester")
+    return build_and_copy(places, run, "ui-prop-tester")
 
 
 def fire_variables(run: RunFolder) -> dict:
     return {
-        "TERM": "xterm-256color",
-        "HORCH_BACKEND": "herdr",
+        **FIXED_VARIABLES,
         "HERDR_SESSION": run.session,
         "HORCH_STATE_DIR": str(run.state),
         "HORCH_LEDGER_DB": str(run.ledger),
         "HORCH_DATA_DIR": str(run.base / "data"),
         "HORCH_PROJECT_DIR": str(run.project),
         "HORCH_TEAMMATES_DIR": str(run.base / "teammates"),
-        "HORCH_NO_UPDATE": "1",
-        "HORCH_NO_SELF_CHECK": "1",
         "ZDOTDIR": str(run.zsh),
     }
 

@@ -209,16 +209,17 @@ class Host:
 
     def check_probe(self, seen: list, tester) -> None:
         version = subprocess.run([str(self.run.horch), "--version"], capture_output=True, text=True).stdout.strip()
-        expected = [str(self.run.horch), version]
-        other = f"the pane runs another horch: {seen[:2]}, not {self.run.horch} {version}"
-        login = f"a login shell of the pane runs another horch: {seen[2:4]}, not {self.run.horch} {version}"
+        self.check_horch_seen("the pane", seen[:2], version)
+        self.check_horch_seen("a login shell of the pane", seen[2:4], version)
         unseen = f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[4:]}"
-        if seen[:2] != expected:
-            raise Refused(other)
-        if seen[2:4] != expected:
-            raise Refused(login)
         if tester and seen[4:] != [str(tester)]:
             raise Refused(unseen)
+
+    def check_horch_seen(self, shell: str, found: list, version: str) -> None:
+        wanted = [str(self.run.horch), version]
+        other = f"{shell} runs another horch: {found}, not {self.run.horch} {version}"
+        if found != wanted:
+            raise Refused(other)
 
     def orchestrator_record(self) -> dict:
         db = self.run.state / "ledger.sqlite3"

@@ -1427,17 +1427,27 @@ echo built > "target/debug/$4"
 """
 
 
-def check_built_before_copy(folder: Path) -> None:
-    write(folder / "cargo", CARGO_STAND_IN, 0o755)
-    (folder / "checkout").mkdir()
+@contextlib.contextmanager
+def cargo_stand_in(program: Path):
+    write(program, CARGO_STAND_IN, 0o755)
+    real, runfolder.CARGO = runfolder.CARGO, str(program)
+    yield
+    runfolder.CARGO = real
+
+
+def unbuilt_fire(folder: Path) -> tuple:
     checkout = folder / "checkout"
+    checkout.mkdir(parents=True)
     places = Places(root=checkout, main=checkout, fixtures=folder, scratch=folder, evidence=folder, stubbed=False)
     run = RunFolder(base=folder / "run", state=folder / "state", session="unit")
     run.horch.parent.mkdir(parents=True)
-    real, runfolder.CARGO = getattr(runfolder, "CARGO", "cargo"), str(folder / "cargo")
-    with contextlib.suppress(runfolder.Refused):
+    return places, run
+
+
+def check_built_before_copy(folder: Path) -> None:
+    places, run = unbuilt_fire(folder)
+    with cargo_stand_in(folder / "cargo"), contextlib.suppress(runfolder.Refused):
         runfolder.copy_horch(places, run)
-    runfolder.CARGO = real
     check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
 
 
