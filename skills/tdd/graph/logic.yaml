@@ -14,6 +14,10 @@ triggers:
     when: "the task adds or changes externally observable behavior"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "test-driven development"
+    when: "tests come first"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "fix a bug with a regression test"
     when: "the task is a bug fix that needs a minimal reproduction"
     depth: 1
@@ -23,18 +27,18 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: Tdd}
   - phrase: "implementation already exists, add a regression test"
-    when: "the code change is already present before any test was written"
+    when: "the code is present before any test"
     depth: 1
     source: {file: SKILL.md, section: Tdd}
   - phrase: "asynchronous behavior test without sleeps"
-    when: "the behavior under test is asynchronous or time-based"
+    when: "the behavior is asynchronous or time-based"
     depth: 1
     source: {file: SKILL.md, section: Tdd}
   - phrase: "implement or add a feature, command, endpoint, field or rule"
     when: "a ticket asks for new behavior in code"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "fix a defect with a failing test first"
+  - phrase: "fix a defect: write the test first"
     when: "a ticket names a defect in code and the fix needs a test"
     depth: 0
     source: {file: SKILL.md}

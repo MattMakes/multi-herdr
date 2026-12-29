@@ -1,0 +1,62 @@
+query	skill	place	open
+test driven development	tdd	1	-
+test-driven development	tdd	1	-
+write tests first	tdd	3	-
+write the test first	tdd	3	-
+root cause	debug	3	-
+dead code	drift-audit	3	-
+load testing	book-release-it	3	-
+red green refactor	tdd	3	-
+root cause analysis	debug	3	-
+flaky test	debug	3	-
+domain driven design	ddd-orchestrate	3	-
+domain-driven design	ddd-orchestrate	3	-
+event storming	ddd-discover	3	-
+context map	ddd-decompose	3	-
+ubiquitous language	ddd-define	3	-
+architecture decision record	system-design	3	-
+a11y	web-accessibility-audit	3	-
+web accessibility	web-accessibility-audit	3	-
+i18n	godot-localization	3	-
+internationalization	godot-localization	3	the graph of godot-localization does not write this name
+l10n	godot-localization	3	-
+continuous integration	ci-triage	3	the graph of ci-triage does not write this name
+broken build pipeline	ci-triage	3	-
+virtual reality	godot-xr-development	3	-
+augmented reality	godot-xr-development	3	-
+fuzzing	rust-fuzz	3	-
+generative testing	property-testing	3	-
+golden master testing	characterization-tests	3	-
+approval testing	characterization-tests	3	the graph of characterization-tests does not write this name
+postmortem	incident-runbooks	3	-
+on call	incident-runbooks	3	the tokenizer drops on, so only call is searched
+OWASP	threat-model	3	the graph of threat-model does not write this name
+vulnerability scan	security-review	3	-
+PRD	product-requirements	3	-
+search engine optimization	web-discoverability	3	the graph of web-discoverability does not write this name
+SEO	web-discoverability	3	-
+core web vitals	book-high-perf-browser	3	-
+finite state machine	godot-state-machine	3	-
+FSM	godot-state-machine	3	-
+ERD	schema-design-relational	3	the graph of schema-design-relational does not write this name
+schema migration	data-migrations	3	-
+conversion rate optimization	book-cro-methodology	3	the graph of book-cro-methodology does not write this name
+JTBD	book-jobs-to-be-done	3	the graph of book-jobs-to-be-done does not write this name
+o11y	service-observability	3	the graph of service-observability does not write this name
+OpenTelemetry	service-observability	3	-
+strangler fig	safe-swap	3	the graph of safe-swap does not write this name
+chaos engineering	book-release-it	3	-
+tech debt	wf-remove-technical-debt	3	-
+PR review	code-review	3	the graph of code-review does not write this name
+cyclomatic complexity	code-analysis	3	-
+undefined behavior	rust-unsafe-review	3	the graph of rust-unsafe-review does not write this name
+pitch deck	slide-deck	3	-
+PowerPoint	slide-deck	3	the graph of slide-deck does not write this name
+literature review	literature-survey	3	-
+netcode	godot-multiplayer-sync	3	-
+procgen	godot-procedural-generation	3	-
+heads-up display	godot-hud-system	3	the graph of godot-hud-system does not write this name
+game feel	game-juice	3	-
+code smells	book-refactoring-patterns	3	-
+minimum viable product	book-lean-startup	3	the graph of book-lean-startup does not write this name
+MVP	book-lean-startup	3	-

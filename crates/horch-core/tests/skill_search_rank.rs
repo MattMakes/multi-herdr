@@ -444,3 +444,67 @@ fn fu_b15_printed_shortlist_top3_holds_the_post_repair_value_on_the_held_out_tas
         rows.len()
     );
 }
+
+struct WellKnownName {
+    query: String,
+    skill: String,
+    place: usize,
+    open_reason: Option<String>,
+}
+
+fn well_known_names() -> Vec<WellKnownName> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/skill_search/well_known_names.tsv");
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines().skip(1).map(parse_well_known_name).collect()
+}
+
+fn parse_well_known_name(line: &str) -> WellKnownName {
+    let cols: Vec<&str> = line.split('\t').collect();
+    assert_eq!(cols.len(), 4, "{line}");
+    WellKnownName {
+        query: cols[0].to_owned(),
+        skill: cols[1].to_owned(),
+        place: cols[2].parse().unwrap(),
+        open_reason: (cols[3] != "-").then(|| cols[3].to_owned()),
+    }
+}
+
+fn found_in_its_place(row: &WellKnownName) -> Result<(), String> {
+    let mut request = SearchRequest::new(&row.query);
+    request.skill_limit = row.place;
+    let hits = bundled_searcher().search(&request).unwrap().skills;
+    if hits.iter().any(|hit| hit.id == row.skill) {
+        return Ok(());
+    }
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+    Err(format!("{:?}: {} not in {ids:?}", row.query, row.skill))
+}
+
+#[test]
+fn the_well_known_name_of_a_subject_finds_its_skill() {
+    let misses: Vec<String> = well_known_names()
+        .iter()
+        .filter(|row| row.open_reason.is_none())
+        .filter_map(|row| found_in_its_place(row).err())
+        .collect();
+    assert!(
+        misses.is_empty(),
+        "{} rows:\n{}",
+        misses.len(),
+        misses.join("\n")
+    );
+}
+
+#[test]
+fn a_well_known_name_marked_open_is_still_not_found() {
+    let repaired: Vec<String> = well_known_names()
+        .into_iter()
+        .filter(|row| row.open_reason.is_some() && found_in_its_place(row).is_ok())
+        .map(|row| row.query)
+        .collect();
+    assert!(
+        repaired.is_empty(),
+        "remove the open reason of {repaired:?}"
+    );
+}
