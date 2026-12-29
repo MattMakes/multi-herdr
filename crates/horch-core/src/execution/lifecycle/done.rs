@@ -51,9 +51,6 @@ pub trait DoneSteps {
     fn unregistered(&self) -> Result<Vec<String>> {
         Ok(Vec::new())
     }
-    fn task(&self) -> Option<&str> {
-        None
-    }
     fn mark_done(&self, record_id: &str, summary: &str) -> Result<()>;
     fn queue_report(&self, line: &str) -> Result<()>;
     fn push_report(&self) -> ReportStatus {
@@ -171,9 +168,8 @@ fn queue_done_report(steps: &dyn DoneSteps, req: &DoneRequest, summary: &str) ->
     if req.report_to != ReportTarget::Orchestrator {
         return Ok(());
     }
-    let task = steps.task().map(|t| format!("{t}: ")).unwrap_or_default();
     steps
-        .queue_report(&format!("[{}] DONE: {task}{summary}", req.role))
+        .queue_report(&format!("[{}] DONE: {summary}", req.role))
         .inspect_err(|e| steps.report_failed(req.record_id, &format!("{e:#}")))
         .map_err(|e| {
             e.context(

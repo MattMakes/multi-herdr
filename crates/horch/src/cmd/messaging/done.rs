@@ -28,7 +28,7 @@ pub fn done(ctx: &RuntimeContext, summary: &str, unlanded: Option<&str>) -> Resu
         let store = horch_core::taskledger::open(ctx)?;
         return taskledger::done_cmd(ctx, store, summary, unlanded);
     }
-    done_then(ctx, None, summary, unlanded, &|| end_taskless_row(ctx))
+    done_then(ctx, summary, unlanded, &|| end_taskless_row(ctx))
 }
 
 fn end_taskless_row(ctx: &RuntimeContext) {
@@ -50,7 +50,6 @@ fn end_taskless_row(ctx: &RuntimeContext) {
 
 pub fn done_then(
     ctx: &RuntimeContext,
-    task: Option<&str>,
     summary: &str,
     unlanded: Option<&str>,
     after_mark_done: &dyn Fn(),
@@ -74,7 +73,6 @@ pub fn done_then(
     };
     let steps = CliDone {
         ctx,
-        task,
         outgoing: std::cell::RefCell::new(None),
         after_mark_done,
         backend: herdr.backend(),
@@ -173,7 +171,6 @@ pub const CLOSING: &str = "closing: reporting to the orchestrator";
 
 struct CliDone<'a> {
     ctx: &'a RuntimeContext,
-    task: Option<&'a str>,
     outgoing: std::cell::RefCell<Option<Queued<'a>>>,
     after_mark_done: &'a dyn Fn(),
     backend: Backend,
@@ -299,10 +296,6 @@ impl DoneSteps for CliDone<'_> {
         } else {
             Err(error)
         }
-    }
-
-    fn task(&self) -> Option<&str> {
-        self.task
     }
 
     fn mark_done(&self, record_id: &str, summary: &str) -> Result<()> {
@@ -518,7 +511,6 @@ mod tests {
             let ctx = RuntimeContext::from_env(&env).unwrap();
             let steps = CliDone {
                 ctx: &ctx,
-                task: None,
                 outgoing: std::cell::RefCell::new(None),
                 after_mark_done: &|| {},
                 backend: Backend::Herdr,

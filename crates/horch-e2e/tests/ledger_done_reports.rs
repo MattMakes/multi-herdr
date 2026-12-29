@@ -110,13 +110,13 @@ fn worker_with_landed_task(h: &Harness) -> PaneWorker {
 }
 
 #[test]
-fn ledger_done_of_a_pane_worker_sends_1_report_with_its_task_number() {
+fn ledger_done_of_a_pane_worker_sends_1_report() {
     let h = fleet_with_orchestrator("ldone-report");
     let worker = worker_with_landed_task(&h);
 
     let first = worker.run(&h, &["ledger", "done", SUMMARY]);
     assert!(first.status.success(), "{}", text(&first));
-    let report = worker.report(&format!("T-1: {SUMMARY}"));
+    let report = worker.report(SUMMARY);
     assert_eq!(
         worker.done_reports(&h),
         [report.clone()],
@@ -147,7 +147,7 @@ fn ledger_done_that_stopped_before_its_report_sends_it_when_it_runs_again() {
     std::fs::remove_file(&pending).unwrap();
     std::fs::rename(&aside, &pending).unwrap();
     assert!(worker.done_reports(&h).is_empty());
-    let report = worker.report(&format!("T-1: {SUMMARY}"));
+    let report = worker.report(SUMMARY);
     for _ in 0..2 {
         let again = worker.run(&h, &["ledger", "done", SUMMARY]);
         assert!(again.status.success(), "{}", text(&again));
@@ -170,11 +170,11 @@ fn a_long_ledger_done_summary_is_reported_as_a_line_that_names_its_file() {
     assert!(done.status.success(), "{}", text(&done));
     let reports = worker.done_reports(&h);
     assert_eq!(reports.len(), 1, "{reports:?}");
-    assert!(reports[0].starts_with(&worker.report("T-1: word word")));
+    assert!(reports[0].starts_with(&worker.report("word word")));
     assert!(reports[0].chars().count() < summary.len(), "{reports:?}");
     let (_, file) = reports[0].rsplit_once("Read the full text in ").unwrap();
     let full = std::fs::read_to_string(file.trim_end_matches(']')).unwrap();
-    assert!(full.contains(&worker.report(&format!("T-1: {summary}"))));
+    assert!(full.contains(&worker.report(&summary)));
 }
 
 #[test]
@@ -184,8 +184,7 @@ fn ledger_done_with_the_findings_of_a_reviewer_sends_1_report() {
     let (_, stopped) = finish_json(&h, &author);
     assert_eq!(stopped["stopped_at"], "code-sweep", "{stopped}");
     let reviewer = PaneWorker::spawn(&h, "codex-reviewer");
-    let claim = ok_as(&h, &reviewer.worker, &["ledger", "claim", "--json"]);
-    let claim: Value = serde_json::from_str(&claim).unwrap();
+    ok_as(&h, &reviewer.worker, &["ledger", "claim"]);
     let counts = "Critical 0, Important 0, Minor 0";
 
     let mut done = reviewer
@@ -200,7 +199,7 @@ fn ledger_done_with_the_findings_of_a_reviewer_sends_1_report() {
     drop(findings);
     let done = done.wait_with_output().unwrap();
     assert!(done.status.success(), "{}", text(&done));
-    let report = reviewer.report(&format!("T-{}: {counts}", claim["task"]["seq"]));
+    let report = reviewer.report(counts);
     assert_eq!(reviewer.done_reports(&h), [report], "{}", text(&done));
 }
 

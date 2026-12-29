@@ -598,7 +598,7 @@ fn done_with_outputs(
         wake();
         return Ok(());
     }
-    let done = messaging::done_then(ctx, Some(&c.task), summary, unlanded, &wake);
+    let done = messaging::done_then(ctx, summary, unlanded, &wake);
     wake();
     done
 }
@@ -633,7 +633,7 @@ pub fn handoff_cmd(ctx: &RuntimeContext, mut store: Store, path: &Path) -> Resul
         return Ok(());
     }
     let summary = format!("I handed off {short}. The handoff file is {file}.");
-    let done = messaging::done_then(ctx, None, &summary, None, &wake);
+    let done = messaging::done_then(ctx, &summary, None, &wake);
     wake();
     done
 }
