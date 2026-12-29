@@ -3,6 +3,7 @@ use std::path::{Component, Path};
 use super::{field_block, field_name, plain, version_of, MapItem, TicketFacts, TICKET_VERSION};
 use crate::roster::{Roster, Teammate};
 use crate::taskledger::tasks::{GateAnswer, GateSpec};
+use crate::workflows::graph::is_id as is_named_workflow;
 use crate::workflows::validate::task::tool_refusal;
 
 pub(super) const NAMES: [&str; 5] = ["Phase", "Reviewers", "Fan-out", "Team", "Loop"];
@@ -190,6 +191,10 @@ fn is_phase_id(id: &str) -> bool {
 }
 
 fn is_workflow_id(id: &str) -> bool {
+    is_named_workflow(id) || is_built_in_workflow(id)
+}
+
+fn is_built_in_workflow(id: &str) -> bool {
     id.strip_prefix("wf-").is_some_and(|name| {
         !name.is_empty()
             && name
@@ -206,7 +211,9 @@ fn parse_phase(value: &str) -> Result<String, String> {
                 .is_some_and(|(workflow, id)| is_workflow_id(workflow) && is_phase_id(id))
         })
         .ok_or_else(|| {
-            format!("Phase {value} is not `wf-<id>/<2 digits>`, for example `wf-new-feature/06`")
+            format!(
+                "Phase {value} is not `<workflow id>/<2 digits>`, for example `wf-new-feature/06`"
+            )
         })
 }
 
@@ -422,6 +429,14 @@ mod tests {
     }
 
     #[test]
+    fn a_phase_of_a_named_workflow_is_a_phase() {
+        let fields = "**Phase:** `ship-a-feature/01`";
+        assert_eq!(problems_with(fields), Vec::<String>::new());
+        let facts = ticket_facts(&ticket(fields));
+        assert_eq!(facts.workflow_phase.as_deref(), Some("ship-a-feature/01"));
+    }
+
+    #[test]
     fn a_refresh_stores_a_new_phase_and_keeps_it_when_the_ticket_has_none() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
@@ -453,7 +468,8 @@ mod tests {
     fn a_phase_that_is_not_a_workflow_and_2_digits_is_refused() {
         for value in [
             "`06`",
-            "`new-feature/06`",
+            "`New-feature/06`",
+            "`../x/06`",
             "`wf-/06`",
             "`wf-New/06`",
             "`wf-a/6`",

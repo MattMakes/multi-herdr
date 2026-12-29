@@ -64,7 +64,7 @@ fn fold_words(folder: &Folder, words: &[String]) -> (Vec<String>, Vec<Option<usi
 }
 
 impl Cue {
-    fn new(field: Field, label: String, text: &str) -> Cue {
+    pub(super) fn new(field: Field, label: String, text: &str) -> Cue {
         let tokens = tokenize(text);
         let phrase = expanded(&tokens);
         let mut terms = Vec::new();

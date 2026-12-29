@@ -27,7 +27,7 @@ use crate::skills::{reading, SkillCatalog};
 pub const PRIVATE: &str = "Private:";
 pub const AUTO_PERSONA_ENABLED: bool = false;
 const SHORTLIST_LEN: usize = 3;
-const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
+pub(crate) const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
 
 #[derive(Debug, Clone)]
 pub struct MapItem {

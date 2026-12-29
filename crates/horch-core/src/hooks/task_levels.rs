@@ -8,11 +8,15 @@ use crate::roster::Roster;
 use crate::taskledger::workers::Worker;
 use crate::telemetry::hook_runs::{HookOutcome, HookRun};
 use crate::workflows::catalog::WorkflowCatalog;
+use crate::workflows::graph::is_id as is_named_workflow;
 
 pub(crate) fn of_phase(workflows: &WorkflowCatalog, address: &str) -> Result<TaskLevels> {
     let Some((workflow_id, phase_id)) = address.split_once('/') else {
         return Ok(TaskLevels::default());
     };
+    if is_named_workflow(workflow_id) {
+        return Ok(TaskLevels::default());
+    }
     let workflow = workflows
         .load(workflow_id)
         .with_context(|| format!("the hooks of phase {address}"))?;
@@ -77,4 +81,17 @@ fn installed_events(session: &Session) -> Vec<HookEvent> {
     .into_iter()
     .map(|hook| hook.event)
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phase_of_a_named_workflow_has_no_hooks_and_an_unknown_built_in_one_is_a_fault() {
+        let workflows = WorkflowCatalog::bundled();
+        let levels = of_phase(&workflows, "ship-a-feature/01").unwrap();
+        assert!(levels.workflow.is_empty() && levels.phase.is_empty());
+        assert!(of_phase(&workflows, "wf-absent/01").is_err());
+    }
 }

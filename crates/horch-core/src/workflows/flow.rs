@@ -95,39 +95,56 @@ pub fn holds(when: Option<&str>, answers: &Answers) -> Result<bool, WhenError> {
 }
 
 fn sorted(phases: &[Phase]) -> Result<Vec<&Phase>, Cycle> {
-    let known: BTreeSet<&str> = phases.iter().map(|p| p.id.as_str()).collect();
-    let mut left: Vec<&Phase> = phases.iter().collect();
+    let steps: Vec<(&str, Vec<&str>)> = phases
+        .iter()
+        .map(|p| (p.id.as_str(), p.after.iter().map(String::as_str).collect()))
+        .collect();
+    Ok(sorted_ids(&steps)?
+        .into_iter()
+        .map(|at| &phases[at])
+        .collect())
+}
+
+type Step<'a> = (&'a str, Vec<&'a str>);
+
+pub(super) fn sorted_ids(steps: &[Step]) -> Result<Vec<usize>, Cycle> {
+    let known: BTreeSet<&str> = steps.iter().map(|(id, _)| *id).collect();
+    let mut left: Vec<usize> = (0..steps.len()).collect();
     let mut placed: BTreeSet<&str> = BTreeSet::new();
     let mut order = Vec::new();
     while !left.is_empty() {
-        let is_free = |phase: &&Phase| {
-            phase
-                .after
+        let is_free = |at: &usize| {
+            let (_, after) = &steps[*at];
+            after
                 .iter()
-                .all(|id| placed.contains(id.as_str()) || !known.contains(id.as_str()))
+                .all(|id| placed.contains(id) || !known.contains(id))
         };
-        let Some(at) = left.iter().position(is_free) else {
+        let Some(next) = left.iter().position(is_free) else {
+            let left: Vec<&Step> = left.iter().map(|at| &steps[*at]).collect();
             return Err(cycle_in(&left));
         };
-        let phase = left.remove(at);
-        placed.insert(&phase.id);
-        order.push(phase);
+        let at = left.remove(next);
+        placed.insert(steps[at].0);
+        order.push(at);
     }
     Ok(order)
 }
 
-fn cycle_in(left: &[&Phase]) -> Cycle {
+fn cycle_in(left: &[&Step]) -> Cycle {
     let blocker_of = |id: &str| {
-        let phase = left.iter().find(|p| p.id == id)?;
-        phase
-            .after
+        let (_, after) = left.iter().find(|(step, _)| *step == id)?;
+        after
             .iter()
-            .find(|after| left.iter().any(|p| p.id == **after))
+            .find(|after| left.iter().any(|(step, _)| step == *after))
     };
-    let mut path: Vec<String> = left.first().map(|p| p.id.clone()).into_iter().collect();
+    let mut path: Vec<String> = left
+        .first()
+        .map(|(id, _)| id.to_string())
+        .into_iter()
+        .collect();
     while let Some(next) = path.last().and_then(|id| blocker_of(id)) {
         let start = path.iter().position(|id| id == next);
-        path.push(next.clone());
+        path.push(next.to_string());
         if let Some(start) = start {
             path.drain(..start);
             break;
