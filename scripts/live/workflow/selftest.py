@@ -1455,6 +1455,7 @@ def check_built_before_copy(folder: Path) -> None:
 
 
 HANGS = "#!/bin/sh\nexec sleep 30\n"
+AT_THE_LIMIT = "no answer in 1 s"
 ANSWERS_POOLS = "#!/bin/sh\necho '{\"pools\": %s}'\n"
 POOL_CASES = (("{}", False), ('{"codex": {}}', True), ('{"codex": {"error": "logged out"}}', False))
 
@@ -1481,16 +1482,13 @@ def check_codex_pool(folder: Path, pools: str, wanted: bool) -> None:
 
 
 def hanging_calls(stage: fire.Stage) -> list:
-    cli = Cli(stage.run.horch, stage.env)
     fired_host = host.Host(stage.run, stage.env)
-    cost = functools.partial(evidence.save_cost, stage.run, stage.env, at(0))
-    named = "no answer in 1 s"
     return [
-        ("quota", functools.partial(quota.answer, cli, "quota"), named),
-        ("versions", functools.partial(fire.versions_of, stage), named),
-        ("run new", functools.partial(fire.make_run_without_push, fired_host, WORKFLOW), named),
-        ("the probe", functools.partial(fired_host.check_probe, ["a", "b"], ""), named),
-        ("the cost report", cost, "None"),
+        ("quota", functools.partial(quota.answer, Cli(stage.run.horch, stage.env), "quota"), AT_THE_LIMIT),
+        ("versions", functools.partial(fire.versions_of, stage), AT_THE_LIMIT),
+        ("run new", functools.partial(fire.make_run_without_push, fired_host, WORKFLOW), AT_THE_LIMIT),
+        ("the probe", functools.partial(fired_host.check_probe, ["a", "b"], ""), AT_THE_LIMIT),
+        ("the cost report", functools.partial(evidence.save_cost, stage.run, stage.env, at(0)), "None"),
     ]
 
 
@@ -1501,15 +1499,9 @@ def check_ends_at_the_limit(name: str, call, wanted: str) -> None:
 
 def check_hanging_calls(folder: Path) -> None:
     calls = hanging_calls(stand_in_stage(folder, HANGS))
-    with limit_of(1):
-        for case in calls:
-            check_ends_at_the_limit(*case)
-
-
-@contextlib.contextmanager
-def limit_of(seconds: int):
-    real, host.HORCH_LIMIT_SECS = host.HORCH_LIMIT_SECS, seconds
-    yield
+    real, host.HORCH_LIMIT_SECS = host.HORCH_LIMIT_SECS, 1
+    for case in calls:
+        check_ends_at_the_limit(*case)
     host.HORCH_LIMIT_SECS = real
 
 
