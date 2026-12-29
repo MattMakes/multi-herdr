@@ -95,11 +95,11 @@ def fixture_name(job: Job, run: runfolder.RunFolder) -> str:
     return fixture_of(cli, job.args.workflow)
 
 
-def seeded_folder(job: Job) -> runfolder.RunFolder:
+def seeded_folder(job: Job, port: int) -> runfolder.RunFolder:
     run = runfolder.new_run_folder(job.places, job.args.workflow)
     runfolder.copy_horch(job.places, run)
     runfolder.copy_roster(job.places, run)
-    runfolder.seed_project(job.places, run, job.args.workflow, fixture_name(job, run))
+    runfolder.seed_project(job.places, run, job.args.workflow, fixture_name(job, run), port)
     runfolder.write_claude_settings(job.places, run)
     return run
 
@@ -122,10 +122,10 @@ def tester_variables(job: Job, run: runfolder.RunFolder, spec: dict) -> dict:
     return {"UI_PROP_TESTER_BIN": tester} if needed else {}
 
 
-def prepare(job: Job) -> Stage:
+def prepare(job: Job, port: int) -> Stage:
     require_programs([] if job.places.stubbed else list(NEEDED))
-    run = seeded_folder(job)
-    env = runfolder.pane_environment(job.places, run)
+    run = seeded_folder(job, port)
+    env = {**runfolder.pane_environment(job.places, run), "PORT": str(port)}
     spec = spec_for(job, run, env)
     env.update(tester_variables(job, run, spec))
     require_programs(spec["toolchain"], env["PATH"])
@@ -311,18 +311,24 @@ def fired(job: Job, stage: Stage) -> int:
     return recorder(job, stage, fire)
 
 
-def fire_in_slot(job: Job, stage: Stage, port: int) -> int:
-    stage.env["PORT"] = str(port)
+def fire_in_slot(job: Job, stage: Stage) -> int:
     runfolder.wait_for_load(job.places, job.args.workflow, pace_of(job.places).poll)
     require_claude_pool(stage)
     return fired(job, stage)
 
 
+def fire_with_engine(job: Job, stage: Stage) -> int:
+    lock = runfolder.engine(job.places, job.args.workflow, evidence_file(job).name, stage.spec["toolchain"])
+    with lock:
+        code = fire_in_slot(job, stage)
+    return code
+
+
 def fire_workflow(job: Job) -> int:
-    stage = prepare(job)
-    held = runfolder.slot(job.places, job.args.workflow, evidence_file(job).name, stage.spec["toolchain"])
+    held = runfolder.slot(job.places, job.args.workflow, evidence_file(job).name)
     with held as port:
-        return fire_in_slot(job, stage, port)
+        code = fire_with_engine(job, prepare(job, port))
+    return code
 
 
 def held_answer(job: Job) -> int:

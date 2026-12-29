@@ -1,5 +1,6 @@
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import secrets
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from ledger import append_text
 
 SLOTS = tuple(f"slot-{number}" for number in range(1, 21))
 FIRST_PORT = 41001
+FIXTURE_PORT = "8080"
 LOAD_LIMIT = 60
 ENGINES = {"xcode", "godot", "blender", "unreal"}
 ORCHESTRATOR_TEAMMATES = ("orchestrator.md", "game-design-juicer.md")
@@ -230,31 +233,41 @@ def engine_lock(folder: Path) -> Path:
     return folder / "engine"
 
 
-def claim_locks(folder: Path, workflow: str, record: str, needs_engine: bool) -> list:
-    taken = [free_slot(folder, record)] + ([engine_lock(folder)] if needs_engine else [])
-    for lock in taken:
-        lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow, "record": record}))
-    return taken
+def claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
+    lock = free_lock(folder)
+    lock.write_text(json.dumps({"pid": os.getpid(), "id": workflow, "record": record}))
+    return lock
 
 
-def guarded_claim(folder: Path, workflow: str, record: str, needs_engine: bool) -> list:
+def guarded_claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     guard = (folder / ".guard").open("w")
     fcntl.flock(guard, fcntl.LOCK_EX)
     with contextlib.closing(guard):
-        return claim_locks(folder, workflow, record, needs_engine)
+        lock = claim(folder, free_lock, workflow, record)
+    return lock
 
 
 @contextlib.contextmanager
-def slot(places: Places, workflow: str, record: str, toolchain: list):
-    folder = places.scratch / "live-workflow-slots"
-    needs_engine = bool(ENGINES & set(toolchain))
+def claimed(places: Places, free_lock, workflow: str, record: str):
     cleanup = contextlib.ExitStack()
-    taken = guarded_claim(folder, workflow, record, needs_engine)
-    for lock in taken:
-        cleanup.callback(lock.unlink, missing_ok=True)
+    lock = guarded_claim(places.scratch / "live-workflow-slots", free_lock, workflow, record)
+    cleanup.callback(lock.unlink, missing_ok=True)
     with cleanup:
-        yield FIRST_PORT + SLOTS.index(taken[0].name)
+        yield lock
+
+
+@contextlib.contextmanager
+def slot(places: Places, workflow: str, record: str):
+    free = functools.partial(free_slot, record=record)
+    held = claimed(places, free, workflow, record)
+    with held as lock:
+        yield FIRST_PORT + SLOTS.index(lock.name)
+
+
+def engine(places: Places, workflow: str, record: str, toolchain: list):
+    needed = ENGINES & set(toolchain)
+    return claimed(places, engine_lock, workflow, record) if needed else contextlib.nullcontext()
 
 
 def load_average(places: Places) -> float:
@@ -299,10 +312,36 @@ def require_local_repository(project: Path) -> None:
         raise Refused(fault)
 
 
-def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str) -> None:
+def files_naming_the_port(fixtures: Path, fixture: str) -> list:
+    folders = (fixtures / fixture, fixtures / f"{fixture}.oracle/variants")
+    files = [path for folder in folders for path in folder.rglob("*") if path.is_file()]
+    return [path for path in files if FIXTURE_PORT in path.read_text(errors="ignore")]
+
+
+def name_port(path: Path, port: int) -> None:
+    path.write_bytes(path.read_bytes().replace(FIXTURE_PORT.encode(), str(port).encode()))
+
+
+def copied_with_port(fixtures: Path, copy: Path, named: list, port: int) -> Path:
+    shutil.copytree(fixtures, copy, ignore=shutil.ignore_patterns("target"))
+    for path in named:
+        name_port(copy / path.relative_to(fixtures), port)
+    return copy
+
+
+@contextlib.contextmanager
+def fixtures_for_port(fixtures: Path, base: Path, fixture: str, port: int):
+    named = files_naming_the_port(fixtures, fixture)
+    scratch = tempfile.TemporaryDirectory(dir=base)
+    with scratch as temporary:
+        yield copied_with_port(fixtures, Path(temporary) / "workflows", named, port) if named else fixtures
+
+
+def seed_project(places: Places, run: RunFolder, workflow: str, fixture: str, port: int) -> None:
     require_below(run.project, places.scratch)
-    shutil.copytree(places.fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
-    run_seed(places.oracle(fixture) / "seed.sh", workflow, run.project)
+    with fixtures_for_port(places.fixtures, run.base, fixture, port) as fixtures:
+        shutil.copytree(fixtures / fixture, run.project, ignore=shutil.ignore_patterns("target"))
+        run_seed(fixtures / f"{fixture}.oracle/seed.sh", workflow, run.project)
     require_local_repository(run.project)
 
 

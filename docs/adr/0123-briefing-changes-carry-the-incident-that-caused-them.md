@@ -170,3 +170,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   `claude -p` for that. The briefing forbids subagents, so a worker with such
   a ticket had 2 rules that disagree. The exception covers only the script. A
   worker still never starts `claude -p` itself.
+- Request to a local address (worker briefing): in a live workflow run
+  (2026-12-29), a worker started its test app on the port in `PORT` and sent
+  `POST`, `GET` and `DELETE` requests to the default port in the README of the
+  app. A program of the operator listened there and answered them.
