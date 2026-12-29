@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:45612e0eae64886a88922fe7efb9599d528237bcd5f4cbb917e764f2607e445d"
+source_digest: "sha256:58ad5def82d3da4a73d790a516059ecb6a835671e3eb2145874139c326e3e02e"
 kind: procedure
 category: general
 intent: >-
@@ -69,14 +69,14 @@ scenes:
         do: "Go through the 6 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health, the people or the formal review reference when it applies."
         check: "no patient detail is in a query, a file, a slug or a reply"
         source: {file: SKILL.md, section: 1. Screen the request}
-      - id: send-plan-notice
-        when: "the request passes the screen and the run has no workflow"
-        do: "Write the Plan line to the requester with the path of the plan, the questions, the years and every service that will receive queries. Go on without a reply."
-        check: "the line is the first output, before a file is listed, the plan is saved or a query is sent"
+      - id: send-notice
+        when: "the request passes the screen"
+        do: "Write the Notice line to the requester with every service that will receive queries. Go on without a reply."
+        check: "the line is the first output, before a file is listed or a query is sent"
         needs: [screen-request]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Write the plan line first}
+        source: {file: SKILL.md, section: Write the notice first}
       - id: save-plan
         when: "the request passes the screen"
         do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules. For a formal review, add the protocol."
@@ -85,7 +85,7 @@ scenes:
         source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
       - id: propose-helpers
         when: "the subject is broad and the run has no workflow"
-        do: "Name the helper tasks in the plan notice, and go on with the first question."
+        do: "Ask the orchestrator for the helpers, with their number and tasks, and go on with the first question."
         check: "no helper starts before a clear yes"
         needs: [save-plan]
         optional: true

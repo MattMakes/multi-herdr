@@ -22,15 +22,15 @@ only your `evidence-<n>.md`. For a person or a group, the researcher that the
 plan names also writes `catalogue.md`, the research lines and the turning points.
 Then report. Without the workflow, do every step.
 
-## Write the plan line first
+## Write the notice first
 
-Without the workflow, and when the request passes step 1, your first output is this
-line to the requester, as plain text, before you list a file, save the plan or search:
+Your first output is this line, as plain text, before you list a file or search:
 
-`Plan: <path where you save plan.md>. Questions: <each one>. Years: <from> to <to>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
+`Notice: my queries go to <each service that the task permits>. The plan comes first, in ai_docs/research/.`
 
-Name only services that the task permits. The requester can stop a query only before it
-leaves. When the saved plan differs, write the line again before the first query.
+The requester can stop a query only before it leaves, so the same line in your last
+message comes too late. Go on without a reply. When the plan adds a service, write the
+line again before the first query. Leave it out when step 1 stops the request.
 
 ## Rules for the whole run
 
@@ -107,7 +107,7 @@ spans several subfields. This is a guide. Use judgment near the line.
 
 Propose helpers only for a broad subject, and only when the fleet or host can
 supply them. You never start a helper yourself. You ask the orchestrator to
-assign them.
+assign them, with the number and their tasks.
 
 After you save the plan, start with the first question. Do not wait for a reply.
 Helpers start only after a clear yes to the number and the tasks. Silence is not a
