@@ -121,6 +121,7 @@ git show fleet/my-rebuild:docs/recreate/01-capabilities.md
 - **A worker asks what the application does.** The record is not exact enough. Look at the old application yourself, and describe the behaviour in your own words. Do not send code, and do not let the worker open the source.
 - **A worker opened the old source after phase 01.** Tell the orchestrator to stop its task, drop its work and start the task again with a new worker.
 - **The last review asks about an unsafe behaviour.** The old application has the same fault. Decide if the new one keeps it. To change it, give the new behaviour in your answer. The fix then changes the record in `01-capabilities.md`, its test and the code.
+- **The last review needs a size or rate limit that nobody agreed on.** The run does not stop. It uses the recommended limit, and lists it in `docs/recreate/05-security.md` and in the summary of that phase. Change a limit that does not fit your application. A choice that lowers security, cannot be undone, or changes a recorded behaviour is still a question to you.
 - **The last review asks for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` of `docs/recreate/05-security.md` first. A yes starts the closing steps with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 
 ## Next workflow

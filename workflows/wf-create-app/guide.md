@@ -119,6 +119,7 @@ Skip the prototype and its verdict only together, with `--skip 02,03`, and only 
 - **A requirement is wrong during the build.** Tell the orchestrator to stop the tickets that use it. Correct `docs/PRODUCT.md` first, then the tickets, and approve them again.
 - **The random walk cannot start.** The program `ui-prop-tester` is not on this host. Phase 16 asks you to install it, and gives the command.
 - **A review asks about a finding that no change of the product can close.** Accept the risk, or change the requirement. A fix round cannot decide that.
+- **A review needs a size or rate limit that nobody agreed on.** The run does not stop. It uses the recommended limit, and lists it in `docs/app/14-security.md` or `docs/app/16-acceptance.md` and in the summary of that phase. Change a limit that does not fit your product. A choice that lowers security, cannot be undone, or changes something that you approved is still a question to you.
 - **A review asks for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` of the report first. A yes starts the next phase with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **The review of the pages says HOLD for something that you do not want.** Tell the orchestrator that it is out of scope. The next review then writes it as a note.
 

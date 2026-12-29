@@ -228,6 +228,9 @@ phases:
       Change no code and commit no script. Attack only a local copy that you make with `git clone` in a temporary folder.
       Take the changed files from the diff between the commit before the feature, which docs/feature/01-research.md or docs/feature/07-change.md names, and HEAD.
       Try to refute each finding before you list it.
+      When the result that closes a finding needs a size or rate limit that no document of step 1 gives, write the limit that you recommend into the open line as decided, with the words "no approval needed". Do not ask for an approval.
+      Do not decide this way a choice that lowers security or cannot be undone, or that changes a limit, a contract or a criterion that the operator approved: send a QUESTION and wait for the reply before you write the line.
+      List each limit that you decided, also in an earlier round, with its place in the report and in your done summary, so that the operator can change it.
       Give each attack with its exact input or command and its result, so that another session can run it again. Write no value of a secret.
       Look for the same hole in the commit before the feature. Build that commit in a `git clone` in a temporary folder.
       When that commit has the same hole, do not write it in the report. Send it to the orchestrator as a QUESTION, because horch pushes each landing and the hole can be in released code.
@@ -285,6 +288,9 @@ phases:
       When data_change is yes, run each step of docs/feature/04-data.md except the contract step on a copy with made data, and run its way back too.
       Other files in docs/feature/ that step 1 of this ticket does not name can describe an earlier feature. Do not use them.
       When step 1 names a security or a page review, and the code changed after that report, do its attacks or its page checks again for the changed files.
+      When the result that closes a finding needs a size or rate limit that no document of step 1 gives, write the limit that you recommend into the open line as decided, with the words "no approval needed". Do not ask for an approval.
+      Do not decide this way a choice that lowers security or cannot be undone, or that changes a limit, a contract or a criterion that the operator approved: send a QUESTION and wait for the reply before you write the line.
+      List each limit that you decided, also in an earlier round, and each one that a security review of step 1 decided, with its place in the report and in your done summary, so that the operator can change it.
       A criterion with no command output is not proved. In a later round, run each check again and do not copy an old result.
     done_when: "Each criterion has a command and its output. When trust_boundary is no, each new field, filter and parameter has its injection, its value over the limit and the 2 answers. Each criterion that fails, each input that lets an attack through, each present behaviour that broke and each finding that came back is 1 line that starts with `- [ ]` and has the command, the wrong result and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
 

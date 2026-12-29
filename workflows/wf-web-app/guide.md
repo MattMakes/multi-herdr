@@ -110,6 +110,7 @@ git show fleet/my-app:docs/app/03-direction.md
 - **The app does not meet its speed budget.** Phase 11 asks you with the numbers. Accept another budget, or name what the app can lose.
 - **The random walk cannot start.** The program `ui-prop-tester` is not on this host. Phase 13 asks you to install it, with the command of "Before you start".
 - **A review asks about a finding that no change of the app can close.** Accept the risk, or change the criterion or the contract. A fix round cannot decide that.
+- **A review needs a size or rate limit that nobody agreed on.** The run does not stop. It uses the recommended limit, and lists it in `docs/app/09-security.md` or `docs/app/13-tests.md` and in the summary of that phase. Change a limit that does not fit your app. A choice that lowers security, cannot be undone, or changes something that you approved is still a question to you.
 - **A review or the tests ask for changes.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?". Read the open lines `- [ ]` of the report first. A yes starts the next phase with these findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **The last review says HOLD for something that you do not want.** Tell the orchestrator that it is out of scope. The next review then writes it as a note.
 
