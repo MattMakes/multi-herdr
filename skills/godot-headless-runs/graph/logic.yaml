@@ -154,7 +154,7 @@ scenes:
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: add-watchdog
         when: "the tool is written"
-        do: "Give the tool its own quit watchdog and wrap the run in a hard alarm."
+        do: "Give the tool its own quit watchdog: a timer, started in _initialize(), that prints TOOL_TIMEOUT and quits with code 2."
         check: "a run with a forced endless wait ends with TOOL_TIMEOUT and a nonzero code"
         needs: [reach-autoloads-at-runtime]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
@@ -215,14 +215,14 @@ scenes:
     steps:
       - id: parse-check-tool
         when: "the tool is new or changed"
-        do: "Run the tool once on a tiny input, or run the project parse check (references/script-parse-check.md) when the tool is under res://."
-        check: "the log has no SCRIPT ERROR line"
-        needs: [place-tool-outside-tests]
+        do: "Copy the block of references/script-parse-check.md into parse_check.gd and run it with godot --headless --path <project> -s and its absolute path, with the scratch save set. Run a tool outside res:// once on a tiny input instead."
+        check: "the last line is PARSE_CHECK checked=<n> failed=0"
+        needs: [place-tool-outside-tests, run-import]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: run-wrapped
         when: "the parse check passes"
-        do: "Check the copies first (test -f, sh -n, and sh godot-run.sh 5 /tmp/run-smoke.log true exits 0), then run sh godot-run.sh <seconds> <log> godot --headless ... with the alarm on the Godot command only, an absolute log path and GODOT_RUN_REQUIRE set to the summary line."
-        check: "the copy checks pass, the exit code is 0 and the log holds the summary line"
+        do: "Copy the block of references/script-godot-run.md into a file and check that sh godot-run.sh 5 /tmp/run-smoke.log true exits 0, then run sh godot-run.sh <seconds> <log> godot --headless ... with the alarm on the Godot command only, an absolute log path and GODOT_RUN_REQUIRE set to the summary line."
+        check: "the copy check passes, the exit code is 0 and the log holds the summary line"
         needs: [parse-check-tool, run-import]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
       - id: feed-real-input
@@ -305,8 +305,8 @@ scenes:
     exit_conditions: ["own processes are stopped, scratch files are deleted and the report names the result"]
     steps:
       - id: list-godot-processes
-        when: "before reporting done"
-        do: "Run godot-procs.sh <worktree path>; stop only processes marked MINE, by PID; report the others; never start or stop the player's game."
+        when: "the last run ended"
+        do: "Copy the block of references/script-godot-procs.md into a file and run sh godot-procs.sh <worktree path>; stop only processes marked MINE, by PID; report the others; never start or stop the player's game."
         check: "no MINE process remains"
         needs: [scan-log]
         report_skip_reason: true
@@ -320,8 +320,8 @@ scenes:
         source: {file: references/tool-save-isolation.md}
       - id: report-run
         when: "processes and scratch files are cleaned up"
-        do: "Report the command, the exit code, the summary line and the log path."
-        check: "the report names the log path and the exit code"
+        do: "End the report with 4 lines: Command:, Exit code:, Summary line: and Log: (the absolute path of the log)."
+        check: "each of the 4 lines has a value from the real run"
         needs: [list-godot-processes]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}
 findings: []
