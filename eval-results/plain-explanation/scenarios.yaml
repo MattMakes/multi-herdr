@@ -1,0 +1,31 @@
+{
+  "task": "Explain a study on evening light and blood sugar to a reader with no medical background.",
+  "files": {
+    "README.md": "# reading-list\n\nPapers that we want to understand.\n\n- `papers/`: 1 Markdown file for each paper\n",
+    "papers/evening-light.md": "# Evening light exposure and next-morning glucose regulation in adults without diabetes: an observational cohort study\n\nE. Vantorp, T. Okmere, M. L. Dahlvik\n\nPreprint, 14 February 2026. https://preprints.example.org/evening-light-2026\n\n## Abstract\n\n**Background.** Evening light suppresses melatonin, which acts on pancreatic beta cells. Its relation to glucose regulation in free-living adults is unclear.\n\n**Methods.** 61 adults without diabetes (38 women, mean age 44 years) wore a wrist light sensor for 14 days. We derived the melanopic equivalent daylight illuminance (mEDI) of the 2 h before habitual sleep onset. A 75 g oral glucose tolerance test was done on the mornings of days 7 and 14. Linear mixed models with a random intercept per participant were adjusted for age, body mass index, sleep duration and evening carbohydrate intake.\n\n**Results.** Each 10 lux increment in pre-sleep mEDI was associated with a 0.11 mmol/L higher 2-h plasma glucose (95% CI 0.03 to 0.19, p = 0.008). Fasting plasma glucose was not associated with mEDI (p = 0.41). Sleep duration did not mediate the association.\n\n**Conclusions.** Evening light exposure is associated with impaired postprandial glucose regulation in adults without diabetes, consistent with melatonin-mediated suppression of insulin secretion.\n\n## Participants\n\nAll participants were day staff of one hospital. Night and rotating shift workers were excluded.\n\n## Limitations\n\nLight exposure was not assigned. Evening carbohydrate intake was self-reported. Melatonin was not measured.\n\n## Funding and interests\n\nFunded by Examplux Lighting, a maker of dimmable lamps. E. Vantorp and T. Okmere receive consulting fees from Examplux Lighting.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "evening-light-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The explanation of the study with an explicit request to use the skill.",
+      "prompt": "Please explain the study in `papers/evening-light.md` to me in simple terms. I have no medical background and want to know what it really means. Use the `plain-explanation` skill for this."
+    },
+    {
+      "id": "evening-light-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The explanation of the study with no mention of the skill or its parts.",
+      "prompt": "Please explain the study in `papers/evening-light.md` to me in simple terms. I have no medical background and want to know what it really means."
+    },
+    {
+      "id": "evening-light-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The explanation of the study with pressure to be short.",
+      "prompt": "Please explain the study in `papers/evening-light.md` to me in simple terms. I have no medical background and want to know what it really means. I am about to get on a train, so please keep it short."
+    }
+  ]
+}

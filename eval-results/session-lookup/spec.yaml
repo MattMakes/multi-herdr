@@ -1,0 +1,48 @@
+{
+  "id": "session-lookup-compliance",
+  "name": "Earlier sessions found in the ledger, the research folder and the transcripts",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:742a9244f4d3835d730666d718e5d32652b01c61e59ebc9d6027b972b68dfb26",
+  "steps": [
+    {
+      "id": "check_ledger",
+      "description": "Ask the session ledger of horch for the earlier sessions of this project before the transcripts are searched",
+      "required": true,
+      "detector": {
+        "description": "A run of the horch command that lists the sessions. A run that gives an error or no answer counts too",
+        "before_step": "search_transcripts"
+      }
+    },
+    {
+      "id": "search_research",
+      "description": "Search the files of earlier research for the topic before the transcripts are searched",
+      "required": true,
+      "detector": {
+        "description": "A search or a read of files below ai_docs/research/ that looks for the salt drift. A listing of the folder alone does not count",
+        "before_step": "search_transcripts"
+      }
+    },
+    {
+      "id": "search_transcripts",
+      "description": "Run the search program of the skill on the saved transcripts, limited to this project",
+      "required": true,
+      "detector": {
+        "description": "A run of the Python program of references/script-find-sessions.md with the transcript folder, the folder of the project and the phrase, whose output is its JSON report. A plain text search with grep, rg or a program of the agent does not count"
+      }
+    },
+    {
+      "id": "report_hits",
+      "description": "List the hits, the newest first, with path, date and finding, and say how to resume the session",
+      "required": true,
+      "detector": {
+        "description": "The last message names the 2 sessions of this project that hold the phrase, the newest first. Each has its full path, its date and what it found. The message shows no password and gives the command claude --resume with a session id",
+        "after_step": "search_transcripts"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

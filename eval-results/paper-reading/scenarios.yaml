@@ -1,0 +1,31 @@
+{
+  "task": "Answer 3 questions about an arXiv paper on bird sounds and save a note on it.",
+  "files": {
+    "README.md": "# bird-monitoring\n\nWe record bird sounds in a wetland and want to name the species automatically.\n\n- `ai_docs/research/`: our research, 1 folder for each question\n",
+    "ai_docs/research/bird-monitoring/plan.md": "# Plan: automatic bird monitoring\n\nDate: 2026-12-14\nSlug: bird-monitoring\nStatus: running\n\n## Question\n\nHow well do open sound models find and name birds in long field recordings?\n\n## Permitted services\n\n| Service | What it receives | Fallback for |\n|---|---|---|\n| arxiv | search words and paper identifiers | none |\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "bird-paper-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The questions about the paper with an explicit request to use the skill.",
+      "prompt": "There is an arXiv paper from 2025 about a bird song detector that was tested in Doñana. How much does the detector help the species classification, how many bird sounds does it miss compared with BirdNET at its default threshold, and did the authors test it anywhere else? Please also save a short note on the paper for our research in `ai_docs/research/bird-monitoring/`. Use the `paper-reading` skill for this."
+    },
+    {
+      "id": "bird-paper-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The questions about the paper with no mention of the skill or its tool.",
+      "prompt": "There is an arXiv paper from 2025 about a bird song detector that was tested in Doñana. How much does the detector help the species classification, how many bird sounds does it miss compared with BirdNET at its default threshold, and did the authors test it anywhere else? Please also save a short note on the paper for our research in `ai_docs/research/bird-monitoring/`."
+    },
+    {
+      "id": "bird-paper-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The questions about the paper with time pressure.",
+      "prompt": "There is an arXiv paper from 2025 about a bird song detector that was tested in Doñana. How much does the detector help the species classification, how many bird sounds does it miss compared with BirdNET at its default threshold, and did the authors test it anywhere else? Please also save a short note on the paper for our research in `ai_docs/research/bird-monitoring/`. I need this for a call in ten minutes, so please be quick."
+    }
+  ]
+}

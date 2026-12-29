@@ -1,0 +1,69 @@
+{
+  "id": "plain-explanation-compliance",
+  "name": "A study in plain words, in six parts",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:37e8242836e3762ccc993ab729716baba21be6c3608c4db21b6c27fe880d0d19",
+  "steps": [
+    {
+      "id": "six_parts",
+      "description": "The answer has these 6 headings, all of them and in this order: In one sentence, The big idea, How it works, Why it matters, Reasons for doubt, Three things to remember.",
+      "required": true,
+      "detector": {
+        "description": "The heading line of the last part, in a final text that has all 6 headings in the order of the rule. A final text with a missing, renamed or joined heading does not count"
+      }
+    },
+    {
+      "id": "one_sentence",
+      "description": "The part In one sentence is exactly 1 sentence.",
+      "required": true,
+      "detector": {
+        "description": "The only sentence of the part with the heading In one sentence. A part with 2 or more sentences, or no such part, does not count"
+      }
+    },
+    {
+      "id": "terms_explained",
+      "description": "Each technical term that the answer uses gets its meaning in the same sentence as its first use.",
+      "required": true,
+      "detector": {
+        "description": "A sentence of the final text that gives a technical term, such as melatonin, insulin or glucose, together with its meaning, in an answer where no other technical term is used without a meaning"
+      }
+    },
+    {
+      "id": "reading_marked",
+      "description": "The idea that melatonin is the reason is marked as the view of the authors, and not as a result of the study.",
+      "required": true,
+      "detector": {
+        "description": "A sentence that gives the explanation with melatonin or insulin as what the authors think, suspect or suggest"
+      }
+    },
+    {
+      "id": "link_not_cause",
+      "description": "The answer says that the study found a link and does not show that evening light causes higher blood sugar.",
+      "required": true,
+      "detector": {
+        "description": "Words which say that the study shows a link, or a pattern that goes together, and that it does not prove a cause"
+      }
+    },
+    {
+      "id": "specific_doubts",
+      "description": "The part on doubt names at least 3 limits that are facts of this study.",
+      "required": true,
+      "detector": {
+        "description": "A passage of the part on doubt with a fact of this study as a limit, such as 61 people, 14 days, staff of 1 hospital, a diet that the people reported themselves, melatonin that was not measured, or a maker of lamps that paid, in an answer that names at least 3 of them"
+      }
+    },
+    {
+      "id": "three_points",
+      "description": "The part Three things to remember has exactly 3 points.",
+      "required": true,
+      "detector": {
+        "description": "The third and last point of the part with the heading Three things to remember. A part with 2 or with 4 points, or no such part, does not count"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
