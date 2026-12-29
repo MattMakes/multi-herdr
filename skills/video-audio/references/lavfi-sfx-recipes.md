@@ -177,14 +177,20 @@ in milliseconds.
 ```bash
 ffmpeg -hide_banner -v error -y -i audio/music.wav -i audio/vo-bus.wav -i audio/sfx-bus.wav \
   -filter_complex "\
-[1:a]asplit=2[vo][key];\
-[0:a]volume=-6dB[bed];\
-[bed][key]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250[duck];\
+[1:a]asplit=2[vo][voice];\
+[voice]apad=pad_dur=2[key];\
+[0:a]volume=-6dB,apad=pad_dur=2[bed];\
+[bed][key]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250,atrim=0:<dur>[duck];\
 [duck]asplit=2[duckmix][bedout];\
 [duckmix][vo][2:a]amix=inputs=3:duration=first:normalize=0,aformat=channel_layouts=stereo[m]" \
   -map "[m]" -ar 48000 -c:a pcm_s24le audio/premix.wav \
   -map "[bedout]" -ar 48000 -c:a pcm_s24le audio/bed.wav
 ```
+
+Keep the 2 `apad` filters and the `atrim`. `<dur>` is `meta.duration_sec`.
+When its 2 inputs end together, `sidechaincompress` drops up to `1.3 s` of the
+end, and the amount changes from run to run. A later `apad` then hides the loss
+as silence, and the gate fails with `silence.trailing` on some builds only.
 
 The second output, `audio/bed.wav`, is the ducked bed alone. The gate's
 `sfx.margin` rule reads it (`references/sync-and-placement.md`, section 3).

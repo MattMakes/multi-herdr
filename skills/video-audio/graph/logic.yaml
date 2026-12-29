@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-audio
-source_digest: "sha256:cf5b1ab89f43a5e558104e3a92efe04c00c286e5b261a94bfeb367fef90efd9d"
+source_digest: "sha256:27542094b0e1d36ae5f955142f700b38b38ab71e884b37b68762dd34c8867d0f"
 kind: workflow
 category: video
 intent: >-
@@ -245,8 +245,8 @@ scenes:
         source: {file: SKILL.md, section: 5. Ducking and master}
       - id: duck-and-premix
         when: "the buses exist"
-        do: "Duck the music 8-12 dB with sidechaincompress, write the ducked bed alone to audio/bed.wav with asplit=2 on the ducked output (lavfi-sfx-recipes.md section 5), and mix voice, bed and SFX with amix normalize=0 into audio/premix.wav; for long with no voice, keep the music under the product audio."
-        check: "a momentary-loudness measure of the ducked bed under narration shows an 8-12 dB drop"
+        do: "Duck the music 8-12 dB with sidechaincompress, with both inputs padded 2 s and the output trimmed to the film length, write the ducked bed alone to audio/bed.wav with asplit=2 on the ducked output (lavfi-sfx-recipes.md section 5), and mix voice, bed and SFX with amix normalize=0 into audio/premix.wav; for long with no voice, keep the music under the product audio."
+        check: "audio/bed.wav is as long as the film, and a momentary-loudness measure of it under narration shows an 8-12 dB drop"
         needs: [measure-and-place-sfx]
         source: {file: SKILL.md, section: 5. Ducking and master}
       - id: master-two-pass

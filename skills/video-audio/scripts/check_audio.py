@@ -17,6 +17,7 @@ Needs ffmpeg and ffprobe on PATH. Python standard library only.
 import argparse
 import array
 import functools
+import hashlib
 import json
 import math
 import os
@@ -65,6 +66,7 @@ ANALYSIS_RATE = 16000
 BANDS = {"low": "lowpass=f=150", "mid": "highpass=f=150,lowpass=f=2000",
          "high": "highpass=f=2000"}
 SYNC_POINTS = ("onset", "peak", "end")
+PREMIX_RUNS = 8
 SKILL_MD_MAX_BYTES = 12288
 REFERENCE_MAX_BYTES = 24576
 TEXT_SUFFIXES = (".md", ".py", ".txt", ".yaml")
@@ -1172,6 +1174,42 @@ def _drifting_bed_case(p, expect, failures, bed):
         failures.append(f"wrong worst bed-beat drift: {worst}")
 
 
+def _premix_command(reference, seconds):
+    """Return the ducking command that the reference prints, for a film of this length."""
+    with open(reference, encoding="utf-8") as handle:
+        section = handle.read().split("## 5. Ducking and premix", 1)[1]
+    return section.split("```bash\n", 1)[1].split("```", 1)[0].replace("<dur>", str(seconds))
+
+
+def _premix_run(command, folder):
+    """Run the ducking command once. Return the length and the hash of its 2 outputs."""
+    proc = subprocess.run(["bash", "-c", command], cwd=folder, capture_output=True, text=True,
+                          check=False)
+    if proc.returncode != 0:
+        raise ToolError(proc.stderr)
+    result = []
+    for name in ("premix.wav", "bed.wav"):
+        path = os.path.join(folder, "audio", name)
+        with open(path, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()[:8]
+        result.append((round(probe(path)["duration_sec"], 3), digest))
+    return tuple(result)
+
+
+def _premix_tests(folder, reference, failures):
+    """The ducking command gives the same full-length files on every run of 1 input."""
+    seconds = 16.5
+    for name, expr in (("music", "0.2*sin(2*PI*220*t)"), ("vo-bus", "0.3*sin(2*PI*440*t)*lt(mod(t,4),3)"),
+                       ("sfx-bus", "0.2*sin(2*PI*1800*t)*lt(mod(t,2),0.05)")):
+        _render(os.path.join(folder, "audio", f"{name}.wav"), expr, seconds)
+    command = _premix_command(reference, seconds)
+    runs = {_premix_run(command, folder) for _ in range(PREMIX_RUNS)}
+    ok = len(runs) == 1 and all(length == seconds for length, _ in next(iter(runs)))
+    print(f"{'ok  ' if ok else 'FAIL'} {PREMIX_RUNS} runs of the ducking command: {sorted(runs)}")
+    if not ok:
+        failures.append(f"the ducking command gives {len(runs)} outputs for 1 input: {sorted(runs)}")
+
+
 def self_test():
     here = os.path.dirname(os.path.abspath(__file__))
     skill_dir = os.path.dirname(here)
@@ -1240,6 +1278,7 @@ def self_test():
         _sfx_tests(p, expect)
         _arc_tests(p, expect)
         _bed_beat_tests(p, expect, failures)
+        _premix_tests(p("premix"), os.path.join(skill_dir, "references", "lavfi-sfx-recipes.md"), failures)
 
         _cli_report_tests(p, failures)
 
