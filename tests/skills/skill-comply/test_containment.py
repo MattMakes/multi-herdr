@@ -24,7 +24,7 @@ class ProtectionTest(TempCase):
         super().setUp()
         self.program = self.write("claude", "#!/bin/sh\necho '2.1.355 (Claude Code)'\n")
         self.program.chmod(0o755)
-        for owner, name, value in ((sandbox, "TEMP", self.tmp), (containment, "TEMP_PATH_LIMIT", 500)):
+        for owner, name, value in ((sandbox, "TEMP", self.tmp), (containment, "TEMP_PATH_LIMIT", 500), (containment, "PROOF_SECONDS", 600)):
             change = mock.patch.object(owner, name, value)
             change.start()
             self.addCleanup(change.stop)
