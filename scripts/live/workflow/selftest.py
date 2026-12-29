@@ -1485,7 +1485,7 @@ def check_built_before_copy(folder: Path) -> None:
     check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
 
 
-HANGS = "#!/bin/sh\nexec sleep 30\n"
+HANGING_HORCH = "#!/bin/sh\nexec sleep 30\n"
 AT_THE_LIMIT = "no answer in 1 s"
 ANSWERS_POOLS = "#!/bin/sh\necho '{\"pools\": %s}'\n"
 POOL_CASES = (("{}", False), ('{"codex": {}}', True), ('{"codex": {"error": "logged out"}}', False))
@@ -1529,7 +1529,7 @@ def check_ends_at_the_limit(name: str, call, wanted: str) -> None:
 
 
 def check_hanging_calls(folder: Path) -> None:
-    calls = hanging_calls(stand_in_stage(folder, HANGS))
+    calls = hanging_calls(stand_in_stage(folder, HANGING_HORCH))
     real, host.HORCH_LIMIT_SECS = host.HORCH_LIMIT_SECS, 1
     for case in calls:
         check_ends_at_the_limit(*case)
