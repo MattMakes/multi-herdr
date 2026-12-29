@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-manuscript
-source_digest: "sha256:1855fa7eb8f9088c10e4995069fd3e1932b3db39d3a15ace5691a6235fae5683"
+source_digest: "sha256:05d34dcaa5e24fa073e04ba7bcd533475f89c7673a891b725ac2c858ce32b85b"
 kind: procedure
 category: general
 intent: >-
@@ -72,20 +72,20 @@ scenes:
         do: "Ask for the topic or the research when 1 is absent. Take the slug and look for earlier files in its folder."
         check: "no file is created before both inputs exist, and no file is replaced without a yes"
         source: {file: SKILL.md, section: Write a draft}
-      - id: send-outline-notice
-        when: "the inputs are complete and the task has no workflow"
-        do: "Read all the research, then write the Outline line to the requester with the parts, the main claims and the gaps. Go on without a reply."
-        check: "the line comes before the first file"
-        needs: [check-inputs]
-        optional: true
-        report_skip_reason: true
-        source: {file: SKILL.md, section: "With no workflow, write the notice first"}
       - id: take-outline
         when: "the inputs are complete"
-        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline there after the notice."
+        do: "Read all the research and take the outline of plan.md. With no workflow, save the outline there in a command of its own."
         check: "plan.md has the outline"
         needs: [check-inputs]
         source: {file: SKILL.md, section: Write a draft}
+      - id: send-outline-notice
+        when: "plan.md is saved and the task has no workflow"
+        do: "Write the Outline line to the requester with the path of plan.md, the parts, the main claims and the gaps. Go on without a reply."
+        check: "the line comes directly after the command that saves plan.md"
+        needs: [take-outline]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "With no workflow, write the outline notice first"}
       - id: save-claim-table
         when: "the outline is in plan.md and the task has no workflow"
         do: "Write claims.md with a status for each claim and a place for each file that supports it."
