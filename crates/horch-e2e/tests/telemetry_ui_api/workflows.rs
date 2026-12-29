@@ -234,6 +234,7 @@ fn a_body_over_the_limit_gets_413_and_writes_nothing() {
 fn an_id_that_is_a_path_or_a_built_in_one_is_refused_and_writes_nothing() {
     let desk = Desk::open("twf-ids");
     let outside = desk.h.root.join("data/outside.json");
+    std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
     std::fs::write(&outside, "keep").unwrap();
     for id in [
         "../outside",
@@ -373,6 +374,16 @@ fn the_parts_name_the_teammates_of_a_skill_and_each_makes_a_graph_without_a_prob
     }
 }
 
+fn searched_skills(desk: &Desk, words: &str, limit: usize) -> Vec<Value> {
+    let limit = limit.to_string();
+    let args = ["skills", "search", words, "--limit", &limit, "--json"];
+    let out = desk.h.run(&args);
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let skills = found["skills"].as_array().unwrap();
+    assert!(!skills.is_empty());
+    skills.iter().map(|hit| hit["id"].clone()).collect()
+}
+
 #[test]
 fn the_search_ranks_skills_and_teammates_and_says_why() {
     let desk = Desk::open("twf-search");
@@ -382,11 +393,13 @@ fn the_search_ranks_skills_and_teammates_and_says_why() {
     );
     let hits = found["hits"].as_array().unwrap();
     assert!((1..=20).contains(&hits.len()), "{}", hits.len());
-    assert_eq!(hits[0]["kind"], "skill");
-    assert!(
-        hits.iter().take(3).any(|hit| hit["id"] == "tdd"),
-        "{hits:?}"
-    );
+    let skills: Vec<&Value> = hits
+        .iter()
+        .take_while(|hit| hit["kind"] == "skill")
+        .map(|hit| &hit["id"])
+        .collect();
+    let of_the_command = searched_skills(&desk, "write a failing test first", skills.len());
+    assert_eq!(skills, of_the_command.iter().collect::<Vec<_>>());
     assert!(hits.iter().any(|hit| hit["kind"] == "teammate"));
     for hit in hits {
         for key in ["id", "description", "why"] {
