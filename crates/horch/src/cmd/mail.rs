@@ -329,6 +329,11 @@ impl<'a> Courier<'a> {
                 )),
                 None => Push::Held,
             });
+        for message in self.orchestrator.newly_redelivered(pending) {
+            if let Err(error) = self.mail.mark_redelivered(&message.id) {
+                eprintln!("horch: recording the redelivery failed: {error:#}");
+            }
+        }
     }
 }
 
@@ -359,12 +364,22 @@ impl OrchestratorPush {
         self.resends
             .retain(|id, _| messages.iter().any(|m| &m.id == id));
         for message in messages {
-            self.resends.entry(message.id.clone()).or_insert(if missed {
-                Resend::Missed
-            } else {
-                Resend::IfUnpushed
-            });
+            let first_seen = match (message.redelivered, missed) {
+                (true, _) => Resend::Sent,
+                (false, true) => Resend::Missed,
+                (false, false) => Resend::IfUnpushed,
+            };
+            self.resends.entry(message.id.clone()).or_insert(first_seen);
         }
+    }
+
+    fn newly_redelivered<'m>(
+        &'m self,
+        messages: &'m [Message],
+    ) -> impl Iterator<Item = &'m Message> {
+        messages
+            .iter()
+            .filter(|m| !m.redelivered && self.resends.get(&m.id) == Some(&Resend::Sent))
     }
 
     fn push(
@@ -909,6 +924,29 @@ mod tests {
                 messages[1].line()
             )]
         );
+    }
+
+    #[test]
+    fn mail_that_another_courier_redelivered_gets_the_digest_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let texts = ["[sonnet-2] DONE: all of it".to_string()];
+        let redelivered = orchestrator_mail(tmp.path(), &texts, at, false);
+        let mail = Mail::under(tmp.path(), "w1");
+        mail.mark_redelivered(&redelivered[0].id).unwrap();
+        let mut messages = mail.pending().unwrap();
+        messages[0].created_at = at;
+        for missed in [true, false] {
+            let mut push = super::OrchestratorPush::default();
+            push.observe(&messages, missed);
+            let sent = an_hour_of_pushes(&mut push, &messages, at, |_| true);
+            let digest = "[horch] NOTE: 1 unread message (sonnet-2 DONE). Run horch inbox.";
+            assert_eq!(sent.len(), 4, "{sent:?}");
+            assert!(sent.iter().all(|(_, line)| line == digest), "{sent:?}");
+        }
+        mail.ack(&redelivered[0].id).unwrap();
+        let markers = std::fs::read_dir(mail.dir().join("redelivered")).unwrap();
+        assert_eq!(markers.count(), 0, "the acknowledgement removes the marker");
     }
 
     #[test]

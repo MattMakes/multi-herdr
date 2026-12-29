@@ -45,6 +45,10 @@ delivered twice (#67, #177).
   can, and a courier still outlives an outage of the pane host.
 - A new courier tries for 10 s to get the lock, because the holder can be a
   courier that releases it after its round.
+- Mail can pass from 1 courier to another during an outage. So a courier that
+  redelivered a line leaves a marker in `redelivered/` beside `pending/`
+  (`Mail::mark_redelivered`), and the next courier sends only the digest for
+  that mail.
 - A push that failed leaves a marker in `missed/` beside `pending/`
   (`Mail::mark_missed`). The supervisor of each worker (`mail::watch_missed`,
   started in `PaneWorker::launch`) looks for marked mail every 5 s, and 1 last

@@ -19,6 +19,7 @@ use crate::taskledger::model::EventKind;
 const ACK_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const PUSHED: &str = "pushed";
 const MISSED: &str = "missed";
+const REDELIVERED: &str = "redelivered";
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
@@ -69,6 +70,8 @@ pub struct Message {
     pub closes_on: Vec<String>,
     #[serde(skip)]
     pub first_push: bool,
+    #[serde(skip)]
+    pub redelivered: bool,
 }
 
 impl Message {
@@ -224,6 +227,7 @@ impl Mail {
             created_at,
             closes_on: Vec::new(),
             first_push: false,
+            redelivered: false,
         };
         let final_path = pending.join(format!("{}.json", id.0));
         let temp_path = pending.join(format!(".{}.json.tmp", id.0));
@@ -314,6 +318,7 @@ impl Mail {
             created_at,
             closes_on: Vec::new(),
             first_push: false,
+            redelivered: false,
         };
         let Some(question) = question_in(text, message) else {
             return Ok(false);
@@ -444,7 +449,7 @@ impl Mail {
     pub fn pending(&self) -> Result<Vec<Message>> {
         private::check(&self.dir)?;
         let mut messages = read_pending(&self.pending_paths()?)?;
-        self.note_first_pushes(&mut messages);
+        self.note_deliveries(&mut messages);
         Ok(messages)
     }
 
@@ -458,7 +463,7 @@ impl Mail {
                 Err(cause) => unread.push(self.set_aside_if_damaged(path, cause)),
             }
         }
-        self.note_first_pushes(&mut messages);
+        self.note_deliveries(&mut messages);
         Ok((messages, unread))
     }
 
@@ -478,9 +483,10 @@ impl Mail {
         }
     }
 
-    fn note_first_pushes(&self, messages: &mut [Message]) {
+    fn note_deliveries(&self, messages: &mut [Message]) {
         for message in messages {
             message.first_push = self.marker(PUSHED, &message.id).exists();
+            message.redelivered = self.marker(REDELIVERED, &message.id).exists();
         }
     }
 
@@ -490,6 +496,10 @@ impl Mail {
 
     pub fn mark_missed(&self, id: &Id) -> Result<()> {
         self.mark(MISSED, id)
+    }
+
+    pub fn mark_redelivered(&self, id: &Id) -> Result<()> {
+        self.mark(REDELIVERED, id)
     }
 
     fn missed(&self) -> Result<Vec<Id>> {
@@ -533,7 +543,7 @@ impl Mail {
         let acked_dir = self.dir.join("acked");
         private::ensure_dir(&acked_dir)?;
         let acked = acked_dir.join(format!("{}.json", id.0));
-        for kind in [PUSHED, MISSED] {
+        for kind in [PUSHED, MISSED, REDELIVERED] {
             let _ = std::fs::remove_file(self.marker(kind, id));
         }
         match std::fs::rename(&pending, &acked) {
