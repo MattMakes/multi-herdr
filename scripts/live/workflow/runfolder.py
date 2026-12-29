@@ -249,7 +249,8 @@ def locked(path: Path):
 
 
 def guarded_claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
-    with locked(folder / ".guard"):
+    guard = locked(folder / ".guard")
+    with guard:
         lock = claim(folder, free_lock, workflow, record)
     return lock
 
@@ -387,7 +388,8 @@ def copy_built(places: Places, run: RunFolder, program: str) -> Path:
 
 
 def build_and_copy(places: Places, run: RunFolder, program: str) -> Path:
-    with locked(places.root / "target/live-workflow-build.lock"):
+    lock = locked(places.root / "target/live-workflow-build.lock")
+    with lock:
         subprocess.run([CARGO, "build", "--quiet", "-p", program], cwd=places.root, check=True)
         copied = copy_built(places, run, program)
     return copied
