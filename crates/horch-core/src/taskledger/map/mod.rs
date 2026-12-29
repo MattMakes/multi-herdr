@@ -2350,8 +2350,9 @@ mod tests {
             .unwrap();
         w.commit("notes/.gitignore");
         assert!(w.refuses(), "the rule is only on main");
+        w.git.run(&w.root, &["checkout", "-q", "fleet/r1"]).unwrap();
         w.git
-            .run(&w.root, &["branch", "-f", "fleet/r1", "main"])
+            .run(&w.root, &["merge", "-q", "--ff-only", "main"])
             .unwrap();
         assert!(!w.refuses(), "the rule is on the run branch");
     }

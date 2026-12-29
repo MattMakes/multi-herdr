@@ -1499,8 +1499,8 @@ fn add_map_refuses_a_private_plan_in_a_run_that_pushes() {
         assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
         for part in [
             "plan/MAP.md:5: ",
-            "git does not ignore docs/HOTSPOTS.md",
-            "run pushes pushes its branch to origin",
+            "git does not ignore docs/HOTSPOTS.md on fleet/pushes",
+            "run pushes pushes that branch to origin",
             "horch ledger run new <slug> --no-push",
             "--answer private=no",
             "Nothing was queued.",
