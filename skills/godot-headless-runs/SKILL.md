@@ -45,7 +45,7 @@ because each rule closes 1 failure that the engine does not turn into an exit co
 
 ## Method: write and run a SceneTree tool
 
-Steps 7, 8, 9 and 12 are 1 command each. Set the scratch save of step 2 first. `S` is the absolute
+Steps 7, 8, 9 and 12 are 1 command each. Set the scratch save (step 2) first. `S` is the absolute
 path of the `scripts` folder of this skill. `L` is a scratch folder for logs.
 
 ```sh
@@ -86,7 +86,7 @@ sh $S/godot-procs.sh <project>
    every script under `res://`. Run a tool outside `res://` once on a tiny input instead.
    Check: the last line is `PARSE_CHECK checked=<n> failed=0`.
    Why: the run of step 9 shows errors only in scripts that the tool loads, and only after the
-   tool started to write. `--check-only` has no autoloads and can exit 0 on a parse error.
+   tool began to write. `--check-only` has no autoloads and can exit 0 on a parse error.
 9. Run the tool through `godot-run.sh`. It writes the log, stops the run at the alarm, and fails
    on error lines ([exit codes](references/script-godot-run.md)).
    Check: the exit code is 0 and the log holds the summary line you set in
