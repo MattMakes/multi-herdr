@@ -14,9 +14,9 @@ The skill produces text only: advice, grades and written plans. It does not exec
 ## Workflow
 
 1. Work out what the user needs. Pick the matching topic file from the table below and read it before you answer. Read more than one when the question spans topics.
-2. Collect the facts that drive the answer: access pattern, read/write ratio, data volume and growth, latency targets, consistency needs and the engine in use. If some are missing, list them, then give a provisional answer and state every assumption you made.
-3. Answer in plain words. For each option you recommend, name what it gives up and the condition under which you would advise something else.
-4. When the user wants the design graded or reviewed, follow `references/scorecard.md`.
+2. Collect the facts that drive the answer: access pattern, read/write ratio, data volume and growth, latency targets, consistency needs and the engine in use. Name the ones that nobody gave on a line `Missing facts:`. Then give a provisional answer, with the assumption for each on a line `Assumed:`.
+3. Answer in plain words. For each option you recommend, also for a fix that looks obvious, name what it gives up and the condition under which you would advise something else.
+4. When the user wants the design graded or reviewed, follow `references/scorecard.md` and fill in its answer shape.
 5. When the review is of an existing design, also scan it against `references/pitfalls.md` and flag every match as its own item.
 6. When a question touches fault testing, follow the plan format in `references/fault-tolerance.md`. Never run or hand over a ready-to-paste command that disrupts a system.
 

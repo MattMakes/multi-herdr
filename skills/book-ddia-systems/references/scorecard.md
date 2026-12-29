@@ -39,13 +39,21 @@ Ask about each check in turn, numbered, inside a single answer. Each is answered
 
 ## The answer
 
-Give, in this order:
+Scan the design against `pitfalls.md`, then fill in this shape:
 
-1. The score out of 10.
-2. Each failed or unknown check, with one line on why it failed.
-3. A concrete fix for each, phrased as a step the team can take to reach 10.
+```
+Score: N/10 (<passes> of 7 checks x 10/7)
+Missing facts: <each fact of workflow step 2 that nobody gave>
+Assumed: <the assumption for each missing fact>
+Failed or unknown checks:
+  - <check>: <failed or unknown>, because <reason>; fix: <step the team can take>
+Pitfalls:
+  - <pitfall>: <where the design has it>; fix: <step>
+Recommendations, 1 line for each option or fix that you advise:
+  - <option>: gives up <cost>; choose <other option> when <condition>
+```
 
-Then scan the design against `pitfalls.md` and flag any match on its own line.
+Keep every line in a short answer too: shorten the words, not the list.
 
 If check 7 fails, the fix includes a written failover experiment plan in the format of `fault-tolerance.md`.
 

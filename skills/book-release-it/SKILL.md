@@ -89,11 +89,18 @@ Failed checks:
   - <check>: <fix>
 Unknown checks:
   - <check>: <question for the user>
-Per dependency:
+Per dependency, 1 line for each remote dependency:
   - <name>: exposed to <modes>; add <layers>
+Retry defects, 1 line for each missing part (cap, jitter, fleet-wide budget):
+  - <call>: no <part>; set <value>
 Starting values (confirm with your own measurements):
   - <setting>: <value> because <arithmetic>
+Plan, 1 for each release, schema change, load test or experiment:
+  1. <step>; abort or roll back when <condition>: <action>
 ```
+
+Keep every line in a short report too: shorten the words, not the list. A step
+that cannot be undone names the check that must pass before it.
 
 ## What this skill touches
 
