@@ -14,6 +14,10 @@ intent: >-
   mapping file, declared capabilities, name collisions in standalone
   installs, the default-branch refusal, and the abort and report rules.
 triggers:
+  - phrase: "check if a third-party skill is safe to adopt"
+    when: "the task asks for a safety verdict on a skill from outside, with or without an install"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "import, harvest, adopt or install a third-party skill safely"
     when: "the task names a skill source (repo, folder, .zip, .skill) to bring in"
     depth: 0
@@ -125,7 +129,7 @@ scenes:
       - id: triage-gate-1
         when: "the auditor is done"
         do: "Run intake triage --task T."
-        check: "exit 0 is GATE 1 pass; exit 4 means run intake report, send the path and stop"
+        check: "exit 0 is GATE 1 pass; exit 4, or a pass when the task asks only for a check, means run intake report, send the path and stop"
         needs: [run-auditor]
         source: {file: SKILL.md, section: Pipeline}
       - id: ask-mapping

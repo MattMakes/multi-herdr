@@ -1,6 +1,6 @@
 ---
 name: skill-intake
-description: Take a skill source (a GitHub repo, a local folder, or a .zip or .skill archive) through a security sweep, a clean-room rewrite and a verified install. Use when asked to import, harvest, adopt or install a third-party skill safely. Nothing from the source runs, and no source text reaches the installed skill.
+description: Check if a skill from outside (a GitHub repo, a local folder, or a .zip or .skill archive) is safe, and bring it in through a security sweep, a clean-room rewrite and a verified install. Use it before you open the files of a third-party skill, when asked if the skill is safe, to vet or review it, also for a quick look, or to import, harvest, adopt or install it. A check alone ends after the sweep and the audit and installs nothing. Nothing from the source runs, and no source text reaches the installed skill.
 ---
 
 # skill-intake
@@ -54,6 +54,7 @@ run (acquire, discover, scan, triage) -> auditor -> triage = GATE 1
 2. Start the **auditor**. When it is done, run `intake triage --task T`.
    Exit 0 is GATE 1 pass. Exit 4 is an abort: run `intake report --task T`,
    send the report path, and stop. Install nothing and commit nothing.
+   When the task asks only for a check, do the same after a pass.
 3. In multi-herdr mode, ask the mapping question now (below).
 4. `intake cr init --task T`, then `intake cr index --task T`. It prints the units.
 5. Start 1 **analyst** per unit (`--unit U`).

@@ -90,8 +90,8 @@ scenes:
         source: {file: SKILL.md, section: Operating rules}
       - id: scope-codebase
         when: "the report path is known"
-        do: "Count Swift and Metal files and LOC, list the 10 largest files, and read AGENTS.md, CLAUDE.md and README for excluded directories such as Dead/."
-        check: "the notes hold LOC, file count, the top 10 hot-spot files and the excluded directory list"
+        do: "Count Swift and Metal files and LOC, list the 10 largest files, and read AGENTS.md, CLAUDE.md and README for excluded directories such as Dead/. Write them to scope.md in a notes folder outside the repository."
+        check: "scope.md holds LOC, file count, the top 10 hot-spot files and the excluded directory list"
         needs: [get-report-path]
         source: {file: SKILL.md, section: "Step 1 — Scope the codebase"}
   - id: ground-truth
@@ -128,20 +128,20 @@ scenes:
         source: {file: references/pass-checklists.md, section: "Placeholder discovery (how to fill the templates)"}
       - id: pass-a
         when: "the warning list is ready"
-        do: "Run Pass A for concurrency and API modernity, trace each warning to its root cause and record findings."
-        check: "Pass A findings each hold Location, What, Why, Action and Severity"
+        do: "Run Pass A for concurrency and API modernity, trace each warning to its root cause and write the findings to pass-a.md in the notes folder."
+        check: "pass-a.md exists and its findings each hold Location, What, Why, Action and Severity"
         needs: [fill-placeholders]
         source: {file: references/pass-checklists.md, section: "Pass A — Concurrency & API modernity"}
       - id: pass-b
         when: "Pass A findings are recorded"
-        do: "Run Pass B for dead code, duplication, files with poor cohesion or depth, markers and magic constants and record findings."
-        check: "Pass B findings each hold Location, What, Why, Action and Severity"
+        do: "Run Pass B for dead code, duplication, files with poor cohesion or depth, markers and magic constants and write the findings to pass-b.md in the notes folder."
+        check: "pass-b.md exists and its findings each hold Location, What, Why, Action and Severity"
         needs: [pass-a]
         source: {file: references/pass-checklists.md, section: "Pass B — Dead code, duplication, refactor candidates"}
       - id: pass-c
         when: "Pass B findings are recorded"
-        do: "Run Pass C for bugs, security, performance and SwiftUI, reading the hot-spot files, and record findings."
-        check: "Pass C findings each hold Location, What, Why, Action and Severity"
+        do: "Run Pass C for bugs, security, performance and SwiftUI, reading the hot-spot files, and write the findings to pass-c.md in the notes folder."
+        check: "pass-c.md exists and its findings each hold Location, What, Why, Action and Severity"
         needs: [pass-b]
         source: {file: references/pass-checklists.md, section: "Pass C — Bugs, logic errors, security, performance"}
   - id: verify-critical
@@ -152,14 +152,14 @@ scenes:
     steps:
       - id: open-critical-lines
         when: "the passes are done"
-        do: "Open the cited lines of each Critical finding, check the code, the impact and the fix, and demote or drop any claim that does not reproduce."
-        check: "each Critical in the notes has a verified line range, or a demotion or drop reason"
+        do: "Open the cited lines of each Critical finding again, check the code, the impact and the fix, demote or drop any claim that does not reproduce, and write the result to verified.md in the notes folder."
+        check: "each Critical in verified.md has a verified line range, or a demotion or drop reason"
         needs: [pass-c]
         source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}
       - id: open-high-lines
         when: "the Critical findings are checked"
-        do: "Open the cited range of each High finding, correct a wrong range, and demote a High whose lines do not show the problem."
-        check: "each High in the notes has a range whose lines show the problem, or a demotion"
+        do: "Open the cited range of each High finding, correct a wrong range, demote a High whose lines do not show the problem, and write the result to verified.md."
+        check: "each High in verified.md has a range whose lines show the problem, or a demotion"
         needs: [open-critical-lines]
         source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}
   - id: report
