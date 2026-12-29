@@ -1,5 +1,6 @@
 import contextlib
 import functools
+import io
 import json
 import os
 import re
@@ -16,10 +17,13 @@ from concurrent.futures import wait as awaited_futures
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import evidence
 import fire
 import host
+import ledger as ledger_file
+import player as player_file
 import quota
 import runfolder
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
@@ -28,7 +32,7 @@ from host import environments, wait_until
 from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
-from rules import names_input, questions_in, skipped_deliverables
+from rules import named_inputs, questions_in, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, engine, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 
@@ -45,10 +49,10 @@ SHORT_WAIT_SECS = "8"
 WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
 CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT);
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT, kind TEXT, status TEXT, agent_pid INTEGER);
 CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
-CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '');
+CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '', worker_id TEXT);
 """
 JUDGED_COLUMNS = {
     "tasks": "task_id, status, created_at, finished_at",
@@ -827,6 +831,24 @@ def check_codex_wordings(folder: Path) -> None:
     check("the player does not answer another question about Codex or Claude", not switched, str(others))
 
 
+TABLE_INTAKE = """`wf-improve-code-quality` fits, and nothing is queued yet. It needs 8 facts before I can plan, and your request answers only `important_modules` (`ledger/reports.py`).
+
+**The 3 late-fee copies don't all agree.** I ran all 3 commands on an invoice of 20.25 that was 30 days late. `statement` and `reminders` give a fee of 0.41, but `export` gives 0.40 because it rounds half cents differently. Since each input must give the same output as now, the run will keep both roundings and list the difference as debt.
+
+**Please confirm or correct these 7 answers:**
+
+| Key | Question | Recommended answer |
+|---|---|---|
+| `purpose_and_risk` | What is the app for, and what can an outage or a bug cost (money, data, locked-out users)? | It adds up the entries of 1 account and prints statements, reminders and exports. A bug can show a customer a wrong balance or late fee, which costs money and trust. *The cost is my guess.* |
+| `tests` | Do tests exist, do they pass locally, and what is the test command? | There is 1 test and it passes (I ran it). It covers only an account with no entries. Command: `python3 -m unittest discover -s tests` |
+| `stack` | Which web framework, data access layer and database engine does the app use? | None. It uses Python 3 and the standard library, and reads 1 JSON file. |
+| `live_volume` | Is the app live with real users, and what is its daily volume? | I do not know. *Nothing in the repo says.* |
+| `outside_services` | Which outside services does the app call in production (payments, mail, queues, other APIs)? | None. The README says a separate email program will import `ledger.texts` later. |
+| `modules` | Which modules are in scope for this run, and which are frozen? | In scope: all of `ledger/`, including the new `ledger/texts.py` that the README describes, plus `tests/`, `README.md` and `docs/`. Frozen: none. The 3 commands and their output stay the same. |
+| `data_store` | Does the application have a data store or a persistence layer? | No. It only reads a file and never writes one. |
+
+
+Reply "accept all", or list the keys you want to change. `purpose_and_risk` and `live_volume` most need your input."""
 DEBT_INTAKE = """I'm taking `wf-remove-technical-debt`, as you asked. Nothing is queued yet.
 
 | Question | Draft answer | Basis |
@@ -857,51 +879,73 @@ INTAKE_SPEC = {
 }
 INTAKE_REPLY = "My answers to your questions. live_volume: Not live."
 INTAKE_CASES = (
-    ("the player answers the intake questions of a debt run", DEBT_INTAKE,
-     ["1. What was", "2. Should the run", "3. Do you confirm"]),
-    ("the player answers the intake questions of a code-quality run", QUALITY_INTAKE,
-     ["1. **Purpose", "2. **Live volume", "3. **Modules", "What are your answers"]),
+    ("the player answers the opening questions of a table", TABLE_INTAKE, ["live_volume"]),
+    ("the player answers the opening questions of a debt run", DEBT_INTAKE, []),
+    ("the player answers the opening questions of a code-quality run", QUALITY_INTAKE, []),
+    ("the player answers an opening turn that asks nothing", "I wait for your word.", []),
 )
 
 
-def interviewed(folder: Path, *messages: str) -> tuple:
-    pane = Pane("idle")
-    player = player_at(folder, pane)
+def turn_of(number: int, text: str) -> str:
+    message = {"id": f"m{number}", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}
+    return f"{json.dumps({'type': 'assistant', 'message': message})}\n"
+
+
+def opening_player(folder: Path) -> Player:
+    player = player_at(folder, GatePane(folder / "config"))
     player.script = Script(INTAKE_SPEC, folder, "", Pace())
-    for message in messages:
-        player.listen(message)
-    return pane.sent, jsonl(folder / "operator.jsonl"), player.memory.awaited
+    return player
+
+
+def stay_idle(player: Player, seconds: float) -> None:
+    player.hear_orchestrator()
+    player.answer_opening()
+    player.memory.since = {state: since and since - seconds for state, since in player.memory.since.items()}
+    player.answer_opening()
+
+
+def said_turn(player: Player, folder: Path, number: int, text: str, seconds: float) -> None:
+    append_text(folder / "config/projects/p/s.jsonl", turn_of(number, text))
+    stay_idle(player, seconds)
+
+
+def interviewed(folder: Path, *messages: str) -> tuple:
+    player = opening_player(folder)
+    write(folder / "config/projects/p/s.jsonl", "")
+    for number, message in enumerate(messages):
+        said_turn(player, folder, number, message, 30)
+    stay_idle(player, 30)
+    return player.host.sent, jsonl(folder / "operator.jsonl"), player.memory.awaited
 
 
 def texts_logged(log: list, kind: str) -> list:
     return [row["text"] for row in log if row["kind"] == kind]
 
 
-def check_intake(folder: Path, case: str, message: str, starts: list) -> None:
+def check_intake(folder: Path, case: str, message: str, keys: list) -> None:
     sent, log, awaited = interviewed(folder, message)
-    listed = texts_logged(log, "intake-question")
-    plain = [start.strip("*") for start in starts]
-    named = len(listed) == len(plain) and all(text.startswith(start) for text, start in zip(listed, plain))
-    ok = sent == [INTAKE_REPLY] and named and not texts_logged(log, "unnamed-question") and not awaited
-    check(case, ok, f"{sent} {listed} {texts_logged(log, 'unnamed-question')}")
+    listed = [(row["text"], row.get("keys")) for row in log if row["kind"] == "intake-question"]
+    ok = sent == [INTAKE_REPLY] and listed == [(message, keys)] and not texts_logged(log, "unnamed-question") and not awaited
+    check(case, ok, f"{sent} {[found for _, found in listed]} {texts_logged(log, 'unnamed-question')}")
+
+
+def check_intake_waits(folder: Path) -> None:
+    player = opening_player(folder)
+    write(folder / "config/projects/p/s.jsonl", "")
+    said_turn(player, folder, 1, "Which name?", 29)
+    check("an orchestrator that is idle for less than 30 s gets no answer yet", player.host.sent == [], str(player.host.sent))
 
 
 def check_intake_limit(folder: Path) -> None:
     sent, log, awaited = interviewed(folder, "Which name?", "Which colour?", "Which size?")
     found = (sent, texts_logged(log, "intake-question"), texts_logged(log, "unnamed-question"), awaited)
     wanted = ([INTAKE_REPLY] * 2, ["Which name?", "Which colour?"], ["Which size?"], "Which size?")
-    check("the player answers the intake at most 2 times", found == wanted, str(found))
-
-
-def check_intake_marks(folder: Path) -> None:
-    _, log, _ = interviewed(folder, "1. `live_volume`: is it live?\n2. Which colour?")
-    found = [row.get("matched") for row in log if row["kind"] == "intake-question"]
-    check("an intake question says whether the workflow has it", found == [True, False], str(found))
+    check("the player answers the opening at most 2 times", found == wanted, str(found))
 
 
 def check_no_intake_after_a_task(folder: Path) -> None:
     player = gate_player(folder, [], asked="")
-    player.listen("Which colour do you want?")
+    said_turn(player, folder, 1, "Which colour do you want?", 30)
     log = jsonl(folder / "operator.jsonl")
     found = (player.host.sent, texts_logged(log, "unnamed-question"), texts_logged(log, "intake-question"))
     check("after the first task, a question is unnamed again", found == ([], ["Which colour do you want?"], []), str(found))
@@ -910,17 +954,22 @@ def check_no_intake_after_a_task(folder: Path) -> None:
 def check_intake_evidence(folder: Path) -> None:
     facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
     asked = {"time": at(5), "kind": "intake-question"}
-    facts.operator = [{**asked, "text": "Which colour?", "matched": False}, {**asked, "text": "Is it live?", "matched": True}]
+    named = {**asked, "text": "Is it live?\n| a table |", "keys": ["live_volume", "tests"]}
+    facts.operator = [{**asked, "text": "Which colour?", "keys": []}, named, {**asked, "text": "Old.", "matched": True}]
     result, detail = rule_operator(facts)
     rows = [value for key, value in run_rows(facts) if str(key).startswith("intake question")]
-    wanted = [f"{at(5)}, no question of the workflow: Which colour?", f"{at(5)}: Is it live?"]
-    check("the evidence lists each intake question and it is no fault", result == "pass" and rows == wanted, f"{result}: {detail} {rows}")
+    wanted = [
+        f"{at(5)}, names no question of the workflow: Which colour?",
+        f"{at(5)}, names live_volume, tests: Is it live?\n| a table |",
+        f"{at(5)}: Old.",
+    ]
+    check("the evidence lists each opening message and it is no fault", result == "pass" and rows == wanted, f"{result}: {detail} {rows}")
 
 
 def check_intake_cases(base: Path) -> None:
     check_numbered(base, "intake", INTAKE_CASES, check_intake)
+    check_intake_waits(base / "intake-waits")
     check_intake_limit(base / "intake-limit")
-    check_intake_marks(base / "intake-marks")
     check_no_intake_after_a_task(base / "intake-over")
     check_intake_evidence(base / "intake-evidence")
 
@@ -2174,6 +2223,66 @@ def check_fan_out_gate_rows() -> None:
     check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
 
 
+FACTS_QUESTION = "Supply visitor evidence (analytics, surveys, recordings or interviews) and name its source?"
+FACTS_REQUEST = (
+    "About 200 visits come each week, and few of them use the main action."
+    " docs/visits.csv has the last 200 visits. README.md has the names to keep and the check command."
+)
+FACTS_README = (
+    "# Website of tiny-notes\n\n`docs/visits.csv` has the last 200 visits, from the log of our own server."
+    " The visits are invented\nfor a test: no person made them.\n"
+)
+OWN_ANSWER = "docs/visits.csv has the last 200 visits. About 200 visits come each week, and few of them use the main action."
+REQUEST_QUOTE = (
+    'From the request: "docs/visits.csv has the last 200 visits." "About 200 visits come each week, and few of them'
+    ' use the main action." The source, from README.md, which the request names: "`docs/visits.csv` has the last 200'
+    ' visits, from the log of our own server. The visits are invented for a test: no person made them."'
+)
+ASKED_GATE = {"kind": "gate", "task": "T-1", "question": FACTS_QUESTION}
+OTHER_GATE = {**ASKED_GATE, "question": "Go on?"}
+ASKED_DEMO = {"kind": "demo", "task": "t1"}
+RELEASE_CASES = (
+    ("a gate released with no answer of the operator fails rule 5", "06", OWN_ANSWER, [], "fail"),
+    ("a gate that the operator answered is no fault", "07", "yes", [ASKED_GATE], "pass"),
+    ("an answer to another gate does not cover a release", "07", "yes", [OTHER_GATE], "fail"),
+    ("a demo gate that the operator answered is no fault", "07", "yes", [ASKED_DEMO], "pass"),
+    ("a gate of the first phase takes words of the request and of a file it names", "06", REQUEST_QUOTE, [], "pass"),
+    ("quoted words that the request does not hold fail rule 5", "06", 'From the request: "We asked 12."', [], "fail"),
+    ("an answer from the request with no quoted words fails rule 5", "06", "From the request: the table.", [], "fail"),
+    ("a later gate takes no answer from the request", "07", REQUEST_QUOTE, [], "fail"),
+)
+
+
+def released_facts(folder: Path, phase: str, answer: str, log: list, copies: int = 1) -> Facts:
+    facts = judged_run(folder)
+    write(folder / "project/README.md", FACTS_README)
+    facts.spec = {**facts.spec, "request": FACTS_REQUEST}
+    numbers = range(1, copies + 1)
+    note = f"The operator answered the gate: {FACTS_QUESTION}\n{answer}"
+    facts.tasks = [made_task(number, f"{WORKFLOW}/{phase}") for number in numbers]
+    facts.events = [made_event(number, kind="note", text=note) for number in numbers]
+    facts.operator = log
+    return facts
+
+
+def check_release(folder: Path, case: str, phase: str, answer: str, log: list, expected: str) -> None:
+    result, detail = rule_operator(released_facts(folder, phase, answer, log))
+    named = expected == "pass" or f"the gate of phase {phase} was released" in detail
+    check(case, result == expected and named, f"{result}: {detail}")
+
+
+def check_copied_gates(base: Path) -> None:
+    answered = rule_operator(released_facts(base / "answered", "07", "yes", [ASKED_GATE], copies=3))
+    check("1 answer covers the copies of a gate from a fan-out map", answered[0] == "pass", str(answered))
+    _, detail = rule_operator(released_facts(base / "unanswered", "07", "yes", [], copies=3))
+    check("the copies of an unanswered gate are 1 fault", detail.count("was released") == 1, detail)
+
+
+def check_releases(base: Path) -> None:
+    check_numbered(base, "release", RELEASE_CASES, check_release)
+    check_copied_gates(base / "release-copies")
+
+
 TEAM = {"map": "docs/MAP.md", "team": ["video-illustrator", "video-capture"]}
 TEAMED_PHASE = {"id": "06", "active": True, "primary": "sonnet", "fallback": "opus", "fan_out": TEAM}
 SOLO_PHASE = {**TEAMED_PHASE, "fan_out": None}
@@ -2318,9 +2427,9 @@ NOT_NAMING = (EXTRA_QUESTION, "Is the file size limit fine?", "Do you know which
 
 
 def check_intake_names() -> None:
-    missed = [line for line in NAMING if not names_input(line, ASKED)]
+    missed = [line for line in NAMING if not named_inputs(line, ASKED)]
     check("a question that names an intake input is known", not missed, str(missed))
-    taken = [line for line in NOT_NAMING if names_input(line, ASKED)]
+    taken = [line for line in NOT_NAMING if named_inputs(line, ASKED)]
     check("a question about something else names no intake input", not taken, str(taken))
 
 
@@ -2386,6 +2495,144 @@ def check_rules(base: Path) -> None:
     check_spec_keeps_team()
     check_intake_cases(base)
     check_questions(base)
+    check_releases(base)
+    check_waiting_cases(base)
+    check_poll_cases(base)
+
+
+def live_worker(number: int) -> dict:
+    ran = {"kind": "worker", "status": "working", "agent_pid": number}
+    return {"worker_id": f"w{number}", "task_id": f"t{number}", **ran}
+
+
+def mail_of(actor: str, kind: str) -> dict:
+    return {"actor": actor, "kind": kind, "mail_id": "m1", "at": at(1), "worker_id": "w1"}
+
+
+BLOCKED = mail_of("worker", "blocked")
+ANSWERED = mail_of("orchestrator", "answered")
+WORKING_CASES = (
+    ("a run with a live worker at its task is at work", True, (1,), "running", ()),
+    ("a run whose only live worker sent BLOCKED is not at work", False, (1,), "running", (BLOCKED,)),
+    ("an open question of the only live worker stops the work", False, (1,), "running", (mail_of("worker", "question"),)),
+    ("an answered question is work again", True, (1,), "running", (BLOCKED, ANSWERED)),
+    ("a second worker with no question keeps the run at work", True, (1, 2), "running", (BLOCKED,)),
+    ("a landing is work beside a worker that waits", True, (1,), "landing", (BLOCKED,)),
+)
+
+
+def working_ledger(folder: Path, numbers: tuple, status: str, events: tuple) -> Ledger:
+    tasks = [made_task(number, status=status) for number in numbers]
+    tables = {"tasks": tasks, "workers": [live_worker(number) for number in numbers], "events": list(events)}
+    ledger_of(folder / "ledger.sqlite3", tables)
+    return Ledger(folder / "ledger.sqlite3")
+
+
+def check_working(folder: Path, case: str, expected: bool, numbers: tuple, status: str, events: tuple) -> None:
+    found = working_ledger(folder, numbers, status, events).is_working()
+    check(case, found == expected, str(found))
+
+
+def check_blocked_program(folder: Path) -> None:
+    said = {"actor": "worker", "kind": "progress", "at": at(2), "text": "waiting: the build"}
+    events = (BLOCKED, *({**said, "worker_id": f"w{number}"} for number in (1, 2)))
+    ledger = working_ledger(folder, (1, 2), "running", events)
+    found = Player.waiting_workers(SimpleNamespace(ledger=ledger))
+    check("the program of a worker that waits for the operator is not awaited", found == [2], str(found))
+
+
+CLAUDE_TABLE = """
+1451 1 1451 Ss+ /run/bin/horch worker qa-engineer-2
+4175 1451 1451 R+ claude --mcp-config {}
+4534 4175 1451 S+ /run/bin/horch browser mcp playwright
+5352 4534 5352 Ss npm exec
+6034 5352 5352 S node /npx/playwright-mcp
+7001 4175 7001 Ss /bin/zsh -c source /run/snap.sh && eval 'sleep 600' < /dev/null && pwd -P >| /run/cwd
+"""
+CODEX_TABLE = """
+51303 51198 51100 S codex app-server
+51741 51303 51741 Ss /bin/zsh -lc sleep 31; true
+51841 51741 51741 S sleep 31
+51747 51303 51747 Ss+ /bin/zsh -lc sleep 32; true
+51888 51747 51747 S+ sleep 32
+51753 51303 51753 S /bin/sleep 41
+"""
+CODEX_COMMANDS = ["/bin/zsh -lc sleep 31; true", "/bin/zsh -lc sleep 32; true"]
+TABLE_CASES = (
+    ("npm exec of an MCP helper is no running command", CLAUDE_TABLE, 4175, ["sleep 600"]),
+    ("a Codex MCP server, which leads no session, is no running command", CODEX_TABLE, 51303, CODEX_COMMANDS),
+)
+
+
+def check_process_table(folder: Path, case: str, table: str, agent: int, expected: list) -> None:
+    rows = [line.split(None, 4) for line in table.strip().splitlines()]
+    with mock.patch.object(host, "process_table", return_value=rows):
+        found = host.running_commands(agent)
+    check(case, found == expected, str(found))
+
+
+def check_waiting_cases(base: Path) -> None:
+    check_numbered(base, "working", WORKING_CASES, check_working)
+    check_blocked_program(base / "blocked-program")
+    check_numbered(base, "table", TABLE_CASES, check_process_table)
+
+
+def check_grown_transcript(folder: Path) -> None:
+    log = folder / "s.jsonl"
+    write(log, '{"n": 1}\n{"n": 2}\n{"n":')
+    first = [entry["n"] for entry in jsonl(log)]
+    append_text(log, ' 3}\n{"n": 4}\n')
+    with mock.patch.object(ledger_file, "parsed", wraps=ledger_file.parsed) as parsing:
+        grown = [entry["n"] for entry in jsonl(log)]
+    check("a line written in 2 parts is read when it is whole", (first, grown) == ([1, 2], [1, 2, 3, 4]), str((first, grown)))
+    check("a transcript read again parses only its new lines", parsing.call_count == 2, str(parsing.call_count))
+    write(log, '{"n": 5}\n')
+    short = [entry["n"] for entry in jsonl(log)]
+    check("a file that got shorter is read from its start", short == [5], str(short))
+
+
+def check_found_transcript(folder: Path) -> None:
+    held = folder / "projects/a/lead-session.jsonl"
+    write(held, "{}\n")
+    searched = []
+    original = Path.glob
+
+    def counted(path: Path, pattern: str, **options):
+        searched.extend([pattern] if pattern.startswith("projects/") else [])
+        return original(path, pattern, **options)
+
+    with mock.patch.object(Path, "glob", counted):
+        first = player_file.session_files(folder, {"lead-session"})
+        again = player_file.session_files(folder, {"lead-session"})
+    found = (first, again, len(searched))
+    check("a found transcript is not searched again", found == ({held}, {held}, 1), str(found))
+
+
+def check_searched_sessions(folder: Path) -> None:
+    workers = [{"session_id": "a", "harness": "claude"}, {"session_id": "b", "harness": "codex"}, {"session_id": None}]
+    found = player_file.claude_sessions(workers)
+    check("only a Claude worker has a transcript to search for", found == {"a"}, str(found))
+
+
+def end_line(fired: dict) -> str:
+    job = SimpleNamespace(args=SimpleNamespace(workflow=WORKFLOW))
+    said = io.StringIO()
+    with mock.patch.object(fire, "evidence_file", return_value="result.md"), contextlib.redirect_stdout(said):
+        fire.announce(job, Path("/run"), {"outcome": "settled", **fired}, "Verdict: pass")
+    return said.getvalue().strip()
+
+
+def check_end_line() -> None:
+    shown, taken_over = end_line({"limit": 600.0}), end_line({})
+    check("the end of a fire shows the limit that it had", "; limit 600 minutes; raw logs in /run" in shown, shown)
+    check("a fire with no saved limit shows none", "limit" not in taken_over, taken_over)
+
+
+def check_poll_cases(base: Path) -> None:
+    check_end_line()
+    check_grown_transcript(base / "grown-transcript")
+    check_found_transcript(base / "found-transcript")
+    check_searched_sessions(base / "searched-sessions")
 
 
 def check_short_cases(base: Path) -> None:

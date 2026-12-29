@@ -12,8 +12,14 @@ QUOTA_WAITS = (
     "SELECT task_id FROM task_waits WHERE reason = 'spawn_refused' "
     "AND sub_reason IN ('pool_pace', 'usage_limit') AND ended_at IS NULL"
 )
+OPEN_ASKS = (
+    "SELECT worker_id FROM events WHERE actor = 'worker' AND kind IN ('question', 'blocked') AND mail_id <> '' "
+    "AND mail_id NOT IN (SELECT mail_id FROM events WHERE kind = 'answered' AND mail_id <> '')"
+)
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
+READ = {}
+FOUND = {}
 
 
 def append_text(path: Path, text: str) -> None:
@@ -80,8 +86,15 @@ class Ledger:
     def held_by_quota(self) -> list:
         return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
 
+    def asking_workers(self) -> set:
+        return {row["worker_id"] for row in self.rows(OPEN_ASKS)}
+
     def is_working(self) -> bool:
-        return bool(self.live_workers()) or any(task["status"] in AT_WORK for task in self.tasks())
+        asking, live = self.asking_workers(), self.live_workers()
+        busy = any(worker["worker_id"] not in asking for worker in live)
+        stopped = {("running", worker["task_id"]) for worker in live if worker["worker_id"] in asking}
+        tasks = self.tasks()
+        return busy or any(task["status"] in AT_WORK and (task["status"], task["task_id"]) not in stopped for task in tasks)
 
     def is_finished(self) -> bool:
         tasks = self.tasks()
@@ -99,11 +112,31 @@ def parsed(line: str) -> list:
     return found
 
 
+def entries_in(written: bytes) -> list:
+    lines = written.decode(errors="replace").splitlines()
+    return [entry for line in lines for entry in parsed(line)]
+
+
 def jsonl(path: Path) -> list:
     if not path or not path.is_file():
         return []
-    lines = path.read_text(errors="replace").splitlines()
-    return [entry for line in lines for entry in parsed(line)]
+    read, entries = READ.get(path, (0, []))
+    if path.stat().st_size < read:
+        read, entries = 0, []
+    with path.open("rb") as log:
+        log.seek(read)
+        fresh = log.read()
+    whole = fresh.rfind(b"\n") + 1
+    entries += entries_in(fresh[:whole])
+    READ[path] = (read + whole, entries)
+    return entries + entries_in(fresh[whole:])
+
+
+def transcripts_of(config: Path, session: str) -> list:
+    found = FOUND.get((config, session)) or list(config.glob(f"projects/*/{session}.jsonl"))
+    if found:
+        FOUND[config, session] = found
+    return found
 
 
 def is_message(entry: dict) -> bool:
@@ -154,7 +187,7 @@ class Transcript:
         self.session = session
 
     def path(self):
-        found = list(self.config_dir.glob(f"projects/*/{self.session}.jsonl")) if self.session else []
+        found = transcripts_of(self.config_dir, self.session) if self.session else []
         return found[0] if found else None
 
     def messages(self) -> list:

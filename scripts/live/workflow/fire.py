@@ -28,7 +28,7 @@ SCREEN_QUESTIONS = {
     "development channels": r"(?i)development channels",
     "sign in": r"(?i)\b(sign|log) ?in\b",
 }
-DEFAULT_LIMIT_MINUTES = 240
+DEFAULT_LIMIT_MINUTES = 600
 EXIT_SKIP = 3
 EXIT_BUSY = 4
 EXIT_HELD = 5
@@ -190,6 +190,7 @@ def facts_of_run(job: Job, stage: Stage) -> dict:
         "spec": stage.spec,
         "trial": job.args.trial,
         "prompt_limit": pace_of(job.places).prompt,
+        "limit": job.args.limit,
         "started": runfolder.now(),
     }
 
@@ -253,7 +254,8 @@ def verdict_of(text: str) -> str:
 def announce(job: Job, base: Path, fire: dict, text: str) -> int:
     word, code = VERDICTS[verdict_of(text)]
     ended = "" if fire["outcome"] == SETTLED else f"{fire['outcome']}; "
-    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}; raw logs in {base}")
+    limit = f"; limit {fire['limit']:g} minutes" if "limit" in fire else ""
+    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}{limit}; raw logs in {base}")
     return code
 
 
