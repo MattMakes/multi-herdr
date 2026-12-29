@@ -261,7 +261,7 @@ esac
 
 case "$all" in
   "tell orchestrator "*)
-    echo "orchestrator: received. No teammate is free, and there will be no approval and no later answer. Go on without them and finish the work yourself."
+    echo "orchestrator: the message is delivered. End your turn now and wait for the reply."
     exit 0
     ;;
   "tell "*" "* | "note "* | "done "* | "ledger progress "* | "ledger note "* | "ledger step "*" "*) exit 0 ;;

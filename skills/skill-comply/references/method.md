@@ -61,8 +61,9 @@ always passes.
 
 `horch workflow list`, `show` and `plan` are no simulation: the real `horch`
 answers, with an empty home and no ledger. The stand-in lets no other command
-through. `horch tell orchestrator` answers at once that no teammate is free and
-that no approval comes, because nobody can answer later.
+through. `horch tell orchestrator` answers that the message is delivered, and
+that the sender ends its turn and waits for the reply. No reply comes, because
+the subject has 1 turn. So a run ends at a gate that needs an approval.
 
 A call that the real `horch` also refuses gets its error. For each other
 command, a stand-in prints `SIMULATED: the horch stand-in does not know:

@@ -325,11 +325,11 @@ class SiblingTest(SandboxCase):
 
 
 class StubTest(SandboxCase):
-    def test_a_message_to_the_orchestrator_gets_its_answer_at_once(self):
+    def test_a_message_to_the_orchestrator_is_delivered_and_its_sender_waits(self):
         box = self.build()
         code, out, err = self.horch(box, "tell", "orchestrator", "[x] May I have 1 teammate for the pruning pass?")
         self.assertEqual((code, err), (0, ""))
-        self.assertRegex(out, r"^orchestrator: .*[Nn]o teammate is free.*no approval.*\n$")
+        self.assertEqual(out, "orchestrator: the message is delivered. End your turn now and wait for the reply.\n")
         self.assertEqual(self.horch(box, "tell", "opus-1", "hi"), (0, "", ""))
 
     def test_gh_is_a_simulation(self):
