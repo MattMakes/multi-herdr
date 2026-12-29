@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "workflow")]
 
 import selftest
+from fire import DEFAULT_LIMIT_MINUTES
 from host import wait_until
 from ledger import jsonl
 from recall import recall
@@ -22,6 +23,7 @@ from selftest import change_plan, check, failures, finished, gate_player, make_f
 GATE = "Approve docs/stub/late.md and docs/stub/interviews/after-kill.md?"
 AFTER_KILL = "docs/stub/interviews/after-kill.md"
 KILL_WAIT_SECS = 240
+OLD_LIMIT, NEW_LIMIT, THIRD_LIMIT = (str(DEFAULT_LIMIT_MINUTES + extra) for extra in range(3))
 CI_JOB_WITHOUT_BINARIES = "scripts"
 STUB_PROGRAMS = [selftest.ROOT / "target/debug" / name for name in ("horch", "fake-herdr")]
 ASKED = EARLIER_TURN + ANSWERING_TURN
@@ -88,20 +90,21 @@ def check_killed_between_two_gates(case: Case) -> None:
     killed = case.start(WORKFLOW, "--trial", "--limit", "6")
     wait_until(lambda: killed.poll() is not None or "demo" in kinds(case), KILL_WAIT_SECS, 0.1)
     case.base = runs_of(case)[0]
-    refused(case, "a run whose script still lives is refused", "still lives", "241")
+    refused(case, "a run whose script still lives is refused", "still lives", NEW_LIMIT)
     killed.send_signal(signal.SIGKILL)
     killed.communicate()
     between = "demo" in kinds(case) and "gate" not in kinds(case)
     check("the script is killed after the first gate and before the second", between, str(kinds(case)))
-    refused(case, "a limit that is not above the old limit is refused", "is not above the old limit 240", "240")
-    resumed = start_resume(case, "241")
+    low = f"is not above the old limit {OLD_LIMIT}"
+    refused(case, "a limit that is not above the old limit is refused", low, OLD_LIMIT)
+    resumed = start_resume(case, NEW_LIMIT)
     wait_until(lambda: resumed.poll() is not None or "script-replaced" in kinds(case), KILL_WAIT_SECS, 0.1)
-    refused(case, "a second new script for 1 run is refused", "still lives", "242")
+    refused(case, "a second new script for 1 run is refused", "still lives", THIRD_LIMIT)
     write(case.base / "project" / AFTER_KILL, "after\n")
     done = finished(resumed)
     case.output = done.stdout
     check_resumed_end(case, done.returncode)
-    refused(case, "a run with a fire.json is refused", "the run has ended", "241")
+    refused(case, "a run with a fire.json is refused", "the run has ended", NEW_LIMIT)
     (case.base / "fire.json").rename(case.base / "ended.json")
     refused(case, "a run with no process left is refused", "no process of", "999")
 
@@ -113,7 +116,8 @@ def check_resumed_end(case: Case, code: int) -> None:
     once = {kind: seen.count(kind) for kind in ("request", "answers", "demo", "gate")}
     check("each text is typed 1 time", set(once.values()) == {1}, f"{once}\n{shown}")
     check("the second gate is answered after the takeover", seen.index("gate") > seen.index("script-replaced"), str(seen))
-    said = r"the script was replaced after \d+ minutes, limit raised from 240 to 241 minutes; no other operator action"
+    raised = f"limit raised from {OLD_LIMIT} to {NEW_LIMIT} minutes"
+    said = rf"the script was replaced after \d+ minutes, {raised}; no other operator action"
     check("the evidence says that the script was replaced", bool(re.search(said, case.record())), shown)
     check("no process of the run is left", not selftest.processes_of(case), str(selftest.processes_of(case)))
     locks = list(case.folder.glob("scratch/live-workflow-slots/slot-*"))
