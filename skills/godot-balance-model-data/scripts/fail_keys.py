@@ -51,9 +51,8 @@ def without_numbers(text):
 
 
 def print_keys(label, sign, found):
-    print(f"{label} FAIL keys: {len(found)}")
-    for key in sorted(found):
-        print(f"  {sign} {key}")
+    lines = [f"  {sign} {key}" for key in sorted(found)]
+    print(f"{label} FAIL keys: {len(found)}", *lines, sep="\n")
 
 
 if __name__ == "__main__":
