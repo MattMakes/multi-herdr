@@ -85,8 +85,8 @@ sh $S/godot-procs.sh <project>
 8. Parse-check the project with `parse_check.gd` before the first real run of the tool. It loads
    every script under `res://`. Run a tool outside `res://` once on a tiny input instead.
    Check: the last line is `PARSE_CHECK checked=<n> failed=0`.
-   Why: `--check-only` has no autoloads, reports false "Identifier not found" errors, and can
-   exit 0 on a real parse error.
+   Why: the run of step 9 shows an error only in a script that the tool loads, and only after the
+   tool has started to write. `--check-only` has no autoloads and can exit 0 on a parse error.
 9. Run the tool through `godot-run.sh`. It writes the log, stops the run at the alarm, and fails
    on error lines ([exit codes](references/script-godot-run.md)).
    Check: the exit code is 0 and the log holds the summary line you set in
