@@ -21,6 +21,8 @@ SEND_WAIT_SECS = 20
 STOP_WAIT_SECS = 10
 HORCH_LIMIT_SECS = 300
 EXIT_NO_ANSWER = 124
+COMMAND_SHOWN = 200
+AGENT_MONITOR = "fsmonitor--daemon"
 CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I am using this for local development")
 PROBE_SCRIPT = "p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; command -v horch; horch --version; printenv UI_PROP_TESTER_BIN; echo end"
 
@@ -79,6 +81,36 @@ def environments() -> dict:
 def session_argument(pid: int) -> str:
     found = re.search(r" --session-id (\S+)", listed_processes("-axww").get(pid, ""))
     return found.group(1) if found else ""
+
+
+def typed_command(line: str) -> str:
+    wrapped = re.search(r"\beval '(.*)'(?: < /dev/null)? && pwd -P", line)
+    typed = wrapped[1].replace("'\"'\"'", "'") if wrapped else line
+    return " ".join(typed.replace("\\012", " ").split())[:COMMAND_SHOWN]
+
+
+def process_table() -> list:
+    listing = ["ps", "-axww", "-o", "pid=,ppid=,pgid=,stat=,command="]
+    shown = subprocess.run(listing, capture_output=True, text=True, errors="replace").stdout
+    rows = (line.split(None, 4) for line in shown.splitlines())
+    return [fields for fields in rows if len(fields) == 5]
+
+
+def group_of(rows: list, pid: int) -> str:
+    return next((fields[2] for fields in rows if fields[0] == str(pid)), "")
+
+
+def is_own_command(fields: list, group: str) -> bool:
+    pid, own, state, line = fields[0], fields[2], fields[3], fields[4]
+    return pid == own != group and not state.startswith("Z") and AGENT_MONITOR not in line
+
+
+def running_commands(agent_pid: int) -> list:
+    rows = process_table()
+    group = group_of(rows, agent_pid)
+    members = {fields[0] for fields in rows if fields[2] == group}
+    started = (fields for fields in rows if fields[1] in members)
+    return [typed_command(fields[4]) for fields in started if is_own_command(fields, group)]
 
 
 def session_records(db: Path) -> list:

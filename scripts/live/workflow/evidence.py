@@ -239,12 +239,17 @@ def skipped_row(facts: Facts) -> tuple:
     return ("deliverables that no active phase writes", ", ".join(skipped_deliverables(facts.spec)) or "none")
 
 
+def long_wait_rows(facts: Facts) -> list:
+    waited = [entry for entry in facts.operator if entry["kind"] == "long-wait"]
+    return [(f"long command waited for {number}", f"{e['time']} {e['command']}") for number, e in enumerate(waited, 1)]
+
+
 def run_rows(facts: Facts) -> list:
     spent = f"{sum(facts.costs().values()):.2f}"
     ended = [("end of the run", facts.fire["outcome"]), ("cost USD, all sessions", spent)]
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
     started = fixed_rows(facts) + [skipped_row(facts)] + setting_rows(facts)
-    asked = prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
+    asked = long_wait_rows(facts) + prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
     return started + ended + replaced + extra_rows(facts) + asked
 
 

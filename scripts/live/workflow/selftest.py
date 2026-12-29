@@ -25,7 +25,7 @@ from ledger import Ledger, Transcript, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input
-from runfolder import Busy, Places, RunFolder, git, slot
+from runfolder import Busy, Places, RunFolder, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -75,6 +75,19 @@ for file in docs/stub/01.md docs/stub/02.md; do
   fi
 done
 echo "ORACLE made: pass"
+"""
+WORLD_TICKET = """# 01: Build
+
+<!-- horch-ticket: 1 -->
+**Persona:** primary `sonnet` · **Parallel:** yes
+**Kind:** feature
+**Category:** general
+**Check:** `true`
+**Own:** `a.txt`
+
+## Goal
+
+Build.
 """
 ANSWERS = ""
 HANGS = "time.sleep(600)\n"
@@ -822,7 +835,226 @@ def check_gate_cases(base: Path) -> None:
     check_numbered(base, "gate-question", HEARD_GATE_CASES, check_gate_question)
 
 
+LONG_COMMAND = "cargo test --workspace"
+AGENT_WAITS = "import sys; sys.stdin.read()"
+AGENT_CHILDREN = {
+    "command": (f"source snap.sh && eval '{LONG_COMMAND}' < /dev/null && pwd -P >| cwd", True),
+    "helper": ("horch channel", False),
+    "monitor": ("git fsmonitor--daemon run", True),
+}
+AGENT = f"""import subprocess, sys
+for shape in sys.argv[1:]:
+    argument, own_group = {AGENT_CHILDREN!r}[shape]
+    subprocess.Popen([sys.executable, "-c", {AGENT_WAITS!r}, argument], start_new_session=own_group)
+print("ready", flush=True)
+sys.stdin.read()
+"""
+SUPERVISOR = f"""import subprocess, sys
+subprocess.run([sys.executable, "-c", {AGENT!r}, *sys.argv[1:]])
+"""
+
+
+IDLE_AGENTS = (((), "no child"), (("helper",), "a helper in its group"), (("monitor",), "a git monitor"))
+
+
+@contextlib.contextmanager
+def agent_with(*children: str, code: str = AGENT):
+    piped = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "start_new_session": True}
+    agent = subprocess.Popen([sys.executable, "-c", code, *children], **piped)
+    agent.stdout.readline()
+    with agent:
+        yield agent
+
+
+def world_variables(run: RunFolder) -> dict:
+    stand_ins = {"HORCH_HERDR_BIN": str(ROOT / "target/debug/fake-herdr"), "HORCH_FAKE_LOG": str(run.base / "fake.log")}
+    roster = {"HORCH_TEAMMATES_DIR": str(ROOT / "teammates"), "HOME": str(run.base / "h")}
+    quiet = {"HORCH_NO_WATCHDOG": "1", "PATH": os.environ["PATH"]}
+    return {**fire_variables(run), **stand_ins, **roster, **quiet}
+
+
+class World:
+    def __init__(self, folder: Path):
+        self.run = RunFolder(base=folder, state=folder / "state", session="unit")
+        self.env = world_variables(self.run)
+        scratch_repository(self.run.project)
+        (folder / "h").mkdir()
+        write(folder / "01-build.md", WORLD_TICKET)
+        shutil.copy2(ROOT / "target/debug/horch", folder / "horch")
+        self.horch("ledger", "run", "new", "unit", "--no-push", "--steps", "check")
+        self.horch("ledger", "add", "--file", str(folder / "01-build.md"), "--primary", "sonnet")
+
+    def horch(self, *args: str, **env) -> str:
+        command = [str(self.run.base / "horch"), *args]
+        given = {"env": {**self.env, **env}, "cwd": self.run.project, "capture_output": True, "text": True}
+        return subprocess.run(command, check=True, **given).stdout.strip()
+
+    def sql(self, statement: str, *values) -> list:
+        ledger = sqlite3.connect(self.run.ledger, timeout=30)
+        closed = contextlib.closing(ledger)
+        with closed, ledger:
+            return ledger.execute(statement, values).fetchall()
+
+    def worker(self, agent: subprocess.Popen) -> str:
+        found = self.horch("ledger", "worker", "new", "--persona", "sonnet")
+        self.horch("ledger", "worker", "pid", found, "--supervisor", str(agent.pid), "--agent", str(agent.pid))
+        return found
+
+    def runs_as(self, worker: str, agent: subprocess.Popen) -> None:
+        self.sql("UPDATE workers SET agent_pid = ? WHERE worker_id = ?", agent.pid, worker)
+
+    def working_pane(self, worker: str) -> None:
+        fake = self.env["HORCH_HERDR_BIN"]
+        made = [fake, "workspace", "create", "--label", "unit", "--cwd", str(self.run.project), "--no-focus"]
+        shown = subprocess.run(made, env=self.env, check=True, capture_output=True, text=True).stdout
+        pane = json.loads(shown)["result"]["root_pane"]["pane_id"]
+        self.sql("UPDATE workers SET pane_id = ? WHERE worker_id = ?", pane, worker)
+        working = [fake, "pane", "test-state", pane, "--status", "working"]
+        subprocess.run(working, env=self.env, check=True, capture_output=True)
+
+    def player(self, pane: Pane = None) -> Player:
+        asked = {"demo": "yes", "answers": {}, "asks": {}, "phases": []}
+        return Player(pane or Pane("idle"), self.run, Script(asked, self.run.base, "", Pace()))
+
+
+class AskingPane(Pane):
+    def transcript(self):
+        return SimpleNamespace(ended_turn=functools.partial(tuple, ("turn", EXTRA_QUESTION)))
+
+
+def quiet_for(player: Player, seconds: float) -> bool:
+    player.is_idle_too_long()
+    player.memory.moved -= seconds
+    return player.is_idle_too_long()
+
+
+def stalled_for(player: Player, seconds: float) -> bool:
+    player.waited_too_long()
+    player.memory.since["stalled"] -= seconds
+    return player.waited_too_long()
+
+
+def long_waits(world: World) -> list:
+    return [entry for entry in jsonl(world.run.base / "operator.jsonl") if entry["kind"] == "long-wait"]
+
+
+def check_watchdog_moves_the_clock(world: World) -> None:
+    player = world.player()
+    player.is_idle_too_long()
+    player.memory.moved -= 1201
+    world.horch("ledger", "watch", "--once", "--force")
+    check("a watchdog check of a worker at work counts as progress", not player.is_idle_too_long())
+    interval = world.sql("SELECT check_every_s FROM runs")[0][0]
+    check("the watchdog checks more often than the idle limit", interval < Pace().idle, str(interval))
+
+
+def stuck_under(world: World, worker: str, seconds: int, *children: str, code: str = AGENT) -> bool:
+    held = contextlib.ExitStack()
+    world.runs_as(worker, held.enter_context(agent_with(*children, code=code)))
+    with held:
+        return quiet_for(world.player(), seconds)
+
+
+def check_waiting_worker(world: World, worker: str) -> None:
+    world.horch("ledger", "progress", "waiting: the release build", HORCH_WORKER_ID=worker)
+    kept = not stuck_under(world, worker, 1201, "command")
+    check("a waiting worker with a running command is not stuck at 20 minutes", kept)
+    check("it is stuck at 60 minutes", stuck_under(world, worker, 3601, "command"))
+    named = [entry["command"] for entry in long_waits(world)]
+    check("the log names the command that was waited for", LONG_COMMAND in named, str(named))
+    for children, case in IDLE_AGENTS:
+        check(f"a waiting worker with {case} is stuck at 20 minutes", stuck_under(world, worker, 1201, *children))
+
+
+def check_working_text_is_no_wait(world: World, worker: str) -> None:
+    world.horch("ledger", "progress", "the build ends", HORCH_WORKER_ID=worker)
+    stuck = stuck_under(world, worker, 1201, "command")
+    check("a command of a worker that waits for nothing adds no time", stuck)
+
+
+def check_orchestrator_command(world: World, orchestrator: str) -> None:
+    held = contextlib.ExitStack()
+    world.runs_as(orchestrator, held.enter_context(agent_with("command", code=SUPERVISOR)))
+    with held:
+        check_open_then_closed_run(world)
+    check_stalled_on_a_question(world, "with no command, the question ends the fire", True)
+
+
+def check_open_then_closed_run(world: World) -> None:
+    kept = not quiet_for(world.player(), 1201)
+    check("a command of the orchestrator keeps an open run alive past 20 minutes", kept)
+    check_stalled_on_a_question(world, "a question does not end a fire while the orchestrator runs a command", False)
+    world.sql("UPDATE runs SET status = 'done'")
+    check("after the run closed, a command of the orchestrator adds no time", quiet_for(world.player(), 1201))
+    world.sql("UPDATE runs SET status = 'active'")
+
+
+@contextlib.contextmanager
+def no_worker_at_work(world: World):
+    before = world.sql("SELECT status, worker_id FROM workers WHERE kind = 'worker'")
+    world.sql("UPDATE workers SET status = 'done' WHERE kind = 'worker'")
+    world.sql("UPDATE tasks SET status = 'queued'")
+    yield
+    for status, worker in before:
+        world.sql("UPDATE workers SET status = ? WHERE worker_id = ?", status, worker)
+
+
+def asking_player(world: World) -> Player:
+    player = world.player(AskingPane("idle"))
+    player.memory.awaited = EXTRA_QUESTION
+    return player
+
+
+def check_stalled_on_a_question(world: World, case: str, wanted: bool) -> None:
+    player = asking_player(world)
+    held = contextlib.ExitStack()
+    held.enter_context(no_worker_at_work(world))
+    with held:
+        check(case, stalled_for(player, 1201) == wanted)
+
+
+def check_long_wait_row(folder: Path, entries: list) -> None:
+    facts = judged_run(folder)
+    facts.operator.extend(entries)
+    rows = [value for key, value in run_rows(facts) if str(key).startswith("long command")]
+    check("the record names the command that was waited for", any(LONG_COMMAND in row for row in rows), str(rows))
+
+
+def claimed_worker(world: World, agent: subprocess.Popen) -> str:
+    worker = world.worker(agent)
+    world.horch("ledger", "claim", HORCH_WORKER_ID=worker)
+    world.working_pane(worker)
+    return worker
+
+
+def orchestrator_of(world: World, agent: subprocess.Popen) -> str:
+    orchestrator = world.worker(agent)
+    world.sql("UPDATE workers SET kind = 'orchestrator' WHERE worker_id = ?", orchestrator)
+    world.sql("UPDATE runs SET orchestrator_worker_id = ?", orchestrator)
+    return orchestrator
+
+
+def check_world(world: World, quiet: subprocess.Popen) -> None:
+    worker = claimed_worker(world, quiet)
+    check_watchdog_moves_the_clock(world)
+    orchestrator = orchestrator_of(world, quiet)
+    check_waiting_worker(world, worker)
+    check_working_text_is_no_wait(world, worker)
+    check_orchestrator_command(world, orchestrator)
+
+
+def check_stuck_rule(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    world = World(folder / "world")
+    held = contextlib.ExitStack()
+    quiet = held.enter_context(agent_with())
+    with held:
+        check_world(world, quiet)
+    check_long_wait_row(folder / "record", long_waits(world))
+
+
 def check_no_long_waits(base: Path) -> None:
+    check_stuck_rule(base / "stuck")
     check_codex_wordings(base / "unit")
     check_blocked_pane(base / "unit")
     check_gate_cases(base)

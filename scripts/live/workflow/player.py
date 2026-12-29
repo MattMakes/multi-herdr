@@ -3,10 +3,10 @@ import re
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from host import Host, environments, session_argument
+from host import Host, environments, running_commands, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
 from rules import names_input, names_question, questions_in
@@ -16,6 +16,7 @@ MAX_REPLIES = 10
 WAIT_LIMIT_SECS = 1200.0
 START_LIMIT_SECS = 180.0
 IDLE_LIMIT_SECS = 1200.0
+LONG_COMMAND_LIMIT_SECS = 3600.0
 SETTLED = "settled"
 UNANSWERED = "unanswered question"
 IDLE = "no progress"
@@ -35,6 +36,7 @@ class Pace:
     waiting: float = WAIT_LIMIT_SECS
     start: float = START_LIMIT_SECS
     idle: float = IDLE_LIMIT_SECS
+    long_command: float = LONG_COMMAND_LIMIT_SECS
 
 
 @dataclass(frozen=True)
@@ -45,19 +47,20 @@ class Script:
     pace: Pace
 
 
+@dataclass
 class Memory:
-    def __init__(self):
-        self.seen_turn = None
-        self.replies = 0
-        self.done = set()
-        self.since = {}
-        self.awaited = ""
-        self.ending = ""
-        self.asked = ""
-        self.said = 0
-        self.launched = 0.0
-        self.progress = None
-        self.moved = 0.0
+    seen_turn: str = None
+    replies: int = 0
+    done: set = field(default_factory=set)
+    since: dict = field(default_factory=dict)
+    awaited: str = ""
+    ending: str = ""
+    asked: str = ""
+    said: int = 0
+    launched: float = 0.0
+    progress: tuple = None
+    moved: float = 0.0
+    limit: float = 0.0
 
     def once(self, *key) -> bool:
         fresh = key not in self.done
@@ -177,7 +180,7 @@ class Player:
         return self.words_for(ending, question)
 
     def words_for(self, ending: str, question: str) -> str:
-        idle = f"no progress for {self.script.pace.idle:.0f} s, last question: {question or 'none'}"
+        idle = f"no progress for {self.memory.limit:.0f} s, last question: {question or 'none'}"
         other = UNANSWERED if ending == UNANSWERED else "time limit"
         return idle if ending == IDLE else other
 
@@ -216,7 +219,30 @@ class Player:
         progress = (self.memory.said, *(row["event"] for row in newest))
         if progress != self.memory.progress:
             self.memory.progress, self.memory.moved = progress, time.monotonic()
-        return time.monotonic() - self.memory.moved >= self.script.pace.idle
+        return self.is_over(time.monotonic() - self.memory.moved, self.script.pace.idle)
+
+    def is_over(self, quiet: float, limit: float) -> bool:
+        if quiet < limit:
+            return False
+        commands = self.awaited_commands()
+        for command in [found for found in commands if self.memory.once("long-wait", found)]:
+            self.log("long-wait", command=command)
+        self.memory.limit = self.script.pace.long_command if commands else limit
+        return quiet >= self.memory.limit
+
+    def awaited_commands(self) -> list:
+        agents = self.waiting_workers() + self.orchestrators_of_open_runs()
+        return [command for agent in agents for command in running_commands(agent)]
+
+    def waiting_workers(self) -> list:
+        said = self.ledger.rows("SELECT * FROM events WHERE actor = 'worker' AND kind = 'progress' ORDER BY event_id")
+        newest = {event["worker_id"]: event["text"] for event in said}
+        live = self.ledger.live_workers()
+        return [w["agent_pid"] for w in live if newest.get(w["worker_id"], "").startswith("waiting:")]
+
+    def orchestrators_of_open_runs(self) -> list:
+        opened = "JOIN runs ON runs.orchestrator_worker_id = workers.worker_id WHERE runs.status = 'active'"
+        return [row["agent_pid"] for row in self.ledger.rows(f"SELECT workers.agent_pid FROM workers {opened}")]
 
     def tick(self) -> None:
         self.watch_workers()
@@ -412,5 +438,5 @@ class Player:
 
     def waited_too_long(self) -> bool:
         stalled = bool(self.memory.awaited) and not self.ledger.is_working()
-        long = self.lasted("stalled", stalled) >= self.script.pace.waiting
-        return stalled and long and bool(self.idle())
+        quiet = self.lasted("stalled", stalled)
+        return stalled and self.is_over(quiet, self.script.pace.waiting) and bool(self.idle())
