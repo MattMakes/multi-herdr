@@ -1060,11 +1060,13 @@ esac
         let (ctx, mail) = courier_for(tmp.path());
         let lock = mail.lock_courier().unwrap().unwrap();
         let mut courier = super::Courier::new(&ctx, "w1", mail.clone(), lock);
+        courier.poll = Duration::from_millis(1);
         mail.enqueue("sonnet-1", "[sonnet-1] NOTE: x").unwrap();
         let pending = mail.pending().unwrap();
         for _ in 0..3 {
             let step = courier.next_step(&pending, &Vec::new()).unwrap();
-            assert!(matches!(step, super::Step::Wait));
+            assert!(matches!(step, super::Step::OutOfReach));
+            assert!(courier.retakes_the_lock_after_a_poll().unwrap());
         }
 
         mail.ack_all().unwrap();
