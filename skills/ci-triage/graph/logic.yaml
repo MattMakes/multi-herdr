@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ci-triage
-source_digest: "sha256:c2d194ba6e3a0157b93434c9e5d6952f1bf51275e72245527cf88ab60b34fe7e"
+source_digest: "sha256:466f93e1c8f7ab5836ade977a30209d4e7e3db3c40b4b8bee5f1675e40bcc0fc"
 kind: procedure
 category: general
 intent: >-
@@ -76,7 +76,7 @@ scenes:
     steps:
       - id: reproduce-with-ci-command
         when: "the failure has a class"
-        do: "Check out the SHA the log's checkout step names, read each step of the workflow at the run's revision, copy the failed check's command, flags, env with an authorized test value for each secret, matrix values, directory and shell, run only the inspected build, lint or test checks and never a deploy, publish or release step, then remove 1 host difference at a time."
+        do: "Check out the SHA the log's checkout step names, read each step of the workflow at the run's revision, copy the failed check's command, flags, env with an authorized test value for each secret, matrix values, directory and shell, run only the inspected build, lint or test checks on the unchanged code before an edit and never a deploy, publish or release step, then remove 1 host difference at a time."
         check: "a command fails with the same error, or the notes name the hosts tried and the tests the next run must turn green"
         needs: [classify-failure]
         source: {file: SKILL.md, section: "3. Reproduce with the exact CI command"}
@@ -124,8 +124,8 @@ scenes:
     steps:
       - id: report-cause
         when: "the verification is done, or no fix is proven"
-        do: "Report the run id, SHA, job, class, root cause or findings, the reproduction or the hosts tried, the fix if proven, failed runs out of runs before and after the fix and what is not proven."
-        check: "the report holds each of these items and claims no fix that is not proven"
+        do: "Report the named lines Run, Class, Cause, Reproduce, Fix, Before, After and Not proven, also when the report is short."
+        check: "the report holds each of these lines and claims no fix that is not proven"
         needs: [reproduce-with-ci-command]
         source: {file: SKILL.md, section: "6. Verify and report"}
 findings: []

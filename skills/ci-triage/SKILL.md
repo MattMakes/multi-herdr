@@ -1,6 +1,6 @@
 ---
 name: ci-triage
-description: "Use when a CI job, pipeline run or status check is red, fails on 1 OS only, passes on a rerun, times out, or stops before the project code runs. It sorts the failure into regression, environment drift, flake, resource limit or workflow error and reproduces it with the exact CI command."
+description: "Use when a CI job, pipeline run or status check is red, fails on 1 OS only, passes on a rerun, times out, or stops before the project code runs, also when the fix looks small or urgent. Load it before you edit a file. It sorts the failure into regression, environment drift, flake, resource limit or workflow error and reproduces it with the exact CI command."
 ---
 
 # CI triage
@@ -58,6 +58,8 @@ Common forms of drift:
 A green job can also be false. A test filter that matches nothing passes. A test that returns early when a tool is absent passes. A step with `continue-on-error` can fail inside a passing job, and a step whose `if:` is false is skipped. For each required step, read its outcome, its condition, the test count and the skip count.
 
 ## 3. Reproduce with the exact CI command
+
+Run the failed check on the unchanged code before you edit a file, also when the fix looks like 1 line. Keep its output for the `Before:` line of the report.
 
 Read the command from the workflow file at the revision the run used, not from memory or a README. A `pull_request_target` run uses the workflow file of the base. Read each step before you run anything. Run only the check that failed and the safe checks around it (build, lint, test). Never run a deploy, publish or release step, and never use a live secret: give each secret an authorized test value, or leave the step out and say so. From the failed check, copy:
 
@@ -136,12 +138,15 @@ Do not remove or weaken a check to get a green run. If the check is wrong, show 
 
 When no fix is proven, report the findings and the limits, and claim no fix.
 
-Report:
+Report with these lines, also when the report is short:
 
-- The run id, the SHA, the job and the class.
-- The root cause and the command that reproduces it, with its output, or the hosts you tried.
-- The fix, if one is proven, and the count of failed runs out of the count of runs, before the fix and after it.
-- What is not proven, for example an OS that only CI can run.
+- `Run:` the run id, the SHA and the job.
+- `Class:` 1 class from the table in step 2.
+- `Cause:` the root cause, or the findings when no cause is proven.
+- `Reproduce:` the exact command and its error, or the hosts you tried.
+- `Fix:` the change, if a fix is proven.
+- `Before:` and `After:` the failed runs out of all runs of that command, without the fix and with it.
+- `Not proven:` for example an OS that only CI can run.
 
 Ask the orchestrator (`horch tell orchestrator`) when the fix needs a new secret or permission, when you need a push that the task does not include, or when you cannot reproduce the failure and the change carries risk.
 

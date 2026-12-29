@@ -1,6 +1,6 @@
 schema_version: 1
 skill: tdd
-source_digest: "sha256:7a5c7c08dfa2060b0400a8b53de281e33b186e82e523618ca2bad1b1f9dcac62"
+source_digest: "sha256:702c53fd865f2b5b117023804d11c72d1124de24ab67e090aa42f5dfec9bad79"
 kind: procedure
 category: general
 intent: >-
@@ -144,8 +144,8 @@ scenes:
     steps:
       - id: report-evidence
         when: "the regression suite passes"
-        do: "Report the test command, the intended red failure, the green result and the coverage limits; escalate missing contract decisions with horch tell orchestrator."
-        check: "the worker result or horch done summary holds all 4 items"
+        do: "Report 4 named lines: Test command, Red, Green and Not covered; escalate missing contract decisions with horch tell orchestrator."
+        check: "the worker result or horch done summary holds all 4 lines"
         needs: [run-regression-suite]
         report_skip_reason: true
         source: {file: SKILL.md, section: Tdd}

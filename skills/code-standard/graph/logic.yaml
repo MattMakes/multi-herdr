@@ -1,6 +1,6 @@
 schema_version: 1
 skill: code-standard
-source_digest: "sha256:4ca166af524f9dcf87b4c56380eb365ca40f8cbe989e2b67de1c6b60fcd1bd2c"
+source_digest: "sha256:88b36166af8d6521ec5dd6b66af43449e67d22ea9773000d3d45935a9d9f4b35"
 kind: reference
 category: general
 intent: >-
@@ -63,7 +63,7 @@ topics:
   - id: newspaper-order
     title: Newspaper order
     triggers: ["file order", "public function first"]
-    summary: "The highest-level function comes first and the details below it; each function holds 1 level of abstraction."
+    summary: "The highest-level function comes first and the details below it, and in a test file the tests come before their helpers; a function calls named steps or does 1 detail, not both."
     source: {file: SKILL.md, section: 1. Newspaper order}
   - id: no-comments
     title: No comments
@@ -73,7 +73,7 @@ topics:
   - id: names
     title: Expressive names
     triggers: ["naming", "abbreviation", "boolean name"]
-    summary: "A name says what the thing is for, uses only domain abbreviations, and a boolean reads as a fact."
+    summary: "A name says what the thing is for, uses only domain abbreviations, also for a local variable and in a test, and a boolean reads as a fact."
     source: {file: SKILL.md, section: 3. Expressive names}
   - id: function-shape
     title: Function shape
@@ -98,7 +98,7 @@ topics:
   - id: tests
     title: Tests
     triggers: ["test that checks a mock", "test written for coverage"]
-    summary: "Each test fails on a nameable fault, runs real code and checks 1 behavior; no test repeats the implementation, checks a mock or exists for coverage."
+    summary: "Each test fails on a nameable fault, runs real code and checks 1 behavior; a name that needs 'and' means 2 tests; no test repeats the implementation, checks a mock or exists for coverage."
     source: {file: SKILL.md, section: 8. Tests}
   - id: change-size
     title: Change size
