@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: read-sources
         when: "the plan is saved"
-        do: "Open each source, save the notes of every source to the evidence file before the draft, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        do: "Open each source, save the notes to the evidence file after each batch of sources and at the latest before the draft, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
         needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}

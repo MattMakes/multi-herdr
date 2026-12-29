@@ -3,7 +3,7 @@
 ## Format
 
 Each `evidence-<n>.md` has this shape, whether you or a helper writes it. Create
-it before the draft, with a row for every source that you opened:
+it with the first batch of sources, and give every source that you opened a row:
 
 ```markdown
 # Evidence <n>: <task>
@@ -39,8 +39,9 @@ Rejected sources: <link and reason>
 
 ## Rules
 
-- Write the rows and findings before the draft. The draft uses only what this
-  file holds.
+- Save the rows and findings after each batch of sources, at the latest before the
+  draft. A session that stops loses the notes that are not saved. The draft uses
+  only what this file holds.
 - Quote the passage or the number that carries a finding, so that the citation
   check can find it.
 - Count origins, not sources. 10 articles that repeat 1 study are 1 origin. Stop

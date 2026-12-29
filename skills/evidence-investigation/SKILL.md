@@ -40,8 +40,8 @@ review the text. Do not do their part.
 
 ## Rules for the whole run
 
-1. **Save your notes before the draft.** Put the findings of every opened source
-   in your evidence file first. The draft uses only what that file holds.
+1. **Save your notes after each batch of sources, at the latest before the draft.**
+   A session that stops loses the notes that are not saved.
 2. **Open before you describe.** A search preview tells you what to open. It
    does not tell you what a source says.
 3. **Keep 3 kinds of statement apart.** A sourced fact carries a citation. Your

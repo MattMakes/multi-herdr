@@ -17,7 +17,8 @@ Tell each helper to load `research-ground-rules` first.
 >   terms you learn. Try 2 to 4 wordings per question. Log each exact query.
 > - Prefer original sources. Refuse a page that has no author and no date.
 > - Open a source before you describe it. Make nothing up.
-> - Save the notes of every source to the evidence file before you reply.
+> - Save your notes to the evidence file after each batch of sources, at the latest
+>   before you reply. A session that stops loses the notes that are not saved.
 > - Query only the services listed here. If one fails, record it. Move its queries
 >   to a substitute only if this assignment permits one. Keep going with searches
 >   already meant for the other services.
