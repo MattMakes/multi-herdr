@@ -104,7 +104,8 @@ impl Graph {
     }
 
     fn phase(&self, node: &Node, numbers: &BTreeMap<&str, String>, around: &Surroundings) -> Phase {
-        let earlier = || self.nodes.iter().filter(|n| self.is_link(&n.id, &node.id));
+        let links = self.links_into(&node.id);
+        let earlier = || self.nodes.iter().filter(|n| links.contains(&n.id.as_str()));
         let report = report_of(node);
         Phase {
             id: numbers.get(node.id.as_str()).cloned().unwrap_or_default(),
@@ -135,10 +136,6 @@ impl Graph {
             goal: self.goal_of(node),
             rule: RULE.into(),
         }
-    }
-
-    fn is_link(&self, from: &str, to: &str) -> bool {
-        self.before(to).any(|id| id == from)
     }
 
     fn goal_of(&self, node: &Node) -> String {

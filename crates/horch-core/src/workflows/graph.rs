@@ -8,6 +8,7 @@ use super::schema::FORMAT_VERSION;
 use super::text::slug;
 
 mod compile;
+mod hints;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -241,16 +242,17 @@ impl Graph {
         Some(Problem::of_node(first, text))
     }
 
-    fn before<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a str> {
-        let is_into = move |edge: &&Edge| edge.to == id;
-        self.edges.iter().filter(is_into).map(|e| e.from.as_str())
+    fn links_into(&self, id: &str) -> Vec<&str> {
+        let is_into = |edge: &&Edge| edge.to == id;
+        let edges = self.edges.iter().filter(is_into);
+        edges.map(|e| e.from.as_str()).collect()
     }
 
     fn order(&self) -> Result<Vec<&Node>, Vec<String>> {
         let steps: Vec<(&str, Vec<&str>)> = self
             .nodes
             .iter()
-            .map(|node| (node.id.as_str(), self.before(&node.id).collect()))
+            .map(|node| (node.id.as_str(), self.links_into(&node.id)))
             .collect();
         let order = sorted_ids(&steps).map_err(|cycle| cycle.0)?;
         Ok(order.into_iter().map(|at| &self.nodes[at]).collect())

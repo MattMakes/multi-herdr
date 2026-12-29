@@ -82,7 +82,7 @@ fn teammate_problems(spot: &Spot, key: &str, teammate: &Teammate, tools: &[&str]
     found
 }
 
-pub(crate) fn can_write_a_report(teammate: &Teammate) -> bool {
+pub fn can_write_a_report(teammate: &Teammate) -> bool {
     teammate.offered && !trains_on_input(teammate) && tool_refusal(teammate, "Write").is_none()
 }
 

@@ -6,7 +6,7 @@ use super::super::schema::LogicGraph;
 use super::params::{
     B, BRIEF_DESCRIPTION_WEIGHT, DOMAIN_MIN_SKILLS, PERSONA_TEXT_WEIGHT, SKILL_ID_WEIGHT,
     SKILL_TEXT_WEIGHT, TEAMMATE_LINK_TEXT_WEIGHT, TEAMMATE_NAME_WEIGHT, TOPIC_TRIGGER_WEIGHT,
-    TRIGGER_PHRASE_WEIGHT, UNDAMPED_CATEGORIES,
+    TRIGGER_PHRASE_WEIGHT, UNDAMPED_CATEGORIES, USED_SKILL_TEXT_WEIGHT,
 };
 use super::tokenize::{expanded, tokenize, Folder, Query};
 use crate::roster::teammate::LinkWhenPredicate;
@@ -21,6 +21,7 @@ pub(super) enum Field {
     BriefDescription,
     TeammateLinkText,
     PersonaText,
+    UsedSkillText,
 }
 
 impl Field {
@@ -34,6 +35,7 @@ impl Field {
             Field::BriefDescription => BRIEF_DESCRIPTION_WEIGHT,
             Field::TeammateLinkText => TEAMMATE_LINK_TEXT_WEIGHT,
             Field::PersonaText => PERSONA_TEXT_WEIGHT,
+            Field::UsedSkillText => USED_SKILL_TEXT_WEIGHT,
         }
     }
 
@@ -45,7 +47,8 @@ impl Field {
             Field::SkillText
             | Field::BriefDescription
             | Field::TeammateLinkText
-            | Field::PersonaText => false,
+            | Field::PersonaText
+            | Field::UsedSkillText => false,
         }
     }
 }

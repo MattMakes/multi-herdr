@@ -33,7 +33,7 @@ pub use synonyms::WordListSource;
 
 pub use teammates::ticket_query;
 pub use tokenize::tokenize;
-pub use workflows::{rank_workflows, WorkflowHit};
+pub use workflows::{rank_workflows, SearchedWorkflow, WorkflowHit};
 
 #[derive(Debug, Clone)]
 pub struct SearchRequest {

@@ -7,8 +7,9 @@ use super::index::{vocabulary, Corpus, Cue, Field};
 use super::params::QUERY_SHARE_EXPONENT;
 use super::score::text_match;
 use super::synonyms::{self, Synonyms, WordListSource};
-use super::tokenize::{Folder, Language, Query};
+use super::tokenize::{tokenize, Folder, Language, Query};
 use super::{by_score, Detail};
+use crate::skill_graph::schema::LogicGraph;
 use crate::workflows::schema::Workflow;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -18,10 +19,15 @@ pub struct WorkflowHit {
     pub reason: String,
 }
 
-pub fn rank_workflows(workflows: &[Workflow], words: &str) -> Vec<WorkflowHit> {
-    let cues: BTreeMap<String, Vec<Cue>> = workflows
+pub struct SearchedWorkflow<'a> {
+    pub workflow: &'a Workflow,
+    pub skills: Vec<LogicGraph>,
+}
+
+pub fn rank_workflows(searched: &[SearchedWorkflow], words: &str) -> Vec<WorkflowHit> {
+    let cues: BTreeMap<String, Vec<Cue>> = searched
         .iter()
-        .map(|workflow| (workflow.id.clone(), cues_of(workflow)))
+        .map(|s| (s.workflow.id.clone(), cues_of(s)))
         .collect();
     let lists = synonyms::load(&WordListSource::bundled()).lists;
     let folder = Folder::new(
@@ -57,7 +63,8 @@ pub fn rank_workflows(workflows: &[Workflow], words: &str) -> Vec<WorkflowHit> {
     hits
 }
 
-fn cues_of(workflow: &Workflow) -> Vec<Cue> {
+fn cues_of(searched: &SearchedWorkflow) -> Vec<Cue> {
+    let workflow = searched.workflow;
     let mut cues = vec![
         Cue::new(Field::SkillId, "id".into(), &workflow.id),
         Cue::new(Field::SkillId, "name".into(), &workflow.title),
@@ -68,5 +75,17 @@ fn cues_of(workflow: &Workflow) -> Vec<Cue> {
         let label = format!("trigger \"{trigger}\"");
         Cue::new(Field::TriggerPhrase, label, trigger)
     }));
+    let of_skills = words_of(&searched.skills);
+    cues.push(Cue::new(Field::UsedSkillText, "skills".into(), &of_skills));
     cues
+}
+
+fn words_of(skills: &[LogicGraph]) -> String {
+    let phrases = |skill: &LogicGraph| {
+        let triggers: Vec<&str> = skill.triggers.iter().map(|t| t.phrase.as_str()).collect();
+        format!("{} {}", skill.intent, triggers.join(" "))
+    };
+    let text: Vec<String> = skills.iter().map(phrases).collect();
+    let once: BTreeSet<String> = tokenize(&text.join(" ")).into_iter().collect();
+    once.into_iter().collect::<Vec<_>>().join(" ")
 }

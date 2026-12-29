@@ -6,9 +6,11 @@ use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
 use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
-use horch_core::skill_graph::search::rank_workflows;
+use horch_core::skill_graph::schema::LogicGraph;
+use horch_core::skill_graph::search::{rank_workflows, SearchedWorkflow};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::git::Git;
+use horch_core::taskledger::map::skill_logic;
 use horch_core::taskledger::model::{RunStatus, StepName, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
@@ -322,6 +324,7 @@ impl Library {
 }
 
 const NEAREST: usize = 3;
+const YOURS: &str = "yours";
 
 enum Entry<'a> {
     BuiltIn(String),
@@ -339,7 +342,7 @@ impl Entry<'_> {
     fn source(&self) -> &'static str {
         match self {
             Entry::BuiltIn(_) => "built-in",
-            Entry::Yours(_) => "yours",
+            Entry::Yours(_) => YOURS,
         }
     }
 }
@@ -510,11 +513,30 @@ struct Found<'a> {
     summary: &'a str,
 }
 
+fn logic_of_skills(library: &Library, workflow: &Workflow) -> Vec<LogicGraph> {
+    let skills: BTreeSet<&String> = workflow.phases.iter().flat_map(|p| &p.skills).collect();
+    skills
+        .into_iter()
+        .filter_map(|id| skill_logic(&library.skills, id))
+        .collect()
+}
+
 fn search(library: &Library, words: &str, json: bool) -> Result<()> {
     let offer = library.offered()?;
     offer.report_drafts();
     let (sources, workflows): (Vec<_>, Vec<_>) = offer.workflows.into_iter().unzip();
-    let found: Vec<Found> = rank_workflows(&workflows, words)
+    let searched: Vec<SearchedWorkflow> = workflows
+        .iter()
+        .zip(&sources)
+        .map(|(workflow, source)| SearchedWorkflow {
+            workflow,
+            skills: match *source {
+                YOURS => logic_of_skills(library, workflow),
+                _ => Vec::new(),
+            },
+        })
+        .collect();
+    let found: Vec<Found> = rank_workflows(&searched, words)
         .into_iter()
         .filter_map(|hit| {
             let at = workflows.iter().position(|w| w.id == hit.id)?;

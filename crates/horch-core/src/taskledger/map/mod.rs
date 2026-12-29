@@ -676,9 +676,13 @@ pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
 }
 
 pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
+    Some(skill_logic(catalog, id)?.category())
+}
+
+pub fn skill_logic(catalog: &SkillCatalog, id: &str) -> Option<LogicGraph> {
     let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
     let text = String::from_utf8(bytes).ok()?;
-    Some(serde_yaml::from_str::<LogicGraph>(&text).ok()?.category())
+    serde_yaml::from_str(&text).ok()
 }
 
 fn resolve_category(

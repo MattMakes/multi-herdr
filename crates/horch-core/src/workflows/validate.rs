@@ -12,7 +12,7 @@ mod document;
 mod every_answer;
 mod hooks;
 mod links;
-pub(crate) mod task;
+pub mod task;
 #[cfg(test)]
 mod tests;
 

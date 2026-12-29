@@ -26,6 +26,8 @@ pub(super) const BRIEF_DESCRIPTION_WEIGHT: f64 = 2.0;
 pub(super) const TEAMMATE_LINK_TEXT_WEIGHT: f64 = 1.0;
 pub(super) const PERSONA_TEXT_WEIGHT: f64 = 1.0;
 
+pub(super) const USED_SKILL_TEXT_WEIGHT: f64 = 0.25;
+
 pub(super) const PERSONA_SCALE: f64 = 0.5;
 pub(super) const PROJECT_BOOST: f64 = 5.0;
 pub(super) const TEAMMATE_TEXT_WEIGHT: f64 = 1.0;
