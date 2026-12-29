@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { setImmediate as whenIdle } from "node:timers/promises";
 import util from "node:util";
 import vm from "node:vm";
 import { Worker } from "node:worker_threads";
@@ -7,7 +8,9 @@ import { Worker } from "node:worker_threads";
 const HOST = "ui-prop-tester:host";
 const PENDING = Symbol("pending");
 const FILLS_CELLS = ["extractLocal", "setCellValues"];
-const CONSOLE_METHODS = ["debug", "error", "info", "log", "trace", "warn"];
+const RUN_HAS_ENDED = JSON.stringify({ kind: "Error", message: "this run has ended" });
+const HOST_FRAME = /ui-prop-tester:host|node:|\[eval/;
+const TICK = 100;
 
 const SLOTS = { running: 0, limit: 1, nameLength: 2 };
 
@@ -16,158 +19,210 @@ let realm = null;
 async function serve() {
   process.on("unhandledRejection", () => {});
   send({ hello: process.versions.node });
-  for (let line = readLine(); line !== null; line = readLine()) {
-    const { op, limit, ...request } = JSON.parse(line);
-    watch.begin(limit);
-    const message = await answer(operations[op], request);
-    if (watch.end()) {
-      send(message);
-    }
+  let line = readLine();
+  while (line !== null) {
+    await serveRequest(JSON.parse(line));
+    line = readLine();
   }
   process.exit(0);
 }
 
-async function answer(operation, request) {
-  try {
-    return { done: (await operation(request)) ?? null };
-  } catch (error) {
-    return { failed: describe(error) };
+async function serveRequest({ op, limit, ...request }) {
+  watch.begin(limit);
+  const message = await Promise.resolve(request).then(operations[op]).then(done, failed);
+  if (watch.end()) {
+    send(message);
   }
 }
 
-const operations = {
-  async load({ core, driver, entry }) {
-    realm = openRealm();
-    await evaluate(moduleNamed(core));
-    const driverModule = moduleNamed(driver);
-    await evaluate(driverModule);
-    const spec = labelled("cannot load the specification", () => moduleNamed(entry));
-    await evaluate(spec).catch(relabel("the specification failed to load"));
-    if (!vm.runInContext("typeof globalThis.__uiPropTesterEngine === 'object'", realm.context)) {
-      throw new Failure("the ui-prop-tester core module did not start");
-    }
-    return callEngine("install", [spec.namespace, driverModule.namespace]);
-  },
+const done = (value) => ({ done: value ?? null });
 
-  call({ method, args }) {
-    try {
-      const result = callEngine(method, args);
-      return FILLS_CELLS.includes(method) ? callEngine("exportedCells", []) : result;
-    } catch (error) {
-      const running = callEngine("activity", []);
-      throw running === null ? error : new Failure(`${running} threw ${describe(error)}`);
-    }
-  },
+const failed = (error) => ({ failed: describe(error) });
 
-  open() {
-    realm = openRealm();
-  },
+const operations = { load, call, open, evaluate };
 
-  evaluate({ source, state }) {
-    try {
-      const program = `JSON.stringify((${source})(JSON.parse(${JSON.stringify(state)})) ?? null)`;
-      return { value: run(program, "ui-prop-tester:extractor") ?? "null" };
-    } catch (error) {
-      return { message: headline(error), stack: frames(error).join("\n") };
-    }
-  },
-};
+async function load({ core, driver, entry }) {
+  open();
+  await finishLoading(moduleNamed(core));
+  const driverModule = moduleNamed(driver);
+  await finishLoading(driverModule);
+  const spec = await Promise.resolve(entry).then(moduleNamed).catch(failWith.bind(null, "cannot load the specification"));
+  await finishLoading(spec).catch(failWith.bind(null, "the specification failed to load"));
+  if (!vm.runInContext("typeof globalThis.__uiPropTesterEngine === 'object'", realm.context)) {
+    throw new Failure("the ui-prop-tester core module did not start");
+  }
+  return callEngine("install", [spec.namespace, driverModule.namespace]);
+}
+
+function call(request) {
+  return Promise.resolve(request).then(callAndReadCells).catch(blameActivity);
+}
+
+function callAndReadCells({ method, args }) {
+  const result = callEngine(method, args);
+  return FILLS_CELLS.includes(method) ? callEngine("exportedCells", []) : result;
+}
+
+function blameActivity(error) {
+  const running = callEngine("activity", []);
+  throw running === null ? error : new Failure(`${running} threw ${describe(error)}`);
+}
+
+function open() {
+  if (realm !== null) {
+    realm.open = false;
+  }
+  realm = openRealm();
+}
+
+function evaluate(request) {
+  return Promise.resolve(request).then(evaluateExtractor).catch(thrownByExtractor);
+}
+
+function evaluateExtractor({ source, state }) {
+  const program = `JSON.stringify((${source})(JSON.parse(${JSON.stringify(state)})) ?? null)`;
+  return { value: run(program, "ui-prop-tester:extractor") ?? "null" };
+}
+
+const thrownByExtractor = (error) => ({ message: headline(error), stack: frames(error).join("\n") });
 
 class Failure extends Error {}
 
-function relabel(label) {
-  return (error) => {
-    throw new Failure(`${label}: ${describe(error)}`);
-  };
-}
-
-function labelled(label, work) {
-  try {
-    return work();
-  } catch (error) {
-    return relabel(label)(error);
-  }
+function failWith(label, error) {
+  throw new Failure(`${label}: ${describe(error)}`);
 }
 
 function openRealm() {
   watch.nowRunning(null);
-  if (realm !== null) {
-    realm.open = false;
-  }
   const context = vm.createContext(Object.create(null));
   const opened = { context, open: true, modules: new Map(), imports: new Map() };
-  const setUp = vm.runInContext(`(${prepareRealm})`, context, { filename: HOST });
-  const askTool = (name, args) => (opened.open ? ask(name, args) : closedRealm());
-  const print = (value) =>
-    typeof value === "string" ? value : util.inspect(value, { customInspect: false });
-  const write = (...values) => writeAll(2, `${values.map(print).join(" ")}\n`);
-  opened.tool = setUp(askTool, write, watch.nowRunning, CONSOLE_METHODS);
+  const prepare = vm.runInContext(REALM_SOURCE, context, { filename: HOST });
+  const askTool = (name, args) => (opened.open ? ask(name, args) : RUN_HAS_ENDED);
+  opened.tool = prepare({ askTool, printLine, nowRunning: watch.nowRunning });
   return opened;
 }
 
-const closedRealm = () => JSON.stringify({ kind: "Error", message: "this run has ended" });
+function printLine(...values) {
+  writeAll(2, `${values.map(printable).join(" ")}\n`);
+}
 
-function prepareRealm(askTool, write, nowRunning, consoleMethods) {
-  const { parse, stringify } = JSON;
-  const kinds = { Error, SyntaxError, TypeError };
-  const tool = (name) => (...args) => {
-    const reply = parse(askTool(name, stringify(args)));
+const printable = (value) =>
+  typeof value === "string" ? value : util.inspect(value, { customInspect: false });
+
+class Tool {
+  constructor(askTool) {
+    this.askTool = askTool;
+  }
+
+  ask(name, ...args) {
+    const reply = JSON.parse(this.askTool(name, JSON.stringify(args)));
     if (reply.kind !== undefined) {
-      throw new kinds[reply.kind](reply.message);
+      throw new { Error, SyntaxError, TypeError }[reply.kind](reply.message);
     }
     return reply.value;
-  };
-  const hidden = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true });
-  const U64_MAX = 2n ** 64n - 1n;
-  let numbers = [];
-  let used = 0;
-  const forgetNumbers = () => {
-    const spent = used;
-    numbers = [];
-    used = 0;
+  }
+}
+
+class SeededNumbers {
+  constructor(tool) {
+    this.tool = tool;
+    this.ahead = [];
+    this.used = 0;
+  }
+
+  forget() {
+    const spent = this.used;
+    this.ahead = [];
+    this.used = 0;
     return spent;
-  };
-  const nextNumber = () => {
-    if (used === numbers.length) {
-      numbers = tool("numbers")(forgetNumbers());
+  }
+
+  next() {
+    if (this.used === this.ahead.length) {
+      this.ahead = this.tool.ask("numbers", this.forget());
     }
-    used += 1;
-    return BigInt(numbers[used - 1]);
-  };
-  const below = (bound) => {
-    if (!Number.isFinite(bound) || bound < 1) {
-      return 0;
-    }
-    const wanted = BigInt(Math.trunc(bound));
-    const size = wanted > U64_MAX ? U64_MAX : wanted;
-    const zone = U64_MAX - (U64_MAX % size);
-    let number = nextNumber();
+    this.used += 1;
+    return BigInt(this.ahead[this.used - 1]);
+  }
+
+  below(bound) {
+    const isUsable = Number.isFinite(bound) && bound >= 1;
+    return isUsable ? this.belowInteger(BigInt(Math.trunc(bound))) : 0;
+  }
+
+  belowInteger(wanted) {
+    const most = 2n ** 64n - 1n;
+    const size = wanted > most ? most : wanted;
+    const zone = most - (most % size);
+    let number = this.next();
     while (number >= zone) {
-      number = nextNumber();
+      number = this.next();
     }
     return Number(number % size);
-  };
-  hidden("__uiPropTesterNative", {
-    below,
-    unit: () => Number(nextNumber() >> 11n) / 2 ** 53,
-    regex: (pattern) => tool("regex")(forgetNumbers(), pattern),
-    text: (min, max) => tool("text")(forgetNumbers(), min, max),
-    email: () => tool("email")(forgetNumbers()),
-    checkRegex: tool("checkRegex"),
-    nowRunning: (name) => void nowRunning(name),
-  });
-  const console = {};
-  for (let index = 0; index < consoleMethods.length; index += 1) {
-    console[consoleMethods[index]] = (...values) => void write(...values);
   }
-  hidden("console", console);
-  let nextCall = null;
-  hidden("__uiPropTesterCall", () => nextCall());
-  const prepareCall = (method, ...args) => {
-    nextCall = () => globalThis.__uiPropTesterEngine[method](...args);
-  };
-  return { resolve: tool("resolve"), source: tool("source"), prepareCall, ownError: (message) => new Error(message) };
+
+  unit() {
+    return Number(this.next() >> 11n) / 2 ** 53;
+  }
+
+  sample(kind, ...args) {
+    return this.tool.ask(kind, this.forget(), ...args);
+  }
 }
+
+function hide(name, value) {
+  Object.defineProperty(globalThis, name, { value, configurable: true });
+}
+
+function relay(outer, ...values) {
+  outer(...values);
+}
+
+function nativeCalls(tool, nowRunning) {
+  const numbers = new SeededNumbers(tool);
+  return {
+    below: numbers.below.bind(numbers),
+    unit: numbers.unit.bind(numbers),
+    regex: numbers.sample.bind(numbers, "regex"),
+    text: numbers.sample.bind(numbers, "text"),
+    email: numbers.sample.bind(numbers, "email"),
+    checkRegex: tool.ask.bind(tool, "checkRegex"),
+    nowRunning,
+  };
+}
+
+class EngineCall {
+  prepare(method, ...args) {
+    this.method = method;
+    this.args = args;
+  }
+
+  run() {
+    return globalThis.__uiPropTesterEngine[this.method](...this.args);
+  }
+}
+
+function prepareRealm({ askTool, printLine, nowRunning }) {
+  const tool = new Tool(askTool);
+  const engineCall = new EngineCall();
+  const print = relay.bind(null, printLine);
+  hide("__uiPropTesterNative", nativeCalls(tool, relay.bind(null, nowRunning)));
+  hide("console", { debug: print, error: print, info: print, log: print, trace: print, warn: print });
+  hide("__uiPropTesterCall", engineCall.run.bind(engineCall));
+  return hostCalls(tool, engineCall);
+}
+
+function hostCalls(tool, engineCall) {
+  return {
+    resolve: tool.ask.bind(tool, "resolve"),
+    source: tool.ask.bind(tool, "source"),
+    prepareCall: engineCall.prepare.bind(engineCall),
+    ownError: Reflect.construct.bind(null, Error),
+  };
+}
+
+const REALM_PARTS = [Tool, SeededNumbers, EngineCall, relay, hide, nativeCalls, hostCalls, prepareRealm];
+const REALM_SOURCE = `(() => {${REALM_PARTS.join("\n")}\nreturn prepareRealm;})()`;
 
 function moduleNamed(name) {
   const home = realm;
@@ -185,11 +240,13 @@ function moduleNamed(name) {
 }
 
 function parseModule(name, source, options) {
+  let module = null;
   try {
-    return new vm.SourceTextModule(source, options);
+    module = new vm.SourceTextModule(source, options);
   } catch (error) {
     throw new Failure(`${headline(error)}${syntaxErrorPosition(name, source)}`);
   }
+  return module;
 }
 
 function syntaxErrorPosition(name, source) {
@@ -198,17 +255,15 @@ function syntaxErrorPosition(name, source) {
   return report === null ? "" : `\n    at ${name}:${report[1]}:${report[2].length + 1}`;
 }
 
-async function importLater(home, specifier, referrer) {
+function importLater(home, specifier, referrer) {
   const name = home.tool.resolve(specifier, referrer);
-  try {
-    if (!home.imports.has(name)) {
-      home.imports.set(name, evaluateImported(moduleNamed(name)));
-    }
-    return await home.imports.get(name);
-  } catch (error) {
-    throw error instanceof Error ? home.tool.ownError(describe(error)) : error;
-  }
+  const imported = home.imports.get(name) ?? Promise.resolve(name).then(moduleNamed).then(evaluateImported);
+  home.imports.set(name, imported);
+  return imported.catch((error) => Promise.reject(ownErrorOf(home, error)));
 }
+
+const ownErrorOf = (home, error) =>
+  error instanceof Error ? home.tool.ownError([describe(error)]) : error;
 
 async function evaluateImported(module) {
   if (module.status === "unlinked") {
@@ -222,9 +277,9 @@ async function evaluateImported(module) {
 
 const linked = (specifier, referrer) => moduleNamed(realm.tool.resolve(specifier, referrer.identifier));
 
-async function evaluate(module) {
-  const idle = new Promise((resolve) => setImmediate(resolve, PENDING));
-  if ((await Promise.race([evaluateImported(module), idle])) === PENDING) {
+async function finishLoading(module) {
+  const outcome = await Promise.race([evaluateImported(module), whenIdle(PENDING)]);
+  if (outcome === PENDING) {
     throw new Error("a module did not finish loading");
   }
 }
@@ -246,15 +301,14 @@ function describe(error) {
 }
 
 function headline(error) {
+  let text = "a value that cannot be printed";
   try {
-    if (typeof error?.stack !== "string") {
-      return JSON.stringify(error) ?? String(error);
-    }
-    return Error.prototype.toString.call(error);
-  } catch {
-    return "a value that cannot be printed";
-  }
+    text = hasStack(error) ? Error.prototype.toString.call(error) : (JSON.stringify(error) ?? String(error));
+  } catch {}
+  return text;
 }
+
+const hasStack = (error) => typeof error?.stack === "string";
 
 function causes(error) {
   const seen = new Set([error]);
@@ -266,12 +320,9 @@ function causes(error) {
   return text;
 }
 
-function frames(error) {
-  if (typeof error?.stack !== "string") {
-    return [];
-  }
-  return error.stack.split("\n").filter((line) => /^ {4}at /.test(line) && !/ui-prop-tester:host|node:|\[eval/.test(line));
-}
+const frames = (error) => (hasStack(error) ? error.stack.split("\n").filter(isSpecFrame) : []);
+
+const isSpecFrame = (line) => line.startsWith("    at ") && !HOST_FRAME.test(line);
 
 function ask(name, args) {
   send({ ask: { name, args: JSON.parse(args) } });
@@ -289,43 +340,46 @@ function writeAll(descriptor, text) {
   }
 }
 
+const NEWLINE = 10;
 const chunk = Buffer.alloc(65536);
-let received = [];
 
 function readLine() {
-  for (;;) {
-    const size = readChunk();
-    if (size === 0) {
-      return null;
-    }
+  const received = [];
+  let size = readChunk();
+  while (size > 0 && chunk[size - 1] !== NEWLINE) {
     received.push(Buffer.from(chunk.subarray(0, size)));
-    if (chunk[size - 1] === 10) {
-      const line = Buffer.concat(received).toString("utf8");
-      received = [];
-      return line;
-    }
+    size = readChunk();
   }
+  received.push(chunk.subarray(0, size));
+  return size === 0 ? null : Buffer.concat(received).toString("utf8");
 }
 
 function readChunk() {
+  let size = 0;
   try {
-    return fs.readSync(0, chunk);
+    size = fs.readSync(0, chunk);
   } catch (error) {
-    if (error.code === "EOF") {
-      return 0;
-    }
+    size = sizeAtEnd(error);
+  }
+  return size;
+}
+
+function sizeAtEnd(error) {
+  const isEnd = error.code === "EOF";
+  if (!isEnd) {
     throw error;
   }
+  return 0;
 }
 
 function startWatch() {
-  const shared = { control: new Int32Array(new SharedArrayBuffer(12)), name: Buffer.from(new SharedArrayBuffer(1024)) };
-  const { control, name } = shared;
+  const control = new Int32Array(new SharedArrayBuffer(12));
+  const name = Buffer.from(new SharedArrayBuffer(1024));
   let serial = 0;
-  new Worker(`(${watchMainThread})(${Number(process.argv[1])})`, {
+  new Worker(WATCH_SOURCE, {
     eval: true,
     execArgv: [],
-    workerData: { ...shared, slots: SLOTS },
+    workerData: { control, name, slots: SLOTS, tick: TICK, tool: Number(process.argv[1]) },
   }).unref();
   return {
     begin(limit) {
@@ -340,37 +394,52 @@ function startWatch() {
   };
 }
 
-function watchMainThread(tool) {
-  const { workerData } = require("node:worker_threads");
-  const { writeSync } = require("node:fs");
-  const { control, slots } = workerData;
-  const TICK = 100;
-  let seen = 0;
-  let waited = 0;
-  const reportHang = () => {
-    const name = Buffer.from(workerData.name.slice(0, control[slots.nameLength])).toString();
-    writeSync(1, `${JSON.stringify({ hung: name || null })}\n`);
-  };
-  const checkRequest = () => {
-    const running = Atomics.load(control, slots.running);
-    waited = running > 0 && running === seen ? waited + TICK : 0;
-    seen = running;
-    if (waited >= control[slots.limit] && waited > 0 && Atomics.compareExchange(control, slots.running, running, -1) === running) {
-      reportHang();
+class RequestWatch {
+  constructor({ control, name, slots, tick }) {
+    Object.assign(this, { control, name, slots, tick, seen: 0, waited: 0 });
+  }
+
+  check() {
+    const running = Atomics.load(this.control, this.slots.running);
+    this.waited = running > 0 && running === this.seen ? this.waited + this.tick : 0;
+    this.seen = running;
+    if (this.waited > 0 && this.waited >= this.control[this.slots.limit] && this.stop(running)) {
+      this.report();
     }
-  };
-  const checkTool = () => {
-    try {
-      process.kill(tool, 0);
-    } catch (error) {
-      if (error.code === "ESRCH") {
-        process.kill(process.pid, "SIGKILL");
-      }
-    }
-  };
-  setInterval(checkRequest, TICK);
-  setInterval(checkTool, 1000);
+  }
+
+  stop(running) {
+    return Atomics.compareExchange(this.control, this.slots.running, running, -1) === running;
+  }
+
+  report() {
+    const name = Buffer.from(this.name.slice(0, this.control[this.slots.nameLength])).toString();
+    require("node:fs").writeSync(1, `${JSON.stringify({ hung: name || null })}\n`);
+  }
 }
+
+function endWithoutTool(tool) {
+  try {
+    process.kill(tool, 0);
+  } catch (error) {
+    endWhenGone(error);
+  }
+}
+
+function endWhenGone(error) {
+  if (error.code === "ESRCH") {
+    process.kill(process.pid, "SIGKILL");
+  }
+}
+
+function watchMainThread({ workerData }) {
+  const requests = new RequestWatch(workerData);
+  setInterval(() => requests.check(), workerData.tick);
+  setInterval(() => endWithoutTool(workerData.tool), 1000);
+}
+
+const WATCH_PARTS = [RequestWatch, endWithoutTool, endWhenGone, watchMainThread];
+const WATCH_SOURCE = `${WATCH_PARTS.join("\n")}\nwatchMainThread(require("node:worker_threads"));`;
 
 const watch = startWatch();
 await serve();

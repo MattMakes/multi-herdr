@@ -20,7 +20,7 @@ A second binary of this workspace: property testing for web and terminal UIs. It
 - A spec runs in 1 `node` child process per run, in its own `vm` context. `node` 18 or newer must be on `PATH`, and an error about it names that version. A finished run gives its process to the next run, up to 100 runs, because Node.js keeps memory of each old context
 - Rust and the host exchange 1 JSON message per line on stdin and stdout. The host reads stdin with `readSync`, so nothing in `host.mjs` may touch `process.stdin` or import `node:process`: both make stdin nonblocking
 - Module names, file reads, type stripping and the seeded generator stay in Rust. The host asks for them. `recorded_seeds_give_the_recorded_actions` pins the actions of 20 seeds
-- Every function that a spec can reach comes from its own context, and the host runs with `--disallow-code-generation-from-strings`, so that a spec from a shared trace has no way to `process`. `a_specification_cannot_reach_node` checks this. The `vm` module is no security boundary
+- Every function that the host gives to a spec comes from the context of that spec, and the host runs with `--disallow-code-generation-from-strings`, so that a spec from a shared trace has no way to `process`. `a_specification_cannot_reach_node` checks this. The `vm` module is no security boundary
 - A watch thread in the host stops a request after 30 s and names the property, extractor or generator that runs. The same thread ends the host when the tool is gone
 - It is a clean-room program. Write no code comments, and add no licence text, notice file or upstream code
 - It depends on no other crate of this workspace
