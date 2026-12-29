@@ -72,12 +72,18 @@ const isPast = limit => span => span.end > limit;
 const countPast = (nodes, port, size) => ([name, side]) => [name, spansOn(side, nodes, port, size).filter(isPast(size[side.limit])).length];
 export const hiddenNodes = (nodes, port, size) => Object.fromEntries(Object.entries(SIDES).map(countPast(nodes, port, size)));
 
+const startOf = span => span.start;
+const endOf = span => span.end;
+const isAhead = start => start > FIT_MARGIN + 1;
+function shiftToNext(past, limit) {
+  const next = Math.min(...past.map(startOf).filter(isAhead));
+  const last = Math.max(...past.map(endOf));
+  return Math.min(next - FIT_MARGIN, last + FIT_MARGIN - limit);
+}
+
 export function paged(nodes, port, size, name) {
   const side = SIDES[name];
   const limit = size[side.limit];
-  const past = spansOn(side, nodes, port, size).filter(isPast(limit));
-  const next = Math.min(...past.map(span => span.start).filter(start => start > FIT_MARGIN + 1));
-  const last = Math.max(...past.map(span => span.end));
-  const shift = Math.min(next - FIT_MARGIN, last + FIT_MARGIN - limit);
+  const shift = shiftToNext(spansOn(side, nodes, port, size).filter(isPast(limit)), limit);
   return { ...port, [side.axis]: port[side.axis] + (side.isBack ? shift : -shift) };
 }

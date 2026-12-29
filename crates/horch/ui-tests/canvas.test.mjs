@@ -18,19 +18,12 @@ const ADD_A_FEATURE = graphOf(6, [[1, 2], [2, 3], [2, 4], [3, 4], [2, 5], [4, 5]
 const byId = node => [node.id, node];
 const routed = ({ nodes, edges }) => routesOf(new Map(nodes.map(byId)), edges);
 
-const between = (a, b, t) => a + (b - a) * t;
-function onCurve(points, t) {
-  if (points.length === 1) return points[0];
-  const closer = points.slice(1).map((point, index) => ({ x: between(points[index].x, point.x, t), y: between(points[index].y, point.y, t) }));
-  return onCurve(closer, t);
-}
 const STEPS = Array.from({ length: 101 }, (_, index) => index / 100);
-function pointsOf(path) {
-  const numbers = path.match(/-?[\d.]+/g).map(Number);
-  const corners = Array.from({ length: numbers.length / 2 }, (_, index) => ({ x: numbers[2 * index], y: numbers[2 * index + 1] }));
-  const curves = Array.from({ length: (corners.length - 1) / 3 }, (_, index) => corners.slice(3 * index, 3 * index + 4));
-  return curves.flatMap(curve => STEPS.map(step => onCurve(curve, step)));
-}
+const bezier = ([start, startPull, endPull, end], t) => (1 - t) ** 3 * start + 3 * (1 - t) ** 2 * t * startPull + 3 * (1 - t) * t ** 2 * endPull + t ** 3 * end;
+const pointAt = ([x0, y0, x1, y1, x2, y2, x3, y3]) => t => ({ x: bezier([x0, x1, x2, x3], t), y: bezier([y0, y1, y2, y3], t) });
+const numbersIn = text => text.match(/-?[\d.]+/g).map(Number);
+const curvePoints = curve => STEPS.map(pointAt(numbersIn(curve)));
+const pointsOf = path => path.split('M').slice(1).flatMap(curvePoints);
 const isInside = point => node => point.x > node.x && point.x < node.x + NODE_W && point.y > node.y && point.y < node.y + NODE_H;
 const crosses = nodes => ({ path }) => pointsOf(path).some(point => nodes.some(isInside(point)));
 
@@ -93,22 +86,31 @@ test('a long workflow names the nodes outside each edge', () => {
   assert.deepEqual(hiddenNodes(grid, fitted(grid, DESK), DESK), { left: 0, up: 0, down: 0, right: 0 });
 });
 
-function walk(nodes, port, size, side, seen = []) {
-  const next = [...seen, ...nodes.filter(isShown(port, size)).map(node => node.id)];
-  return hiddenNodes(nodes, port, size)[side] && seen.length < 99 ? walk(nodes, paged(nodes, port, size, side), size, side, next) : { port, seen: new Set(next) };
+const MOST_STEPS = 99;
+function walk({ nodes, port, size }, side) {
+  const ports = [port];
+  while (hiddenNodes(nodes, ports.at(-1), size)[side] && ports.length < MOST_STEPS) ports.push(paged(nodes, ports.at(-1), size, side));
+  return ports;
 }
+const shownIn = (nodes, ports, size) => nodes.filter(node => ports.some(port => isShown(port, size)(node))).length;
 
 test('the edge button leads through all nodes to the end, and back to the start', () => {
   const nodes = chainOf(10);
-  const there = walk(nodes, opening(nodes, DESK), DESK, 'right');
-  assert.equal(there.seen.size, 10);
-  const back = walk(nodes, there.port, DESK, 'left');
-  assert.equal(back.seen.size, 10);
-  assert.equal(hiddenNodes(nodes, back.port, DESK).left, 0);
+  const there = walk({ nodes, port: opening(nodes, DESK), size: DESK }, 'right');
+  assert.equal(shownIn(nodes, there, DESK), 10);
+  const back = walk({ nodes, port: there.at(-1), size: DESK }, 'left');
+  assert.equal(shownIn(nodes, back, DESK), 10);
+  assert.equal(hiddenNodes(nodes, back.at(-1), DESK).left, 0);
 });
 
 test('the edge button moves on when 1 node is wider than the canvas', () => {
   const nodes = chainOf(2);
-  const { port } = walk(nodes, { x: 48, y: 48, zoom: 2 }, PHONE, 'right');
-  assert.equal(hiddenNodes(nodes, port, PHONE).right, 0);
+  const ports = walk({ nodes, port: { x: 48, y: 48, zoom: 2 }, size: PHONE }, 'right');
+  assert.equal(hiddenNodes(nodes, ports.at(-1), PHONE).right, 0);
+});
+
+test('a wire to a node on the left stays 1 curve', () => {
+  const nodes = [{ id: 'n1', x: 200, y: 0 }, { id: 'n2', x: 0, y: 300 }];
+  const [{ path }] = routed({ nodes, edges: [pair([1, 2])] });
+  assert.equal(path.split('M').length, 2);
 });

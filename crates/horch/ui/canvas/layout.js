@@ -91,14 +91,17 @@ const pointOn = (from, to) => t => ({
 const isUnder = card => ({ x, y }) => x > card.x - CLEARANCE && x < card.x + NODE_W + CLEARANCE && y > card.y - CLEARANCE && y < card.y + NODE_H + CLEARANCE;
 const isCrossedBy = points => card => points.some(isUnder(card));
 const isBetween = (from, to) => card => card.x < to.x && card.x + NODE_W > from.x;
+const hasRoomToTurn = (from, to) => to.x - from.x > 2 * TURN;
 const isFreeOf = cards => y => cards.every(card => y <= card.y - CLEARANCE || y >= card.y + NODE_H + CLEARANCE);
 const isApartFrom = (lanes, from, to) => y => lanes.every(lane => lane.y !== y || lane.to <= from.x || lane.from >= to.x);
 
 const laneAt = middle => (_, index) => middle + Math.ceil(index / 2) * (index % 2 ? -LANE_GAP : LANE_GAP);
+const distanceTo = middle => card => Math.abs(card.y - middle) + NODE_H + CLEARANCE;
+const laneCount = reach => 2 * Math.ceil(reach / LANE_GAP + LANES_BESIDE) + 1;
 function lanesAround(from, to, cards) {
   const middle = Math.round((from.y + to.y) / 2 / LANE_GAP) * LANE_GAP;
-  const reach = Math.max(...cards.map(card => Math.abs(card.y - middle))) + NODE_H + CLEARANCE;
-  return Array.from({ length: 2 * Math.ceil(reach / LANE_GAP + LANES_BESIDE) + 1 }, laneAt(middle)).filter(isFreeOf(cards));
+  const length = laneCount(Math.max(...cards.map(distanceTo(middle))));
+  return Array.from({ length }, laneAt(middle)).filter(isFreeOf(cards));
 }
 
 function laneFor(from, to, cards, lanes) {
@@ -107,16 +110,16 @@ function laneFor(from, to, cards, lanes) {
 }
 
 const directRoute = (from, to) => ({ path: wirePath(from, to), ring: pointOn(from, to)(1 / 3) });
-const laneRoute = (from, to, y) => ({
-  path: `M${from.x} ${from.y}C${from.x + TURN / 2} ${from.y} ${from.x + TURN / 2} ${y} ${from.x + TURN} ${y}`
-    + `C${from.x + TURN} ${y} ${to.x - TURN} ${y} ${to.x - TURN} ${y}C${to.x - TURN / 2} ${y} ${to.x - TURN / 2} ${to.y} ${to.x} ${to.y}`,
-  ring: { x: from.x + (to.x - from.x) / 3, y }
-});
+function laneRoute(from, to, y) {
+  const [start, end] = [{ x: from.x + TURN, y }, { x: to.x - TURN, y }];
+  return { path: wirePath(from, start) + wirePath(start, end) + wirePath(end, to), ring: { x: from.x + (to.x - from.x) / 3, y } };
+}
 
 const routeIn = (places, cards, lanes) => wire => {
   const [from, to] = [outPort(places.get(wire.from)), inPort(places.get(wire.to))];
   const between = cards.filter(isBetween(from, to));
-  if (!between.some(isCrossedBy(SAMPLES.map(pointOn(from, to))))) return directRoute(from, to);
+  const isCrossed = hasRoomToTurn(from, to) && between.some(isCrossedBy(SAMPLES.map(pointOn(from, to))));
+  if (!isCrossed) return directRoute(from, to);
   const y = laneFor(from, to, between, lanes);
   lanes.push({ y, from: from.x, to: to.x });
   return laneRoute(from, to, y);
