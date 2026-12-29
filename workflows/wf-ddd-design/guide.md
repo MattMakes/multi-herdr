@@ -80,6 +80,8 @@ The run asks 2 questions before it starts:
 - `depth`: `strategic` stops after the open decisions, and `full` goes to the contracts. This is not the depth `light`, `standard` or `deep` that `ddd/manifest.json` shows. The first step chooses that one from the size of the system. Name it in the request if you want a specific one.
 - `contexts_expected`: your guess for the number of bounded contexts. It is not a target. When the design finds another number, it says why.
 
+Between the gates the run asks you no design question. A choice takes the recommended option, and `ddd/decisions/README.md` lists it as an assumption. You confirm or change it at the next gate. The orchestrator asks between the gates only when a wrong guess cannot be undone. When it adds a task beside the phases, the ticket names the phase and the reason in `## Context`.
+
 There are 2 gates, and the run waits for you at each one. The files to read are on the run branch, not in your project folder. Make a copy of that branch next to your project folder, and read the files there. `horch ledger status` prints the name of the branch, for example `fleet/clinic-design`:
 
 ```
@@ -89,7 +91,7 @@ git worktree add --detach ../clinic-design-gate fleet/clinic-design
 Remove the copy after the gate with `git worktree remove ../clinic-design-gate`, and make a new one for the next gate.
 
 - **DDD Gate 1**, after the strategic part. Open `ddd/review.html` and `ddd/decisions/README.md`. Name your choice for each decision, and answer each blocking question. When you approve and name no other option, the run takes the recommendations. A blocking question has no recommendation, so the run asks you again when an answer is absent.
-- **DDD Gate 2**, before the detail. Read `ddd/07-balance/balance.md` and the open questions in `ddd/tickets/MAP.md`. A yes takes each recommendation. When you want another option, say so before you approve, because the tickets must change first. After your yes, the orchestrator queues these tickets. After this gate the number of sessions grows with the number of contexts.
+- **DDD Gate 2**, before the detail. Read `ddd/07-balance/balance.md`, the assumptions in `ddd/decisions/README.md` and the open questions in `ddd/tickets/MAP.md`. A yes takes each recommendation and keeps each assumption. When you want another option, say so before you approve, because the tickets must change first. After your yes, the orchestrator queues these tickets. After this gate the number of sessions grows with the number of contexts.
 
 With `depth=strategic` there is no gate in the run, and no phase records your choices. To go on to the full design, merge the pull request. Then plan the remaining phases with the same request and check into a new folder:
 
@@ -107,9 +109,9 @@ This run starts at DDD Gate 1. Give your choices there, and its first phase reco
 - **`plan` stops because the repository has no stack check:** add `--check` with the DDD validator, as in the command above.
 - **`plan` asks for `contexts_expected`:** the question has no default. Give a number.
 - **You choose another option at Gate 1, and it changes a boundary:** say so before you approve. The orchestrator queues new tasks for that step and the later ones. The worker of the first task marks the step as stale. The gate stays closed until these tasks land.
-- **The run asks about an unbalanced integration before Gate 2:** the last phase refuses such a design, so no ticket for the detail is written yet. Choose the remedy. The step that owns it and the later steps run again, as at Gate 1.
+- **An integration is unbalanced before Gate 2:** the last phase refuses such a design, so no ticket for the detail is written yet. The run takes the recommended remedy, and the step that owns it and the later steps run again. Gate 2 shows the choice as an assumption.
 - **You choose an option at Gate 2 that belongs to an earlier step:** the same rule applies. The tickets must be written again too, because they come from the old contexts.
-- **A step stays in the state `draft`:** it has a blocking question. Answer it at DDD Gate 1. For a later step, the orchestrator asks you before the tickets of the detail are written.
+- **A step stays in the state `draft`:** it has a blocking question. Answer it at DDD Gate 1. A later step takes the recommended answer as an assumption, and Gate 2 shows it.
 - **A check says that a reference is unknown:** 1 step uses an id that an earlier step does not have. The worker corrects its own step. Do not edit the JSON by hand.
 - **The last line of `ddd/07-balance/balance-final.md` is `Verdict: changes`:** a contract carries a type of another context, an integration is still unbalanced, or a step has a blocking question. No automatic fix follows, because the fix changes a boundary or a contract that you approved. Read the open lines, then decide with the orchestrator which step runs again. Do not merge the pull request before that.
 
