@@ -215,7 +215,7 @@ scenes:
     steps:
       - id: parse-check-tool
         when: "the tool is new or changed"
-        do: "Run scripts/parse_check.gd of the skill with godot --headless --path <project> -s and its absolute path, through scripts/godot-run.sh, with the scratch save set. Run a tool outside res:// once on a tiny input instead."
+        do: "Run sh scripts/godot-preflight.sh <project> <log folder> with the scratch save set; it runs the import, then the parse check. Run a tool outside res:// once on a tiny input too."
         check: "the last line is PARSE_CHECK checked=<n> failed=0"
         needs: [place-tool-outside-tests, run-import]
         source: {file: SKILL.md, section: "Method: write and run a SceneTree tool"}

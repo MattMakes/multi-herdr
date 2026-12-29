@@ -45,12 +45,11 @@ because each rule closes 1 failure that the engine does not turn into an exit co
 
 ## Method: write and run a SceneTree tool
 
-Steps 7, 8, 9 and 12 are 1 command each. Set the scratch save (step 2) first. `S` is the absolute
+Steps 7, 8 and 11 are 1 command each. Set the scratch save (step 2) first. `S` is the absolute
 path of the `scripts` folder of this skill. `L` is a scratch folder for logs.
 
 ```sh
-sh $S/godot-run.sh 300 $L/import.log godot --headless --path <project> --import
-GODOT_RUN_REQUIRE="failed=0" sh $S/godot-run.sh 120 $L/parse.log godot --headless --path <project> -s $S/parse_check.gd
+sh $S/godot-preflight.sh <project> $L
 GODOT_RUN_REQUIRE="<summary text>" sh $S/godot-run.sh <seconds> $L/tool.log godot --headless --path <project> -s <tool>
 sh $S/godot-procs.sh <project>
 ```
@@ -80,24 +79,24 @@ sh $S/godot-procs.sh <project>
    Check: the test runner does not list the tool.
    Why: a test runner runs every `test_*.gd` file. A tool outside the project needs no `.uid`.
    If a tool must be under `res://`, copy it in for the run and remove it after.
-7. Run the import in a fresh clone and after a new `class_name`, a merge, a branch switch or new
-   art (see [references/import-and-parse.md](references/import-and-parse.md)).
-8. Parse-check the project with `parse_check.gd` before the first real run of the tool. It loads
-   every script under `res://`. Run a tool outside `res://` once on a tiny input instead.
+7. Run `godot-preflight.sh` before the first run of a new tool, in a fresh clone, and after a new
+   `class_name`, a merge, a branch switch or new art. It runs the import, then the parse check,
+   which loads every script under `res://` (see [references/import-and-parse.md](references/import-and-parse.md)).
+   Run a tool outside `res://` once on a tiny input too.
    Check: the last line is `PARSE_CHECK checked=<n> failed=0`.
-   Why: the run of step 9 shows errors only in scripts that the tool loads, and only after the
-   tool began to write. `--check-only` has no autoloads and can exit 0 on a parse error.
-9. Run the tool through `godot-run.sh`. It writes the log, stops the run at the alarm, and fails
+   Why: `--check-only` has no autoloads, reports false "Identifier not found" errors, and can
+   exit 0 on a real parse error.
+8. Run the tool through `godot-run.sh`. It writes the log, stops the run at the alarm, and fails
    on error lines ([exit codes](references/script-godot-run.md)).
    Check: the exit code is 0 and the log holds the summary line you set in
    `GODOT_RUN_REQUIRE`. A sweep or calibration marks a run invalid on any `SCRIPT ERROR`.
    Why: a tool that failed to compile still exits 0 and prints plausible but empty results.
-10. Send fake input with `Input.parse_input_event()` and a real event, not a direct method
-    call. Await 1 or 2 frames after you move an object before a staged call reads its
-    position. In a SceneTree script, connect `node_added` on `self`. Guard calls that need a
-    real display server with a feature check.
-    Check: the game reacts to the event in the log, the same as for a player.
-11. Apply the GDScript type rules that bite tools most:
+9. Send fake input with `Input.parse_input_event()` and a real event, not a direct method
+   call. Await 1 or 2 frames after you move an object before a staged call reads its
+   position. In a SceneTree script, connect `node_added` on `self`. Guard calls that need a
+   real display server with a feature check.
+   Check: the game reacts to the event in the log, the same as for a player.
+10. Apply the GDScript type rules that bite tools most:
     - A typed constant like `Array[PackedStringArray]` does not convert inner literals. Use
       plain nested Arrays and an `Array` loop variable.
     - A `const` cannot hold a function call. Use a `var` or a static function.
@@ -106,13 +105,13 @@ sh $S/godot-procs.sh <project>
       dictionary.
     - `PackedStringArray` has no `map()`. Use a loop.
     Check: the parse check passes and the tool prints non-empty values.
-12. After the last run, list the Godot processes that are left with `godot-procs.sh`. Stop only
+11. After the last run, list the Godot processes that are left with `godot-procs.sh`. Stop only
     the ones it marks `MINE`, by PID.
     Check: it lists no `MINE` process.
     Why: a hung or background run keeps a slot, a lock and a CPU after the agent moves on.
-13. Delete your scratch save slots.
-14. End your report with 4 lines: `Command:`, `Exit code:`, `Summary line:` and `Log:` (the
-    absolute path of the log of step 9).
+12. Delete your scratch save slots.
+13. End your report with 4 lines: `Command:`, `Exit code:`, `Summary line:` and `Log:` (the
+    absolute path of the log of step 8).
     Check: each of the 4 lines has a value from the real run.
 
 ## Import and parse hygiene
