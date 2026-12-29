@@ -89,9 +89,8 @@ def phase_of(task: dict) -> str:
 
 
 def booked_as(gate: "dict | None") -> dict:
-    if not gate:
-        return {"kind": "unnamed-question"}
-    return {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)}
+    unnamed = {"kind": "unnamed-question"}
+    return {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else unnamed
 
 
 def reply_for(operator: Path, phase: str) -> str:
