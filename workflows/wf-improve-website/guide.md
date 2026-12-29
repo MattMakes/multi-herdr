@@ -99,7 +99,7 @@ The first 2 gates have no time limit and no default answer. The files are on the
 git show fleet/my-site:docs/WEBSITE.md
 ```
 
-You can leave out the type phase with `--skip 04` when the body text is already easy to read on a phone and on a laptop. Do not skip 01, 06 or 08. Good speed numbers are no reason to skip 06, because it also holds the accessibility and search audits.
+A phase with nothing to do runs, and says so in its file. When the body text is already easy to read on a phone and on a laptop, phase 04 changes no code and writes the values in `docs/web/04-typography.md`. Only you, the operator, can ask to leave out a phase. The orchestrator adds `--skip <id>` only for a phase that you named. Do not leave out phase 01, 06 or 08. Good speed numbers are no reason to leave out phase 06, because it also holds the accessibility and search audits.
 
 ## When it goes wrong
 
