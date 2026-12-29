@@ -22,11 +22,6 @@
 
 #brush-wrap[hidden], #filters[hidden] { display: none }
 
-@media (min-width: 1341px) and (max-width: 1520px) {
-  .mast { grid-template-columns: minmax(0, 1fr) auto }
-  .mast nav { grid-column: 1 / -1; grid-row: 2 }
-}
-
 .rb-layout { display: grid; grid-template-columns: var(--rb-picker) minmax(0, 1fr); gap: var(--s6); align-items: start }
 .rb-picker { position: sticky; top: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); max-height: calc(100dvh - var(--s8)); overflow: auto; padding-inline-end: var(--s1) }
 .rb-ws { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2) }
@@ -273,6 +268,26 @@ tr:has(+ .rb-god-row) > td { border-bottom: 0 }
 .rb-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--sm) }
 .rb-plain li { overflow-wrap: anywhere }
 
+.rb-phase-queued { --rb-c: var(--rb-queued); --bar-color: var(--rb-queued) }
+.rb-phase-gate-waiting { --rb-c: var(--rb-held); --bar-color: var(--rb-held) }
+.rb-phase-active { --rb-c: var(--rb-running); --bar-color: var(--rb-running) }
+.rb-phase-completed { --rb-c: var(--rb-done); --bar-color: var(--rb-done) }
+.rb-phase-failed { --rb-c: var(--exhausted); --bar-color: var(--exhausted) }
+.rb-phase-cancelled { --rb-c: var(--rb-cancelled); --bar-color: var(--rb-cancelled) }
+.rb-graph { display: block; height: clamp(340px, 50dvh, 560px) }
+.rb-graph .cv-stage { height: 100% }
+.rb-graph :is(.cv-node, .cv-node:active) { cursor: pointer }
+.rb-phase-state { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--sm); font-weight: 600; white-space: nowrap }
+.rb-phase-state svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.rb-phase-state .rb-solid { fill: currentColor }
+.rb-phase-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); font-size: var(--xs); color: var(--muted) }
+.rb-phase-foot .rb-phase-state { color: var(--ink) }
+.rb-phases { margin: 0; padding-inline-start: var(--s6); display: grid; gap: var(--s3); font-size: var(--sm) }
+.rb-phases li > .meta { display: block; line-height: 1.6 }
+.rb-phase-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3) }
+.rb-phases strong { overflow-wrap: anywhere }
+.rb-phase-tasks { display: inline-flex; flex-wrap: wrap; gap: var(--s1) }
+
 .rb-file-head { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; font: var(--xs) var(--mono); color: var(--muted) }
 .rb-file { margin: 0; max-height: 70dvh; overflow: auto; padding: var(--s3); border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); font: var(--xs)/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4 }
 
@@ -294,8 +309,8 @@ tr:has(+ .rb-god-row) > td { border-bottom: 0 }
   .rb-dive .rb-table :is(th, td) { padding-inline: var(--s1) }
   .rb-strip .rb-svg text { display: none }
   .segmented.rb-modes { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-  .segmented.rb-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .rb-modes button:nth-child(2) { border-radius: 0 }
+  .segmented.rb-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
+  .rb-modes button:nth-child(2), .rb-tabs button:not(:first-child, :last-child) { border-radius: 0 }
   .rb-modes button:first-child, .rb-tabs button:first-child { border-radius: var(--radius) 0 0 var(--radius) }
   .rb-modes button:last-child, .rb-tabs button:last-child { border-radius: 0 var(--radius) var(--radius) 0 }
 }

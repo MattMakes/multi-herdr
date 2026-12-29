@@ -22,6 +22,7 @@ function countingApi(list, board) {
     runsList: countCall.bind(null, calls, answers, 'runsList'),
     runBoard: countCall.bind(null, calls, answers, 'runBoard'),
     runTask: () => Promise.reject(new Error('no task')),
+    runWorkflow: () => Promise.resolve({ workflows: [], nodes: [], edges: [] }),
     agents: noRows
   };
   return { api, calls, answers };

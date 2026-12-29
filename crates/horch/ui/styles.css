@@ -85,7 +85,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 var(--s2); border: 1px
 .shell, main { width: min(100%, var(--shell)); margin: auto; padding-inline: var(--s8) }
 header { border-bottom: 1px solid var(--rule); background: var(--panel); color: var(--ink) }
 .mast, .section-head, .filters, .lineup, .legend, .chips, .pool-actions, .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3) }
-.mast { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-block: var(--s3); gap: var(--s3) }
+.mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--s3); gap: var(--s3) }
+.mast nav { grid-column: 1 / -1; grid-row: 2 }
 .brand { display: flex; align-items: center; gap: var(--s3); font-weight: 750; letter-spacing: -.025em; white-space: nowrap }
 .brand > div { display: grid }
 .brand svg { width: 34px; height: 34px; color: var(--accent) }
@@ -339,14 +340,7 @@ tr[id^=skill-graph-step-]:focus td { background: var(--control); box-shadow: ins
 #toast[hidden] { display: none }
 #toast button { min-height: 32px; border-color: var(--accent); color: var(--accent) }
 
-@media (max-width: 1340px) {
-  .mast { grid-template-columns: minmax(0, 1fr) auto }
-  .mast nav { grid-column: 1 / -1; grid-row: 2 }
-}
-
 @media (max-width: 1100px) {
-  .mast { grid-template-columns: minmax(0, 1fr) auto }
-  .mast nav { grid-column: 1 / -1; grid-row: 2 }
   .pair-wide { grid-template-columns: minmax(0, 1fr) }
 }
 

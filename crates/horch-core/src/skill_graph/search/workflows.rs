@@ -5,9 +5,9 @@ use serde::Serialize;
 
 use super::index::{vocabulary, Corpus, Cue, Field};
 use super::params::QUERY_SHARE_EXPONENT;
-use super::score::text_match;
+use super::score::{text_match, TextMatch};
 use super::synonyms::{self, Synonyms, WordListSource};
-use super::tokenize::{tokenize, Folder, Language, Query};
+use super::tokenize::{is_whole_id, tokenize, Folder, Language, Query};
 use super::{by_score, Detail};
 use crate::skill_graph::schema::LogicGraph;
 use crate::workflows::schema::Workflow;
@@ -43,13 +43,16 @@ pub fn rank_workflows(searched: &[SearchedWorkflow], words: &str) -> Vec<Workflo
     });
     let query = Query::new(words, &language);
     let touched = corpus.touched(&query);
+    let is_exact = |id: &str| is_whole_id(words, id);
     let mut hits: Vec<WorkflowHit> = corpus
         .docs
         .iter()
         .zip(touched)
-        .filter(|(_, is_touched)| *is_touched)
-        .map(|((id, doc), _)| {
-            let text = text_match(&corpus, doc, &query, Detail::Reasons);
+        .map(|((id, doc), is_touched)| {
+            let text = match is_touched {
+                true => text_match(&corpus, doc, &query, Detail::Reasons),
+                false => TextMatch::default(),
+            };
             let share = text.query_share.powf(QUERY_SHARE_EXPONENT);
             WorkflowHit {
                 id: id.clone(),
@@ -57,9 +60,10 @@ pub fn rank_workflows(searched: &[SearchedWorkflow], words: &str) -> Vec<Workflo
                 reason: text.reasons().collect::<Vec<_>>().join("; "),
             }
         })
-        .filter(|hit| hit.score > 0.0)
+        .filter(|hit| hit.score > 0.0 || is_exact(&hit.id))
         .collect();
     hits.sort_by(by_score(|hit: &WorkflowHit| hit.score, |hit| &hit.id));
+    hits.sort_by_key(|hit| !is_exact(&hit.id));
     hits
 }
 

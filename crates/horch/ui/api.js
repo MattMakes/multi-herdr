@@ -66,6 +66,7 @@ const runRoutes = get => ({
   runsList: (params, signal) => get('runs', params, signal),
   runBoard: runQuery(get, 'board'),
   runMap: runQuery(get, 'map'),
+  runWorkflow: runQuery(get, 'workflow'),
   runTask: runNamed(get, 'tasks'),
   runResource: runQuery(get, 'resource'),
   runChain: runNamed(get, 'chains'),

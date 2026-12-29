@@ -33,7 +33,7 @@ const SETTING_CHOICES = { mode: new Set(['teammate', 'skill', 'gaps']), severity
 const GRAPH_KEYS = new Set(Object.keys(GRAPH_SETTINGS));
 
 const RUN_MODES = new Set(['checkin', 'triage', 'plan']);
-const RUN_BOARDS = new Set(['verdict', 'map']);
+const RUN_BOARDS = new Set(['verdict', 'map', 'workflow']);
 const RUN_SCOPES = new Set(['run', 'project']);
 const RUN_LANES = new Set(['worktree', 'resource']);
 const DIVE_KINDS = new Set(['task', 'file', 'chain', 'group']);

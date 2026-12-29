@@ -11,9 +11,6 @@
 .cv-wire-dot { fill: var(--bg); stroke: var(--bar-color); stroke-width: 2.5; pointer-events: none }
 .cv-wire:hover .cv-wire-line { stroke-width: 4 }
 .cv-wire.is-selected :is(.cv-wire-line, .cv-wire-dot) { stroke: var(--accent); stroke-width: 4 }
-.cv-shades { pointer-events: none }
-.cv-shade { opacity: .45 }
-.cv-shade.is-selected { opacity: 1 }
 .cv-loose { stroke: var(--accent); stroke-dasharray: 8 6 }
 
 .cv-node { position: absolute; width: 280px; height: 140px; border: 2px solid var(--input); border-radius: var(--s2); background: var(--raised); color: var(--ink); font-size: var(--base); cursor: grab }
@@ -47,14 +44,23 @@
 
 .cv-hint { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s6); text-align: center; color: var(--muted); pointer-events: none }
 .cv-hint[hidden] { display: none }
-.cv-notice { position: absolute; left: var(--s3); bottom: var(--s3); max-width: calc(100% - 220px); padding: var(--s2) var(--s3); border: 1px solid var(--tight); border-radius: var(--radius); background: var(--raised); font-size: var(--sm); pointer-events: none }
+.cv-notice { position: absolute; left: var(--s3); bottom: 68px; max-width: calc(100% - 24px); padding: var(--s2) var(--s3); border: 1px solid var(--tight); border-radius: var(--radius); background: var(--raised); font-size: var(--sm); pointer-events: none }
 .cv-notice:empty { display: none }
+.cv-more { position: absolute; padding: 0 var(--s3); font-size: var(--sm); white-space: nowrap }
+.cv-more[hidden] { display: none }
+.cv-more b { font-weight: inherit }
+.cv-more:is(.cv-more-left, .cv-more-up, .cv-more-right) { top: var(--s3) }
+.cv-more-left { left: var(--s3) }
+.cv-more-right { right: var(--s3) }
+.cv-more:is(.cv-more-up, .cv-more-down) { left: 50%; transform: translateX(-50%) }
+.cv-more-down { bottom: var(--s3) }
 .cv-zoom { position: absolute; right: var(--s3); bottom: var(--s3) }
 .cv-zoom button { min-width: var(--target) }
 .cv-zoom [data-zoom=full] { min-width: 9ch }
 
 @media (max-width: 540px) {
-  .cv-notice { bottom: 68px; max-width: calc(100% - 24px) }
+  .cv-more span { display: none }
+  .cv-more-down { left: var(--s3); transform: none }
   .cv-zoom.segmented { width: auto; grid-auto-flow: column; grid-template-columns: none }
   .cv-zoom.segmented button { border-radius: 0 }
 }
