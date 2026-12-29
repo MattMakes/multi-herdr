@@ -2497,6 +2497,7 @@ def check_rules(base: Path) -> None:
     check_questions(base)
     check_releases(base)
     check_waiting_cases(base)
+    check_newest_hold(base / "newest-hold")
     check_poll_cases(base)
 
 
@@ -2633,6 +2634,50 @@ def check_poll_cases(base: Path) -> None:
     check_grown_transcript(base / "grown-transcript")
     check_found_transcript(base / "found-transcript")
     check_searched_sessions(base / "searched-sessions")
+
+
+HOLD_TABLES = """
+CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, started_at TEXT, ended_at TEXT);
+CREATE TABLE workers (kind TEXT, status TEXT, task_id TEXT, spawned_at TEXT);
+"""
+HOLD_CAUSE = "operator: Waits for the operator: approve a limit of 1 MiB for the text of all notes together"
+OLD_QUESTION = "Is the token fine?"
+
+
+def made_hold(started: int, cause: str, ended=None) -> dict:
+    held = {"task_id": "t2", "reason": "held", "sub_reason": "operator_hold", "cause_ref": cause}
+    return {**held, "started_at": at(started), "ended_at": ended}
+
+
+def holding_player(folder: Path, holds: list) -> Player:
+    player = gate_player(folder, [], asked="")
+    ledger = sqlite3.connect(folder / "ledger/ledger.sqlite3")
+    ledger.executescript(HOLD_TABLES)
+    insert_rows(ledger, "task_waits", holds)
+    ledger.commit()
+    ledger.close()
+    player.memory.awaited, player.memory.limit = OLD_QUESTION, 300
+    player.host = SimpleNamespace(pane="p1", screen="".format)
+    return player
+
+
+def ended_words(folder: Path, holds: list, ending: str) -> tuple:
+    words = holding_player(folder, holds).unsettled_outcome(ending)
+    return words, [row.get("question") for row in jsonl(folder / "operator.jsonl")]
+
+
+def check_newest_hold(folder: Path) -> None:
+    holds = [made_hold(20, HOLD_CAUSE), made_hold(10, "operator: older"), made_hold(30, "operator: released", at(31))]
+    newest = f"T-2 waits on an operator hold since {at(20)}: {HOLD_CAUSE.removeprefix('operator: ')}"
+    found = ended_words(folder / "unanswered", holds, "unanswered question")
+    check("a fire that waits on a hold names the newest open hold", found == (f"unanswered question: {newest}", [newest]), str(found))
+    idle = ended_words(folder / "idle", holds, player_file.IDLE)
+    wanted = (f"no progress for 300 s, last question: {newest}", [newest])
+    check("a fire that stands still on a hold names it too", idle == wanted, str(idle))
+    limit = ended_words(folder / "limit", holds, "")
+    check("a fire at its time limit names the hold", limit == (f"time limit: {newest}", [newest]), str(limit))
+    free = ended_words(folder / "free", [], "unanswered question")
+    check("with no hold, the unanswered question is named", free == ("unanswered question", [OLD_QUESTION]), str(free))
 
 
 def check_short_cases(base: Path) -> None:

@@ -16,6 +16,10 @@ OPEN_ASKS = (
     "SELECT worker_id FROM events WHERE actor = 'worker' AND kind IN ('question', 'blocked') AND mail_id <> '' "
     "AND mail_id NOT IN (SELECT mail_id FROM events WHERE kind = 'answered' AND mail_id <> '')"
 )
+NEWEST_HOLDS = (
+    "SELECT 'T-' || tasks.seq AS name, cause_ref, started_at FROM task_waits JOIN tasks USING (task_id) "
+    "WHERE reason = 'held' AND sub_reason = 'operator_hold' AND ended_at IS NULL ORDER BY started_at DESC"
+)
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
 READ = {}
@@ -85,6 +89,11 @@ class Ledger:
 
     def held_by_quota(self) -> list:
         return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
+
+    def newest_hold(self) -> str:
+        line = "{name} waits on an operator hold since {started_at}: {cause}"
+        held = self.rows(NEWEST_HOLDS)[:1]
+        return "".join(line.format(**hold, cause=hold["cause_ref"].removeprefix("operator: ")) for hold in held)
 
     def asking_workers(self) -> set:
         return {row["worker_id"] for row in self.rows(OPEN_ASKS)}

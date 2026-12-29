@@ -195,17 +195,19 @@ class Player:
         return ending if ending in (SETTLED, NOT_STARTED) else self.unsettled_outcome(ending)
 
     def unsettled_outcome(self, ending: str) -> str:
-        question = {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
+        hold = self.ledger.newest_hold()
+        question = hold or {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
         asked = {"question": question} if question else {}
         self.log("waited" if question else "stuck", screen=self.host.screen(self.host.pane), **asked)
         if self.ledger.held_by_quota():
             return HELD_BY_QUOTA
-        return self.words_for(ending, question)
+        return self.words_for(ending, question, hold)
 
-    def words_for(self, ending: str, question: str) -> str:
+    def words_for(self, ending: str, question: str, hold: str) -> str:
         idle = f"no progress for {self.memory.limit:.0f} s, last question: {question or 'none'}"
         other = UNANSWERED if ending == UNANSWERED else "time limit"
-        return idle if ending == IDLE else other
+        named = f"{other}: {hold}" if hold else other
+        return idle if ending == IDLE else named
 
     def last_question(self) -> str:
         held = [task["held_reason"] for task in self.ledger.held_gates()]
