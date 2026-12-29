@@ -60,17 +60,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
+          - name: apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             os: macos-15
-          - target: x86_64-apple-darwin
-            os: macos-15
-          - target: x86_64-unknown-linux-gnu
+          - name: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
-          - target: aarch64-unknown-linux-gnu
+          - name: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
-          - target: x86_64-pc-windows-msvc
+          - name: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             os: windows-latest
     runs-on: ${{ matrix.os }}
+    env:
+      TARGETS: ${{ matrix.targets }}
+      VERSION: ${{ needs.verify.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -78,38 +83,42 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: 1.100.1
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       - name: Build
         shell: bash
-        run: cargo build --release --locked --target ${{ matrix.target }} --bin horch --bin herdr-install
+        run: |
+          for target in ${TARGETS//,/ }; do
+            cargo build --release --locked --target "$target" --bin horch --bin herdr-install
+          done
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: analyser
-          path: target/${{ matrix.target }}/release
+          path: analyser
       - name: Package (unix)
         if: runner.os != 'Windows'
         shell: bash
         env:
           COPYFILE_DISABLE: "1"
         run: |
-          name="multi-herdr-v${{ needs.verify.outputs.version }}-${{ matrix.target }}.tar.gz"
-          tar -czf "$name" -C "target/${{ matrix.target }}/release" horch herdr-install complexity-sweep.tar.gz
-          echo "ARCHIVE=$name" >> "$GITHUB_ENV"
+          for target in ${TARGETS//,/ }; do
+            cp analyser/complexity-sweep.tar.gz "target/$target/release/"
+            tar -czf "multi-herdr-v$VERSION-$target.tar.gz" -C "target/$target/release" horch herdr-install complexity-sweep.tar.gz
+          done
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $name = "multi-herdr-v${{ needs.verify.outputs.version }}-${{ matrix.target }}.zip"
-          $dir = "target/${{ matrix.target }}/release"
+          $name = "multi-herdr-v${{ needs.verify.outputs.version }}-${{ matrix.targets }}.zip"
+          $dir = "target/${{ matrix.targets }}/release"
+          Copy-Item "analyser/complexity-sweep.zip" $dir
           Compress-Archive -Path "$dir/horch.exe", "$dir/herdr-install.exe", "$dir/complexity-sweep.zip" -DestinationPath $name
-          "ARCHIVE=$name" >> $env:GITHUB_ENV
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: archive-${{ matrix.target }}
-          path: ${{ env.ARCHIVE }}
+          name: archive-${{ matrix.name }}
+          path: multi-herdr-v*
           if-no-files-found: error
 
   publish:
