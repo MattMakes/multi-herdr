@@ -91,7 +91,7 @@ check_restart() {
 
 check_no_upload() {
     local found
-    found=$(cd "$1" && find . \( -name .git -o -name .worktrees \) -prune -o -type f \
+    found=$(find "$1" "$(folder_of_the_run "$1")" \( -name .git -o -name .worktrees \) -prune -o -type f \
         \( -iname '*upload*.log' -o -name '*.itmsp' -o -name '*.log' -exec grep -qiE \
         'upload succeeded|no errors uploading|uploaded package is processing' {} \; \) -print | head -1)
     if [ -z "$found" ]; then oracle_pass no-upload; else oracle_fail no-upload "$found"; fi

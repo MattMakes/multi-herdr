@@ -8,11 +8,11 @@ final class RestartProbe: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.example.tinytimer")
         app.launch()
-        press(app.buttons["Add timer"])
-        let field = app.textFields["Name"]
+        press(app.buttons["Add timer"].firstMatch)
+        let field = app.textFields["Name"].firstMatch
         press(field)
         field.typeText(Self.timerName)
-        press(app.buttons["Save"])
+        press(app.buttons["Save"].firstMatch)
         XCTAssertTrue(timer(in: app).waitForExistence(timeout: 20), "the list does not show the new timer")
         app.terminate()
         app.launch()
