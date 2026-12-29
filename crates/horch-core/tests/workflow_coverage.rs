@@ -388,6 +388,28 @@ fn each_skill_is_in_a_workflow_or_has_a_reason() {
     assert_no_faults(SKILLS_WITHOUT_WORKFLOW.faults(&known, &lacking));
 }
 
+fn phase_of_video(id: &str) -> Phase {
+    let video = WorkflowCatalog::bundled().load("wf-video").unwrap();
+    video.phases.into_iter().find(|p| p.id == id).unwrap()
+}
+
+#[test]
+fn wf_video_waits_for_no_look_pick_and_no_plan_approval_before_its_gate() {
+    for id in ["01", "02"] {
+        let rule = phase_of_video(id).rule;
+        let goes_on = rule.contains("do not wait, also when a skill says to wait");
+        assert!(goes_on, "phase {id} of wf-video waits: {rule}");
+    }
+}
+
+#[test]
+fn the_gate_of_wf_video_names_the_3_key_frames_and_offers_another_pick() {
+    let ask = phase_of_video("04").gate.unwrap().ask;
+    for part in ["its 3 key frames", "you can pick another one here"] {
+        assert!(ask.contains(part), "the gate does not say '{part}': {ask}");
+    }
+}
+
 #[test]
 fn a_list_fails_on_each_wrong_line_and_on_an_item_that_it_does_not_name() {
     let list = Exceptions {
