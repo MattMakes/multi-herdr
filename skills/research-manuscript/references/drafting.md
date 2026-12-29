@@ -17,11 +17,11 @@ With no workflow, save it as `claims.md` before you write the body:
 # Claims: <working title>
 
 ## Claims
-| ID | Claim | Support: file and place | Status |
-| --- | --- | --- | --- |
-| C1 | Sensor B drifted 4.1 % over the season | notes/field-log.md, "Week 20" | supported |
-| C2 | Shade affects drift | notes/a.md, "Result", says yes. notes/b.md, line 12, says no | conflicting |
-| C3 | Battery life under load | notes/plan.md, "Tests to do": no value yet | gap |
+| ID | Claim | File | Place in the file | Status |
+| --- | --- | --- | --- | --- |
+| C1 | Sensor B drifted 4.1 % over the season | notes/field-log.md | "Week 20" | supported |
+| C2 | Shade affects drift | notes/a.md, notes/b.md | a: "Result" says yes. b: line 12 says no | conflicting |
+| C3 | Battery life under load | notes/plan.md | "Tests to do": no value yet | gap |
 
 ## Verification checklist
 | Item | Type | How it was checked | Result |
@@ -32,7 +32,7 @@ With no workflow, save it as `claims.md` before you write the body:
 ```
 
 - Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`. They say how strong the support is. The status labels of `research-ground-rules` say what was checked, and they go in the report.
-- Give each file in `Support` a place: a heading, a line, a row or an entry. This holds for a short file and for a gap too. Write `none` only when no file speaks of the claim.
+- Fill in the place for each file: a heading, a line, rows or an entry. A short file has a line number too. Write `none` in both cells only when no file speaks of the claim.
 - Fill in the checklist during the citation pass and the audit. Write what you did, such as "compared with row 12 of drift.csv". Leave an item `open` if you did not check it, and mention it in the final report.
 - For a calculation, record the inputs and the arithmetic so that a reader can repeat it.
 
@@ -136,7 +136,6 @@ Answer each question by reading the draft, not from memory:
 - Does every number lead back to a source or to a recorded calculation? Delete those that do not.
 - Is every preliminary, inferred or unverified statement labelled in the sentence that makes it?
 - Does each visual state its origin and earn its place?
-- Does `Limitations` name each conflict between sources, with both citations?
-- Does each caveat of a source stand next to its result?
+- Does `Limitations` name each conflict between sources, with both citations? Does each caveat of a source stand next to its result?
 - Does each claim have a source id or a citation?
 - For a health subject: is the notice under the title, does each main finding have its class and the items of the reporting list, and is the order at the end correct?

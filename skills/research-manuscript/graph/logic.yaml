@@ -72,9 +72,17 @@ scenes:
         do: "Ask for the topic or the research when 1 is absent. Take the slug and look for earlier files in its folder."
         check: "no file is created before both inputs exist, and no file is replaced without a yes"
         source: {file: SKILL.md, section: Write a draft}
+      - id: send-outline-notice
+        when: "the inputs are complete and the task has no workflow"
+        do: "Read all the research, then write the Outline line to the requester with the parts, the main claims and the gaps. Go on without a reply."
+        check: "the line comes before the first file"
+        needs: [check-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "With no workflow, write the notice first"}
       - id: take-outline
         when: "the inputs are complete"
-        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline there."
+        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline there after the notice."
         check: "plan.md has the outline"
         needs: [check-inputs]
         source: {file: SKILL.md, section: Write a draft}
@@ -86,14 +94,6 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/drafting.md, section: Claim table}
-      - id: send-outline-notice
-        when: "the claim table is saved"
-        do: "Write the Outline line to the requester with the path of plan.md, the parts, the main claims and the gaps. Go on without a reply."
-        check: "the line comes before the first sentence of the body"
-        needs: [save-claim-table]
-        optional: true
-        report_skip_reason: true
-        source: {file: SKILL.md, section: Write a draft}
   - id: write
     type: ACT
     goal: "Write or revise the body."
