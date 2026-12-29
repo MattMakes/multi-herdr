@@ -419,26 +419,23 @@ class RequestWatch {
 }
 
 function endWithoutTool(tool) {
+  let failure = null;
   try {
     process.kill(tool, 0);
   } catch (error) {
-    endWhenGone(error);
+    failure = error.code;
   }
-}
-
-function endWhenGone(error) {
-  if (error.code === "ESRCH") {
-    process.kill(process.pid, "SIGKILL");
-  }
+  const toolIsGone = failure === "ESRCH";
+  return toolIsGone && process.kill(process.pid, "SIGKILL");
 }
 
 function watchMainThread({ workerData }) {
   const requests = new RequestWatch(workerData);
-  setInterval(() => requests.check(), workerData.tick);
-  setInterval(() => endWithoutTool(workerData.tool), 1000);
+  setInterval(requests.check.bind(requests), workerData.tick);
+  setInterval(endWithoutTool, 1000, workerData.tool);
 }
 
-const WATCH_PARTS = [RequestWatch, endWithoutTool, endWhenGone, watchMainThread];
+const WATCH_PARTS = [RequestWatch, endWithoutTool, watchMainThread];
 const WATCH_SOURCE = `${WATCH_PARTS.join("\n")}\nwatchMainThread(require("node:worker_threads"));`;
 
 const watch = startWatch();
