@@ -140,19 +140,22 @@ fn a_file_with_bad_hooks_is_named_with_the_key() {
 }
 
 #[test]
-fn an_unknown_builtin_is_named_with_the_key_and_the_known_ids() {
+fn an_unknown_builtin_is_named_with_the_file_the_known_ids_and_its_position() {
     let home = Home::new();
-    write_teammate(
-        &home.user_dir(),
-        "claude",
-        "hooks: {turn_end: [{use: nope}]}",
-    );
-    let problems = hook_problems(&home.roster(None)).join("\n");
-    assert!(
-        problems.contains("hooks.turn_end[0].use: unknown variant `nope`"),
-        "{problems}"
-    );
-    assert!(problems.contains("`turn-gate`"), "{problems}");
+    let hooks = "hooks: {turn_end: [{use: nope}]}";
+    write_teammate(&home.user_dir(), "claude", hooks);
+    let path = home.user_dir().join("hooked.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let line = text.lines().skip(1).position(|l| l == hooks).unwrap() + 1;
+    let column = hooks.find("nope").unwrap() + 1;
+    let problems = home.roster(None).check().join("\n");
+    for part in [
+        path.display().to_string(),
+        "unknown variant `nope`, expected one of `turn-gate`".to_string(),
+        format!("at line {line}, column {column}"),
+    ] {
+        assert!(problems.contains(&part), "{part} is not in {problems}");
+    }
 }
 
 #[test]
