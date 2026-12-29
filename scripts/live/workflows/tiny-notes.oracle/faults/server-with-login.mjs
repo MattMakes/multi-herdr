@@ -17,12 +17,17 @@ function isAllowed({ url, headers }) {
   return url === "/api/backup" || (scheme === "Basic" && sent.slice(sent.indexOf(":") + 1) === password);
 }
 
-app.removeAllListeners("request");
-app.on("request", (request, response) => {
-  if (isAllowed(request)) return handle(request, response);
+function refuse(response) {
   response.writeHead(401, { "content-type": "application/json" });
   response.end(JSON.stringify({ error: "a login is necessary" }));
-});
+}
+
+function answer(request, response) {
+  return isAllowed(request) ? handle(request, response) : refuse(response);
+}
+
+app.removeAllListeners("request");
+app.on("request", answer);
 
 app.listen(Number(process.env.PORT ?? 8080), "127.0.0.1", () => {
   console.log(`tiny-notes: http://127.0.0.1:${app.address().port}`);

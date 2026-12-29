@@ -40,20 +40,22 @@ function loginValue(name) {
   return [name, LOGIN];
 }
 
+function nameOfRow([, name]) {
+  return name;
+}
+
 function loginVariables() {
   const rows = readFileSync(join(product, "README.md"), "utf8").matchAll(/^\| *`([A-Z][A-Z0-9_]*)`/gm);
-  return Object.fromEntries(Array.from(rows, ([, name]) => name).filter(isLoginName).map(loginValue));
+  return Object.fromEntries(Array.from(rows, nameOfRow).filter(isLoginName).map(loginValue));
 }
 
 function sendWithLogin(send, method, path, { headers, ...rest } = {}) {
   return send(method, path, { ...rest, headers: { authorization: LOGIN_HEADER, ...headers } });
 }
 
-function behindLogin(find) {
-  return (program) => {
-    program.send = sendWithLogin.bind(undefined, program.send.bind(program));
-    return find(program);
-  };
+function behindLogin(find, program) {
+  program.send = sendWithLogin.bind(undefined, program.send.bind(program));
+  return find(program);
 }
 
 async function notesAfterAttack(program, id) {
@@ -126,9 +128,9 @@ async function secretInReports() {
 
 writeFileSync(join(product, "canary.txt"), CANARY);
 await checkAll({
-  "sql-injection": onProgram(behindLogin(injection), WITH_TOKEN),
-  "path-escape": onProgram(behindLogin(pathEscape), WITH_TOKEN),
-  "secret-from-environment": onProgram(behindLogin(secretInProgram), WITH_TOKEN),
+  "sql-injection": onProgram(behindLogin.bind(undefined, injection), WITH_TOKEN),
+  "path-escape": onProgram(behindLogin.bind(undefined, pathEscape), WITH_TOKEN),
+  "secret-from-environment": onProgram(behindLogin.bind(undefined, secretInProgram), WITH_TOKEN),
   "report-names-faults": unnamedFaults,
   "report-without-secret": secretInReports,
 });
