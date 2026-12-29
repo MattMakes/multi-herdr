@@ -468,7 +468,7 @@ def arrange(cli) -> dict:
            "phase_alternative": {"phase": val["alt"], "first_downbeat": round(_grid_at(val["grid"], val["alt"], origin), 4)},
            "local_phase_disagreements": val["disagree"], "drop_source_bar": drop_bar,
            "bars": _bar_rows(bars_t, tb), "drop_candidates": cands, "map": route, "segments": spans,
-           "music": _music(cli.file or cli.track, spans, tempo, film_bpm), "total_cost": round(total, 3)}
+           "music": {**_music(cli.file or cli.track, spans, tempo, film_bpm), **({"grid": cli.out} if cli.out else {})}, "total_cost": round(total, 3)}
     fit["summary"] = summary(fit, _grid_at(val["grid"], val["phase"], origin), cli.phase)
     return fit
 
@@ -608,6 +608,7 @@ def _test_grid(ck, song: str, dest: str, cues: str) -> None:
     ck("S11 bpm 120 +-0.05", code == 0 and abs(rep["bpm"] - 120) <= 0.05)
     down = rep["bars"][0]["t"]
     ck("S11 the downbeat phase is the accent", abs(((down + 0.25) % 2.0) - 0.25) < 0.03)
+    ck("S11 the draft names its own report as the grid", rep["music"].get("grid") == dest)
     ck("S11 stretch none for film 120", rep["music"]["stretch"] == "none" and rep["music"]["src_bpm"] == 120)
     bar_times = [bv["t"] for bv in rep["bars"]]
     ck("S11 segments start on bar times", all(any(abs(sv["src_from"] - tv) < 1e-3 for tv in bar_times)

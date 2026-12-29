@@ -65,8 +65,8 @@ Step by step:
 3. Rights ([role-rights-audit](references/role-rights-audit.md), [rights](references/rights.md)). A recording without
    a confirmed page reading never enters the design.
 4. Music ([role-music](references/role-music.md)). Write `audio/arc.json` ([templates/arc.json](templates/arc.json)),
-   run `arrange.py TRACK --cues out/cues.json --arc audio/arc.json`, confirm the grid, then edit by hand at bar lines.
-   Without the cue list of step 0 `arrange.py` stops.
+   run `arrange.py TRACK --cues out/cues.json --arc audio/arc.json --out out/audio-review/music/arrange.json`, confirm
+   the grid, then edit its draft by hand at bar lines. Keep the draft's `grid` key: `mix.py` stops without it.
 5. Design ([role-designer](references/role-designer.md), [design format](references/design-format.md)). Start from
    [templates/design_fragment.json](templates/design_fragment.json). Each designer verifies its fragment alone with
    `mix.py --only <cat>`, `qa.py --only <cat>` and `{{HARK}} timeline`.
