@@ -23,8 +23,14 @@ gate: the user approves `plan.md` before anyone gathers evidence.
 - **In `wf-research`**, the orchestrator holds your task until that yes. When
   your task starts, the plan is approved. Do not ask for approval again.
 - **Without the workflow**, the task you received is the approval of its own
-  scope. Save the plan, send its path and a short summary as a notice, and go
-  on. End your turn after the notice only if the task asks to see the plan.
+  scope. Take these steps in order:
+  1. Save `plan.md`, in a command that writes no other file and sends no query.
+  2. Write the plan notice: 1 message with the path of `plan.md`, the question,
+     and the services that will get queries. The user can correct the plan or
+     stop a query only before you act on it. Example:
+     > The plan is in `ai_docs/research/urban-tree-cooling/plan.md`. Question: how much do street trees cool a block? My queries go to OpenAlex only.
+  3. Go on without a reply. End your turn after the notice only if the task asks
+     to see the plan.
 
 The approval covers what the plan names. Ask before you do anything else: a
 service that is not in the plan, more helpers, experiment code, a paid

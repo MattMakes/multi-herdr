@@ -1,6 +1,6 @@
 ---
 name: literature-survey
-description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published", "do a scoping or systematic review" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, OpenAlex, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
+description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published", "do a scoping or systematic review" and "sum up the clinical evidence for research", also when the survey is short or urgent. Load it before the first search. Network use - it searches arXiv, OpenReview, OpenAlex, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
 ---
 
 # Literature survey
@@ -99,13 +99,16 @@ Propose helpers only for a broad subject, and only when the fleet or host can
 supply them. You never start a helper yourself. You ask the orchestrator to
 assign them.
 
-Now send the requester the path of the plan and a short summary as a notice:
+**Plan notice.** The command that saves the plan sends no query. After it, write 1
+message to the requester, who can stop a query only before it leaves:
 
-- the questions and the years
+- the path of the plan, the questions and the years
 - every service that will receive queries, each one permitted by the task
 - whether you propose helpers. If so, how many, and the task of each one
 
-Then start with the first question. Do not wait for a reply. Helpers start only
+> The plan is in `ai_docs/research/honeybee-magnetic-sense/plan.md`: 2 questions, 1990 to today. My queries go to OpenAlex and PubMed. I need no helpers.
+
+After the notice, start with the first question. Do not wait for a reply. Helpers start only
 after a clear yes to the number and the tasks. Silence is not a yes. If they are
 refused, or none can be supplied, change the plan so that you do all the work.
 
@@ -139,9 +142,13 @@ use the web tools of the host for other pages. Add trial registers, patent
 databases or standards bodies when the question needs them. A finding from 1
 index holds for that index only: write "in PubMed", not "in the literature".
 
-**Follow the main papers, then stop.** Look 1 time through the works that they
-cite and the works that cite them (`openalex_references:` and
-`openalex_citations:`). A question has enough evidence when 2 independent sources
+**Follow the main papers.** Before you write the draft, look 1 time through the works
+that they cite and the works that cite them, with `openalex_references:` and
+`openalex_citations:`. Without `scholarly-search`, ask
+`https://api.openalex.org/works?filter=cited_by:<W id>` and `filter=cites:<W id>`.
+Write each of these queries as a row under `## Queries` of the evidence file.
+
+**Then stop.** A question has enough evidence when 2 independent sources
 agree and a search for the opposite finds nothing, or when 2 new wordings bring
 no new source.
 
@@ -196,8 +203,9 @@ cannot fix goes into the unanswered questions.
 ## 7. Deliver
 
 1. Save the survey from the checked draft as `report.md`.
-2. Save `provenance.md`: date, sources examined, kept and dropped, the
-   check results, the evidence files you drew on, and any helpers with their tasks. For a person
+2. Save `provenance.md`. Fill its tables `Sources used` and `Sources rejected`
+   with 1 row for each source, also when the notes name them. Add the date, the
+   results of both passes, the evidence files you drew on, and any helpers with their tasks. For a person
    or group, add the path of the catalogue and the works or years you could
    not reach.
 3. List the research folder and confirm that the survey and the record both

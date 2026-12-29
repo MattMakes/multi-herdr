@@ -19,6 +19,19 @@ block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n
 pathlib.Path(sys.argv[2]).write_text(block.split("\n```")[0] + "\n", encoding="utf-8")' SKILL_FOLDER/references/script-paper.md SCRATCH_FOLDER/paper.py
 ```
 
+This command only extracts the tool. Send the first request in a later command.
+
+## Write the notice before the first request
+
+Write 1 message to the requester that names the service and what it gets. The
+requester can stop a request only before it leaves. Then go on without a reply. Example:
+
+> I now search arXiv. It gets the words "sea urchin grazing" and the numbers of the papers that I open.
+
+Write 1 more notice before the first request to alphaXiv or to GitHub (`api.github.com`).
+
+## Run the tool
+
 Run it with `python3 -I SCRATCH_FOLDER/paper.py`, from the top folder of the
 checkout that holds the research files. When git ignores `ai_docs/research/`, that
 is the main checkout, also when you work in a worktree: from a worktree, the tool
@@ -58,14 +71,13 @@ note separately under `stored_note`.
 
 ## Find papers
 
-1. Tell the requester that the search words go to arXiv.
-2. Search with 2 to 4 distinctive words. Every word must match, so drop words
+1. Search with 2 to 4 distinctive words. Every word must match, so drop words
    when there are few results. Use double quotes inside the single quotes for
    an exact phrase: `'"sea urchin" grazing'`.
-3. For a wide topic, search 3 or more times with different vocabulary. Remove
+2. For a wide topic, search 3 or more times with different vocabulary. Remove
    duplicates by comparing `id` without its `v` number. List the wordings you
    tried in your answer.
-4. Report each paper with its id, title, authors, date and link, and say why
+3. Report each paper with its id, title, authors, date and link, and say why
    it is relevant.
 
 Run one arXiv command at a time. The tool waits 3 seconds before each arXiv
@@ -76,8 +88,7 @@ This tool has no search by meaning. The skill `scholarly-search` has one, with
 
 ## Read a paper
 
-Tell the requester that arXiv sees which paper you look up. Start with
-`read PAPER`. Then request only the parts you need. Part names:
+Start with `read PAPER`. Then request only the parts you need. Part names:
 
 | Part | Also accepted |
 |---|---|
@@ -130,8 +141,7 @@ apart from what the web says.
 ## Look at the code
 
 Find the repository link in the abstract or the full text, or use the one you
-were given. Tell the requester that GitHub (`api.github.com`) receives each
-repository request. Start with the overview, then open single folders and files
+were given. Write the notice for GitHub. Start with the overview, then open single folders and files
 with `--path`. If a branch name contains a slash, pass it with `--ref` and the
 location with `--path`.
 

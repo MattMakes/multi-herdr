@@ -14,16 +14,21 @@ tools so that a reader can trust the result.
 1. Look at your tools. You need 1 tool that searches the web and 1 that reads a
    web address. If 1 of them is absent, tell the orchestrator which one and
    stop that part of the work. Do not replace it with a program of your own.
-2. Tell the orchestrator which tool and which outside service will see your
-   queries. When the tool does not name its service, say that. This is a notice.
-   Only when the brief calls the query confidential, send no query before a reply:
-   do other work, then end your turn.
-3. Put no secret, personal detail or private project name in a query or in an
+2. Put no secret, personal detail or private project name in a query or in an
    address.
+3. Write the notice: 1 message to whoever gave you the task. It names the search
+   tool and the outside service that will see your queries. When the tool does
+   not name its service, say that. A query can be stopped only before it leaves,
+   so a name in the report comes too late. Example:
+
+   > My queries go to the web search tool of this harness. It does not name the service behind it.
+
+   Then go on without a reply. Only when the brief calls the query confidential, send no
+   query before a reply: do other work, then end your turn.
 
 ## Search and answer
 
-1. Write 1 query for each question. For a wide topic, use different wordings.
+1. After the notice, write 1 query for each question. For a wide topic, use different wordings.
 2. Apply the limits of the brief: number of hits, age, domains to keep and
    domains to leave out. When the tool cannot apply a limit, apply it yourself
    to the hits and say so in the report. When you cannot see the date of a
