@@ -1,31 +1,24 @@
 pub mod sampling;
 pub mod typescript;
 
+pub(crate) mod host;
 mod loader;
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::time::Duration;
 
-use boa_engine::builtins::promise::PromiseState;
-use boa_engine::gc::{Finalize, Trace};
-use boa_engine::object::builtins::JsArray;
-use boa_engine::object::ObjectInitializer;
-use boa_engine::property::Attribute;
-use boa_engine::{
-    js_string, Context, JsError, JsNativeError, JsResult, JsValue, Module, NativeFunction, Source,
-};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::driver::{Action, CustomAction, DriverKind, RemoteExtractor};
 use crate::rng::SplitMix64;
 use crate::trace::{SpecificationRecord, Violation};
 
+use host::{Host, Refusal};
 use loader::Loader;
 
 pub const CORE: &str = "ui-prop-tester";
 
-const CALL_ARGUMENTS: &str = "__uiPropTesterArguments";
+const NUMBERS_PER_REPLY: usize = 64;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Specification {
@@ -81,17 +74,10 @@ pub fn defaults_module(kind: DriverKind) -> &'static str {
     }
 }
 
-#[derive(Clone)]
-struct SharedRng(Rc<RefCell<SplitMix64>>);
-
-impl Finalize for SharedRng {}
-
-unsafe impl Trace for SharedRng {
-    boa_engine::gc::empty_trace!();
-}
-
 pub struct SpecRuntime {
-    context: Context,
+    host: Host,
+    tool: ToolSide,
+    cells: Option<String>,
     pub properties: Vec<String>,
     pub categories: Vec<String>,
     pub extractors: Vec<RemoteExtractor>,
@@ -127,60 +113,43 @@ impl SpecRuntime {
         specification: Option<&Specification>,
         seed: u64,
     ) -> Result<Self, String> {
-        let entry = specification.map(|spec| (spec.path.clone(), spec.source.clone()));
-        let loader = Rc::new(Loader::new(entry));
-        let mut context = Context::builder()
-            .module_loader(loader.clone())
-            .build()
-            .map_err(|error| format!("cannot start the JavaScript engine: {error}"))?;
-        let rng = SharedRng(Rc::new(RefCell::new(SplitMix64::new(seed))));
-        install_natives(&mut context, rng)
-            .map_err(|error| format!("cannot start the JavaScript engine: {error}"))?;
+        Self::load_within(host::CALL_LIMIT, kind, specification, seed)
+    }
 
-        let core = loader
-            .embedded(CORE, &mut context)
-            .map_err(|error| error.to_string())?;
-        evaluate(&core, &mut context).map_err(|error| describe(&error, &mut context))?;
-        let driver = loader
-            .embedded(driver_module(kind), &mut context)
-            .map_err(|error| error.to_string())?;
-        evaluate(&driver, &mut context).map_err(|error| describe(&error, &mut context))?;
-        let spec_module = match specification {
-            Some(spec) => loader
-                .file(&spec.path, &mut context)
-                .map_err(|error| format!("cannot load the specification: {error}"))?,
-            None => loader
-                .embedded(defaults_module(kind), &mut context)
-                .map_err(|error| error.to_string())?,
+    fn load_within(
+        limit: Duration,
+        kind: DriverKind,
+        specification: Option<&Specification>,
+        seed: u64,
+    ) -> Result<Self, String> {
+        let mut tool = ToolSide {
+            loader: Loader::new(specification),
+            rng: SplitMix64::new(seed),
         };
-        evaluate(&spec_module, &mut context).map_err(|error| {
-            format!(
-                "the specification failed to load: {}",
-                describe(&error, &mut context)
-            )
-        })?;
-
-        let started = context
-            .global_object()
-            .get(js_string!("__uiPropTesterEngine"), &mut context)
-            .is_ok_and(|value| value.is_object());
-        if !started {
-            return Err("the ui-prop-tester core module did not start".into());
-        }
-        let spec_namespace = spec_module.namespace(&mut context);
-        let driver_namespace = driver.namespace(&mut context);
+        let mut host = Host::lease(limit)?;
+        let entry = tool
+            .loader
+            .entry_name()
+            .unwrap_or_else(|| defaults_module(kind).to_string());
+        let request = json!({
+            "op": "load",
+            "core": CORE,
+            "driver": driver_module(kind),
+            "entry": entry,
+        });
+        let installed = host.request(request, &mut |name, args| tool.reply(name, args))?;
+        let installed: Installed = serde_json::from_str(installed.as_str().unwrap_or_default())
+            .map_err(|error| format!("the specification did not install: {error}"))?;
         let mut runtime = Self {
-            context,
+            host,
+            tool,
+            cells: None,
             properties: Vec::new(),
             categories: Vec::new(),
             extractors: Vec::new(),
             extractor_names: Vec::new(),
             custom_actions: Vec::new(),
         };
-        let installed =
-            runtime.call_text("install", &[spec_namespace.into(), driver_namespace.into()])?;
-        let installed: Installed = serde_json::from_str(&installed)
-            .map_err(|error| format!("the specification did not install: {error}"))?;
         runtime.properties = installed.properties;
         runtime.categories = installed.categories;
         runtime.extractor_names = installed
@@ -208,117 +177,120 @@ impl SpecRuntime {
     }
 
     pub fn extract_local(&mut self, state: &Value) -> Result<(), String> {
-        let text = JsValue::from(js_string!(state.to_string()));
-        self.call("extractLocal", &[text]).map(|_| ())
+        self.fill_cells("extractLocal", state.to_string())
     }
 
     pub fn set_cell_values(&mut self, values: &[Value]) -> Result<(), String> {
-        let text = Value::Array(values.to_vec()).to_string();
-        self.call("setCellValues", &[JsValue::from(js_string!(text))])
-            .map(|_| ())
+        self.fill_cells("setCellValues", Value::Array(values.to_vec()).to_string())
     }
 
     pub fn exported_cells(&mut self) -> Result<Value, String> {
-        let text = self.call_text("exportedCells", &[])?;
-        parse_json(&text)
+        match &self.cells {
+            Some(text) => parse_json(text),
+            None => parse_json(&self.call_text("exportedCells", json!([]))?),
+        }
     }
 
     pub fn step(&mut self, index: u64, timestamp_ms: u64) -> Result<Vec<Violation>, String> {
-        let text = self.call_text(
-            "step",
-            &[
-                JsValue::from(index as f64),
-                JsValue::from(timestamp_ms as f64),
-            ],
-        )?;
+        let text = self.call_text("step", json!([index, timestamp_ms]))?;
         parse_violations(&text)
     }
 
     pub fn end_walk(&mut self) -> Result<(), String> {
-        self.call("endWalk", &[]).map(|_| ())
+        self.call("endWalk", json!([])).map(|_| ())
     }
 
     pub fn awaits_deadline(&mut self, timestamp_ms: u64) -> Result<bool, String> {
-        self.call("awaitsDeadline", &[JsValue::from(timestamp_ms as f64)])
-            .map(|value| value.to_boolean())
+        self.call("awaitsDeadline", json!([timestamp_ms]))
+            .map(|value| value == Value::Bool(true))
     }
 
     pub fn finish(&mut self, index: u64, timestamp_ms: u64) -> Result<Vec<Violation>, String> {
-        let text = self.call_text(
-            "finish",
-            &[
-                JsValue::from(index as f64),
-                JsValue::from(timestamp_ms as f64),
-            ],
-        )?;
+        let text = self.call_text("finish", json!([index, timestamp_ms]))?;
         parse_violations(&text)
     }
 
     pub fn sample(&mut self, enabled: &[String]) -> Result<Option<Action>, String> {
-        let names = serde_json::to_string(enabled).unwrap_or_else(|_| "[]".into());
-        let value = self.call("sample", &[JsValue::from(js_string!(names))])?;
-        if value.is_null() || value.is_undefined() {
-            return Ok(None);
+        let names = json!(enabled).to_string();
+        match self.call("sample", json!([names]))? {
+            Value::String(text) => parse_json(&text).map(Some),
+            _ => Ok(None),
         }
-        let text = value
-            .to_string(&mut self.context)
-            .map_err(|error| error.to_string())?
-            .to_std_string_escaped();
-        parse_json(&text).map(Some)
     }
 
     pub fn offered(&mut self) -> Result<Vec<Action>, String> {
-        let text = self.call_text("offered", &[])?;
+        let text = self.call_text("offered", json!([]))?;
         match parse_json(&text)? {
             Value::Array(actions) => Ok(actions),
             _ => Err("the generators did not list their actions".into()),
         }
     }
 
-    fn call_text(&mut self, method: &str, args: &[JsValue]) -> Result<String, String> {
-        let value = self.call(method, args)?;
-        value
-            .to_string(&mut self.context)
-            .map(|text| text.to_std_string_escaped())
-            .map_err(|error| error.to_string())
+    fn fill_cells(&mut self, method: &str, values: String) -> Result<(), String> {
+        self.cells = None;
+        self.cells = Some(self.call_text(method, json!([values]))?);
+        Ok(())
     }
 
-    fn call(&mut self, method: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let list = JsArray::from_iter(args.iter().cloned(), &mut self.context);
-        self.context
-            .global_object()
-            .set(js_string!(CALL_ARGUMENTS), list, true, &mut self.context)
-            .map_err(|error| error.to_string())?;
-        let script =
-            format!("globalThis.__uiPropTesterEngine.{method}(...globalThis.{CALL_ARGUMENTS})");
-        let result = self.context.eval(Source::from_bytes(script.as_bytes()));
-        match result {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                let activity = self.activity();
-                let detail = describe(&error, &mut self.context);
-                Err(match activity {
-                    Some(activity) => format!("{activity} threw {detail}"),
-                    None => detail,
-                })
+    fn call_text(&mut self, method: &str, args: Value) -> Result<String, String> {
+        match self.call(method, args)? {
+            Value::String(text) => Ok(text),
+            other => Err(format!("{method} gave {other}, not a text")),
+        }
+    }
+
+    fn call(&mut self, method: &str, args: Value) -> Result<Value, String> {
+        let request = json!({ "op": "call", "method": method, "args": args });
+        let tool = &mut self.tool;
+        self.host
+            .request(request, &mut |name, args| tool.reply(name, args))
+    }
+}
+
+struct ToolSide {
+    loader: Loader,
+    rng: SplitMix64,
+}
+
+impl ToolSide {
+    fn reply(&mut self, name: &str, args: &[Value]) -> Result<Value, Refusal> {
+        let text = |index: usize| args.get(index).and_then(Value::as_str).unwrap_or_default();
+        let number = |index: usize| args.get(index).and_then(Value::as_f64).unwrap_or(0.0);
+        match name {
+            "resolve" => self.loader.resolve(text(0), text(1)).map(Value::from),
+            "source" => self.loader.source(text(0)).map(Value::from),
+            "checkRegex" => sampling::parse_regex(text(0))
+                .map(|_| Value::Null)
+                .map_err(Refusal::syntax_error),
+            "numbers" => Ok(json!(self.upcoming_numbers(number(0)))),
+            "regex" => sampling::sample_regex(text(1), self.rng_after(number(0)))
+                .map(Value::from)
+                .map_err(Refusal::syntax_error),
+            "text" => {
+                let (min, max) = (number(1) as u32, number(2) as u32);
+                Ok(json!(sampling::sample_text(
+                    min,
+                    max,
+                    self.rng_after(number(0))
+                )))
             }
+            "email" => Ok(json!(sampling::sample_email(self.rng_after(number(0))))),
+            _ => Err(Refusal::type_error(format!("the tool has no call {name}"))),
         }
     }
 
-    fn activity(&mut self) -> Option<String> {
-        let value = self
-            .context
-            .eval(Source::from_bytes(
-                "globalThis.__uiPropTesterEngine.activity()".as_bytes(),
-            ))
-            .ok()?;
-        if value.is_null() || value.is_undefined() {
-            return None;
+    fn upcoming_numbers(&mut self, used: f64) -> Vec<String> {
+        let mut ahead = self.rng_after(used).clone();
+        (0..NUMBERS_PER_REPLY)
+            .map(|_| ahead.next_u64().to_string())
+            .collect()
+    }
+
+    fn rng_after(&mut self, used: f64) -> &mut SplitMix64 {
+        for _ in 0..used as u64 {
+            self.rng.next_u64();
         }
-        value
-            .to_string(&mut self.context)
-            .ok()
-            .map(|text| text.to_std_string_escaped())
+        &mut self.rng
     }
 }
 
@@ -329,130 +301,6 @@ fn parse_json(text: &str) -> Result<Value, String> {
 fn parse_violations(text: &str) -> Result<Vec<Violation>, String> {
     serde_json::from_str(text)
         .map_err(|error| format!("bad violation report from the specification: {error}"))
-}
-
-fn evaluate(module: &Module, context: &mut Context) -> JsResult<()> {
-    let promise = module.load_link_evaluate(context);
-    context.run_jobs()?;
-    match promise.state() {
-        PromiseState::Fulfilled(_) => Ok(()),
-        PromiseState::Rejected(reason) => Err(JsError::from_opaque(reason)),
-        PromiseState::Pending => Err(JsNativeError::error()
-            .with_message("a module did not finish loading")
-            .into()),
-    }
-}
-
-pub fn describe(error: &JsError, context: &mut Context) -> String {
-    let full = error.to_string();
-    let stack = full
-        .find("\n    at ")
-        .map(|start| full[start..].to_string())
-        .unwrap_or_default();
-    let headline = match error.try_native(context) {
-        Ok(native) => {
-            let mut line = native.to_string();
-            let mut cause = native.cause().cloned();
-            while let Some(inner) = cause {
-                let text = inner.to_string();
-                line.push_str(&format!(" (caused by {})", first_line(&text)));
-                cause = inner
-                    .try_native(context)
-                    .ok()
-                    .and_then(|native| native.cause().cloned());
-            }
-            line
-        }
-        Err(_) => first_line(&full).to_string(),
-    };
-    format!("{headline}{stack}")
-}
-
-fn first_line(text: &str) -> &str {
-    text.lines().next().unwrap_or("")
-}
-
-fn install_natives(context: &mut Context, rng: SharedRng) -> JsResult<()> {
-    let below = NativeFunction::from_copy_closure_with_captures(
-        |_, args, rng: &SharedRng, context| {
-            let bound = args
-                .first()
-                .cloned()
-                .unwrap_or_default()
-                .to_number(context)?;
-            if !bound.is_finite() || bound < 1.0 {
-                return Ok(JsValue::from(0));
-            }
-            let value = rng.0.borrow_mut().below(bound as u64);
-            Ok(JsValue::from(value as f64))
-        },
-        rng.clone(),
-    );
-    let unit = NativeFunction::from_copy_closure_with_captures(
-        |_, _, rng: &SharedRng, _| Ok(JsValue::from(rng.0.borrow_mut().unit_f64())),
-        rng.clone(),
-    );
-    let regex = NativeFunction::from_copy_closure_with_captures(
-        |_, args, rng: &SharedRng, context| {
-            let pattern = string_argument(args, 0, context)?;
-            let text = sampling::sample_regex(&pattern, &mut rng.0.borrow_mut())
-                .map_err(|message| JsNativeError::syntax().with_message(message))?;
-            Ok(JsValue::from(js_string!(text)))
-        },
-        rng.clone(),
-    );
-    let check_regex = NativeFunction::from_copy_closure(|_, args, context| {
-        let pattern = string_argument(args, 0, context)?;
-        sampling::parse_regex(&pattern)
-            .map_err(|message| JsNativeError::syntax().with_message(message))?;
-        Ok(JsValue::undefined())
-    });
-    let text = NativeFunction::from_copy_closure_with_captures(
-        |_, args, rng: &SharedRng, context| {
-            let min = args
-                .first()
-                .cloned()
-                .unwrap_or_default()
-                .to_number(context)?;
-            let max = args
-                .get(1)
-                .cloned()
-                .unwrap_or_default()
-                .to_number(context)?;
-            let text = sampling::sample_text(min as u32, max as u32, &mut rng.0.borrow_mut());
-            Ok(JsValue::from(js_string!(text)))
-        },
-        rng.clone(),
-    );
-    let email = NativeFunction::from_copy_closure_with_captures(
-        |_, _, rng: &SharedRng, _| {
-            let text = sampling::sample_email(&mut rng.0.borrow_mut());
-            Ok(JsValue::from(js_string!(text)))
-        },
-        rng,
-    );
-    let natives = ObjectInitializer::new(context)
-        .function(below, js_string!("below"), 1)
-        .function(unit, js_string!("unit"), 0)
-        .function(regex, js_string!("regex"), 1)
-        .function(check_regex, js_string!("checkRegex"), 1)
-        .function(text, js_string!("text"), 2)
-        .function(email, js_string!("email"), 0)
-        .build();
-    context.register_global_property(
-        js_string!("__uiPropTesterNative"),
-        natives,
-        Attribute::empty(),
-    )
-}
-
-fn string_argument(args: &[JsValue], index: usize, context: &mut Context) -> JsResult<String> {
-    Ok(args
-        .get(index)
-        .cloned()
-        .unwrap_or_default()
-        .to_string(context)?
-        .to_std_string_escaped())
 }
 
 #[cfg(test)]

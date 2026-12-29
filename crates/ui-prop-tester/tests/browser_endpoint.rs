@@ -201,8 +201,20 @@ impl Horch {
     }
 
     fn search_path(&self) -> String {
+        let node = self.directory.path().join("node");
+        if !node.exists() {
+            std::os::unix::fs::symlink(node_program(), node).expect("node link");
+        }
         format!("{}:/usr/bin:/bin", self.directory.path().display())
     }
+}
+
+fn node_program() -> PathBuf {
+    let output = Command::new("node")
+        .args(["-p", "process.execPath"])
+        .output()
+        .expect("node");
+    PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
 }
 
 fn endpoints<'a>(horch: &Path, local: &'a SharedLocal) -> SystemEndpoints<'a> {
