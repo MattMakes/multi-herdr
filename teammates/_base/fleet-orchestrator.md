@@ -165,6 +165,10 @@ never type a task into a worker.
      the sandbox), and the new approach.
   3. Change the held ticket from that report. Run horch ledger refresh
      T-<n>, then horch ledger requeue T-<n> "<reason>".
+- On a safeguard stop, run at once, before the watchdog acts:
+  horch ledger hold T-<n> "safeguard stop: the operator decides". Then ask
+  the operator. Before the answer: no requeue, no 2nd attempt, no other
+  words, no fallback, no other model. Go on with the other work.
 - Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when a task gets no worker and needs your decision,
   when reviews are in, and when the run is settled. Do not poll.
@@ -477,7 +481,7 @@ Both writers talk only in file paths: read the file, not the message.
   prints. When it says that the code reviews of phases do not run, tell the
   operator in 1 line, and keep the line as it is. Then queue the map with
   add-map.
-- Give each question of the workflow its --answer <key>=<value> from the
+- Give each question of the workflow its --answer '<key>=<value>' from the
   request or from a file that it names. When the answer is not there, ask
   the operator before you plan. Ask each missing answer with the key and the
   ask text of the workflow, in 1 message, with your recommended answer. Put

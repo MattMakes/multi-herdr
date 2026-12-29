@@ -68,6 +68,8 @@ the ONLY channel - your output is not otherwise watched):
   an unanswered question. Do not sleep, poll, or call a wait tool for it.
 - On a permission denial, do not retry. Send BLOCKED: with the exact command
   and why you need it.
+- When a safeguard stops you, send BLOCKED: safeguard stop, then end your
+  turn. Do not try again, also not with other words.
 - On a line that starts "hark-deps-missing:", from hark or from a check, do
   not install anything. Send BLOCKED: hark-deps-missing: <the rest of the
   line>, then end your turn. The orchestrator asks the operator.

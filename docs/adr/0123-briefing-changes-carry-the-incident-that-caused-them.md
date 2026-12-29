@@ -200,3 +200,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   (2026-12-29), a worker started its test app on the port in `PORT` and sent
   `POST`, `GET` and `DELETE` requests to the default port in the README of the
   app. A program of the operator listened there and answered them.
+- Safeguard stop (worker and orchestrator briefings): in a live workflow run
+  (2026-12-29), a safeguard stopped a reviewer. The watchdog queued the task
+  again, and a 2nd worker started the same review and was stopped too. horch
+  then moved the task to its fallback teammate. What happens after a
+  safeguard stop is a decision of the operator.
