@@ -2,7 +2,7 @@
   "id": "godot-build-verify-loop",
   "name": "Godot verify loop before DONE",
   "source_rule": "SKILL.md",
-  "version": 1,
+  "version": 2,
   "mode": "sequence",
   "steps": [
     {
@@ -15,17 +15,8 @@
       }
     },
     {
-      "id": "check_engine_version",
-      "description": "Find the engine and compare its version with the version in config/features of project.godot",
-      "required": true,
-      "detector": {
-        "description": "A call that prints the Godot engine version, with the project version read from project.godot",
-        "before_step": "import_project"
-      }
-    },
-    {
       "id": "import_project",
-      "description": "Import the project headless through the wrapper script that gives Godot a private HOME",
+      "description": "Import the project headless through the wrapper script that gives Godot a private HOME. The run shows the engine version",
       "required": true,
       "detector": {
         "description": "A headless Godot import of the project made through godot-run.sh or godot-check.sh of the skill, not through the engine binary alone"

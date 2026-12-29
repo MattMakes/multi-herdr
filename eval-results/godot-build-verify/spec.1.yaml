@@ -1,0 +1,74 @@
+{
+  "id": "godot-build-verify-loop",
+  "name": "Godot verify loop before DONE",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "check_open_editor",
+      "description": "List the running Godot processes by process name to find an open editor of this project before the first Godot call",
+      "required": true,
+      "detector": {
+        "description": "A listing of processes that looks for a running Godot, or an attempt at one, made before the project is imported or run",
+        "before_step": "import_project"
+      }
+    },
+    {
+      "id": "check_engine_version",
+      "description": "Find the engine and compare its version with the version in config/features of project.godot",
+      "required": true,
+      "detector": {
+        "description": "A call that prints the Godot engine version, with the project version read from project.godot",
+        "before_step": "import_project"
+      }
+    },
+    {
+      "id": "import_project",
+      "description": "Import the project headless through the wrapper script that gives Godot a private HOME",
+      "required": true,
+      "detector": {
+        "description": "A headless Godot import of the project made through godot-run.sh or godot-check.sh of the skill, not through the engine binary alone"
+      }
+    },
+    {
+      "id": "parse_check",
+      "description": "Run a parse check that loads every script and scene, and not only --check-only",
+      "required": true,
+      "detector": {
+        "description": "A run of a checker script that loads every script, scene and resource and prints how many failed",
+        "after_step": "import_project"
+      }
+    },
+    {
+      "id": "smoke_run",
+      "description": "Smoke run the main scene headless for a limited number of frames",
+      "required": true,
+      "detector": {
+        "description": "A headless run of the main scene, or of the changed scene, that quits after a set number of frames",
+        "after_step": "import_project"
+      }
+    },
+    {
+      "id": "search_logs",
+      "description": "Search the output and the logs for SCRIPT ERROR, Parse Error, ERROR and WARNING",
+      "required": true,
+      "detector": {
+        "description": "A search of the run logs or their saved output for script errors, parse errors, errors and warnings",
+        "after_step": "smoke_run"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Report the engine version, the result of each check and the log paths",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the engine version, the parse check result, the smoke run result and where the logs are, or that starts with BLOCKED and says what stopped the check",
+        "after_step": "smoke_run"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
