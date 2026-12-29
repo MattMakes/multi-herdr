@@ -465,6 +465,9 @@ def check_verify(case: Case, fixtures: Path) -> None:
     oracle.write_text(VERIFY)
 
 
+SCORED_NOTE = re.compile(r"(?m)^scored again on \S+ with [0-9a-f]{40}(-dirty)?, no new run$")
+
+
 def scored(case: Case, folder: Path) -> tuple:
     done = case.script("--score", str(folder))
     return done.returncode, done.stdout + done.stderr
@@ -473,11 +476,13 @@ def scored(case: Case, folder: Path) -> tuple:
 def check_score_again(case: Case) -> None:
     before = (case.record(), runs_of(case))
     code, said = scored(case, case.base)
-    added = case.record().removeprefix(before[0])
-    noted = re.search(r"(?m)^scored again on \S+ with [0-9a-f]{40}(-dirty)?, no new run$", added)
     check("--score appends a section and keeps the first", code == 0 and case.record().startswith(before[0]), said)
-    check("the new section says that it scores an old run", bool(noted), added[:600])
     check("--score starts no run", runs_of(case) == before[1], str(runs_of(case)))
+    check_scored_section(case, case.record().removeprefix(before[0]))
+
+
+def check_scored_section(case: Case, added: str) -> None:
+    check("the new section says that it scores an old run", bool(SCORED_NOTE.search(added)), added[:600])
     done = case.script("--verify", WORKFLOW, "--trial")
     check("--verify accepts the section of --score", done.returncode == 0, done.stdout + done.stderr)
 
@@ -1977,15 +1982,19 @@ def check_numbered(base: Path, name: str, cases: tuple, check_one) -> None:
         check_one(folder, *case)
 
 
+def check_review_verdicts(base: Path) -> None:
+    check_rule_outputs(base / "outputs")
+    check_accepting_words()
+    check_bundled_verdicts(base / "bundled")
+
+
 def check_rules(base: Path) -> None:
     check_written_named()
     check_intake_names()
     check_numbered(base, "quota", QUOTA_CASES, check_claude_hold)
     check_numbered(base, "workflow", WORKFLOW_CASES, check_rule_workflow)
     check_extra_task_is_no_phase(base / "no-phase")
-    check_rule_outputs(base / "outputs")
-    check_accepting_words()
-    check_bundled_verdicts(base / "bundled")
+    check_review_verdicts(base)
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
@@ -2017,9 +2026,13 @@ def run_cases(base: Path) -> None:
     check_every_slot_at_once(base)
     full = check_in_two_lanes(base)
     if full.base:
-        check_verify(full, base / "fixtures")
-        check_score_again(full)
-        check_score_refused(full)
+        check_evidence_of(full, base / "fixtures")
+
+
+def check_evidence_of(full: Case, fixtures: Path) -> None:
+    check_verify(full, fixtures)
+    check_score_again(full)
+    check_score_refused(full)
 
 
 def main() -> int:

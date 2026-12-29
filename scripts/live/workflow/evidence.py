@@ -501,9 +501,11 @@ def rule_phases(facts: Facts) -> tuple:
 
 
 def wanted_verdict(facts: Facts) -> str:
-    if facts.spec["id"] == "wf-release-readiness":
-        return "no-go"
-    return facts.spec.get("accepts") or accepting_word(final_done_when(facts.spec["id"]))
+    return "no-go" if facts.spec["id"] == "wf-release-readiness" else stated_verdict(facts.spec)
+
+
+def stated_verdict(spec: dict) -> str:
+    return spec.get("accepts") or accepting_word(final_done_when(spec["id"]))
 
 
 def final_done_when(workflow: str) -> str:

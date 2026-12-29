@@ -357,15 +357,19 @@ def ended_run(folder: Path) -> dict:
     return json.loads(saved.read_text())
 
 
+def scored_section(places: runfolder.Places, fire: dict) -> str:
+    verify = places.oracle(fire["spec"]["fixture"]) / "verify.sh"
+    note = f"scored again on {runfolder.now()} with {commit_of(places.root)}, no new run"
+    return with_codex_note(section(Facts(fire), verify, note), fire)
+
+
 def score_again(job: Job) -> int:
     folder = Path(job.args.score).resolve()
     fire = ended_run(folder)
-    spec = fire["spec"]
-    scored = Job(job.places, argparse.Namespace(workflow=spec["id"], trial=fire["trial"]))
-    note = f"scored again on {runfolder.now()} with {commit_of(job.places.root)}, no new run"
-    verify = job.places.oracle(spec["fixture"]) / "verify.sh"
-    text = with_codex_note(section(Facts(fire), verify, note), fire)
-    append(evidence_file(scored), spec["id"], text)
+    workflow = fire["spec"]["id"]
+    scored = Job(job.places, argparse.Namespace(workflow=workflow, trial=fire["trial"]))
+    text = scored_section(job.places, fire)
+    append(evidence_file(scored), workflow, text)
     return announce(scored, folder, fire, text)
 
 
