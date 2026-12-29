@@ -67,8 +67,8 @@ const edgeLabel = (text, x, y, anchor) => `<text class="edge-label${text === 'no
 const svg = (label, width, height, body) =>
   `<div class="graph-scroll"><svg class="graph" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(label)}">${body}</svg></div>`;
 
-const section = (name, content, note = '') =>
-  `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div></div>${content}</section>`;
+const section = (name, content, note = '', aside = '') =>
+  `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${aside}</div>${content}</section>`;
 const stat = ([label, value]) => `<div class="stat"><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
 const stats = pairs => `<div class="stats graph-stats">${pairs.map(stat).join('')}</div>`;
 const digestBadge = digest => `<span class="digest digest-${esc(digest)}">${esc(digest)}</span>`;
@@ -86,7 +86,7 @@ const modeBar = mode => `<div class="segmented graph-modes" role="group" aria-la
 
 const countsText = s => `${plural(s.teammates, 'teammate', 'teammates')} · ${plural(s.skills, 'skill', 'skills')} · ${plural(s.links, 'link', 'links')} · ${plural(s.sessions, 'session', 'sessions')}`;
 const heading = data =>
-  `<div class="page-heading"><div><h1 tabindex="-1">${esc(HEAD.title)}</h1><p>${esc(HEAD.intro)}</p></div><span class="meta graph-counts">${esc(countsText(data.summary))}</span></div>`;
+  `<div class="page-heading"><div><h1>${esc(HEAD.title)}</h1><p>${esc(HEAD.intro)}</p></div><span class="meta graph-counts">${esc(countsText(data.summary))}</span></div>`;
 
 const sameGroup = ([strength, linkClass]) => row => row.strength === strength && row.class === linkClass;
 const groupOf = links => ([strength, linkClass]) => ({ label: `${STRENGTH_LABEL[strength]} · ${linkClass}`, rows: links.filter(sameGroup([strength, linkClass])) });
@@ -160,8 +160,10 @@ const noLinks = view => [section('Linked skills', emptyState(`${view.name} links
 
 const categoriesNote = categories => categories.length ? `Categories: ${categories.join(', ')}` : '';
 
+const drawerButton = name => `<button data-teammate-drawer="${esc(name)}">Launches and cost</button>`;
+
 const teammateBody = (view, ctx) => [
-  section(view.name, teammateStats(view), categoriesNote(view.categories ?? [])),
+  section(view.name, teammateStats(view), categoriesNote(view.categories ?? []), drawerButton(view.name)),
   ...(view.links.length ? teammateLinks(view, ctx) : noLinks(view)),
   section('Findings', findingList(view.findings, gapFinding))
 ];

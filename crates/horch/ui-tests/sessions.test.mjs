@@ -476,6 +476,26 @@ test('the drawer shows every identity fact in order', () => {
   assert.deepEqual(factNames(between(markup, 'drawer-facts', '</dl>')), FACT_NAMES);
 });
 
+test('the drawer links the run and the task of the session', () => {
+  const facts = between(drawerMarkup(), 'drawer-facts', '</dl>');
+  assert.match(facts, /<button[^>]* data-action="open-run" data-run="telemetry-ui"[^>]*>telemetry-ui<\/button>/);
+  assert.match(facts, /<button[^>]* data-action="open-run" data-run="telemetry-ui" data-task="T-4"[^>]*>T-4 · Build the read API<\/button>/);
+});
+
+const withoutRun = () => ({ ...DETAIL, session: { ...DETAIL.session, run: null }, task: null });
+
+test('the drawer has no link for a session without a run', () => {
+  assert.doesNotMatch(session.render(withoutRun(), fakeContext()), /data-action="open-run"/);
+});
+
+test('the run link opens the run and the task link opens its deep dive', () => {
+  const opened = [];
+  const ctx = { navigateToRun: params => opened.push(params) };
+  session.actions['open-run']({ dataset: { run: 'telemetry-ui' } }, ctx);
+  session.actions['open-run']({ dataset: { run: 'telemetry-ui', task: 'T-4' } }, ctx);
+  assert.deepEqual(opened, [{ run: 'telemetry-ui', dive: [] }, { run: 'telemetry-ui', dive: ['task:T-4'] }]);
+});
+
 test('the drawer leads with the status, cost, duration and start tiles', () => {
   const markup = drawerMarkup();
   assert.deepEqual(tileNames(markup), TILE_NAMES);
@@ -534,7 +554,7 @@ test('a null invocation shows its note and a dash for the spawn pool state', () 
   assertClean(markup);
   assert.match(markup, /No invocation row recorded \(predates invocation logging\)/);
   assert.match(markup, /<dt>Pool state at spawn<\/dt><dd>—<\/dd>/);
-  assert.match(markup, /<dt>Task<\/dt><dd>T-4<\/dd>/);
+  assert.match(markup, /<dt>Task<\/dt><dd><button[^>]*>T-4<\/button><\/dd>/);
 });
 
 const NO_POINTS = [turn(1, { context_tokens: null }), turn(2, { subagent: true })];

@@ -1,5 +1,5 @@
-import { pageHeading } from '../format.js';
-import { boardChoice, rememberBoard } from '../state.js';
+import { integer, money, pageHeading, utcDate } from '../format.js';
+import { EVENT_KEYS, apiFilter, boardChoice, rememberBoard } from '../state.js';
 import { esc, fmtSeconds, formatActions } from './runs/format.js';
 import checkin from './runs/checkin.js';
 import triage from './runs/triage.js';
@@ -64,6 +64,10 @@ function requestList(store, ctx) {
   return store.listRequest;
 }
 
+const costParams = ({ board, state }) => ({ by: 'run', from: board.run.started_at, to: state.as_of, filter: apiFilter([['run', board.run.slug]], EVENT_KEYS) });
+const fetchCost = async (part, ctx, signal) => ctx.api.breakdown(costParams(part), signal);
+const costOf = (part, ctx, signal) => part.board ? settle(fetchCost(part, ctx, signal)) : null;
+
 const listOf = (store, ctx) => store.list ? Promise.resolve(store.list) : requestList(store, ctx);
 
 const isLost = part => part.state.board === 'workflow' && !workflowGraph.isPresent(part);
@@ -72,8 +76,8 @@ const withPresentTab = part => isLost(part) ? { ...part, state: { ...part.state,
 async function fetchBoard(ctx, list, signal) {
   const state = resolve(ctx.state.runs, list, ctx.storage);
   const part = withPresentTab({ list, state, ...await boardOf(ctx, list, state, signal) });
-  const [diveData, mapData] = await Promise.all([diveOf(part, ctx, signal), part.board ? treemap.load(part, ctx, signal) : null]);
-  return { ...part, diveData, mapData };
+  const [diveData, mapData, cost] = await Promise.all([diveOf(part, ctx, signal), part.board ? treemap.load(part, ctx, signal) : null, costOf(part, ctx, signal)]);
+  return { ...part, diveData, mapData, cost };
 }
 
 const fetchAll = async (store, ctx, signal) => fetchBoard(ctx, await listOf(store, ctx), signal);
@@ -133,8 +137,26 @@ const countText = ([state, count]) => `<span class="rb-count rb-count-${state}">
 const counts = tasks => `<p class="rb-counts" role="status"><strong>${tasks.length} tasks</strong> ${TASK_STATES.map(countOf(tasks)).filter(hasCount).map(countText).join(' · ')}</p>`;
 const branchOf = run => run.branch ? `<span class="meta">${esc(run.branch)}</span>` : '';
 const openAttribute = isOpen => isOpen ? ' open' : '';
-const runHead = board =>
-  `<div class="rb-head"><h2>${esc(board.run.slug)}</h2><span class="rb-status rb-status-${esc(board.run.status)}">${esc(board.run.status)}</span>${branchOf(board.run)}</div>${counts(board.tasks ?? [])}`;
+
+const NO_BILL = 'at list price. This is not a bill: the fleet runs on a subscription.';
+const withoutPrice = events => events === 1 ? '1 event without a price' : `${integer(events)} events without a price`;
+const isPriced = totals => totals.events > totals.unpriced_events;
+const unpricedNote = ({ unpriced_events: events }) => events > 0 ? ` * ${withoutPrice(events)} ${events === 1 ? 'is' : 'are'} not in this total.` : '';
+const pricedText = totals => `<strong>${esc(money(totals.cost_usd, totals.unpriced_events))}</strong> ${NO_BILL}${unpricedNote(totals)}`;
+const totalCost = totals => isPriced(totals) ? pricedText(totals) : `The cost is not known: this run has ${withoutPrice(totals.unpriced_events)}.`;
+const startsLate = (startsAt, run) => Boolean(startsAt) && utcDate(startsAt) > utcDate(run.started_at);
+const lateNote = (startsAt, run) => startsLate(startsAt, run) ? ` The records start on ${utcDate(startsAt)}, after the start of the run.` : '';
+const exploreButton = ({ board: { run }, state }) =>
+  `<button class="rb-link" id="rb-cost" data-action="run-cost" data-run="${esc(run.slug)}" data-from="${esc(run.started_at)}" data-to="${esc(state.as_of)}">Open in Explore</button>`;
+const knownCost = (part, { totals, data_starts_at: startsAt }) => totals.events > 0
+  ? `${totalCost(totals)}${lateNote(startsAt, part.board.run)} ${exploreButton(part)}` : 'No cost is recorded for this run.';
+const costText = part => part.cost.error ? `Could not read the cost of this run: ${esc(part.cost.error.message)}` : knownCost(part, part.cost.data);
+const costLine = part => `<p class="rb-cost">${costText(part)}</p>`;
+
+const runHead = part => {
+  const { run, tasks = [] } = part.board;
+  return `<div class="rb-head"><h2>${esc(run.slug)}</h2><span class="rb-status rb-status-${esc(run.status)}">${esc(run.status)}</span>${branchOf(run)}</div>${counts(tasks)}${costLine(part)}`;
+};
 
 const mapTab = (part, ctx, module) => `${module.banner?.(part, ctx) ?? ''}${strip.render(part, ctx)}${treemap.render(part, ctx)}`;
 const verdictTab = (part, ctx, module) => module.render(part, ctx);
@@ -142,7 +164,7 @@ const TAB_CONTENT = { verdict: verdictTab, map: mapTab, workflow: workflowGraph.
 const content = (part, ctx) => part.state.dive.length ? dives.render(part, ctx) : TAB_CONTENT[part.state.board](part, ctx, MODE_MODULES[part.state.mode]);
 const boardFailed = data => `<section class="card rb-card"><p class="form-error" role="alert">Could not load run ${esc(data.state.run)}: ${esc(data.boardError)}</p><button data-command="retry-view">Retry</button></section>`;
 const noRun = () => `<section class="card rb-card"><p class="note">${esc(NO_RUN)}</p></section>`;
-const boardPart = (data, ctx) => `${runHead(data.board)}${modeBar(data)}<div class="rb-content">${content(data, ctx)}</div>`;
+const boardPart = (data, ctx) => `${runHead(data)}${modeBar(data)}<div class="rb-content">${content(data, ctx)}</div>`;
 const mainOf = (data, ctx) => data.board ? boardPart(data, ctx) : (data.boardError ? boardFailed(data) : noRun());
 const isEmpty = list => !runsOf(list).length && !list.pre_run_ideas?.length;
 const emptyCard = () => `<section class="card rb-empty"><p class="note">${esc(EMPTY)}</p></section>`;
@@ -339,6 +361,7 @@ function pickTab(element, ctx) {
 
 const ownActions = {
   'run-pick': pickRun,
+  'run-cost': (element, ctx) => ctx.openRunCost(element.dataset),
   'run-mode': pickMode,
   'run-tab': pickTab,
   'run-dive': (element, ctx) => ctx.pushDive(element.dataset.dive),
@@ -359,6 +382,7 @@ export function createRunsView() {
   const store = { data: null, markup: '', seq: 0, ideasOpen: false, staleOpen: false, list: null, listAt: 0, listRequest: null, boardRequest: null, boardAt: 0 };
   return {
     ...HEAD,
+    headings: ['.rb-dive h1', '.rb-main h2'],
     load: load.bind(null, store),
     render: render.bind(null, store),
     live: live.bind(null, store),

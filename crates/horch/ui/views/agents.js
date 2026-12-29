@@ -141,8 +141,8 @@ const jumpFailed = (ctx, error) => ctx.toast(`Jump failed: ${error.message}`);
 const jump = (element, ctx) =>
   ctx.api.focus({ record_id: element.dataset.record }).then(jumped.bind(null, ctx), jumpFailed.bind(null, ctx));
 
-const diveOf = dataset => dataset.task ? [`task:${dataset.task}`] : [];
-const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: diveOf(element.dataset) });
+export const taskDive = dataset => dataset.task ? [`task:${dataset.task}`] : [];
+const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: taskDive(element.dataset) });
 
 export function createAgentsView() {
   const store = { data: null, markup: '', seq: 0, readAt: null, stale: false };

@@ -451,3 +451,8 @@ test('the skill page starts a workflow with its skill', () => {
   skillGraph.actions['start-workflow']({ dataset: { id: 'tdd' } }, { openWorkflow: pusher(requests) });
   assert.deepEqual(requests, [{ skill: 'tdd' }]);
 });
+
+test('the page of a teammate opens the Teammate drawer', async () => {
+  const { markup } = await shown('teammate=rust-developer');
+  assert.match(markup, /<button[^>]* data-teammate-drawer="rust-developer"[^>]*>Launches and cost<\/button>/);
+});

@@ -92,10 +92,11 @@ const recentOptions = (ctx, name) => ({ sort: ctx.state.sorts?.['recent invocati
 
 const filterButton = name =>
   `<button class="primary" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
+const graphButton = name => `<button data-action="openGraph" data-teammate="${esc(name)}">Skills and load rates</button>`;
 
 function head(name, roster) {
   const swatch = `<span class="swatch ${colorClass(name, roster)}"></span>`;
-  const actions = `<div class="lineup">${filterButton(name)}<button data-close="drawer">Close</button></div>`;
+  const actions = `<div class="lineup">${filterButton(name)}${graphButton(name)}<button data-close="drawer">Close</button></div>`;
   return `<div class="drawer-head"><div><small class="drawer-eyebrow">Teammate</small><h2 id="drawer-title">${swatch}${esc(name)}</h2></div>${actions}</div>`;
 }
 
@@ -127,7 +128,8 @@ const render = (data, ctx) => parts(data, ctx, rosterOf(ctx)).join('');
 const actions = {
   workflow: openUse,
   session: (element, ctx) => ctx.openSession(element.dataset.record, element.dataset.teammate),
-  filterTeammate: (element, ctx) => ctx.setFilter('teammate', element.dataset.teammate)
+  filterTeammate: (element, ctx) => ctx.setFilter('teammate', element.dataset.teammate),
+  openGraph: (element, ctx) => ctx.openTeammatePage(element.dataset.teammate)
 };
 
 export default { load, render, actions };

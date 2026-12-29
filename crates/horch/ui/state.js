@@ -5,16 +5,16 @@ const BRUSH_DAYS = 35;
 const MIN_SELECTION = 15 * MINUTE;
 
 export const VIEWS = [
-  ['overview', 'Overview'],
-  ['agents', 'Agents'],
-  ['runs', 'Runs'],
-  ['pools', 'Pools'],
-  ['teammates', 'Teammates'],
-  ['sessions', 'Sessions'],
-  ['explore', 'Explore'],
-  ['system', 'System'],
-  ['skill-graph', 'Skill Graph'],
-  ['workflows', 'Workflows']
+  ['overview', 'Overview', 'o'],
+  ['agents', 'Agents', 'a'],
+  ['runs', 'Runs', 'r'],
+  ['pools', 'Pools', 'p'],
+  ['teammates', 'Teammates', 't'],
+  ['sessions', 'Sessions', 's'],
+  ['explore', 'Explore', 'e'],
+  ['system', 'System', 'y', 'S'],
+  ['skill-graph', 'Skill Graph', 'k'],
+  ['workflows', 'Workflows', 'w']
 ];
 const VIEW_IDS = new Set(VIEWS.map(([id]) => id));
 
@@ -158,7 +158,12 @@ export const pushDive = (value, entry) => isDive(entry) ? withDive(value, entry)
 export const popDive = value => ({ ...value, runs: { ...value.runs, dive: value.runs.dive.slice(0, -1) } });
 export const openRun = (value, params) => ({ ...setView(value, 'runs'), runs: cleanRuns({ ...RUN_DEFAULTS, ...params }) });
 
-export const boardChoice = (board, storage) => RUN_BOARDS.has(board) ? board : pick(storage?.getItem(BOARD_KEY), RUN_BOARDS, 'verdict');
+const COST_BY_DAY = { metric: 'cost', rows: 'run', cols: 'bucket', bucket: '1d', plot: 'table' };
+const endOf = to => to ? Date.parse(to) : Date.now();
+export const openRunCost = (value, { run, from, to }) =>
+  ({ ...setView(value, 'explore'), ...COST_BY_DAY, custom: [Date.parse(from), endOf(to)], filters: [['run', run]] });
+
+export const boardChoice =(board, storage) => RUN_BOARDS.has(board) ? board : pick(storage?.getItem(BOARD_KEY), RUN_BOARDS, 'verdict');
 export const rememberBoard = (storage, board) => RUN_BOARDS.has(board) && storage.setItem(BOARD_KEY, board);
 
 const encodePair = ([key, value]) => `${key}:${encodeURIComponent(value)}`;
@@ -185,8 +190,14 @@ export function brushShift([from, to], direction, domain) {
   return [from + shift, to + shift];
 }
 
-const VIEW_KEYS = { o: 'overview', a: 'agents', r: 'runs', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system', w: 'workflows' };
-const PLAIN_KEYS = { '/': 'focus-filters', r: 'refresh', '?': 'help' };
+export const PLAIN_KEYS = [
+  ['/', 'focus-filters', 'Focus the filter bar'],
+  ['r', 'refresh', 'Refresh the collector'],
+  ['?', 'help', 'Show or hide this help']
+];
+const keysOfView = ([id, , ...keys]) => keys.map(key => [key, id]);
+const VIEW_KEYS = Object.fromEntries(VIEWS.flatMap(keysOfView));
+const PLAIN_ACTIONS = Object.fromEntries(PLAIN_KEYS);
 const NONE = Object.freeze({ action: null, pending: false });
 
 const hasModifier = event => event.ctrlKey || event.metaKey || event.altKey;
@@ -200,7 +211,7 @@ function goTo(event) {
 }
 
 const PENDING = Object.freeze({ action: null, pending: true });
-const plainKey = event => event.key === 'g' ? PENDING : { action: PLAIN_KEYS[event.key] ?? null, pending: false };
+const plainKey = event => event.key === 'g' ? PENDING : { action: PLAIN_ACTIONS[event.key] ?? null, pending: false };
 const helpToggle = (event, context) => context.dialog === 'help' && event.key === '?' ? { action: 'help', pending: false } : NONE;
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 const keepPending = context => ({ action: null, pending: context.pending });

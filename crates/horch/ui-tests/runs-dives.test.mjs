@@ -144,6 +144,14 @@ test('the Task deep dive offers Jump only for a pane that the Agents list can re
   assert.match(closed, /Pane p7 is not open/);
 });
 
+test('a worker with a record opens its session and a worker without one is plain text', () => {
+  const [worker] = TASK_DIVE.workers;
+  const workers = [worker, { ...worker, role: 'opus-2', record_id: null }];
+  const markup = dives.render(partOf(['task:T-9'], { data: { ...TASK_DIVE, workers } }), fakeContext());
+  assert.match(markup, /<button[^>]* data-session="rec-9"[^>]*>frontend-developer-3<\/button>/);
+  assert.match(markup, /<td class="meta">opus-2<\/td>/);
+});
+
 test('the persona name opens the Teammate drawer', () => {
   const markup = dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), fakeContext());
   assert.match(markup, /data-action="run-teammate" data-name="frontend-developer"/);

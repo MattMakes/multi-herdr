@@ -303,7 +303,8 @@ test('the drawer shows 6 tiles and every section', () => {
 test('the drawer puts the filter action in the header and follows the answer-first order', () => {
   const markup = teammate.render(DRAWER_DATA, fakeContext());
   const head = markup.slice(0, markup.indexOf('drawer-stats'));
-  assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button><button data-close="drawer">/);
+  assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button>[\s\S]*<button data-close="drawer">/);
+  assert.match(head, /data-action="openGraph" data-teammate="opus"/);
   const order = DRAWER_ORDER.map(text => markup.indexOf(text));
   assert.deepEqual(order, ascending(order));
 });

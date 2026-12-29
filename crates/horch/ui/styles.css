@@ -256,6 +256,7 @@ dialog::backdrop { background: var(--overlay) }
 .drawer-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3) var(--s6); margin: 0; padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised) }
 .drawer-facts dt { color: var(--muted); font-size: var(--xs) }
 .drawer-facts dd { margin: 0; font-size: var(--sm); overflow-wrap: anywhere }
+.fact-link { max-width: 100%; min-height: 0; margin-block: -6px; border: 0; padding: 6px 0; color: var(--accent); font-size: inherit; overflow-wrap: anywhere }
 .drawer-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: var(--s2) }
 .drawer-stats .stat { display: grid; align-content: space-between }
 .drawer-stats .stat:nth-child(4) { border: 0 }
@@ -284,7 +285,7 @@ dialog::backdrop { background: var(--overlay) }
 .form-error::before { content: "Error: "; font-weight: 700 }
 [aria-invalid=true] { border-color: var(--exhausted) }
 
-h1[tabindex="-1"]:focus { outline: none }
+:is(h1, h2)[tabindex="-1"]:focus { outline: none }
 .graph-toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); margin-block: var(--s4) }
 .graph-picker { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) }
 .graph-picker input { width: min(22rem, 100%) }

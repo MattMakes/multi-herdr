@@ -53,6 +53,8 @@
 .rb-head h2 { font-family: var(--heading); font-size: var(--xl) }
 .rb-counts { display: flex; gap: var(--s1) var(--s2); flex-wrap: wrap; align-items: baseline; font-size: var(--sm); color: var(--muted) }
 .rb-counts strong { color: var(--ink) }
+.rb-cost { max-width: 80ch; font-size: var(--sm); line-height: 1.4; color: var(--muted) }
+.rb-cost strong { color: var(--ink) }
 .rb-count { display: inline-flex; gap: var(--s1); align-items: center; white-space: nowrap }
 .rb-count::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--rb-c, var(--rb-queued)) }
 .rb-count-done { --rb-c: var(--rb-done) }

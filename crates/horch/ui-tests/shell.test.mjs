@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
-import { Dialogs, SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
+import { Dialogs, helpMarkup } from '../ui/dialogs.js';
 import { seed } from './seed.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -140,6 +140,39 @@ test('Back after a filter from Runs returns to Runs with its tab and its dive', 
   assert.equal(doc.getElementById('filters').hidden, true);
 });
 
+test('a run link in the session drawer opens the run, and Back returns to the sessions', async t => {
+  const { doc, entries, location, click, back } = await startShellAt(t, '?view=sessions');
+  const closed = t.mock.fn();
+  click({ session: 'rec-1' });
+  Object.assign(doc.getElementById('drawer'), { open: true, close: closed });
+  click({ action: 'open-run', run: 'run-board', task: 'T-9' });
+  assert.equal(location.search, '?view=runs&run=run-board&dive=task%3AT-9');
+  assert.equal(closed.mock.callCount(), 1);
+  assert.equal(entries.length, 2);
+  back();
+  assert.equal(location.search, '?view=sessions');
+});
+
+test('the teammate drawer opens the page of the teammate in Skill Graph', async t => {
+  const { doc, location, click } = await startShellAt(t, RUNS_DIVE);
+  const closed = t.mock.fn();
+  click({ teammateDrawer: 'opus' });
+  Object.assign(doc.getElementById('drawer'), { open: true, close: closed });
+  click({ action: 'openGraph', teammate: 'opus' });
+  assert.equal(location.search, '?view=skill-graph&teammate=opus');
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test('the cost of a run opens Explore with only the run filter, the time of the run and no teammate rows', async t => {
+  const { location, click } = await startShellAt(t, `${RUNS_DIVE}&filter=pool%3Aclaude`);
+  click({ action: 'run-cost', run: 'run-board', from: '2026-11-28T10:00:00Z', to: '2026-12-01T12:00:00Z' });
+  const opened = state.decode(location.search);
+  assert.equal(opened.view, 'explore');
+  assert.deepEqual(opened.filters, [['run', 'run-board']]);
+  assert.deepEqual(opened.custom.map(state.iso), ['2026-11-28T10:00:00.000Z', '2026-12-01T12:00:00.000Z']);
+  assert.deepEqual([opened.metric, opened.rows, opened.cols, opened.bucket], ['cost', 'run', 'bucket', '1d']);
+});
+
 test('a filter set on the Overview replaces its history entry and adds none', async t => {
   const { entries, click } = await startShellAt(t, '');
   click({ filter: 'teammate', value: 'opus' });
@@ -220,12 +253,12 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
 });
 
 test('the navigation bar lists the Skill Graph view', () => {
-  assert.deepEqual(state.VIEWS.at(-2), ['skill-graph', 'Skill Graph']);
+  assert.deepEqual(state.VIEWS.at(-2).slice(0, 2), ['skill-graph', 'Skill Graph']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
 });
 
 test('the navigation bar and g w open the Workflows view', () => {
-  assert.deepEqual(state.VIEWS.at(-1), ['workflows', 'Workflows']);
+  assert.deepEqual(state.VIEWS.at(-1).slice(0, 2), ['workflows', 'Workflows']);
   assert.equal(state.decode('?view=workflows').view, 'workflows');
   assert.equal(state.shortcut({ key: 'w' }, { pending: true }).view, 'workflows');
 });
@@ -248,7 +281,7 @@ test('the decoder drops an unknown skill graph mode and severity', () => {
 });
 
 test('the Runs view comes right after Agents in the navigation bar', () => {
-  assert.deepEqual(state.VIEWS.slice(1, 3), [['agents', 'Agents'], ['runs', 'Runs']]);
+  assert.deepEqual(state.VIEWS.slice(1, 3).map(([id]) => id), ['agents', 'runs']);
   assert.equal(state.decode('?view=runs').view, 'runs');
 });
 
@@ -787,7 +820,18 @@ test('the help dialog groups the shortcuts and draws 1 key cap for each key', ()
   assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
   assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
   assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
-  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 8);
+});
+
+const helpViewKeys = () => [...helpMarkup().matchAll(/<kbd>g<\/kbd> <kbd>(\w)<\/kbd>/g)].map(match => match[1]);
+const viewOfKey = letter => state.shortcut(key(letter), { ...IDLE, pending: true }).view;
+const viewIds = () => state.VIEWS.map(([id]) => id);
+
+test('the help names a working key for every view of the navigation bar', () => {
+  assert.deepEqual(helpViewKeys().map(viewOfKey), viewIds());
+});
+
+test('the help says that Escape goes back 1 level of a deep dive', () => {
+  assert.match(helpMarkup(), /<kbd>Esc<\/kbd><\/dt><dd>[^<]*go back 1 level of a deep dive/);
 });
 
 test('the live table escapes server text', () => {

@@ -63,15 +63,17 @@ const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
 const withSettings = (state, pairs) => pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), state);
 const ctxSettings = (app, pairs) => commit(app, withSettings(app.state, pairs));
 
-function ctxNavigate(app, pairs) {
+function travel(app, next) {
+  app.dialogs.closeDrawer();
   app.focusHeading = true;
-  commit(app, withSettings(app.state, pairs), { push: true });
+  commit(app, next, { push: true });
 }
 
-function ctxNavigateToRun(app, params) {
-  app.focusHeading = true;
-  commit(app, model.openRun(app.state, params), { push: true });
-}
+const ctxNavigate = (app, pairs) => travel(app, withSettings(app.state, pairs));
+const ctxNavigateToRun = (app, params) => travel(app, model.openRun(app.state, params));
+const ctxOpenRunCost = (app, params) => travel(app, model.openRunCost(app.state, params));
+const teammatePage = name => [['mode', 'teammate'], ['teammate', name]];
+const ctxOpenTeammatePage = (app, name) => travel(app, withSettings(model.setView(app.state, 'skill-graph'), teammatePage(name)));
 
 const skillPage = id => [['mode', 'skill'], ['skill', id]];
 const ctxOpenSkill = (app, id) => commit(app, withSettings(model.setView(app.state, 'skill-graph'), skillPage(id)), { push: true });
@@ -83,14 +85,17 @@ function ctxOpenWorkflow(app, request) {
 }
 
 const ctxSetRuns = (app, patch, options) => commit(app, model.setRuns(app.state, patch), options);
-const ctxPushDive = (app, entry) => commit(app, model.pushDive(app.state, entry), { push: true });
-const ctxPopDive = app => commit(app, model.popDive(app.state), { push: true });
+const ctxPushDive = (app, entry) => travel(app, model.pushDive(app.state, entry));
+const ctxPopDive = app => travel(app, model.popDive(app.state));
 const ctxCopy = (app, text) => app.win.navigator.clipboard.writeText(text);
 
 const messageActions = app => ({ openDialog: ctxDialog.bind(null, app), toast: ctxToast.bind(null, app) });
-const linkActions = app => ({ openSkill: ctxOpenSkill.bind(null, app), openWorkflow: ctxOpenWorkflow.bind(null, app) });
+const linkActions = app => ({
+  openSkill: ctxOpenSkill.bind(null, app), openTeammatePage: ctxOpenTeammatePage.bind(null, app), openWorkflow: ctxOpenWorkflow.bind(null, app)
+});
 const runActions = app => ({
   navigateToRun: ctxNavigateToRun.bind(null, app),
+  openRunCost: ctxOpenRunCost.bind(null, app),
   setRuns: ctxSetRuns.bind(null, app),
   pushDive: ctxPushDive.bind(null, app),
   popDive: ctxPopDive.bind(null, app),
@@ -312,9 +317,14 @@ function crossFilter(app, pairs) {
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });
 const viewHtml = (app, view) => view.render(app.view.data, contextOf(app));
 
+const headingSelectors = app => [...(viewModule(app).headings ?? []), 'h1'];
+const headingOf = (app, root) => headingSelectors(app).map(selector => root.querySelector(selector)).find(Boolean);
+
 function focusHeading(app, root) {
+  const heading = headingOf(app, root);
   app.focusHeading = false;
-  root.querySelector('h1[tabindex]')?.focus({ preventScroll: true });
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
 }
 
 const focusedIdIn = (app, root) => root.contains(app.doc.activeElement) ? app.doc.activeElement.id : '';
