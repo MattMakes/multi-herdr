@@ -12,6 +12,7 @@ export const SHORTCUTS = [
   ['g s', 'Sessions'],
   ['g e', 'Explore'],
   ['g y', 'System (also g Shift+S)'],
+  ['g w', 'Workflows'],
   ['r', 'Refresh the collector'],
   ['?', 'Show or hide this help'],
   ['Esc', 'Close a dialog, else remove the newest filter'],

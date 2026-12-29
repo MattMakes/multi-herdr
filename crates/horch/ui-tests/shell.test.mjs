@@ -220,8 +220,14 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
 });
 
 test('the navigation bar lists the Skill Graph view', () => {
-  assert.deepEqual(state.VIEWS.at(-1), ['skill-graph', 'Skill Graph']);
+  assert.deepEqual(state.VIEWS.at(-2), ['skill-graph', 'Skill Graph']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+});
+
+test('the navigation bar and g w open the Workflows view', () => {
+  assert.deepEqual(state.VIEWS.at(-1), ['workflows', 'Workflows']);
+  assert.equal(state.decode('?view=workflows').view, 'workflows');
+  assert.equal(state.shortcut({ key: 'w' }, { pending: true }).view, 'workflows');
 });
 
 test('the skill graph mode, teammate and skill survive the URL round trip', () => {
@@ -781,7 +787,7 @@ test('the help dialog groups the shortcuts and draws 1 key cap for each key', ()
   assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
   assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
   assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
-  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 7);
+  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 8);
 });
 
 test('the live table escapes server text', () => {

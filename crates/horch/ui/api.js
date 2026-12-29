@@ -72,14 +72,23 @@ const runRoutes = get => ({
   runFile: runQuery(get, 'file')
 });
 
+const workflowRoutes = (get, post) => ({
+  workflows: signal => get('workflows', {}, signal),
+  workflow: (id, signal) => get(`workflows/${encodeURIComponent(id)}`, {}, signal),
+  workflowParts: signal => get('workflow-parts', {}, signal),
+  searchParts: (params, signal) => get('workflow-parts/search', params, signal),
+  saveWorkflow: postRoute(post, 'workflows/save'),
+  deleteWorkflow: postRoute(post, 'workflows/delete')
+});
+
 const routes = (get, post) => ({
-  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), ...workflowRoutes(get, post), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
 export function createApi({ fetch, token = '' }) {
   const auth = { token };
-  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth) };
+  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth), canWrite: () => auth.token !== '' };
 }
 
 const delayFor = attempts => RECONNECT_DELAYS[Math.min(attempts, RECONNECT_DELAYS.length) - 1];

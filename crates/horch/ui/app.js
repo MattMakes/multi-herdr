@@ -12,10 +12,11 @@ import sessions from './views/sessions.js';
 import explore from './views/explore.js';
 import system from './views/system.js';
 import skillGraph from './views/skill-graph.js';
+import workflows, { requestWorkflow } from './views/workflows.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
+const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph, workflows };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -23,6 +24,7 @@ const STATUS_TEXT = { live: 'collector live', reconnecting: 'reconnecting…', d
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FILTER_SELECTS = [['project', 'Project', 'All projects'], ['pool', 'Pool', 'All pools'], ['teammate', 'Teammate', 'All teammates']];
 const OPTION_LISTS = { project: 'projects', pool: 'pools', teammate: 'teammates' };
+const UNTIMED_VIEWS = new Set(['runs', 'workflows']);
 const TYPING = 'input,select,textarea,[contenteditable="true"]';
 const NATIVE = 'button,a,input,select,textarea,summary';
 const WAITING = 'Waiting for the collector';
@@ -71,6 +73,15 @@ function ctxNavigateToRun(app, params) {
   commit(app, model.openRun(app.state, params), { push: true });
 }
 
+const skillPage = id => [['mode', 'skill'], ['skill', id]];
+const ctxOpenSkill = (app, id) => commit(app, withSettings(model.setView(app.state, 'skill-graph'), skillPage(id)), { push: true });
+
+function ctxOpenWorkflow(app, request) {
+  app.dialogs.closeDrawer();
+  requestWorkflow(request);
+  commit(app, model.setView(app.state, 'workflows'), { push: true });
+}
+
 const ctxSetRuns = (app, patch, options) => commit(app, model.setRuns(app.state, patch), options);
 const ctxPushDive = (app, entry) => commit(app, model.pushDive(app.state, entry), { push: true });
 const ctxPopDive = app => commit(app, model.popDive(app.state), { push: true });
@@ -92,6 +103,8 @@ function contextActions(app) {
     navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
+    openSkill: ctxOpenSkill.bind(null, app),
+    openWorkflow: ctxOpenWorkflow.bind(null, app),
     openDialog: ctxDialog.bind(null, app),
     toast: ctxToast.bind(null, app),
     refresh: reload.bind(null, app)
@@ -257,7 +270,7 @@ function moveWindow(app, event, direction) {
 const shiftBrush = (app, event) => ARROWS[event.key] && moveWindow(app, event, ARROWS[event.key]);
 
 function showTimeBars(app) {
-  const hidden = app.state.view === 'runs';
+  const hidden = UNTIMED_VIEWS.has(app.state.view);
   $(app.doc, '#brush-wrap').hidden = hidden;
   $(app.doc, '#filters').hidden = hidden;
 }
@@ -283,7 +296,10 @@ function apply(app, next, push) {
   loadView(app, viewChanged);
 }
 
-const commit = (app, next, { push = false } = {}) => next === app.state || apply(app, next, push);
+const holdsUnsaved = (app, next) => next.view !== app.state.view && Boolean(viewModule(app).unsaved?.());
+const askToLeave = (app, next, push) => viewModule(app).askToLeave(contextOf(app), () => apply(app, next, push));
+const leaveOrAsk = (app, next, push) => holdsUnsaved(app, next) ? askToLeave(app, next, push) : apply(app, next, push);
+const commit = (app, next, { push = false } = {}) => next === app.state || leaveOrAsk(app, next, push);
 const applyPair = (state, [key, value]) => model.setFilter(state, key, value);
 
 const filterTarget = state => state.view === 'runs' ? model.setView(state, 'overview') : state;
@@ -586,8 +602,17 @@ const linkRefused = app => () => app.dialogs.toast(LINK_REFUSED);
 const unlockWith = (app, key) => key && app.api.unlock(key).catch(linkRefused(app));
 const unlockPage = app => unlockWith(app, takeKey(app.win));
 
+function stayAndAsk(app, next) {
+  writeUrl(app, true);
+  askToLeave(app, next, true);
+}
+
 function onPopState(app) {
   const next = model.decode(app.win.location.search);
+  return holdsUnsaved(app, next) ? stayAndAsk(app, next) : showPopped(app, next);
+}
+
+function showPopped(app, next) {
   const viewChanged = next.view !== app.state.view;
   app.state = next;
   renderChrome(app);

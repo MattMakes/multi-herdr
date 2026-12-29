@@ -1,0 +1,243 @@
+import { gestureFor } from './gestures.js';
+import { GRID, neighbour } from './layout.js';
+import { placeAll, worldMarkup } from './markup.js';
+import { fitted, revealing, zoomedAt } from './viewport.js';
+
+const NOTICE_MS = 6000;
+const ZOOM_STEP = 1.2;
+const WHEEL_ZOOM = 0.01;
+const DIRECTIONS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const SHELL = `<div class="cv-world"></div><p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
+<div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="fit" data-tip="Show the whole graph (f)">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button></div>`;
+
+const NO_HOOKS = { onSelect() {}, onMove() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
+const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;
+const isInput = target => Boolean(target.closest('input, textarea, select, button'));
+
+const KEYS = {
+  f: canvas => canvas.fit(), '+': canvas => canvas.zoom(ZOOM_STEP), '=': canvas => canvas.zoom(ZOOM_STEP), '-': canvas => canvas.zoom(1 / ZOOM_STEP)
+};
+const ZOOMS = { in: KEYS['+'], out: KEYS['-'], fit: KEYS.f };
+
+export class GraphCanvas {
+  constructor(stage, hooks = {}) {
+    this.stage = stage;
+    this.hooks = { ...NO_HOOKS, ...hooks };
+    this.nodes = [];
+    this.isEditable = false;
+    this.selection = null;
+    this.viewport = null;
+    this.gesture = null;
+    this.pointer = null;
+    this.markup = '';
+    stage.classList.add('cv-stage');
+    stage.tabIndex = 0;
+    stage.innerHTML = SHELL;
+    this.world = stage.querySelector('.cv-world');
+    this.listen();
+  }
+
+  listen() {
+    const on = (type, handle, options) => this.stage.addEventListener(type, handle.bind(this), options);
+    on('pointerdown', this.onDown);
+    on('pointermove', this.onMove);
+    on('pointerup', this.onUp);
+    on('pointercancel', this.cancelGesture);
+    on('pointerleave', this.onLeave);
+    on('dblclick', this.onDouble);
+    on('wheel', this.onWheel, { passive: false });
+    on('focusin', this.onFocus);
+    on('click', this.onClick);
+    on('keydown', this.onKey);
+  }
+
+  show({ nodes, wires, isEditable = false, hint = '' }) {
+    Object.assign(this, { nodes, isEditable });
+    this.write(worldMarkup({ nodes, wires }));
+    placeAll(this.world, nodes);
+    this.showHint(hint);
+    this.paintSelection();
+    this.showViewport();
+  }
+
+  write(markup) {
+    if (markup === this.markup) return;
+    this.markup = markup;
+    const active = this.stage.ownerDocument.activeElement;
+    const focused = this.world.contains(active) ? active.id : '';
+    this.world.innerHTML = markup;
+    if (focused) (this.world.querySelector(`#${CSS.escape(focused)}`) ?? this.stage).focus({ preventScroll: true });
+  }
+
+  showHint(text) {
+    const hint = this.stage.querySelector('.cv-hint');
+    hint.hidden = !text;
+    hint.textContent = text;
+  }
+
+  nodeOf(id) {
+    return this.nodes.find(node => node.id === id);
+  }
+
+  nodeElement(id) {
+    return this.world.querySelector(`[data-node="${CSS.escape(id)}"]`);
+  }
+
+  wireElements() {
+    return [...this.world.querySelectorAll('.cv-wire')];
+  }
+
+  select(selection) {
+    this.selection = selection;
+    this.paintSelection();
+  }
+
+  choose(selection) {
+    this.select(selection);
+    this.hooks.onSelect(selection);
+  }
+
+  paintSelection() {
+    const active = this.nodeOf(this.selection?.node)?.id ?? this.nodes[0]?.id;
+    this.world.querySelectorAll('[data-node]').forEach(element => {
+      const isActive = element.dataset.node === active;
+      element.classList.toggle('is-selected', element.dataset.node === this.selection?.node);
+      element.tabIndex = isActive ? 0 : -1;
+      element.querySelectorAll('select, button').forEach(control => control.setAttribute('tabindex', isActive ? '0' : '-1'));
+    });
+    this.wireElements().forEach(wire => wire.classList.toggle('is-selected', samePair(this.selection?.edge, wire)));
+  }
+
+  size() {
+    return { width: this.stage.clientWidth, height: this.stage.clientHeight };
+  }
+
+  showViewport() {
+    this.viewport ??= fitted(this.nodes, this.size());
+    const { x, y, zoom } = this.viewport;
+    this.world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+    this.stage.style.backgroundPosition = `${x}px ${y}px`;
+    this.stage.style.setProperty('--cv-cell', `${GRID * zoom}px`);
+    this.stage.querySelector('[data-zoom="fit"]').textContent = `${Math.round(zoom * 100)}%`;
+    this.hooks.onView(this.viewport);
+  }
+
+  setViewport(viewport) {
+    this.viewport = viewport;
+    this.showViewport();
+  }
+
+  fit() {
+    this.setViewport(null);
+  }
+
+  middle() {
+    const { width, height } = this.size();
+    return { x: width / 2, y: height / 2 };
+  }
+
+  zoom(factor) {
+    this.setViewport(zoomedAt(this.viewport, this.middle(), factor));
+  }
+
+  goTo(id) {
+    this.setViewport(revealing(this.viewport, this.nodeOf(id), this.size()));
+    this.nodeElement(id).focus({ preventScroll: true });
+    this.choose({ node: id });
+  }
+
+  focus() {
+    this.stage.focus({ preventScroll: true });
+  }
+
+  say(text) {
+    const notice = this.stage.querySelector('.cv-notice');
+    notice.textContent = text;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => notice.replaceChildren(), NOTICE_MS);
+  }
+
+  pointOf(event) {
+    const box = this.stage.getBoundingClientRect();
+    return { x: event.clientX - box.left - this.stage.clientLeft, y: event.clientY - box.top - this.stage.clientTop };
+  }
+
+  elementAt(event) {
+    return this.stage.ownerDocument.elementFromPoint(event.clientX, event.clientY);
+  }
+
+  isGraph(target) {
+    return target === this.stage || this.world.contains(target);
+  }
+
+  onDown(event) {
+    if (event.button !== 0 || !this.isGraph(event.target)) return;
+    this.gesture = gestureFor(this, event.target, this.pointOf(event));
+    if (this.gesture) this.stage.setPointerCapture(event.pointerId);
+  }
+
+  onMove(event) {
+    this.pointer = this.pointOf(event);
+    this.gesture?.move(this.pointer, event);
+  }
+
+  onUp(event) {
+    const { gesture } = this;
+    this.gesture = null;
+    gesture?.end(this.pointOf(event), event);
+  }
+
+  onLeave() {
+    if (!this.gesture) this.pointer = null;
+  }
+
+  cancelGesture() {
+    this.gesture?.cancel();
+    this.gesture = null;
+  }
+
+  onDouble(event) {
+    if (event.target === this.stage) this.hooks.onBlank(this.pointOf(event));
+  }
+
+  onWheel(event) {
+    if (!this.isGraph(event.target)) return;
+    event.preventDefault();
+    const isZoom = event.ctrlKey || event.metaKey;
+    this.setViewport(isZoom
+      ? zoomedAt(this.viewport, this.pointOf(event), Math.exp(-event.deltaY * WHEEL_ZOOM))
+      : { ...this.viewport, x: this.viewport.x - event.deltaX, y: this.viewport.y - event.deltaY });
+  }
+
+  onFocus(event) {
+    const id = event.target.dataset.node;
+    if (id && id !== this.selection?.node) this.choose({ node: id });
+  }
+
+  onClick(event) {
+    const button = event.target.closest('[data-zoom]');
+    if (button) ZOOMS[button.dataset.zoom](this);
+  }
+
+  onKey(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey || isInput(event.target)) return;
+    const run = DIRECTIONS[event.key] ? canvas => canvas.onArrow(DIRECTIONS[event.key], event.shiftKey) : KEYS[event.key];
+    if (!run) return;
+    event.preventDefault();
+    event.stopPropagation();
+    run(this);
+  }
+
+  onArrow(direction, isMove) {
+    const node = this.nodeOf(this.selection?.node);
+    if (!node) return this.nodes.length && this.goTo(this.nodes[0].id);
+    if (isMove) return this.isEditable && this.nudge(node, direction);
+    const next = neighbour(this.nodes, node, direction);
+    if (next) this.goTo(next.id);
+  }
+
+  nudge(node, [dx, dy]) {
+    this.hooks.onMove(node.id, { x: node.x + dx * GRID, y: node.y + dy * GRID }, `move:${node.id}`);
+    this.setViewport(revealing(this.viewport, this.nodeOf(node.id), this.size()));
+  }
+}
