@@ -549,6 +549,26 @@ def check_waiting(case: Case) -> None:
     check("an unnamed question gets no reply", replies_of(case) == [SIZE_QUESTION], str(replies_of(case)))
 
 
+def interrupted_case(base: Path) -> Case:
+    case = Case(base, "y", "none")
+    return change_plan(case, "none", extra_question=EXTRA_QUESTION, waits_for_answer=True)
+
+
+def has_operator_log(case: Case) -> bool:
+    return any(case.folder.glob("scratch/*/*/operator.jsonl"))
+
+
+def check_stopped_by_hand(case: Case) -> None:
+    fired_process = case.start(WORKFLOW, "--trial", "--limit", FIRE_LIMIT)
+    wait_until(functools.partial(has_operator_log, case), 120)
+    fired_process.send_signal(signal.SIGINT)
+    done = finished(fired_process)
+    record = case.record()
+    stopped = "Reason: stopped by hand" in record and record.rstrip().endswith("Verdict: fail")
+    said = done.stdout[-1500:] + record[-500:]
+    check("a fire stopped with INT appends a section with Verdict: fail", done.returncode == 1 and stopped, said)
+
+
 def check_unrelated_first(case: Case) -> None:
     check_stopped_waiting(case, "a question about something else, before the tasks")
     log = case.log("stub.log")
@@ -1546,6 +1566,7 @@ def check_faulty_fires(base: Path) -> None:
     both_at_once(faulty, functools.partial(check_waiting, waiting_case(base)))
     unrelated = functools.partial(check_unrelated_first, unrelated_case(base))
     both_at_once(unrelated, functools.partial(check_held_at_start, Case(base, "k", "none")))
+    check_stopped_by_hand(interrupted_case(base))
 
 
 def scratch_repository(path: Path) -> Path:

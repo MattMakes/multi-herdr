@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 NEEDED = ("cargo", "claude", "git", "herdr", "ruby")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 NO_PUSH_WORKFLOWS = ("wf-security-audit",)
+STOPPED_BY_HAND = "stopped by hand"
 SCREEN_QUESTIONS = {
     "folder trust": r"(?i)trust (this folder|the files)|one you trust",
     "development channels": r"(?i)development channels",
@@ -280,9 +281,26 @@ def record(job: Job, stage: Stage, fire: dict) -> int:
     return announce(job, stage, fire, text)
 
 
+def stopped_section(stage: Stage) -> str:
+    raw = f"Run folder with the raw logs: {stage.run.base}"
+    return "\n\n".join([f"## {runfolder.now()}", f"Reason: {STOPPED_BY_HAND}", raw, "Verdict: fail"]) + "\n"
+
+
+def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
+    fire["outcome"] = STOPPED_BY_HAND
+    collect_logs(stage.run.base, stage.run.state)
+    (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
+    text = stopped_section(stage)
+    append(evidence_file(job), job.args.workflow, text)
+    return announce(job, stage, fire, text)
+
+
 def fired(job: Job, stage: Stage) -> int:
     fire = facts_of_run(job, stage)
-    play(job, stage, fire)
+    try:
+        play(job, stage, fire)
+    except KeyboardInterrupt:
+        return record_stopped(job, stage, fire)
     return record(job, stage, fire)
 
 
@@ -341,8 +359,8 @@ def stopped(why: Exception) -> int:
 
 
 def run_job(args: argparse.Namespace) -> int:
-    signal.signal(signal.SIGTERM, interrupt)
-    signal.signal(signal.SIGHUP, interrupt)
+    for sent in STOP_SIGNALS:
+        signal.signal(sent, interrupt)
     job = Job(runfolder.Places.of(ROOT), args)
     action = verify_workflow if args.verify else fire_workflow
     code = 1
