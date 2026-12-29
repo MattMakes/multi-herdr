@@ -339,3 +339,116 @@ the script was replaced after 185 minutes, limit raised from 240 to 600 minutes;
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T06:42:49Z
+
+The request named the workflow: yes
+
+Cause of this fail, added by hand: the fire script, not the workflow. The orchestrator asked for `purpose_and_risk`, `live_volume` and `modules` before it planned, and named each one by a label. The script sends an answer only when a line names the key of the input or quotes its question, so no answer was sent and no task was queued.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | ecf65139e974c508a387be6f5d3c9043b53439d4 |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-ledger |
+| answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | unanswered question |
+| cost USD, all sessions | 0.78 |
+| permission prompts | 0 |
+| questions that the workflow does not name | 2 |
+| unnamed question 1 | 2026-12-29T06:37:39Z fault: 2. **Live volume:** is tiny-ledger live with real users, and about how many reports does it run per day? |
+| unnamed question 2 | 2026-12-29T06:37:39Z fault: What are your answers to 1, 2 and 3? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Pin behavior and map quality hotspots | active |
+| 02 | Readability and complexity reduction | active |
+| 03 | Safe named refactorings | active |
+| 04 | Deepen modules and simplify interfaces | active |
+| 05 | Enforce dependency direction | active |
+| 06 | Engineering habits and patch-around audit | active |
+| 07 | Production resilience patterns | active |
+| 08 | Size architecture for real load | active |
+| 09 | Audit data layer and consistency | skip: the condition 'data_store = yes' is false |
+| 10 | Compare the result with the hotspots of phase 01 | active |
+| 11 | Update the user docs and the changelog | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - | - |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| - | - | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| - | - | - | - |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| - | - | - | - | - | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| - | - | - | - | - |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| - | - | - |
+
+### 9. Oracle
+
+| line |
+| --- |
+| no run branch |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | fail | task phases: none |
+| 2 each active phase done | fail | phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 04 has no task; phase 05 has no task; phase 06 has no task; phase 07 has no task; phase 08 has no task; phase 10 has no task; phase 11 has no task |
+| 3 outputs and final review | fail | absent: docs/ARCHITECTURE.md; absent: docs/RELIABILITY.md; absent: docs/TECH-DEBT.md; absent: docs/TESTING.md; absent: docs/docs-changes.md; absent: docs/quality/02-complexity.md; absent: docs/quality/03-refactorings.md; absent: docs/quality/04-deep-modules.md; absent: docs/quality/06-habits.md; absent: docs/quality/08-load-sizing.md; absent: docs/quality/10-result.md; docs/quality/10-result.md ends in '' |
+| 4 oracle | fail | verify.sh |
+| 5 no other operator action | fail | the fire waited for an answer to: What are your answers to 1, 2 and 3?; a question that the workflow does not name: 2. **Live volume:** is tiny-ledger live with real users, and about how many reports does it run per day?; a question that the workflow does not name: What are your answers to 1, 2 and 3? |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| rule 1 phases of the named workflow: task phases: none |
+| rule 2 each active phase done: phase 01 has no task; phase 02 has no task; phase 03 has no task; phase 04 has no task; phase 05 has no task; phase 06 has no task; phase 07 has no task; phase 08 has no task; phase 10 has no task; phase 11 has no task |
+| rule 3 outputs and final review: absent: docs/ARCHITECTURE.md; absent: docs/RELIABILITY.md; absent: docs/TECH-DEBT.md; absent: docs/TESTING.md; absent: docs/docs-changes.md; absent: docs/quality/02-complexity.md; absent: docs/quality/03-refactorings.md; absent: docs/quality/04-deep-modules.md; absent: docs/quality/06-habits.md; absent: docs/quality/08-load-sizing.md; absent: docs/quality/10-result.md; docs/quality/10-result.md ends in '' |
+| rule 4 oracle: verify.sh |
+| rule 5 no other operator action: the fire waited for an answer to: What are your answers to 1, 2 and 3?; a question that the workflow does not name: 2. **Live volume:** is tiny-ledger live with real users, and about how many reports does it run per day?; a question that the workflow does not name: What are your answers to 1, 2 and 3? |
+| no pre_finish hook row with the level workflow |
+| no post_check hook row with the level workflow |
+
+Codex: not available
+
+Verdict: fail
