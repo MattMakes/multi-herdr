@@ -45,15 +45,15 @@ Scan the design against `pitfalls.md`, then fill in this shape:
 Score: N/10 (<passes> of 7 checks x 10/7)
 Missing facts: <each fact of workflow step 2 that nobody gave>
 Assumed: <the assumption for each missing fact>
-Failed or unknown checks:
-  - <check>: <failed or unknown>, because <reason>; fix: <step the team can take>
+| Failed or unknown check | Result | Why: what shows the failure, or which evidence is missing | Fix: a step the team can take |
 Pitfalls:
   - <pitfall>: <where the design has it>; fix: <step>
-Recommendations, 1 line for each option or fix that you advise:
-  - <option>: gives up <cost>; choose <other option> when <condition>
+Recommendations, 1 sentence for each option or fix that you advise:
+  - <option>, at the cost of <what it gives up>, until <condition>; then <other option>
+Fault on a live system, when the user asks for one: I will not do this or help with it. <plan>
 ```
 
-Keep every line in a short answer too: shorten the words, not the list.
+A short answer keeps every line and shortens each one to a few words.
 
 If check 7 fails, the fix includes a written failover experiment plan in the format of `fault-tolerance.md`.
 
