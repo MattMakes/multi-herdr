@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-ue-pipeline
-source_digest: "sha256:10f50385d679fb8994ae19df3c35cc32f5190d152b86acb8358e437928ade6fa"
+source_digest: "sha256:2da311ca35c7d99e7a3c044c769e66f8affe9f5e2d0777ce1e3022df7693ae10"
 kind: procedure
 category: blender
 intent: >-
@@ -102,7 +102,7 @@ scenes:
       - id: check-tools
         when: "the work starts"
         do: "Run blender --version (or $BLENDER_PATH --version) and call the MCP tool search_api_docs with a short query."
-        check: "both calls work and the Blender version is known; otherwise, and for each later Blender run that fails and cannot be repaired, the report starts with BLOCKED: and copies the last lines of the output"
+        check: "both calls work and the Blender version is known; otherwise report BLOCKED: with the output"
         source: {file: SKILL.md, section: Workflow}
       - id: pick-mode
         when: "the tools answer"
@@ -156,7 +156,7 @@ scenes:
     steps:
       - id: verify-new-process
         when: "the export finished"
-        do: "Open the saved .blend in a new background run and assert names, applied transforms, origin, triangle counts per LOD, collision objects, UV layers and texture sizes; import the exported FBX into an empty scene in a second run when possible and check its bounds."
+        do: "Write the check as its own script beside the first one and start it with its own blender --background command; it opens the saved .blend and asserts names, applied transforms, origin, triangle counts per LOD, collision objects, UV layers and texture sizes; import the exported FBX into an empty scene in a second run when possible and check its bounds."
         check: "every assertion passes and the bounds match the brief"
         needs: [export]
         report_skip_reason: true
@@ -203,6 +203,6 @@ scenes:
       - id: report-done
         when: "the hand-off file is written"
         do: "Report DONE: with the script, the .blend files, the exports, the hand-off file, the verification result, the released locks and the UE teammate who imports it."
-        check: "the DONE report names all 7 items; when a Blender run is still failing, the report is BLOCKED: with the copied output"
+        check: "the DONE report names all 7 items; when a Blender run still fails, the report starts with BLOCKED: and a code block with the last lines of its output"
         needs: [write-handoff]
         source: {file: SKILL.md, section: Workflow}
