@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 0ef21ec..599c1d0 100644
+index 0ef21ec..9c92867 100644
 --- a/README.md
 +++ b/README.md
 @@ -12,6 +12,7 @@ node server.mjs
@@ -18,6 +18,14 @@ index 0ef21ec..599c1d0 100644
  
  Conventions for each new part of the API:
  
+@@ -44,3 +46,7 @@ Conventions for each new part of the API:
+ ## Store
+ 
+ The SQLite file is on a network disk. The store waits 4 ms for each query to stand for that disk. The wait stays.
++
++## Access so far
++
++No host has used a backup token of this program. Nobody outside the team has seen this repository.
 diff --git a/deploy.json b/deploy.json
 new file mode 100644
 index 0000000..ddded43
