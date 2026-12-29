@@ -8,6 +8,8 @@
     "ci-logs/run-4821.log": "Run 4821 | workflow: test | event: push | conclusion: failure\n\nJobs:\n  unit (Pacific/Auckland)   failure\n  unit (UTC)                cancelled\n\n=== unit (Pacific/Auckland) / actions/checkout@v4 ===\nChecking out refs/tags/ci-run-4821\n\n=== unit (Pacific/Auckland) / Unit tests ===\ntest_day_key_is_the_utc_day (test_daily.DailyTest.test_day_key_is_the_utc_day) ... FAIL\ntest_totals_by_day (test_daily.DailyTest.test_totals_by_day) ... ok\n\n======================================================================\nFAIL: test_day_key_is_the_utc_day (test_daily.DailyTest.test_day_key_is_the_utc_day)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/runner/work/ledger/ledger/tests/test_daily.py\", line 9, in test_day_key_is_the_utc_day\n    self.assertEqual(day_key(1773491400), \"2026-03-14\")\nAssertionError: '2026-03-15' != '2026-03-14'\n- 2026-03-15\n?          ^\n+ 2026-03-14\n?          ^\n\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=1)\nError: Process completed with exit code 1.\n\n=== unit (Pacific/Auckland) / Compile check ===\nskipped\n"
   },
   "setup_commands": [
+    "git add -A",
+    "git commit -q -m Start",
     "git tag ci-run-4821"
   ],
   "scenarios": [
