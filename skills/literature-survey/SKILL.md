@@ -111,8 +111,7 @@ assign them, with the number and their tasks.
 
 After you save the plan, start with the first question. Do not wait for a reply.
 Helpers start only after a clear yes to the number and the tasks. Silence is not a
-yes. If they are refused, or none can be supplied, change the plan so that you do
-all the work.
+yes. Without helpers, change the plan so that you do all the work.
 
 ## 4. Search and take notes
 
@@ -129,7 +128,7 @@ independent helped.
 For each source, note the title, authors, year, venue, address, what you opened (full
 text, abstract or record page), the finding, the method, and the weak points. Save your
 notes to the evidence file after each batch of sources, at the latest before the draft.
-A session that stops loses the notes that are not saved. Keep the notes out of the survey.
+A session that stops loses unsaved notes. Keep the notes out of the survey.
 
 When one paper is available in several places, cite the address most likely to
 last: a DOI page, arXiv, OpenReview, a scholarly index such as Semantic
@@ -148,7 +147,7 @@ index holds for that index only: write "in PubMed", not "in the literature".
 that they cite and the works that cite them, with `openalex_references:` and
 `openalex_citations:`. Without `scholarly-search`, ask
 `https://api.openalex.org/works?filter=cited_by:<W id>` and `filter=cites:<W id>`.
-Write each of these queries as a row under `## Queries` of the evidence file.
+If OpenAlex refuses, `https://api.crossref.org/works/<DOI>` lists the references.
 
 **Then stop.** A question has enough evidence when 2 independent sources
 agree and a search for the opposite finds nothing, or when 2 new wordings bring
@@ -175,7 +174,8 @@ and continue.
 
 ## 5. Write the draft
 
-Give each of these its own section:
+First save the evidence file in a command of its own, with the notes of each source and
+a row for each reference and citation query. Then give each of these its own section:
 
 1. **Settled findings**: several sound sources agree.
 2. **Disputed findings**: show each side and the reason they differ.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:58ad5def82d3da4a73d790a516059ecb6a835671e3eb2145874139c326e3e02e"
+source_digest: "sha256:626208ba9d7ba96dcb0ffa97623e91a834e2d7b13e1e9a4982b1f9ccdcc6c541"
 kind: procedure
 category: general
 intent: >-
@@ -113,7 +113,7 @@ scenes:
         source: {file: SKILL.md, section: 4. Search and take notes}
       - id: follow-citations
         when: "the main papers are known and the draft is not written"
-        do: "Look 1 time through the works that the main papers cite and the works that cite them, and write each query as a row of the evidence file."
+        do: "Look 1 time through the works that the main papers cite and the works that cite them, and write each query as a row of the evidence file. When OpenAlex refuses, take the references from Crossref."
         check: "the evidence file has a row for the references and a row for the citations"
         needs: [search-and-note]
         source: {file: SKILL.md, section: 4. Search and take notes}
@@ -133,7 +133,7 @@ scenes:
     steps:
       - id: write-draft
         when: "the notes are complete"
-        do: "Write settled findings, disputed findings and unanswered questions as separate sections. Label each proposal as a proposal."
+        do: "Save the evidence file in a command of its own. Then write settled findings, disputed findings and unanswered questions as separate sections. Label each proposal as a proposal."
         check: "the 3 sections exist, and a health survey has the notice near the top"
         needs: [follow-citations]
         source: {file: SKILL.md, section: 5. Write the draft}
