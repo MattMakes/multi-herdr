@@ -21,8 +21,8 @@ use horch_core::vcs::outside_root;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{
-    codex_personas, exit_of, json, reviewers_down, stop_grace, tools, tools_with_hooks, worker_id,
-    HerdrPanes,
+    codex_personas, evidence_root, exit_of, json, reviewers_down, stop_grace, tools,
+    tools_with_hooks, worker_id, HerdrPanes,
 };
 use crate::output;
 
@@ -316,7 +316,7 @@ fn end_finish_wait(store: &Store, wid: &str) {
 }
 
 pub fn tell_lost(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
-    let lost = match detach::settle_lost(store, &tools(ctx).evidence_root, run) {
+    let lost = match detach::settle_lost(store, &evidence_root(ctx), run) {
         Ok(lost) => lost,
         Err(e) => {
             eprintln!("horch ledger watch: the lost finish runs were not settled: {e:#}");
