@@ -18,6 +18,8 @@ OPEN_ASKS = (
 )
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
+READ = {}
+FOUND = {}
 
 
 def append_text(path: Path, text: str) -> None:
@@ -110,11 +112,31 @@ def parsed(line: str) -> list:
     return found
 
 
+def entries_in(written: bytes) -> list:
+    lines = written.decode(errors="replace").splitlines()
+    return [entry for line in lines for entry in parsed(line)]
+
+
 def jsonl(path: Path) -> list:
     if not path or not path.is_file():
         return []
-    lines = path.read_text(errors="replace").splitlines()
-    return [entry for line in lines for entry in parsed(line)]
+    read, entries = READ.get(path, (0, []))
+    if path.stat().st_size < read:
+        read, entries = 0, []
+    with path.open("rb") as log:
+        log.seek(read)
+        fresh = log.read()
+    whole = fresh.rfind(b"\n") + 1
+    entries += entries_in(fresh[:whole])
+    READ[path] = (read + whole, entries)
+    return entries + entries_in(fresh[whole:])
+
+
+def transcripts_of(config: Path, session: str) -> list:
+    found = FOUND.get((config, session)) or list(config.glob(f"projects/*/{session}.jsonl"))
+    if found:
+        FOUND[config, session] = found
+    return found
 
 
 def is_message(entry: dict) -> bool:
@@ -165,7 +187,7 @@ class Transcript:
         self.session = session
 
     def path(self):
-        found = list(self.config_dir.glob(f"projects/*/{self.session}.jsonl")) if self.session else []
+        found = transcripts_of(self.config_dir, self.session) if self.session else []
         return found[0] if found else None
 
     def messages(self) -> list:

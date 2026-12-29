@@ -21,6 +21,8 @@ from unittest import mock
 import evidence
 import fire
 import host
+import ledger as ledger_file
+import player as player_file
 import quota
 import runfolder
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
@@ -2449,6 +2451,7 @@ def check_rules(base: Path) -> None:
     check_questions(base)
     check_releases(base)
     check_waiting_cases(base)
+    check_poll_cases(base)
 
 
 def live_worker(number: int) -> dict:
@@ -2526,6 +2529,41 @@ def check_waiting_cases(base: Path) -> None:
     check_numbered(base, "working", WORKING_CASES, check_working)
     check_blocked_program(base / "blocked-program")
     check_numbered(base, "table", TABLE_CASES, check_process_table)
+
+
+def check_grown_transcript(folder: Path) -> None:
+    log = folder / "s.jsonl"
+    write(log, '{"n": 1}\n{"n": 2}\n{"n":')
+    first = [entry["n"] for entry in jsonl(log)]
+    append_text(log, ' 3}\n{"n": 4}\n')
+    with mock.patch.object(ledger_file, "parsed", wraps=ledger_file.parsed) as parsing:
+        grown = [entry["n"] for entry in jsonl(log)]
+    check("a line written in 2 parts is read when it is whole", (first, grown) == ([1, 2], [1, 2, 3, 4]), str((first, grown)))
+    check("a transcript read again parses only its new lines", parsing.call_count == 2, str(parsing.call_count))
+    write(log, '{"n": 5}\n')
+    short = [entry["n"] for entry in jsonl(log)]
+    check("a file that got shorter is read from its start", short == [5], str(short))
+
+
+def check_found_transcript(folder: Path) -> None:
+    held = folder / "projects/a/lead-session.jsonl"
+    write(held, "{}\n")
+    first = player_file.session_files(folder, {"lead-session"})
+    with mock.patch.object(Path, "glob", side_effect=AssertionError("searched again")):
+        again = player_file.session_files(folder, {"lead-session"})
+    check("a found transcript is not searched again", first == again == {held}, f"{first} {again}")
+
+
+def check_searched_sessions(folder: Path) -> None:
+    workers = [{"session_id": "a", "harness": "claude"}, {"session_id": "b", "harness": "codex"}, {"session_id": None}]
+    found = player_file.claude_sessions(workers)
+    check("only a Claude worker has a transcript to search for", found == {"a"}, str(found))
+
+
+def check_poll_cases(base: Path) -> None:
+    check_grown_transcript(base / "grown-transcript")
+    check_found_transcript(base / "found-transcript")
+    check_searched_sessions(base / "searched-sessions")
 
 
 def check_short_cases(base: Path) -> None:
