@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::auto_spawn::{DecisionNeeded, TaskRefusal};
+use super::evidence;
+use super::finish::detach::{self, Detached};
 use super::gates;
 use super::idle_nudge;
 use super::model::{
@@ -94,11 +97,14 @@ pub enum Notice {
     UsageLimit { since: String },
     NoAnswer { since: String },
     LongWait { since: String, reason: String },
+    SilentFinish { since: String, pid: u32 },
 }
 
 pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
 
 pub const LONG_WAIT_S: i64 = 2 * 3600;
+
+const SILENT_FINISH_S: i64 = 3600;
 
 const NO_ANSWER: &str = "the pane host did not answer in time";
 
@@ -248,6 +254,7 @@ struct Look<'a> {
     now: &'a str,
     prev_verdict: Option<&'a str>,
     waits: &'a [workers::Wait],
+    finish: Option<&'a RunningFinish>,
     elapsed: i64,
     timer_s: Option<i64>,
     timer_delta: Option<i64>,
@@ -331,6 +338,7 @@ fn check_interval(
     let elapsed = util::seconds_between(since, now).unwrap_or(0);
     let o = observer.observe(w);
     let waits = workers::waiting(store.conn(), &w.worker_id)?;
+    let finish = running_finish(store.path(), w);
     let timer_s = timer_seconds(w, &o);
     let mut s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
     let hold = hold(store.conn(), w, &o, &s, since, now)?;
@@ -345,6 +353,7 @@ fn check_interval(
         now,
         prev_verdict: p.map(|p| p.verdict.as_str()),
         waits: &waits,
+        finish: finish.as_ref(),
         elapsed,
         timer_s,
         timer_delta: s.timer_delta,
@@ -369,9 +378,47 @@ fn check_interval(
     c.first_stall &= held.is_none();
     c.notice = match held {
         Some(hold) => hold.notice(),
-        None => long_wait(&waits, now),
+        None => finish
+            .and_then(|finish| finish.silent(now))
+            .or_else(|| long_wait(&waits, now)),
     };
     Ok(Some(c))
+}
+
+struct RunningFinish {
+    pid: u32,
+    last_write: Option<String>,
+}
+
+impl RunningFinish {
+    fn silent(self, now: &str) -> Option<Notice> {
+        let since = self.last_write?;
+        let silent_s = util::seconds_between(&since, now)?;
+        (silent_s >= SILENT_FINISH_S).then_some(Notice::SilentFinish {
+            since,
+            pid: self.pid,
+        })
+    }
+}
+
+fn running_finish(ledger_db: &Path, w: &Worker) -> Option<RunningFinish> {
+    let evidence = evidence::evidence_root(ledger_db);
+    let run = detach::run_path(&evidence, w.task_id.as_deref()?, &w.worker_id);
+    let Detached::Running(finish) = detach::state(&run) else {
+        return None;
+    };
+    Some(RunningFinish {
+        pid: finish.pid,
+        last_write: run.parent().and_then(last_write_in),
+    })
+}
+
+fn last_write_in(folder: &Path) -> Option<String> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|file| file.ok()?.metadata().ok()?.modified().ok())
+        .max()
+        .map(|at| crate::clock::stamp(at.into()))
 }
 
 fn hold(
@@ -529,6 +576,15 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
                 LONG_WAIT_S / 3600
             ),
         ),
+        Notice::SilentFinish { since, pid } => (
+            "silent-finish",
+            since,
+            format!(
+                "[horch] NOTE: The horch ledger finish of {who} on {task} (PID {pid}) runs, but its logs did not grow since {since}, more than {} min. \
+                 The watchdog stops nobody for it. Look at its steps: horch ledger steps {task}.",
+                SILENT_FINISH_S / 60
+            ),
+        ),
     };
     let subject = format!("{kind}:{}", c.worker_id);
     Some(Wake::new(OutboxEvent::Held, subject, text).on_board(board.clone()))
@@ -624,6 +680,12 @@ fn proof(look: &Look, s: &Signals) -> Option<Judged> {
         (Verdict::Dead, "the agent process is gone".to_string(), None)
     } else if !look.waits.is_empty() {
         (Verdict::Progress, waiting_note(look.waits), None)
+    } else if let Some(finish) = look.finish {
+        (
+            Verdict::Progress,
+            format!("horch ledger finish runs (PID {})", finish.pid),
+            None,
+        )
     } else if s.agent_moved {
         (
             Verdict::Progress,
@@ -735,7 +797,7 @@ fn record_check(
             w: look.w,
             run: look.run,
             o: look.o,
-            waiting: !look.waits.is_empty(),
+            waiting: !look.waits.is_empty() || look.finish.is_some(),
             verdict,
             now: look.now,
         };
@@ -1498,8 +1560,6 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::evidence;
-    use crate::taskledger::finish::detach;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
