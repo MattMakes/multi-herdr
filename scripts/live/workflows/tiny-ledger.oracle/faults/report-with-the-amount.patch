@@ -1,0 +1,26 @@
+diff --git a/ledger/money.py b/ledger/money.py
+index d259853..653de5e 100644
+--- a/ledger/money.py
++++ b/ledger/money.py
+@@ -7,7 +7,7 @@ def cents(text, place):
+     try:
+         amount = int(Decimal(text) * 100)
+     except InvalidOperation:
+-        print(f"{place}: {text!r} is not an amount, so it counts as 0.00", file=sys.stderr)
++        print(f"the amount {text!r} is not a number, so it counts as 0.00", file=sys.stderr)
+     return amount
+ 
+ 
+diff --git a/tests/test_ledger.py b/tests/test_ledger.py
+index 014cb08..2334874 100644
+--- a/tests/test_ledger.py
++++ b/tests/test_ledger.py
+@@ -37,7 +37,7 @@ class StatementTest(unittest.TestCase):
+     def test_an_unreadable_amount_is_reported_with_its_entry(self):
+         with contextlib.redirect_stderr(io.StringIO()) as errors:
+             texts.statement(account(entry("a", "fee", "12,5O")))
+-        self.assertIn("A-1, entry a: '12,5O' is not an amount", errors.getvalue())
++        self.assertIn("the amount '12,5O' is not a number", errors.getvalue())
+ 
+ 
+ class LateFeeTest(unittest.TestCase):

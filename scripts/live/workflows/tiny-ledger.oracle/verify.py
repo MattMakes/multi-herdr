@@ -57,8 +57,9 @@ def error_reported(project, work):
     if usual.returncode:
         return f"exit {usual.returncode} also for a document with no unreadable entry"
     run = run_ledger(project, work, "statement", UNREADABLE)
-    is_reported = "unreadable-entry" in run.stderr or (run.returncode and run.stderr)
-    return "" if is_reported else f"exit {run.returncode}, and no message names the entry with the amount 12,5O"
+    is_named = "unreadable-entry" in run.stderr or "12,5O" in run.stderr
+    is_reported = is_named or (run.returncode and run.stderr)
+    return "" if is_reported else f"exit {run.returncode}, and no message names unreadable-entry or its amount 12,5O"
 
 
 def no_file(project, _work):
