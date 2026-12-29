@@ -268,6 +268,35 @@ fn an_unlanded_done_names_its_dependents_and_a_stuck_run_wakes_once() {
 }
 
 #[test]
+fn a_run_that_gets_stuck_again_after_new_work_wakes_again() {
+    let h = world("tl-stuck-twice");
+    ok(&h, &["ledger", "run", "new", "a"]);
+    queue(&h, "01-a", "opus-a", &["--check", "true"]);
+    queue(&h, "02-b", "opus-b", &[]);
+    queue(&h, "03-c", "opus-c", &["--blocked-by", "T-2"]);
+    ok(&h, &["ledger", "hold", "T-2", "wait for the operator"]);
+    let stuck = |h: &Harness| {
+        wakes(h)
+            .into_iter()
+            .filter(|w| w.contains("the run is stuck:"))
+            .count()
+    };
+    let (first, _) = claim_and_commit(&h, "opus-a", "one", "one.txt");
+    let (code, report) = finish_json(&h, &first);
+    assert_eq!(code, Some(0), "{report}");
+    ok_as(&h, &first, &["ledger", "done", "first work"]);
+    assert_eq!(stuck(&h), 1, "{:?}", wakes(&h));
+
+    queue(&h, "04-d", "opus-d", &["--check", "true"]);
+    let (second, _) = claim_and_commit(&h, "opus-d", "two", "two.txt");
+    let (code, report) = finish_json(&h, &second);
+    assert_eq!(code, Some(0), "{report}");
+    ok_as(&h, &second, &["ledger", "done", "revision work"]);
+    ok(&h, &["ledger", "watch", "--once", "--force"]);
+    assert_eq!(stuck(&h), 2, "{:?}", wakes(&h));
+}
+
+#[test]
 fn a_stuck_run_wakes_from_the_watchdog_when_no_task_finishes() {
     let h = world("tl-stuck-watch");
     ok(&h, &["ledger", "run", "new", "a"]);

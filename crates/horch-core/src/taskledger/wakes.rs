@@ -436,11 +436,12 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::model::{Actor, EventKind, WorkerStatus};
     use crate::taskledger::outbox::Written;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::stop::StopReport;
     use crate::taskledger::tasks::NewTask;
+    use crate::taskledger::workers::{MessageEvent, NewWorker, Subject};
     use crate::taskledger::Store;
 
     fn world() -> (tempfile::TempDir, Store, Run) {
@@ -726,5 +727,73 @@ mod tests {
             .unwrap();
         let after = held_text(&mut store, &run, &moved);
         assert!(!after.contains("fallback"), "{after}");
+    }
+
+    fn stuck_notice(store: &Store, run: &Run) -> Written {
+        outbox::write_now(store, &run.run_id, |tx| decide(tx, run, &Cause::Stuck)).unwrap()
+    }
+
+    fn stuck_run() -> (tempfile::TempDir, Store, Run) {
+        let (dir, mut store, run) = world();
+        let held = add(&mut store, &run, "held");
+        store
+            .immediate(|tx| tasks::hold(tx, &held, "wait"))
+            .unwrap();
+        let first = stuck_notice(&store, &run);
+        assert!(matches!(first, Written::New(_)), "{first:?}");
+        (dir, store, run)
+    }
+
+    #[test]
+    fn a_run_stuck_again_after_a_task_ended_gets_the_same_notice_again() {
+        let (_dir, mut store, run) = stuck_run();
+        let extra = add(&mut store, &run, "extra");
+        store
+            .immediate(|tx| tasks::cancel(tx, &extra, "not needed"))
+            .unwrap();
+        let again = stuck_notice(&store, &run);
+        assert!(matches!(again, Written::New(_)), "{again:?}");
+        let texts: Vec<String> = outbox::of_run(store.conn(), &run.run_id)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.text)
+            .collect();
+        assert_eq!(texts.len(), 2);
+        assert_eq!(texts[0], texts[1]);
+    }
+
+    #[test]
+    fn a_stuck_run_stays_silent_while_only_workers_and_messages_change() {
+        let (_dir, mut store, run) = stuck_run();
+        let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            ..Default::default()
+        };
+        store
+            .immediate(|tx| {
+                let id = workers::insert(tx, &worker)?;
+                workers::end(tx, &id, WorkerStatus::Stopped, "not needed", None)?;
+                workers::record_message(
+                    tx,
+                    &MessageEvent {
+                        subject: &Subject {
+                            run_id: run.run_id.clone(),
+                            task_id: Some(task.task_id.clone()),
+                            worker_id: Some(id),
+                        },
+                        actor: Actor::Worker,
+                        kind: EventKind::Blocked,
+                        mail_id: "m1",
+                        from: "dev-1",
+                        to: "orchestrator",
+                        text: "BLOCKED: T-1 waits",
+                        ref_path: None,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(stuck_notice(&store, &run), Written::Nothing);
     }
 }
