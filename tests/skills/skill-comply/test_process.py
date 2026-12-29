@@ -16,7 +16,7 @@ from comply_lib.model import Claude, ModelError, end_state
 from comply_lib.process import Process
 from comply_lib.trace import Session
 from support import SKILL, init, obeying_stream, result, said
-from test_comply import NEUTRAL, SPEC_CALL, ComplyCase
+from comply_case import NEUTRAL, SPEC_CALL, ComplyCase
 
 CHILD_SCRIPT = "sleep 40 & echo $!; wait"
 LONG_LOOP = "for second in $(seq 90); do sleep 1; done"
