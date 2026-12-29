@@ -1358,7 +1358,7 @@ def _splice(tmp: str, ok_reason) -> dict:
         seg["qa_ok"] = ok_reason
     seg2 = {"label": "breakdown", "src_from": 4.0, "src_to": 5.0, "at": 2.0}
     with open(os.path.join(tmp, "d10.json"), "w") as fh:
-        json.dump({"duration": 4.0, "music": {"file": "chord.wav", "src_bpm": 120, "stretch": "none",
+        json.dump({"duration": 4.0, "music": {"file": "chord.wav", "src_bpm": 120, "stretch": "none", "grid_ok": "1 held chord",
                                               "segments": [seg, seg2]}}, fh)
     mix.main(["--root", tmp, "--trace", "out/qa/adds.json", "--cache", "cache", "--design", "d10.json", "--no-master"])
     main(["--root", tmp, "--design", "d10.json", "--master", "none", "--cache", "cache"])

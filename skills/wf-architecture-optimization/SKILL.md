@@ -1,6 +1,6 @@
 ---
 name: wf-architecture-optimization
-description: Use when an existing app works but is slow or hard to change, when someone names slow endpoints, pages or queries, says module boundaries have drifted so edits feel risky, or says the system degrades over time. Runs a staged, multi-session overhaul that measures first, keeps a speed change only when a new measurement shows a gain, and records each decision in docs/.
+description: Use when an existing app works but is slow or hard to change, when someone wants a slow report, function, endpoint, page or query made faster, says module boundaries have drifted so edits feel risky, or says the system degrades over time. Runs a staged, multi-session overhaul that measures first, keeps a speed change only when a new measurement shows a gain, and records each decision in docs/. Load it before you edit the code, also when the fix is small or urgent.
 ---
 
 # Speed and structure overhaul
@@ -29,9 +29,9 @@ word for word. With `--dry-run` it only prints the plan.
 
 The requester decides every choice. The requester is the person who asked
 for the work. In a fleet, the requester is the orchestrator: send each
-question as a message to the orchestrator and wait for its reply. You never
-pick a stage option on your own, never write a document before the
-requester accepts its text, and never revert or commit code without a yes.
+question as a message to the orchestrator and wait for its reply. Except in
+step 4 of Start, you never pick a stage option on your own and never write a
+document before the requester accepts its text. Never revert or commit code without a yes.
 
 ## Files
 
@@ -68,6 +68,14 @@ Stage 1 never takes `skipped`.
    5. Which language, framework, query layer or ORM, database, cache and hosting does it use?
    6. Actual traffic: mean and peak requests per second, data size, growth?
    7. How many stages do you want to run now?
+4. If the requester approved the edits, left the choices to you and cannot
+   reply: ask nothing, choose the smallest set of stages, and do these in
+   order. Name each choice that you made in your last message.
+   1. List `docs/` to look for the tracker.
+   2. Add characterization tests, and run them green on the unchanged code.
+   3. Measure the unchanged code several times.
+   4. Make the change, then run the same tests and the same measurement.
+   5. Add a row with its verdict to the `docs/PERFORMANCE.md` change log.
 
 ## Stage loop
 

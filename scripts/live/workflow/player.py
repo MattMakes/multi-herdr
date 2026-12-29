@@ -88,6 +88,11 @@ def phase_of(task: dict) -> str:
     return (task["phase"] or "").rpartition("/")[2]
 
 
+def booked_as(gate: "dict | None") -> dict:
+    unnamed = {"kind": "unnamed-question"}
+    return {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else unnamed
+
+
 def reply_for(operator: Path, phase: str) -> str:
     replies = operator / "replies.txt"
     lines = replies.read_text().splitlines() if replies.is_file() else []
@@ -195,17 +200,19 @@ class Player:
         return ending if ending in (SETTLED, NOT_STARTED) else self.unsettled_outcome(ending)
 
     def unsettled_outcome(self, ending: str) -> str:
-        question = {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
+        hold = self.ledger.newest_hold()
+        question = hold or {UNANSWERED: self.memory.awaited, IDLE: self.last_question()}.get(ending, "")
         asked = {"question": question} if question else {}
         self.log("waited" if question else "stuck", screen=self.host.screen(self.host.pane), **asked)
         if self.ledger.held_by_quota():
             return HELD_BY_QUOTA
-        return self.words_for(ending, question)
+        return self.words_for(ending, question, hold)
 
-    def words_for(self, ending: str, question: str) -> str:
+    def words_for(self, ending: str, question: str, hold: str) -> str:
         idle = f"no progress for {self.memory.limit:.0f} s, last question: {question or 'none'}"
         other = UNANSWERED if ending == UNANSWERED else "time limit"
-        return idle if ending == IDLE else other
+        named = f"{other}: {hold}" if hold else other
+        return idle if ending == IDLE else named
 
     def last_question(self) -> str:
         held = [task["held_reason"] for task in self.ledger.held_gates()]
@@ -364,9 +371,8 @@ class Player:
 
     def book_questions(self, unnamed: list) -> None:
         gate = self.sole_gate_asked()
-        of_gate = {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else {}
         permitted = {} if gate else self.answer_by_rule(unnamed)
-        kind = of_gate or {"kind": "unnamed-question"}
+        kind = booked_as(gate)
         self.write_log({**kind, "text": asked, **permitted.get(asked, {})} for asked in unnamed)
         unanswered = [] if gate else [asked for asked in unnamed if asked not in permitted]
         self.memory.awaited = unanswered[-1] if unanswered else self.memory.awaited
@@ -397,12 +403,21 @@ class Player:
     def is_opening(self) -> bool:
         return not self.ledger.tasks() and self.intakes_answered() < MAX_INTAKES
 
-    def answer_opening(self) -> None:
+    def opening_turn(self):
         turn = self.idle() if self.is_opening() and not self.is_blocked() else None
         waiting = turn and turn[0] != self.memory.typed_turn
-        if waiting and self.lasted(f"opening {turn[0]}", True) >= self.script.pace.quiet:
-            self.reply("answers", answers_text(self.script.spec["answers"]), turn[1])
-            self.write_log([intake_entry(turn[1], self.script.spec)])
+        stayed = waiting and self.lasted(f"opening {turn[0]}", True) >= self.script.pace.quiet
+        return turn if stayed else None
+
+    def answer_intake(self, message: str) -> None:
+        self.reply("answers", answers_text(self.script.spec["answers"]), message)
+        self.write_log([intake_entry(message, self.script.spec)])
+
+    def answer_opening(self) -> None:
+        turn = self.opening_turn()
+        if not turn:
+            return
+        self.answer_intake(turn[1])
 
     def take_questions(self, asked: list) -> None:
         sign_in = [question for question in asked if CODEX_SIGN_IN.search(question)]
@@ -412,9 +427,8 @@ class Player:
 
     def listen(self, message: str) -> None:
         self.take_questions(questions_in(message))
-        if not self.is_opening():
-            lines = [line for line in message.splitlines() if not CODEX_SIGN_IN.search(line)]
-            self.log_unnamed("\n".join(lines))
+        lines = [line for line in message.splitlines() if not CODEX_SIGN_IN.search(line)]
+        self.log_unnamed("" if self.is_opening() else "\n".join(lines))
 
     def unchecked_workers(self) -> list:
         live = self.ledger.live_workers()

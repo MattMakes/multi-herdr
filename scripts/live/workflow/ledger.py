@@ -16,6 +16,10 @@ OPEN_ASKS = (
     "SELECT worker_id FROM events WHERE actor = 'worker' AND kind IN ('question', 'blocked') AND mail_id <> '' "
     "AND mail_id NOT IN (SELECT mail_id FROM events WHERE kind = 'answered' AND mail_id <> '')"
 )
+NEWEST_HOLDS = (
+    "SELECT 'T-' || tasks.seq AS name, cause_ref, started_at FROM task_waits JOIN tasks USING (task_id) "
+    "WHERE reason = 'held' AND sub_reason = 'operator_hold' AND ended_at IS NULL ORDER BY started_at DESC"
+)
 GATE_PREFIX = "gate: "
 ENDED = ("end_turn", "stop_sequence")
 READ = {}
@@ -86,6 +90,11 @@ class Ledger:
     def held_by_quota(self) -> list:
         return [] if self.live_workers() else [wait["task_id"] for wait in self.rows(QUOTA_WAITS)]
 
+    def newest_hold(self) -> str:
+        line = "{name} waits on an operator hold since {started_at}: {cause}"
+        held = self.rows(NEWEST_HOLDS)[:1]
+        return "".join(line.format(**hold, cause=hold["cause_ref"].removeprefix("operator: ")) for hold in held)
+
     def asking_workers(self) -> set:
         return {row["worker_id"] for row in self.rows(OPEN_ASKS)}
 
@@ -117,15 +126,23 @@ def entries_in(written: bytes) -> list:
     return [entry for line in lines for entry in parsed(line)]
 
 
+def kept_of(path: Path) -> tuple:
+    read, entries = READ.get(path, (0, []))
+    return (read, entries) if path.stat().st_size >= read else (0, [])
+
+
+def written_after(path: Path, offset: int) -> bytes:
+    log = path.open("rb")
+    log.seek(offset)
+    with contextlib.closing(log):
+        return log.read()
+
+
 def jsonl(path: Path) -> list:
     if not path or not path.is_file():
         return []
-    read, entries = READ.get(path, (0, []))
-    if path.stat().st_size < read:
-        read, entries = 0, []
-    with path.open("rb") as log:
-        log.seek(read)
-        fresh = log.read()
+    read, entries = kept_of(path)
+    fresh = written_after(path, read)
     whole = fresh.rfind(b"\n") + 1
     entries += entries_in(fresh[:whole])
     READ[path] = (read + whole, entries)

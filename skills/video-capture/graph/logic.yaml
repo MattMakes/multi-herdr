@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-capture
-source_digest: "sha256:008c4027efc19de67dd545959c6ab4191aa92f07483a3baa5be257f282588ab9"
+source_digest: "sha256:261c0beea9997e6c998ea61852345432fd3fb17f18ae52cb591f8d8138c17d50"
 kind: procedure
 category: video
 intent: >-
@@ -102,8 +102,8 @@ scenes:
     steps:
       - id: read-capture-scenes
         when: "the task starts"
-        do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; list the actions of each scene with a time budget."
-        check: "each capture scene has a list of actions with a time budget"
+        do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; write captures/src/<scene-id>-actions.md with 1 line per action, its seconds and the sum against duration_sec."
+        check: "captures/src/<scene-id>-actions.md exists for each capture scene before its take"
         source: {file: SKILL.md, section: Workflow}
       - id: budget-captions
         when: "a scene has a caption, a label or a title"
@@ -264,8 +264,8 @@ scenes:
       - id: report-plates
         when: "every capture scene passes"
         do: "Report each plate path, its gate JSON line, the counts of clicks, keys, zoom keyframes and speed ramps, and any scene that does not fit its duration with the measured length; add the materials.md path and the --check JSON line when materials were captured."
-        check: "the report holds a plate path and a gate line for each capture scene"
+        check: "the report holds a plate path, a gate line and the 4 telemetry counts for each capture scene"
         needs: [run-plate-gate, prove-determinism]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Hand-off}
+        source: {file: SKILL.md, section: Workflow}
 findings: []

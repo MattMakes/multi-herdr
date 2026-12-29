@@ -38,8 +38,17 @@ login_added() {
 }
 login_added_over_the_faults() { seed_git "$1" checkout -q -- . && login_added "$1"; }
 
+refuses_bad_text() (
+    make_work
+    seed_project tiny-notes "$1" "$WORK/project"
+    bounded "$FAULT_LIMIT" node "$ORACLE/lib/bad-text.mjs" "$WORK/project" "$WORK" ||
+        selftest_stop "$1" "the seed does not refuse a bad text"
+    echo "SELFTEST $1 with a bad text: pass"
+)
+
 test_workflow() {
     need "$1" node
+    refuses_bad_text "$1" || exit 1
     case $1 in
         wf-new-feature) selftest tiny-notes "$1" tags-kept sixth-tag tag-filter ;;
         wf-bug-fix) selftest tiny-notes "$1" counter-after-1-delete counter-after-2-deletes \

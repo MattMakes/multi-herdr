@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:2ebddb2155e0300926476a4d3cc53bd81c27a9aee2f215984cff4df0f7ad864c"
+source_digest: "sha256:435e29a7eea5e0e3e82e81772b5c727f30c0d9d157b97d0f0523414a97b2021b"
 kind: workflow
 category: general
 intent: >-
@@ -90,7 +90,7 @@ scenes:
         source: {file: SKILL.md, section: Start of a session}
       - id: run-intake
         when: "no tracker exists"
-        do: "Ask the intake questions, mark unknown answers, propose a status for each stage and create the tracker only after the requester accepts."
+        do: "Before any test or edit, send 1 message with the 7 intake questions, each answer already found and its source, and a proposed status for each stage. Wait for the reply, mark unknown answers, and create the tracker only after the requester accepts."
         check: "the tracker exists with a status for each stage"
         needs: [choose-mode]
         optional: true

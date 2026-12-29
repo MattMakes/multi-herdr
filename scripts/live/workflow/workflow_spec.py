@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from host import limited_run
+
 UI_PROP_TESTER = "ui-prop-tester"
 PLANNED_KEYS = ("primary", "fallback", "fan_out", "skills", "artifacts", "gate", "step")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -16,7 +18,7 @@ class Cli:
     env: dict
 
     def output(self, *args: str) -> str:
-        done = subprocess.run([str(self.horch), *args], env=self.env, capture_output=True, text=True)
+        done = limited_run([str(self.horch), *args], env=self.env)
         if done.returncode != 0:
             raise SystemExit(f"FAIL horch {' '.join(args[:3])}: {done.stderr.strip()}")
         return done.stdout
@@ -61,15 +63,18 @@ def asks_before_approved_changes(rule: str) -> bool:
     return any("lowers security" in sentence and "send a QUESTION" in sentence for sentence in sentences)
 
 
+def skip_reason(phase: dict) -> str:
+    when = phase.get("when")
+    return f"skip: the condition '{when}' is false" if when else "skip: not included"
+
+
 def phase_row(phase: dict, active: dict) -> dict:
     found = active.get(phase["id"])
-    when = phase.get("when")
-    skipped = f"skip: the condition '{when}' is false" if when else "skip: not included"
     return {
         "id": phase["id"],
         "title": phase.get("title", ""),
         "active": bool(found),
-        "reason": "active" if found else skipped,
+        "reason": "active" if found else skip_reason(phase),
         "approval_rule": asks_before_approved_changes(phase.get("rule", "")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }

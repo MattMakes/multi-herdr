@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-release-readiness
-source_digest: "sha256:073883f6c3b8d2968a8f55312797ed5c5b4c38dabc4f3d9d1b977b5d78eac5f2"
+source_digest: "sha256:53f286469c12a6f4a822ff17ac81864263073f4e322c8543be28b9947bcecff0"
 kind: workflow
 intent: >-
   A 5-phase workflow that gives a release candidate a go/no-go verdict: a
@@ -74,7 +74,7 @@ scenes:
     steps:
       - id: run-reviews
         when: "the tickets exist"
-        do: "Run phases 01, 02 and 03 in parallel; each starts at needs work, rates each finding blocker, major or minor, records a failed check as a blocker and changes no production file."
+        do: "Run phases 01, 02 and 03 in parallel, or 1 after the other in 1 session, before any doc edit; each report opens with Start verdict: needs work, rates each finding blocker, major or minor, records a failed check as a blocker and changes no production file."
         check: "docs/release/01-spec-audit.md, docs/release/02-security.md and docs/release/03-rollout.md exist, and 01 names the audited ref and the test command result"
         needs: [plan-phases]
         source: {file: SKILL.md, section: ["Phases", "Rules for every phase"]}
@@ -92,7 +92,7 @@ scenes:
     steps:
       - id: write-verdict
         when: "phase 04 has landed"
-        do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
+        do: "Run phase 05: fix the final candidate SHA, rerun the evidence that changed files affect, run the test command and each mandatory pre-flight check on it after the doc edits are committed, and write docs/release/05-verdict.md; the verdict is no-go while a blocker is open, a mandatory check failed or did not finish, or a major finding lacks an owner and a date."
         check: "docs/release/05-verdict.md holds Verdict: go or Verdict: no-go, Candidate ref: <SHA>, 1 Check: line per check with its result, the open findings by severity and the rollout plan; a go holds only pass lines"
         needs: [run-docs]
         source: {file: SKILL.md, section: ["Rules for every phase", Outputs]}

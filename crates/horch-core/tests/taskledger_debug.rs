@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use horch_core::taskledger::debug::{self, Report, Reported, MAX_OPEN};
-use horch_core::taskledger::finish;
+use horch_core::taskledger::evidence;
+use horch_core::taskledger::finish::{self, check};
 use horch_core::taskledger::model::{Actor, FileMode, TaskKind, TaskWaitReason, WorkerStatus};
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
@@ -197,6 +198,26 @@ fn the_ticket_names_the_reporter_and_a_copy_of_the_evidence() {
         std::fs::read_to_string(copy).unwrap(),
         "panicked at parse.rs:7"
     );
+}
+
+#[test]
+fn a_fix_runs_the_default_check_with_the_longest_limit_and_its_ticket_says_so() {
+    let mut w = World::new();
+    let (worker, mine) = w.reporter("opus", |_| {});
+    let task = w.report(&worker, "parser panics").unwrap().task;
+    let evidence_root = evidence::root_of(w.store.conn()).unwrap();
+    assert_eq!(
+        check::check_timeout(&evidence_root, &task.task_id),
+        check::MAX_CHECK_TIMEOUT
+    );
+    assert_eq!(
+        check::check_timeout(&evidence_root, &mine.task_id),
+        check::CHECK_TIMEOUT,
+        "the task of the reporter keeps its limit"
+    );
+    let ticket = task.ticket_snapshot.unwrap();
+    assert!(ticket.contains(CHECK), "{ticket}");
+    assert!(ticket.contains("24 hours"), "{ticket}");
 }
 
 #[test]

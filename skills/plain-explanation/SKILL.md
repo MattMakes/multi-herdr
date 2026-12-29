@@ -69,7 +69,9 @@ year and link. Put any "Abstract only" or "General knowledge" label there too.
 
 - Use short sentences and common, concrete words.
 - Cut each technical term that the reader can manage without. When you need
-  one, say what it means in the same sentence as its first use.
+  one, say what it means in the same sentence as its first use, for example
+  "0.3 mg/L (a measure of how much is in the water)". Units and
+  words of school science are terms too. The cited title needs no meaning.
 - Use at most one comparison with daily life. Choose the best, follow it
   through, and say where it stops matching if it could mislead.
 - Aim for about 300 to 500 words. Go longer only when the subject needs it.
@@ -105,7 +107,8 @@ Save a copy only when the request plainly asks for one:
 
 - Six headings, in order, with one sentence in part 1 and three points in
   part 6.
-- Each technical term is explained where it first shows up, or gone.
+- Go through the six parts and stop at each unit, abbreviation and science word.
+  Its meaning stands in the same sentence at its first use, or it is gone.
 - One comparison at most.
 - Each claim and number can be found in the source, or is marked as a guess.
 - Part 5 names a real limit of this work.

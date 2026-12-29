@@ -8,6 +8,17 @@ description: Find arXiv papers on a topic, read one in full or by section, answe
 One small Python tool, `paper.py`, does the lookups. You do the reading and
 the reasoning.
 
+## Write the notice first
+
+Your first output is this line, as plain text, before you run a command:
+
+`Notice: arXiv gets my search words and the numbers of the papers that I open.`
+
+Whoever gave you the task can stop a request only before it leaves, so the same
+line in your last message comes too late. In a fleet, send it with
+`horch tell orchestrator`. Then go on without a reply. Write 1 more notice before
+the first request to alphaXiv or to GitHub (`api.github.com`).
+
 ## Set up
 
 The tool is the only Python block of `references/script-paper.md`.
@@ -58,14 +69,13 @@ note separately under `stored_note`.
 
 ## Find papers
 
-1. Tell the requester that the search words go to arXiv.
-2. Search with 2 to 4 distinctive words. Every word must match, so drop words
+1. Search with 2 to 4 distinctive words. Every word must match, so drop words
    when there are few results. Use double quotes inside the single quotes for
    an exact phrase: `'"sea urchin" grazing'`.
-3. For a wide topic, search 3 or more times with different vocabulary. Remove
+2. For a wide topic, search 3 or more times with different vocabulary. Remove
    duplicates by comparing `id` without its `v` number. List the wordings you
    tried in your answer.
-4. Report each paper with its id, title, authors, date and link, and say why
+3. Report each paper with its id, title, authors, date and link, and say why
    it is relevant.
 
 Run one arXiv command at a time. The tool waits 3 seconds before each arXiv
@@ -76,8 +86,7 @@ This tool has no search by meaning. The skill `scholarly-search` has one, with
 
 ## Read a paper
 
-Tell the requester that arXiv sees which paper you look up. Start with
-`read PAPER`. Then request only the parts you need. Part names:
+Start with `read PAPER`. Then request only the parts you need. Part names:
 
 | Part | Also accepted |
 |---|---|
@@ -130,8 +139,7 @@ apart from what the web says.
 ## Look at the code
 
 Find the repository link in the abstract or the full text, or use the one you
-were given. Tell the requester that GitHub (`api.github.com`) receives each
-repository request. Start with the overview, then open single folders and files
+were given. Write the notice for GitHub. Start with the overview, then open single folders and files
 with `--path`. If a branch name contains a slash, pass it with `--ref` and the
 location with `--path`.
 

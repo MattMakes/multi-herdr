@@ -698,9 +698,10 @@ fn reap_with(
             })
             .collect())
     };
-    let until = std::time::Instant::now() + REAP_GRACE;
+    let mut grace = Grace::starting(Instant::now());
     let first: Vec<u32> = all.iter().map(|p| p.pid).collect();
     loop {
+        let listed_at = Instant::now();
         let left = left(&groups)?;
         if left.is_empty() {
             return Ok(reaped(Vec::new()));
@@ -712,15 +713,45 @@ fn reap_with(
             .collect();
         let late_groups = others_groups(late.iter().map(|(_, pgid)| *pgid), own_group);
         signal_groups_and_members(&mut signal_group, &late_groups, &late, "TERM");
+        if !late.is_empty() {
+            grace.restart(listed_at, Instant::now());
+        }
         signalled.extend(late);
         groups.extend(late_groups);
-        if std::time::Instant::now() >= until {
+        if grace.is_over_for(listed_at) {
             let kill = others_groups(left.iter().map(|p| p.pgid), own_group);
             let members: Vec<(u32, u32)> = left.iter().map(|p| (p.pid, p.pgid)).collect();
             signal_groups_and_members(&mut signal_group, &kill, &members, "KILL");
             return Ok(reaped(leak_lines(left, &first)));
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+struct Grace {
+    restarts_until: Instant,
+    ends: Instant,
+}
+
+#[cfg(unix)]
+impl Grace {
+    fn starting(now: Instant) -> Grace {
+        let ends = now + REAP_GRACE;
+        Grace {
+            restarts_until: ends,
+            ends,
+        }
+    }
+
+    fn restart(&mut self, listed_at: Instant, signalled_at: Instant) {
+        if listed_at < self.restarts_until {
+            self.ends = signalled_at + REAP_GRACE;
+        }
+    }
+
+    fn is_over_for(&self, listed_at: Instant) -> bool {
+        listed_at >= self.ends
     }
 }
 
@@ -1087,19 +1118,19 @@ pub fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use horch_core::harness::prime::MAX_SOCKET_BYTES;
 
     use super::{
         choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
-        unique, unique_token, Harness, OWNER_FILE,
+        unique, unique_token, Grace, Harness, OWNER_FILE, REAP_GRACE,
     };
     use crate::process::{commands_with_environment, signal_groups};
 
     struct Hanging {
         pid: u32,
-        ended_by: std::thread::JoinHandle<Option<i32>>,
+        ended_by: Option<std::thread::JoinHandle<Option<i32>>>,
     }
 
     fn hanging_fake(program: &Path, root: &Path) -> Hanging {
@@ -1116,9 +1147,28 @@ mod tests {
         fn of(mut child: std::process::Child) -> Hanging {
             Hanging {
                 pid: child.id(),
-                ended_by: std::thread::spawn(move || {
+                ended_by: Some(std::thread::spawn(move || {
                     std::os::unix::process::ExitStatusExt::signal(&child.wait().unwrap())
-                }),
+                })),
+            }
+        }
+
+        fn has_ended(&self) -> bool {
+            self.ended_by
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished)
+        }
+
+        fn ending_signal(mut self) -> Option<i32> {
+            self.ended_by.take().unwrap().join().unwrap()
+        }
+    }
+
+    impl Drop for Hanging {
+        fn drop(&mut self) {
+            if !self.has_ended() {
+                // SAFETY: plain syscall; the process is a child of this test that still runs.
+                unsafe { libc::kill(self.pid as libc::pid_t, libc::SIGKILL) };
             }
         }
     }
@@ -1128,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_process_that_the_first_scan_misses_gets_sigterm_from_a_later_scan() {
+    fn a_process_that_only_a_slow_later_scan_finds_gets_the_grace_after_its_sigterm() {
         let h = Harness::new("reap-miss");
         let _named_by_command = hanging_fake(&h.bin.join("herdr"), &h.root);
         let missed = named_only_by_environment(&h.root);
@@ -1141,21 +1191,32 @@ mod tests {
             if scans == 1 {
                 found.remove(&missed.pid);
             }
+            if scans == 2 {
+                std::thread::sleep(REAP_GRACE);
+            }
             found
         };
         let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
-        let foreign_ran_on = !foreign.ended_by.is_finished();
-        if foreign_ran_on {
-            // SAFETY: plain syscall; the process is a child of this test that still runs.
-            unsafe { libc::kill(foreign.pid as libc::pid_t, libc::SIGKILL) };
-        }
 
         assert_eq!(reaped.message(), "");
-        assert_eq!(missed.ended_by.join().unwrap(), Some(libc::SIGTERM));
         assert!(
-            foreign_ran_on,
+            !foreign.has_ended(),
             "teardown signalled a process of another root"
         );
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
+    }
+
+    #[test]
+    fn only_a_sigterm_from_a_list_of_the_first_grace_restarts_the_grace() {
+        let start = Instant::now();
+        let signalled_at = start + REAP_GRACE * 2;
+        let mut grace = Grace::starting(start);
+
+        grace.restart(start, signalled_at);
+        grace.restart(start + REAP_GRACE, signalled_at + REAP_GRACE);
+
+        assert!(!grace.is_over_for(signalled_at + REAP_GRACE - Duration::from_millis(1)));
+        assert!(grace.is_over_for(signalled_at + REAP_GRACE));
     }
 
     #[test]
@@ -1179,7 +1240,7 @@ mod tests {
             "{:?}",
             reaped.message()
         );
-        assert_eq!(missed.ended_by.join().unwrap(), Some(libc::SIGTERM));
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
     }
 
     fn a_group_signal_that_misses(groups: &[u32], signal: &str) {
@@ -1202,7 +1263,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(reaped.message(), "");
-        assert_eq!(starting.ended_by.join().unwrap(), Some(libc::SIGTERM));
+        assert_eq!(starting.ending_signal(), Some(libc::SIGTERM));
     }
 
     fn ignores_sigterm(h: &Harness) -> (Hanging, std::process::ChildStdin) {
@@ -1235,7 +1296,7 @@ mod tests {
             "{}",
             reaped.message()
         );
-        assert_eq!(stubborn.ended_by.join().unwrap(), Some(libc::SIGKILL));
+        assert_eq!(stubborn.ending_signal(), Some(libc::SIGKILL));
     }
 
     #[test]

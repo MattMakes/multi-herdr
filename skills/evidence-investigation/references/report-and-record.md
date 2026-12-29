@@ -25,7 +25,8 @@ For a run without `wf-research`. In the workflow, `research-writer` and
 - Give the path of the plan, the number of search rounds, and the helpers that
   ran: evidence, citation and critic, or 0.
 - Count the sources that you opened from the evidence files and `claims.md`, not
-  from memory. That count equals the sources used plus the sources rejected.
+  from memory. That count equals the rows of `Sources used` plus the rows of
+  `Sources rejected`. A rejected source has its reason.
 - Under `## Not done`, name failed helpers, services that failed, full texts
   that you did not read, and reduced scope.
 - `complete` needs every planned check finished and no open Critical finding.

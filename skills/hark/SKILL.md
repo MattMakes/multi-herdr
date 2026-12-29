@@ -82,11 +82,13 @@ moment, the logo resolves 8-20 dB under it.
 3. Build variation pools (rules below). `kit.lock.json` holds onset, peak, end and loudness per take: trim and level
    the pool from it.
 4. Check every asset: `hark sfx check` or `hark kit check` (clicks, truncated tails, silence, pitch drift, 2 attacks);
-   onset within 1 ms and 20 dB under the peak within 5 ms; loops judged at the seam by measurement. Then run
-   `hark measure` on each asset and keep its readings in the asset manifest. Check: no asset has a warning, and
-   every asset has a manifest row with its measure readings.
+   onset within 1 ms and 20 dB under the peak within 5 ms; loops judged at the seam by measurement. Check: no asset
+   has a warning.
 5. Loudness: normalise per asset class with 1 peak ceiling, not to -14 LUFS; the engine mixes at run time.
-6. Hand off an asset pack with a manifest. The `godot-sound-design` skill owns latency, buses, the event-to-sound map
+6. Write `manifest.json` in the asset folder, after the last change of a sound. Run `hark measure --json` on each file
+   and give the file 1 row: `file`, `event`, `take`, and the readings `duration`, `peak_dbfs`, `rms_dbfs` and
+   `attack_ms`. 1 value for a whole pool is not enough. Check: the count of rows equals the count of sound files.
+7. Hand off the folder with its manifest. The `godot-sound-design` skill owns latency, buses, the event-to-sound map
    and the in-game audit. Full steps: [game SFX](references/game-sfx.md).
 
 ## Variation for repeated sounds

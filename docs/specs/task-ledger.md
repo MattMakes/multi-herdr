@@ -898,7 +898,12 @@ folder is gone. It never judges the main checkout for a worktree task.
    herdr pane, `finish` then spawns each reviewer itself through
    `horch spawn <persona> --run <slug>` (the spawn gate decides) and sends
    the orchestrator 1 NOTE that names them; a refused spawn leaves its task
-   queued. The task's `review_mode` bounds the loop: `none` runs no review,
+   queued. When the socket of the pane host (`HERDR_SOCKET_PATH` or
+   `HC_TERMINAL_SOCKET`) refuses `finish` with a permission error, the sandbox
+   of the worker closes it, and `finish` tries no spawn. The
+   tasks stay queued, the 1 NOTE says so, and the watchdog of the run starts
+   the reviewers. In a run with paused automatic spawning, the NOTE asks the
+   orchestrator to start them. The same holds for comment-sweep. The task's `review_mode` bounds the loop: `none` runs no review,
    `light` 1 round of at most 2 reviewers, `full` at most 3 rounds of at
    most 3 reviewers. Rounds 2 and 3 review only the change since the last
    reviewed tree, with `codex-reviewer-light` and
@@ -1243,7 +1248,8 @@ Continue?`, which has no default.
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
   `workers.summary`, `status = done`; an `events` row; then tells the
-  orchestrator `[<role>] DONE: ...` as today.
+  orchestrator `[<role>] DONE: ...` as today. A `ledger done` that stopped
+  after the ledger write and before this report sends it when it runs again.
 - `horch done` then starts a detached, hidden `horch close-pane <pane>`,
   prints that the pane closes in 2 s, and exits 0. The child waits until
   the `horch done` process ends (end of file on its stdin), waits 2 s, and
@@ -1391,9 +1397,9 @@ Automatic spawning (5.8) starts the debugger. The rules are in
 `taskledger::debug`.
 
 - The task is `work` with `parent_task_id` = the task of the reporter. Its
-  check is the default check of the run. Its ticket names the copy of the
-  evidence in the evidence folder. `--own` paths follow the `Own` rules of
-  every task.
+  check is the default check of the run, with a limit of 24 hours. Its ticket
+  names the check, the limit and the copy of the evidence in the evidence
+  folder. `--own` paths follow the `Own` rules of every task.
 - horch refuses the command from a pane with no running task, from a
   `debugger`, from a worker whose task is an error report, from a teammate with
   `spawn_only`, and in a run with no default check.

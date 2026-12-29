@@ -90,6 +90,7 @@ The root owns what no child doc covers:
 
 - `Cargo.toml`, `Cargo.lock`, `justfile`: the workspace of 7 crates and its recipes
 - `.cargo/mutants.toml`: the files that `cargo mutants` examines
+- `.cargo/config.toml`, `.cargo/git-template/`: every process that cargo starts gets `GIT_TEMPLATE_DIR`, so a repository that a test creates holds `maintenance.auto=false`. Without it git repacks in the background and a write of the test fails. `scripts/script-tests.sh` exports the same variable. The template replaces git's own, so it keeps `hooks/` and `info/exclude`
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `workflows/`: 1 folder `wf-<name>/` per workflow (`workflow.yaml` and `guide.md`), plus `_final.yaml`. Rules: `workflows/README.md`. Recipe: `docs/recipes/add-workflow.md`

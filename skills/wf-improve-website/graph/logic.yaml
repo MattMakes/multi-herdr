@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-website
-source_digest: "sha256:6e18cd246be7e53cd69cbe238df44dc15a4c53dde59f0108553b7bbdfcdba05a"
+source_digest: "sha256:5ec7d6ec84e4a270f73f4adaae462bdfe3e1d35f96678623ab90ba8e5ec50236"
 kind: workflow
 category: web
 intent: >-
@@ -57,7 +57,7 @@ scenes:
     steps:
       - id: resume-or-intake
         when: "a session starts"
-        do: "Read docs/WEBSITE-CONVERSION-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or ask the 7 intake questions in 1 message when no tracker exists."
+        do: "Read docs/WEBSITE-CONVERSION-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or, when no tracker exists, send the 7 intake questions in 1 message before any finding, plan or edit, with each answer already found and its source, and wait for the reply."
         check: "the user has a recap or the intake answers are recorded"
         source: {file: SKILL.md, section: ["1. Start: resume or begin", 2. Intake (first run only)]}
       - id: propose-plan

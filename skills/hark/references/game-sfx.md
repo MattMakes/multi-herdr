@@ -48,7 +48,6 @@ the take's loudness).
 - Sharp onset: leading silence at most 1 ms, and the sound reaches 20 dB under its peak within 5 ms. Read `onset` in
   the lock, or `attack_ms` from `hark measure`; trim the head when it is late.
 - Edges: no click at the start or end. A fade-in of 1-3 ms and a fade-out that never cuts the decay.
-- Measure each asset with `hark measure` and keep the readings in the asset manifest.
 
 ## 5. Loops (ambience beds, engine hums)
 
@@ -74,6 +73,7 @@ Films master to -14 LUFS integrated. Game assets do not: the engine mixes them a
 
 ## 7. Hand off
 
-Deliver an asset pack with a manifest: per file its event, pool, take index, onset and peak, measured loudness and
-peak, the variation rules for the engine, and the source (bank id and seed, recipe, or recording with its rights).
+Deliver the asset folder with a `manifest.json`: 1 row per file with its event, pool, take index, onset and its
+`hark measure --json` readings (`duration`, `peak_dbfs`, `rms_dbfs`, `attack_ms`), then the variation rules for the
+engine, and the source (bank id and seed, recipe, or recording with its rights).
 The `godot-sound-design` skill wires the files into the event-to-sound map and runs the in-game audit.

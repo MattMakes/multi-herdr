@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
 use super::evidence::{self, NewRunFile};
-use super::finish::{self, WorktreeRow};
+use super::finish::{self, check, WorktreeRow};
 use super::group::ownable_path;
 use super::model::{Actor, RunFileKind, TaskStatus};
 use super::runs::{self, Run};
@@ -133,7 +133,7 @@ fn queue(
     log: &ErrorLog<'_>,
 ) -> Result<Task> {
     require_room(conn, reporter)?;
-    require_default_check(conn, run)?;
+    let default_check = require_default_check(conn, run)?;
     let root = Path::new(&run.project_root);
     let own = own
         .iter()
@@ -144,8 +144,14 @@ fn queue(
     let mut new = NewTask::work(title, ONE_OFF_TICKET, PERSONA);
     new.parent_task_id = Some(reporter.task_id.clone());
     new.own = own;
-    new.ticket_snapshot = Some(ticket(title, reporter, &evidence_root.join(&place)));
+    new.ticket_snapshot = Some(ticket(
+        title,
+        reporter,
+        &evidence_root.join(&place),
+        &default_check,
+    ));
     let task = tasks::add(conn, run, &new, Actor::Worker)?;
+    check::set_check_timeout(&evidence_root, &task.task_id, check::MAX_CHECK_TIMEOUT)?;
     let copy = evidence::write_evidence(&evidence_root, &place, &log.bytes)?;
     evidence::record_run_file(
         conn,
@@ -183,20 +189,18 @@ fn require_room(conn: &Connection, reporter: &Task) -> Result<()> {
     Ok(())
 }
 
-fn require_default_check(conn: &Connection, run: &Run) -> Result<()> {
-    finish::default_check(conn, &run.run_id)?
-        .map(drop)
-        .with_context(|| {
-            format!(
-                "run {} has no default check, so a fix has no check to pass. Nothing was queued. \
+fn require_default_check(conn: &Connection, run: &Run) -> Result<String> {
+    finish::default_check(conn, &run.run_id)?.with_context(|| {
+        format!(
+            "run {} has no default check, so a fix has no check to pass. Nothing was queued. \
              Send the error to the orchestrator: horch tell orchestrator \"[<role>] QUESTION: \
              <the error, the path of the evidence and your recommendation>\"",
-                run.slug
-            )
-        })
+            run.slug
+        )
+    })
 }
 
-fn ticket(title: &str, reporter: &Task, evidence: &Path) -> String {
+fn ticket(title: &str, reporter: &Task, evidence: &Path, default_check: &str) -> String {
     format!(
         "# {title}\n\n\
          The worker of {short} ({name}) met this error outside its task and reported it.\n\n\
@@ -204,10 +208,13 @@ fn ticket(title: &str, reporter: &Task, evidence: &Path) -> String {
          1. Read the evidence. Reproduce the error before you change a file.\n\
          2. Fix the cause, not the symptom.\n\
          3. Prove the fix with the command that showed the error.\n\n\
+         horch ledger finish runs the default check of the run, with a limit of {hours} hours:\n\n\
+         {default_check}\n\n\
          Do not do the work of {short}.\n",
         short = reporter.short(),
         name = reporter.title,
-        evidence = evidence.display()
+        evidence = evidence.display(),
+        hours = check::MAX_CHECK_TIMEOUT.as_secs() / 3600
     )
 }
 

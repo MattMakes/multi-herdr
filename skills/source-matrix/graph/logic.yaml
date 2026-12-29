@@ -1,6 +1,6 @@
 schema_version: 1
 skill: source-matrix
-source_digest: "sha256:7deeb325c5abdb6935eaa82a2f364c972aa00a73fa6558053e4d7129c5227367"
+source_digest: "sha256:0f2128b1fea49c2b3978b0dda2c0ff7eff5220b67233a52b822f36c20b8bc0fc"
 kind: procedure
 category: general
 intent: >-
@@ -42,16 +42,16 @@ scenes:
     type: PREPARE
     goal: "Fix the question, the sources and the criteria."
     entry_conditions: ["a question and at least a subject or a list of sources"]
-    exit_conditions: ["the plan is saved and its summary is sent"]
+    exit_conditions: ["the plan is saved"]
     steps:
       - id: settle-question
         when: "the request arrives"
-        do: "Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
+        do: "Write the Notice: line as the first output. Use the given list exactly, or propose candidates for a bare subject without opening them. Ask 1 question when neither is clear."
         check: "every source is marked as given or proposed"
-        source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
+        source: {file: SKILL.md, section: ["Write the notice first","Step 1: Settle the question and the sources"]}
       - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Find the research folder, save the plan, send a summary of at most 10 lines as a notice, and go on."
+        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, send the Plan: line, and go on."
         check: "no source was opened before the plan was saved"
         needs: [settle-question]
         source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: read-sources
         when: "the plan is saved"
-        do: "Open each source, write its notes to the evidence file before the next one, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        do: "Open each source, save the notes to the evidence file after each batch of sources and at the latest before the draft, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
         needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: hark
-source_digest: "sha256:3e4ae5986ff6f745addadb3d2c3c99a30811d2877db5db1dfa81267a583390ae"
+source_digest: "sha256:36baec0369a0588300a1d1b2ab6598b1e21677fd1f7837a1217e1a0f08a14068"
 kind: workflow
 category: audio
 intent: >-
@@ -257,8 +257,8 @@ scenes:
     steps:
       - id: check-assets
         when: "assets or kit takes exist"
-        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms; run hark measure on each asset and keep its readings in the asset manifest."
-        check: "the check prints no warning for any kept take, and each asset has a manifest row with its measure readings"
+        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms."
+        check: "the check prints no warning for any kept take"
         needs: [build-pools]
         optional: true
         report_skip_reason: true
@@ -337,8 +337,8 @@ scenes:
         source: {file: references/listening.md, section: Limits to state when they apply}
       - id: hand-off-pack
         when: "an asset pack goes to a game"
-        do: "Deliver files with a manifest of event, pool, take index, onset, peak, loudness and source; leave engine wiring to godot-sound-design."
-        check: "the manifest lists every file with these fields"
+        do: "After the last change of a sound, run hark measure --json on each file and write manifest.json in the asset folder with 1 row for each file: event, pool, take index, onset, duration, peak, rms, attack and source. Hand off the folder; leave engine wiring to godot-sound-design."
+        check: "manifest.json has as many rows as the folder has sound files, and each row has its measure readings"
         needs: [check-assets]
         optional: true
         source: {file: references/game-sfx.md, section: 7. Hand off}

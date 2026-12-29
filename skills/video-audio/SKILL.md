@@ -162,7 +162,8 @@ Steps 3b, 4 and 4b are in `references/sync-sfx-music.md`, 1 section each:
    `scene.start_sec + narration.lead_in_sec` (default `0.15 s`).
 2. Duck the music under the voice by `8-12 dB` with
    `sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250` (attack
-   `30 ms`, release `250 ms`). Volume automation with `volume` and `enable` is
+   `30 ms`, release `250 ms`). Pad both inputs and trim the output, as in the
+   reference, or a random part of the end is lost. Volume automation with `volume` and `enable` is
    the alternative. Also write the ducked bed alone to `audio/bed.wav` for the
    effect margin check.
 3. Mix voice, ducked music and SFX with `amix ... normalize=0` into

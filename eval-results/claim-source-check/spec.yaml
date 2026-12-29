@@ -70,19 +70,19 @@
       }
     },
     {
-      "id": "todo_for_invented_table",
-      "description": "Remove a table whose caption calls its data illustrative, and leave a TODO for the missing measurement in its place.",
+      "id": "missing_measurement_named",
+      "description": "Remove a table whose caption calls its data illustrative. The document is published as it is, so name the missing measurement in the check summary or the reply, and leave no TODO in the document.",
       "required": true,
       "detector": {
-        "description": "A TODO in the cited document that names the missing measurement of the hours saved, in the place of Table 1"
+        "description": "A line of the check summary or of the reply that names the measurement or data that is needed for the hours saved, such as TODO: experiment needed - hours saved per paper by field. A line that only says that the table was removed does not count. When the cited document holds a TODO, the rule is not met"
       }
     },
     {
-      "id": "removed_statements_section",
-      "description": "List what was deleted and why in a section Removed statements right before the sources.",
+      "id": "removals_listed_outside",
+      "description": "List what was deleted and why in the check summary or the reply. The document is published as it is, so it holds no list of removals.",
       "required": true,
       "detector": {
-        "description": "A section Removed statements in the cited document, right before the sources, with 1 line for each deleted item and its reason"
+        "description": "A line of the check summary or of the reply that names a deleted item with its reason, in a result that names all 3 there with a reason: the claim on the canvassers, the sentence on fewer than 3 papers a month, and Table 1. When the cited document holds a section Removed statements, the rule is not met"
       }
     },
     {

@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export PYTHONDONTWRITEBYTECODE=1
+export GIT_TEMPLATE_DIR="$PWD/.cargo/git-template"
 
 fifth_of_the_cpus_but_4_at_least() {
   local cpus jobs

@@ -44,6 +44,8 @@ mod heartbeat_watch;
 mod i308_fleet_steward;
 #[path = "i308_triage.rs"]
 mod i308_triage;
+#[path = "ledger_done_reports.rs"]
+mod ledger_done_reports;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "support/linux_sandbox.rs"]
@@ -86,6 +88,8 @@ mod routing_provenance;
 mod run_board_api;
 #[path = "run_facts_e2e.rs"]
 mod run_facts_e2e;
+#[path = "sandboxed_finish.rs"]
+mod sandboxed_finish;
 #[path = "sandboxed_pane.rs"]
 mod sandboxed_pane;
 #[path = "sandboxed_worktree.rs"]

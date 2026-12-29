@@ -39,12 +39,13 @@ The report can also say that the evidence does not settle the question.
 
 ```
 horch ledger run new my-question --no-push
+horch workflow plan wf-research --request '<your question>' --answer slug=my-question --answer decision='<the decision>' --dry-run
 horch workflow plan wf-research --request '<your question>' --answer slug=my-question --answer decision='<the decision>' --out ai_docs/plans/my-question/
 ```
 
 Replace `my-question` with a name of 1 to 5 lowercase words with hyphens. Add 1 `--answer` for each question whose default does not fit. For a long request, write it to a file and pass `--request @<file>`.
 
-The second command writes `MAP.md` and the tickets, and starts no work. Then tell the orchestrator to queue `ai_docs/plans/my-question/MAP.md`. You can also give the orchestrator your question and the id of this workflow, and it does these steps for you. To see the plan and write nothing, use `--dry-run` in place of `--out <dir>`.
+The second command shows the phases and writes nothing. Read them before you run the third command. It writes `MAP.md` and the tickets, and starts no work. Then tell the orchestrator to queue `ai_docs/plans/my-question/MAP.md`. You can also give the orchestrator your question and the id of this workflow, and it does these steps for you.
 
 **Toolchain.** None for a question that sources answer. An experiment needs what the plan names, normally Docker.
 

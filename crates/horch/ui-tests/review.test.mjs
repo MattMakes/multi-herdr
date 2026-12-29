@@ -800,6 +800,7 @@ const fullPartsIn = (seen, html) => [...html.matchAll(FULL_PART)].map(fullPart.b
 const tagOf = selector => selector.replace(/^#full \.?/, '');
 const tagsOf = selector => selector.split(', ').map(tagOf);
 const hasTag = tags => part => tags.includes(part.tag);
+const hasIdSelector = selector => part => `#${part.id}` === selector;
 const isShownPart = part => !part.hidden;
 const textOf = part => part.textContent;
 
@@ -848,9 +849,14 @@ class PageDocument {
     this.nodes.set('#main', this.main);
   }
   querySelector(selector) {
-    if (selector.startsWith('#L')) return this.main.fullParts.find(part => `#${part.id}` === selector) ?? null;
-    const found = selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
+    const found = selector.startsWith('#L') ? this.partById(selector) : this.pageElement(selector);
     return selector === '#aq' ? this.main.askBox : found;
+  }
+  pageElement(selector) {
+    return selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
+  }
+  partById(selector) {
+    return this.main.fullParts.find(hasIdSelector(selector)) ?? null;
   }
   node(selector) {
     return this.nodes.get(selector) ?? this.nodes.set(selector, new PageNode()).get(selector);

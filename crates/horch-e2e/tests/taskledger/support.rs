@@ -5,7 +5,7 @@ use std::time::Duration;
 use horch_e2e::harness::{fixtures, Harness};
 use serde_json::Value;
 
-pub(super) fn text(o: &Output) -> String {
+pub(crate) fn text(o: &Output) -> String {
     format!(
         "status: {}\nstdout: {}\nstderr: {}",
         o.status,
@@ -43,13 +43,13 @@ pub(super) fn fleet(name: &str, scenario: &str) -> Harness {
     h
 }
 
-pub(super) fn ok(h: &Harness, args: &[&str]) -> String {
+pub(crate) fn ok(h: &Harness, args: &[&str]) -> String {
     let o = h.run(args);
     assert!(o.status.success(), "horch {}: {}", args.join(" "), text(&o));
     out(&o)
 }
 
-pub(super) fn ok_as(h: &Harness, worker: &str, args: &[&str]) -> String {
+pub(crate) fn ok_as(h: &Harness, worker: &str, args: &[&str]) -> String {
     let mut cmd = h.horch(args);
     cmd.env("HORCH_WORKER_ID", worker);
     let o = cmd.output().unwrap();
@@ -57,7 +57,7 @@ pub(super) fn ok_as(h: &Harness, worker: &str, args: &[&str]) -> String {
     out(&o)
 }
 
-pub(super) fn json_of(h: &Harness, args: &[&str]) -> Value {
+pub(crate) fn json_of(h: &Harness, args: &[&str]) -> Value {
     let o = h.run(args);
     serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&o)))
 }
@@ -167,7 +167,7 @@ pub(crate) fn add_remote_and_gh(h: &mut Harness, run_branch: &str) {
     h.set("FAKE_GH_BRANCH", run_branch);
 }
 
-pub(super) fn finish_world(name: &str) -> Harness {
+pub(crate) fn finish_world(name: &str) -> Harness {
     let mut h = world(name);
     add_remote_and_gh(&mut h, "fleet/alpha");
     let cli = h.write_warmed(
@@ -201,7 +201,7 @@ pub(super) fn finish_world(name: &str) -> Harness {
     h
 }
 
-pub(super) fn finish_json(h: &Harness, worker: &str) -> (Option<i32>, Value) {
+pub(crate) fn finish_json(h: &Harness, worker: &str) -> (Option<i32>, Value) {
     let mut cmd = h.horch(&["ledger", "finish", "--json"]);
     cmd.env("HORCH_WORKER_ID", worker);
     let o = cmd.output().unwrap();
@@ -258,7 +258,7 @@ pub(super) fn as_worker(h: &Harness, worker: &str, args: &[&str]) -> Output {
     cmd.output().unwrap()
 }
 
-pub(super) fn claimed_with_commit(
+pub(crate) fn claimed_with_commit(
     h: &Harness,
     steps: &str,
     check: Option<&str>,
@@ -290,7 +290,7 @@ pub(super) fn claimed_with_commit(
     (w, path)
 }
 
-pub(super) fn commit_file(h: &Harness, dir: &Path, file: &str) {
+pub(crate) fn commit_file(h: &Harness, dir: &Path, file: &str) {
     std::fs::write(dir.join(file), format!("{file}\n")).unwrap();
     git_in(h, dir, &["add", file]);
     git_in(h, dir, &["commit", "--quiet", "--no-gpg-sign", "-m", file]);
@@ -309,7 +309,7 @@ pub(super) fn step_of(r: &Value, name: &str) -> (String, String) {
     )
 }
 
-pub(super) const CLEAN: &str = "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n";
+pub(crate) const CLEAN: &str = "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n";
 
 pub(super) fn run_env(h: &Harness, env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut cmd = h.horch(args);
@@ -319,7 +319,7 @@ pub(super) fn run_env(h: &Harness, env: &[(&str, &str)], args: &[&str]) -> Outpu
     cmd.output().unwrap()
 }
 
-pub(super) fn queue(h: &Harness, name: &str, persona: &str, extra: &[&str]) {
+pub(crate) fn queue(h: &Harness, name: &str, persona: &str, extra: &[&str]) {
     let p = ticket(h, name, &format!("# {name}\n"));
     let p = p.to_string_lossy().into_owned();
     let mut args = vec!["ledger", "add", "--file", &p, "--primary", persona];
@@ -327,7 +327,7 @@ pub(super) fn queue(h: &Harness, name: &str, persona: &str, extra: &[&str]) {
     ok(h, &args);
 }
 
-pub(super) fn spawn_args<'a>(pane: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+pub(crate) fn spawn_args<'a>(pane: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
     let mut v = vec!["spawn"];
     v.extend_from_slice(extra);
     v.extend_from_slice(&["--from-pane", pane, "--no-tile", "--force"]);

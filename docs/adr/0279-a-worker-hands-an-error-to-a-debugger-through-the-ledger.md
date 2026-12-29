@@ -13,7 +13,19 @@ The command takes no check. A Codex worker may run it outside its sandbox, and
 default check of the run. A run with no default check refuses the command and
 tells the worker to send a `QUESTION`.
 
+The default check is the command of `horch ledger run gate`, which has no time
+limit. The usual limit of a task check, 20 minutes, stops such a gate on a busy
+computer, and then only the orchestrator could help with `set-check`. So the
+fix gets the longest limit of a task check, 24 hours (`MAX_CHECK_TIMEOUT`). The
+check stays the same: neither the reporter nor the debugger chooses a weaker
+one.
+
 ## Consequences
+
+- A check that hangs is not stopped for 24 hours. The orchestrator gets the
+  `NOTE` of a silent finish after 60 minutes, as for every task. The land lock
+  of a process that ended is free at once, whatever the limit.
+- The ticket of the fix names the check and its limit.
 
 - The schema does not change. An error report is a `work` task whose
   `parent_task_id` is the task of the reporter. `--blocks-me` is a row in

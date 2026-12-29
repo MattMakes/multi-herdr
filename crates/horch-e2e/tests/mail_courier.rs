@@ -941,14 +941,14 @@ fn g60_optional_question_projection_error_does_not_abort_courier_startup() {
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
 }
 
-const REFUSED_HERDR: &str = "#!/bin/sh\n\
+pub(crate) const REFUSED_HERDR: &str = "#!/bin/sh\n\
      [ \"$1\" = warm ] && exit 0\n\
      echo 'Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }' >&2\n\
      exit 1\n";
 
 const GATE_QUESTION: &str = "QUESTION: which gate answer do you want?";
 
-fn idle_orchestrator(name: &str) -> Harness {
+pub(crate) fn idle_orchestrator(name: &str) -> Harness {
     let mut h = world(name);
     h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "100");
     let quota = horch_e2e::harness::fixtures().join("quota/all-ok.json");

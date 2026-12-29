@@ -11,18 +11,20 @@ use horch_core::messaging::post::{self, EventBy, Line, Sender};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::{self, check, detach, prnote};
-use horch_core::taskledger::model::StopRequester;
+use horch_core::taskledger::model::{OutboxEvent, StopRequester};
+use horch_core::taskledger::outbox::Wake;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
 use horch_core::vcs::outside_root;
+use horch_core::workspace::host::sandbox_closes_the_socket;
 use horch_core::workspace::PaneHost;
 
 use super::taskledger::{
-    codex_personas, exit_of, json, reviewers_down, stop_grace, tools, tools_with_hooks, worker_id,
-    HerdrPanes,
+    codex_personas, evidence_root, exit_of, json, reviewers_down, stop_grace, tools,
+    tools_with_hooks, worker_id, HerdrPanes,
 };
 use crate::output;
 
@@ -316,7 +318,7 @@ fn end_finish_wait(store: &Store, wid: &str) {
 }
 
 pub fn tell_lost(ctx: &RuntimeContext, store: &mut Store, run: &Run) {
-    let lost = match detach::settle_lost(store, &tools(ctx).evidence_root, run) {
+    let lost = match detach::settle_lost(store, &evidence_root(ctx), run) {
         Ok(lost) => lost,
         Err(e) => {
             eprintln!("horch ledger watch: the lost finish runs were not settled: {e:#}");
@@ -402,16 +404,22 @@ fn spawn_reviewers_of(
         return;
     }
     let spawned = workers::get(store.conn(), wid).and_then(|w| {
-        let run = runs::get(store.conn(), &w.run_id.context("this worker has no run")?)?;
+        let run_id = w.run_id.as_deref().context("this worker has no run")?;
+        let run = runs::get(store.conn(), run_id)?;
+        let of = format!(
+            "{} of {}",
+            report.stopped_at.as_deref().unwrap_or("code-sweep"),
+            report.task
+        );
+        if sandbox_closes_the_socket(ctx) {
+            let worker = w.role.as_deref().unwrap_or(wid);
+            return leave_reviews_queued(ctx, store, &run, worker, &of, &report.queued_reviews);
+        }
         super::taskledger_spawn::spawn_reviewers(
             ctx,
             store,
             &run,
-            &format!(
-                "{} of {}",
-                report.stopped_at.as_deref().unwrap_or("code-sweep"),
-                report.task
-            ),
+            &of,
             &report.queued_reviews,
             &super::taskledger_spawn::CliSpawn,
         )
@@ -420,6 +428,37 @@ fn spawn_reviewers_of(
         Ok(note) => eprintln!("horch ledger: {note}"),
         Err(e) => eprintln!("horch ledger: horch did not spawn the reviewers: {e:#}"),
     }
+}
+
+fn leave_reviews_queued(
+    ctx: &RuntimeContext,
+    store: &Store,
+    run: &Run,
+    worker: &str,
+    of: &str,
+    reviews: &[String],
+) -> Result<String> {
+    let reviews = reviews
+        .iter()
+        .map(|id| Ok(tasks::get(store.conn(), id)?.short()))
+        .collect::<Result<Vec<_>>>()?;
+    let starter = if run.auto_spawn_paused {
+        "Automatic spawning is paused, so start a worker for each task with horch spawn."
+    } else {
+        "The watchdog of the run starts the workers, about 1 minute after the tasks were queued."
+    };
+    let text = format!(
+        "NOTE: The {of} waits for {}, which stay queued. {worker} cannot start panes from its \
+         sandbox. {starter}",
+        reviews.join(", ")
+    );
+    let wake = Wake::new(
+        OutboxEvent::Startable,
+        format!("reviewers:{}", reviews.join(",")),
+        format!("[horch] {text}"),
+    );
+    super::taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
+    Ok(text)
 }
 
 fn foreground(
