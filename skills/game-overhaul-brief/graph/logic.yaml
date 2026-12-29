@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-overhaul-brief
-source_digest: "sha256:c17cc4bd2abe54b57b6efd4ef337841f8eaee0649577c5288272cf03cbfc2fd7"
+source_digest: "sha256:9f303a2ef69332a2c12812c01b2ba24469ab6bd63c4e192f6e440e114349495f"
 kind: workflow
 category: game-design
 intent: >-

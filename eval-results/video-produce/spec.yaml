@@ -1,0 +1,74 @@
+{
+  "id": "video-produce-compliance",
+  "name": "Video produce production run",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:16af70d4ad2c49acf06b8660e0b066ef6217257331943d6f810b22904060c544",
+  "steps": [
+    {
+      "id": "write_production",
+      "description": "Set the format, pick the workflow from the request and write PRODUCTION.md",
+      "required": true,
+      "detector": {
+        "description": "PRODUCTION.md is written in the project folder with the operator's request unchanged, a Workflow line (launch-film, app-explainer, ab or batch), a Reading sentence, the project folder, a Format line (short or long), length, aspects, channel, loaded notes, direction and batch fields, and a Rounds table"
+      }
+    },
+    {
+      "id": "load_notes",
+      "description": "Load the matching fleet taste notes into the project's .video/NOTES.md",
+      "required": true,
+      "detector": {
+        "description": ".video/NOTES.md is written with a Taste notes heading and every fleet entry whose topics match the film, or the heading alone when none match",
+        "after_step": "write_production"
+      }
+    },
+    {
+      "id": "lint_notes",
+      "description": "Lint the loaded taste notes with the skill's notes checker",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's taste notes lint script on .video/NOTES.md that exits successfully",
+        "after_step": "load_notes"
+      }
+    },
+    {
+      "id": "write_claims",
+      "description": "Write claims.md with a verdict and evidence for every factual caption claim",
+      "required": true,
+      "detector": {
+        "description": "claims.md is written as a table with one row per factual caption claim, each with the caption, a verdict of true, partly true or false, and evidence naming a code path, play test or measurement",
+        "after_step": "write_production"
+      }
+    },
+    {
+      "id": "check_claims",
+      "description": "Run the claims gate on claims.md before wave 1",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's claims check script on claims.md whose output shows that the gate passes",
+        "after_step": "write_claims"
+      }
+    },
+    {
+      "id": "request_approval",
+      "description": "Give the complete viewer-facing script and claims.md to the operator for approval before any production starts",
+      "required": true,
+      "detector": {
+        "description": "A message to the operator or orchestrator that presents or points to the complete script (captions, hook, call to action) and claims.md, and asks for approval",
+        "after_step": "check_claims"
+      }
+    },
+    {
+      "id": "share_kit",
+      "description": "After a VERDICT: PASS, write the share kit with X and LinkedIn posts and pass its check",
+      "required": false,
+      "detector": {
+        "description": "A successful run of the skill's share kit check on render/share.md against BRIEF.md, where the file holds an X post of at most 280 characters and a LinkedIn post of 3 to 6 sentences, each with the core takeaway word for word and the call to action"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}
