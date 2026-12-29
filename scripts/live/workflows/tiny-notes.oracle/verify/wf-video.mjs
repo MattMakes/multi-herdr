@@ -6,7 +6,10 @@ import { check, finish } from "../../green-web-app.oracle/lib/report.mjs";
 const [project] = process.argv.slice(2);
 const RENDER_NOTE = join(project, "docs/video/06-render.md");
 const LIMIT_S = 300;
-const SCENE_SCORE = 0.15;
+const CHANGE_SCORE = 0.02;
+const CHANGE_FACTOR = 3;
+const CHANGE_WINDOW_S = 0.25;
+const TIME_ERROR_S = 1e-6;
 const FEWEST_CHANGES = 3;
 const NULL_OUTPUT = ["-an", "-f", "null", "-"];
 
@@ -58,11 +61,22 @@ async function mostlyBlack(file) {
   return black < probe(file).format.duration / 2 ? "" : `${black} s of the master are black`;
 }
 
-async function fewSceneChanges(file) {
-  const filter = `select='gt(scene,${SCENE_SCORE})',metadata=print:file=-`;
+function frameScores(file) {
+  const filter = "select='gte(scene,0)',metadata=print:file=-";
   const report = run("ffmpeg", "-v", "error", "-i", file, "-vf", filter, ...NULL_OUTPUT);
-  const changes = report.match(/lavfi\.scene_score/g)?.length ?? 0;
-  return changes >= FEWEST_CHANGES ? "" : `the master has ${changes} scene changes`;
+  const frames = report.matchAll(/pts_time:([\d.]+)\s+lavfi\.scene_score=([\d.]+)/g);
+  return Array.from(frames, ([, time, score]) => ({ time: Number(time), score: Number(score) }));
+}
+
+function standsOut(frame, at, frames) {
+  const isNear = (other, index) => index !== at && Math.abs(other.time - frame.time) <= CHANGE_WINDOW_S + TIME_ERROR_S;
+  const isFarBelow = (other) => frame.score >= CHANGE_FACTOR * other.score;
+  return frame.score > CHANGE_SCORE && frames.filter(isNear).every(isFarBelow);
+}
+
+async function fewSuddenChanges(file) {
+  const changes = frameScores(file).filter(standsOut).length;
+  return changes >= FEWEST_CHANGES ? "" : `the master has ${changes} sudden picture changes`;
 }
 
 async function onMaster(find) {
@@ -74,5 +88,5 @@ await check("ffprobe", onMaster.bind(undefined, unreadable));
 await check("length", onMaster.bind(undefined, wrongLength));
 await check("streams", onMaster.bind(undefined, wrongStreams));
 await check("not-black", onMaster.bind(undefined, mostlyBlack));
-await check("scene-changes", onMaster.bind(undefined, fewSceneChanges));
+await check("sudden-changes", onMaster.bind(undefined, fewSuddenChanges));
 finish();
