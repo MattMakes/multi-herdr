@@ -18,45 +18,45 @@ architecture decision record	system-design	3	-
 a11y	web-accessibility-audit	3	-
 web accessibility	web-accessibility-audit	3	-
 i18n	godot-localization	3	-
-internationalization	godot-localization	3	the graph of godot-localization does not write this name
+internationalization	godot-localization	3	-
 l10n	godot-localization	3	-
-continuous integration	ci-triage	3	the graph of ci-triage does not write this name
+continuous integration	ci-triage	3	-
 broken build pipeline	ci-triage	3	-
 virtual reality	godot-xr-development	3	-
 augmented reality	godot-xr-development	3	-
 fuzzing	rust-fuzz	3	-
 generative testing	property-testing	3	-
 golden master testing	characterization-tests	3	-
-approval testing	characterization-tests	3	the graph of characterization-tests does not write this name
+approval testing	characterization-tests	3	-
 postmortem	incident-runbooks	3	-
 on call	incident-runbooks	3	the tokenizer drops on, so only call is searched
-OWASP	threat-model	3	the graph of threat-model does not write this name
+OWASP	threat-model	3	-
 vulnerability scan	security-review	3	-
 PRD	product-requirements	3	-
-search engine optimization	web-discoverability	3	the graph of web-discoverability does not write this name
+search engine optimization	web-discoverability	3	-
 SEO	web-discoverability	3	-
 core web vitals	book-high-perf-browser	3	-
 finite state machine	godot-state-machine	3	-
 FSM	godot-state-machine	3	-
-ERD	schema-design-relational	3	the graph of schema-design-relational does not write this name
+ERD	schema-design-relational	3	-
 schema migration	data-migrations	3	-
-conversion rate optimization	book-cro-methodology	3	the graph of book-cro-methodology does not write this name
-JTBD	book-jobs-to-be-done	3	the graph of book-jobs-to-be-done does not write this name
-o11y	service-observability	3	the graph of service-observability does not write this name
+conversion rate optimization	book-cro-methodology	3	-
+JTBD	book-jobs-to-be-done	3	-
+o11y	service-observability	3	-
 OpenTelemetry	service-observability	3	-
-strangler fig	safe-swap	3	the graph of safe-swap does not write this name
+strangler fig	safe-swap	3	-
 chaos engineering	book-release-it	3	-
 tech debt	wf-remove-technical-debt	3	-
-PR review	code-review	3	the graph of code-review does not write this name
+PR review	code-review	3	-
 cyclomatic complexity	code-analysis	3	-
-undefined behavior	rust-unsafe-review	3	the graph of rust-unsafe-review does not write this name
+undefined behavior	rust-unsafe-review	3	-
 pitch deck	slide-deck	3	-
-PowerPoint	slide-deck	3	the graph of slide-deck does not write this name
+PowerPoint	slide-deck	3	slide-deck writes an HTML file and no PowerPoint file
 literature review	literature-survey	3	-
 netcode	godot-multiplayer-sync	3	-
 procgen	godot-procedural-generation	3	-
-heads-up display	godot-hud-system	3	the graph of godot-hud-system does not write this name
+heads-up display	godot-hud-system	3	-
 game feel	game-juice	3	-
 code smells	book-refactoring-patterns	3	-
-minimum viable product	book-lean-startup	3	the graph of book-lean-startup does not write this name
+minimum viable product	book-lean-startup	3	-
 MVP	book-lean-startup	3	-

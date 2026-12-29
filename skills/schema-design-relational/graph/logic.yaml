@@ -15,6 +15,10 @@ intent: >-
   from interview answers to DDL. A fleet worker with no person answers
   from the brief and the code and sends open questions to the orchestrator.
 triggers:
+  - phrase: "entity relationship diagram or ERD"
+    when: "a new model starts from a sketch"
+    depth: 1
+    source: {file: references/today-and-tomorrow.md}
   - phrase: "new data model or schema for a relational database"
     when: "the task designs tables for PostgreSQL, MySQL or a similar engine"
     depth: 0

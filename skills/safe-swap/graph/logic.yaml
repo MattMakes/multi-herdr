@@ -12,6 +12,10 @@ intent: >-
   delete temporary items with a no-caller proof, and handle stored formats and
   public API with expand, migrate, contract.
 triggers:
+  - phrase: "strangler fig"
+    when: "new code replaces old code in steps"
+    depth: 1
+    source: {file: references/replace-implementation.md}
   - phrase: "add behavior to legacy code"
     when: "a feature must go into code that has no tests or cannot be tested now"
     depth: 0

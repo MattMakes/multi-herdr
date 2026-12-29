@@ -11,6 +11,10 @@ intent: >-
   prove every signal in an authorized staging environment. It is for
   services; the Apple platform skill is observability.
 triggers:
+  - phrase: "o11y"
+    when: "a service needs observability"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "add logging, metrics or tracing to a backend service"
     when: "a service needs telemetry added, improved or reviewed"
     depth: 0

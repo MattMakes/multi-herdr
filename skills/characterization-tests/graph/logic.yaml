@@ -12,6 +12,10 @@ intent: >-
   deliberate break, write the coverage table and sort the tests after the
   change.
 triggers:
+  - phrase: "approval testing"
+    when: "the present output is the oracle"
+    depth: 1
+    source: {file: references/golden-master.md}
   - phrase: "code must be pinned by tests before a refactor or a rewrite"
     when: "a refactor, move or rewrite touches code with few or no tests"
     depth: 0

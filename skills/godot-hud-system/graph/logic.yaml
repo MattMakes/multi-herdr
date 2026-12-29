@@ -10,6 +10,10 @@ intent: >-
   numbers, a toast notification stack, a SubViewport minimap with a circular
   mask, and screen-space interaction prompts driven by Area2D.
 triggers:
+  - phrase: "heads-up display"
+    when: "a game shows its state on screen"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "in-game HUD with health bar, score, minimap, notifications or damage numbers"
     when: "the task builds or changes HUD elements in a Godot game"
     depth: 0

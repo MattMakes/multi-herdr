@@ -11,6 +11,10 @@ intent: >-
   run on the merge commit, a green job that is false and a failure that only an
   OS you do not run can show.
 triggers:
+  - phrase: "continuous integration"
+    when: "a pipeline is broken"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "a CI job or pipeline run is red"
     when: "a build, test or check job failed"
     depth: 0

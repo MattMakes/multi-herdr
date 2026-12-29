@@ -10,6 +10,10 @@ intent: >-
   model, and sets the rules for changing direction. On request it also runs a
   5-why root-cause chain, shrinks batch size and lays out the 3 phases.
 triggers:
+  - phrase: "minimum viable product"
+    when: "an idea needs a first test"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "how small can the first release be"
     when: "someone sizes a first version or an MVP"
     depth: 0
