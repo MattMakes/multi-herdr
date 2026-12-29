@@ -1225,18 +1225,17 @@ mod tests {
         let socket = socket_path(&temp_root(), "unconfirmed");
         fs::create_dir_all(socket.parent().expect("socket parent")).expect("create parent");
         let listener = UnixListener::bind(&socket).expect("bind test listener");
-        let (returned, send_returned) = std::sync::mpsc::channel::<()>();
         let server = thread::spawn(move || {
             let (stream, _) = listener.accept().expect("accept request");
-            let mut reader = BufReader::new(stream);
             let mut request = String::new();
-            reader.read_line(&mut request).expect("read request");
-            let _ = send_returned.recv();
+            BufReader::new(stream)
+                .read_line(&mut request)
+                .expect("read request");
+            thread::sleep(Duration::from_millis(200));
             request
         });
-        let result = send(&socket, "worker", "hello", Duration::from_secs(10));
+        let result = send(&socket, "worker", "hello", Duration::from_millis(50));
         assert!(matches!(result, Err(SendError::Unconfirmed(_))));
-        drop(returned);
         assert!(server
             .join()
             .expect("server thread")
