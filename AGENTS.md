@@ -98,10 +98,10 @@ The root owns what no child doc covers:
 - `eval-results/`: the evaluation records of the skills, `<skill>/ER-<nnn>.md`, and the compliance spec `<skill>/spec.yaml`. Run the evaluation each time a skill is added or its content changes. Never edit or delete an older record. Rules: `eval-results/README.md`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate`, `/validate-skill` and `/before-after` (measure a finished change with rounds of questions and answers against the state before it)
-- `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
+- `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`, `release-retry.yml`
 - `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
 - `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
-- `rust-toolchain.toml`: the Rust version of every build. The 3 workflows repeat it as `toolchain:`. Change them together: a step of the CI job `scripts` fails when they differ
+- `rust-toolchain.toml`: the Rust version of every build. The workflows `ci.yml`, `auto-release.yml` and `release.yml` repeat it as `toolchain:`. Change them together: a step of the CI job `scripts` fails when they differ
 - `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
 - `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md` (release history, written by `scripts/release-prepare.sh`), `ai_docs/` (design notes and reports)
 
