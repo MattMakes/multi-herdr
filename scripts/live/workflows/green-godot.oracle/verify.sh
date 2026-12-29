@@ -11,7 +11,8 @@ start_export() {
     run_godot "$WORK/export.log" --export-release macOS "$app"
     binary=$(find "$app/Contents/MacOS" -type f 2>/dev/null | head -1)
     [ -n "$binary" ] || return
-    HOME="$WORK/app-home" bounded "$GODOT_LIMIT" "$binary" --headless >"$WORK/app.log" 2>&1 &
+    HOME="$WORK/app-home" perl "$WORKFLOWS/green-web-app.oracle/lib/bounded.pl" "$GODOT_LIMIT" "$binary" --headless \
+        >"$WORK/app.log" 2>&1 &
     APP_PID=$!
     SECONDS=0
 }
