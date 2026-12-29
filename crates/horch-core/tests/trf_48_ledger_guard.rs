@@ -1,7 +1,10 @@
+use std::ffi::OsStr;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 use horch_core::taskledger::schema;
-use horch_core::taskledger::store::{self, migrate_refusal, Store};
+use horch_core::taskledger::store::{self, Store};
 use rusqlite::Connection;
 
 const DOWNGRADE_V7_TO_V6: &str = "
@@ -104,81 +107,160 @@ fn backups(dir: &Path) -> Vec<String> {
     names
 }
 
+const DOWNGRADE_V16_TO_V15: &str = "DROP TABLE task_loops; DROP TABLE task_gates;
+    DROP TABLE schema_moves; PRAGMA user_version = 15;";
+
+const TEST_THAT_OPENS_THE_LEDGER: &str =
+    "trf_48_ledger_guard::opens_the_ledger_of_its_home_when_another_test_runs_it";
+
 #[test]
-fn trf_48_dev_build_refuses_to_migrate_the_shared_ledger() {
-    let home = Path::new("/Users/op");
-    let shared = store::default_path(home);
-    for exe in [
-        "/Users/op/src/horch/target/debug/horch",
-        "/Users/op/src/horch/target/release/horch",
-        "/Users/op/src/horch/target/debug/deps/trf_48_ledger_guard-1a2b3c",
-        "/Users/op/src/horch/target/release/deps/horch-9f",
-        "/Users/op/src/horch/target/aarch64-apple-darwin/debug/horch",
-        "/w/.worktrees/T35/target/ci/deps/horch-9f",
-    ] {
-        let exe = Path::new(exe);
-        assert!(store::is_dev_build(exe), "{}", exe.display());
-        let text = migrate_refusal(exe, &shared, Some(home), None, 6)
-            .unwrap_or_else(|| panic!("{} must be refused", exe.display()));
-        assert_eq!(text.lines().count(), 2, "{text}");
+#[ignore = "the other tests of this file run it in a copy of this test binary"]
+fn opens_the_ledger_of_its_home_when_another_test_runs_it() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    Store::open(&store::default_path(&home)).unwrap();
+}
+
+struct Computer {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Computer {
+    fn with_a_shared_ledger_of_the_previous_schema() -> Computer {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let computer = Computer { _tmp: tmp, root };
+        let ledger = computer.ledger();
+        drop(Store::open(&ledger).unwrap());
+        let conn = Connection::open(&ledger).unwrap();
+        conn.execute_batch(DOWNGRADE_V16_TO_V15).unwrap();
+        computer
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+
+    fn ledger(&self) -> PathBuf {
+        store::default_path(&self.home())
+    }
+
+    fn copy_of_this_build(&self, place: &str) -> PathBuf {
+        let copy = self.root.join(place);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        copy
+    }
+
+    fn install_another_build(&self) {
+        let installed = self.copy_of_this_build("home/.local/bin/horch");
+        let mut content = std::fs::OpenOptions::new()
+            .append(true)
+            .open(installed)
+            .unwrap();
+        content.write_all(b"another build").unwrap();
+    }
+
+    fn open_the_ledger_with(&self, horch: &Path, envs: &[(&str, &OsStr)]) -> Output {
+        Command::new(horch)
+            .args(["--exact", TEST_THAT_OPENS_THE_LEDGER, "--ignored"])
+            .current_dir(&self.root)
+            .env_clear()
+            .env("HOME", self.home())
+            .env("PATH", "/usr/bin:/bin")
+            .env("HORCH_LEDGER_DB", self.ledger())
+            .env("HORCH_STATE_DIR", self.root.join("state"))
+            .env("HORCH_DATA_DIR", self.root.join("data"))
+            .envs(envs.iter().copied())
+            .output()
+            .unwrap()
+    }
+
+    fn assert_refuses(&self, horch: &Path) {
+        let out = self.open_the_ledger_with(horch, &[]);
+        let said = said(&out);
+        assert_eq!(user_version(&self.ledger()), 15, "{said}");
+        assert!(!out.status.success(), "{said}");
         for part in [
-            exe.to_str().unwrap(),
-            shared.to_str().unwrap(),
+            horch.to_str().unwrap(),
+            self.ledger().to_str().unwrap(),
             "HORCH_LEDGER_DB=<scratch file>",
             "HORCH_ALLOW_LEDGER_MIGRATE=1",
         ] {
-            assert!(text.contains(part), "missing {part:?} in {text}");
+            assert!(said.contains(part), "missing {part:?} in {said}");
         }
     }
-    for exe in [
-        "/Users/op/.local/bin/horch",
-        "/opt/homebrew/bin/horch",
-        "/Users/op/target/horch",
-        "/Users/op/debug/horch",
-    ] {
-        assert!(!store::is_dev_build(Path::new(exe)), "{exe}");
+
+    fn assert_upgrades(&self, horch: &Path, envs: &[(&str, &OsStr)]) {
+        let out = self.open_the_ledger_with(horch, envs);
+        assert!(out.status.success(), "{}", said(&out));
+        assert_eq!(user_version(&self.ledger()), schema::VERSION);
     }
-    assert!(store::is_shared_ledger(&shared, home));
-    assert!(!store::is_shared_ledger(
-        Path::new("/tmp/x/ledger.sqlite3"),
-        home
-    ));
+}
+
+fn said(out: &Output) -> String {
+    let text = [out.stdout.as_slice(), &out.stderr].concat();
+    String::from_utf8_lossy(&text).into_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn trf_48_a_copied_build_refuses_to_upgrade_the_shared_ledger() {
+    let computer = Computer::with_a_shared_ledger_of_the_previous_schema();
+    let copy = computer.copy_of_this_build("scratchpad/horch-before");
+    computer.assert_refuses(&copy);
+    computer.install_another_build();
+    computer.assert_refuses(&copy);
+    let allow = [("HORCH_ALLOW_LEDGER_MIGRATE", OsStr::new("0"))];
+    computer.open_the_ledger_with(&copy, &allow);
+    assert_eq!(user_version(&computer.ledger()), 15);
+    let allow = [("HORCH_ALLOW_LEDGER_MIGRATE", OsStr::new("1"))];
+    computer.assert_upgrades(&copy, &allow);
+}
+
+#[cfg(unix)]
+#[test]
+fn trf_48_a_copy_on_its_own_path_is_not_the_installed_horch() {
+    let computer = Computer::with_a_shared_ledger_of_the_previous_schema();
+    let copy = computer.copy_of_this_build("scratchpad/horch");
+    let path = [("PATH", copy.parent().unwrap().as_os_str())];
+    let out = computer.open_the_ledger_with(&copy, &path);
+    assert_eq!(user_version(&computer.ledger()), 15, "{}", said(&out));
+}
+
+#[cfg(unix)]
+#[test]
+fn trf_48_the_installed_horch_upgrades_the_shared_ledger() {
+    let computer = Computer::with_a_shared_ledger_of_the_previous_schema();
+    let installed = computer.copy_of_this_build("home/.local/bin/horch");
+    computer.assert_upgrades(&installed, &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn trf_48_the_build_that_was_just_installed_upgrades_the_shared_ledger() {
+    let computer = Computer::with_a_shared_ledger_of_the_previous_schema();
+    let source = computer.copy_of_this_build("unpacked-release/horch");
+    computer.copy_of_this_build("home/.local/bin/horch");
+    computer.assert_upgrades(&source, &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn trf_48_a_horch_installed_in_another_folder_upgrades_the_shared_ledger() {
+    let computer = Computer::with_a_shared_ledger_of_the_previous_schema();
+    let installed = computer.copy_of_this_build("tools/horch");
+    let folder = installed.parent().unwrap();
+    std::fs::write(folder.join("herdr-fleet"), "").unwrap();
+    computer.assert_upgrades(&installed, &[("PATH", folder.as_os_str())]);
 }
 
 #[test]
-fn trf_48_opt_in_and_scratch_ledgers_migrate() {
-    let home = Path::new("/Users/op");
-    let shared = store::default_path(home);
-    let dev = Path::new("/Users/op/src/horch/target/debug/horch");
-    let installed = Path::new("/Users/op/.local/bin/horch");
-    assert_eq!(
-        migrate_refusal(dev, &shared, Some(home), Some("1"), 6),
-        None
-    );
-    assert!(migrate_refusal(dev, &shared, Some(home), Some("0"), 6).is_some());
-    assert!(migrate_refusal(dev, &shared, Some(home), Some(""), 6).is_some());
-    assert_eq!(
-        migrate_refusal(installed, &shared, Some(home), None, 6),
-        None
-    );
-    for other in [
-        "/tmp/scratch/ledger.sqlite3",
-        "/Users/op/.horch/scratch.sqlite3",
-        "/var/folders/x/T/.tmpAb/.horch/ledger.sqlite3",
-    ] {
-        assert_eq!(
-            migrate_refusal(dev, Path::new(other), Some(home), None, 6),
-            None,
-            "{other}"
-        );
-    }
-    assert_eq!(migrate_refusal(dev, &shared, None, None, 6), None);
-
+fn trf_48_every_build_upgrades_a_scratch_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(".horch").join("ledger.sqlite3");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     version_6_file(&path);
-    assert!(store::is_dev_build(&std::env::current_exe().unwrap()));
     Store::open(&path).unwrap();
     assert_eq!(user_version(&path), schema::VERSION);
 }

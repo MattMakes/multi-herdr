@@ -19,7 +19,7 @@ use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
 use horch_core::taskledger::map::skill_category;
 use horch_core::taskledger::model::{SearchFollowVia, SearchKind, SearchSource};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, SkillFollowUp};
-use horch_core::taskledger::{self, Store as TaskStore};
+use horch_core::taskledger::Store as TaskStore;
 use horch_core::telemetry::skill_loads::{self, SkillLoadRecord};
 use serde_json::json;
 
@@ -247,8 +247,8 @@ pub(super) fn record_search(ctx: &RuntimeContext, from: &GraphSources, search: &
     if from.is_override() {
         return;
     }
-    let recorded =
-        taskledger::open(ctx).and_then(|mut store| searches::record_search(&mut store, search));
+    let recorded = TaskStore::open_without_upgrade(&ctx.paths.ledger_db)
+        .and_then(|mut store| searches::record_search(&mut store, search));
     if let Err(e) = recorded {
         eprintln!("warning: the search is not recorded in the task ledger: {e:#}");
     }
@@ -602,12 +602,13 @@ fn read(ctx: &RuntimeContext, id: &str, file: Option<&str>, raw: bool) -> Result
     }
     output::print(&text);
     record_load(ctx, id, rel);
-    match taskledger::open_existing(ctx) {
-        Ok(Some(mut store)) => {
-            follow_skill_offer(ctx, &mut store, id, SearchFollowVia::SkillsRead);
+    if ctx.paths.ledger_db.is_file() {
+        match TaskStore::open_without_upgrade(&ctx.paths.ledger_db) {
+            Ok(mut store) => {
+                follow_skill_offer(ctx, &mut store, id, SearchFollowVia::SkillsRead);
+            }
+            Err(e) => warn_follow_up(&e),
         }
-        Ok(None) => {}
-        Err(e) => warn_follow_up(&e),
     }
     Ok(())
 }

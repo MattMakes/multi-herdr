@@ -24,8 +24,14 @@ claim with no other writer in between.
   exist has no runs.
 - `store::passwd_home` reads the user's home from the passwd database, not
   `$HOME`: a test or a fleet can point `$HOME` anywhere, but the shared ledger
-  stays at the real home. A development build refuses to migrate that shared
-  ledger unless `HORCH_ALLOW_LEDGER_MIGRATE=1`.
+  stays at the real home. The default ledger below `$HOME` counts as shared too.
+- Only a horch with the same content as an installed horch migrates a shared
+  ledger, unless `HORCH_ALLOW_LEDGER_MIGRATE=1`. The path of a build says
+  nothing, because a build can be copied. The installed horch is the one in
+  `~/.local/bin`, or one in a `PATH` folder that also has the `herdr-fleet`
+  launcher. `PATH` alone is no proof, because horch puts its own folder there.
+- `horch skills search`, `horch skills read` and `horch teammates search` need
+  no ledger row. On an older ledger they skip their record with a warning.
 - `worktree_ops::create` runs `git worktree add` inside an immediate
   transaction, so the SQLite writer lock serializes concurrent creations of
   the same worktree name.

@@ -1,9 +1,11 @@
 # Install a horch that changes the ledger schema, and go back
 
 All fleets of a computer share 1 task ledger, `~/.horch/ledger.sqlite3`. A
-horch with a newer schema upgrades that file with its first command. Every
-older horch then refuses the file. This page has the order for a computer on
-which 2 fleets run, and the way back from schema 16 to horch 0.7.16.
+newer installed horch upgrades that file with its first command that needs it.
+Every older horch then refuses the file. A horch that is not the installed one,
+such as a build or a copy of it, does not upgrade the file. This page has the
+order for a computer on which 2 fleets run, and the way back from schema 16 to
+horch 0.7.16.
 
 The reasons are in [ADR 0274](adr/0274-the-ledger-can-go-1-schema-back.md).
 

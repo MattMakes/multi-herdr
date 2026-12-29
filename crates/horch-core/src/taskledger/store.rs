@@ -29,50 +29,10 @@ pub fn default_path(home: &Path) -> PathBuf {
 
 pub const ALLOW_MIGRATE_ENV: &str = "HORCH_ALLOW_LEDGER_MIGRATE";
 
-pub fn is_dev_build(exe: &Path) -> bool {
-    let parts: Vec<&std::ffi::OsStr> = exe
-        .parent()
-        .map(|dir| dir.iter().collect())
-        .unwrap_or_default();
-    let is = |i: usize, words: &[&str]| {
-        parts
-            .get(i)
-            .is_some_and(|p| words.iter().any(|w| p == &std::ffi::OsStr::new(w)))
-    };
-    (0..parts.len()).any(|i| {
-        parts[i] == "target"
-            && (is(i + 1, &["debug", "release"]) || is(i + 2, &["debug", "release", "deps"]))
-    })
-}
-
-pub fn is_shared_ledger(ledger: &Path, passwd_home: &Path) -> bool {
-    ledger == default_path(passwd_home)
-}
-
-pub fn migrate_refusal(
-    exe: &Path,
-    ledger: &Path,
-    passwd_home: Option<&Path>,
-    allow: Option<&str>,
-    from: i64,
-) -> Option<String> {
-    let shared = passwd_home.is_some_and(|home| is_shared_ledger(ledger, home));
-    if !shared || !is_dev_build(exe) || allow == Some("1") {
-        return None;
-    }
-    Some(format!(
-        "the development build {exe} refuses to migrate the shared task ledger {ledger} \
-         from schema version {from} to {to}, because the installed horch would then refuse it.\n\
-         Set HORCH_LEDGER_DB=<scratch file> to use a scratch ledger, \
-         or set {ALLOW_MIGRATE_ENV}=1 to migrate the shared ledger.",
-        exe = exe.display(),
-        ledger = ledger.display(),
-        to = schema::VERSION,
-    ))
-}
+const INSTALLED_LAUNCHER: &str = "herdr-fleet";
 
 #[cfg(unix)]
-pub fn passwd_home() -> Option<PathBuf> {
+fn passwd_home() -> Option<PathBuf> {
     use std::ffi::{CStr, OsStr};
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0 as libc::c_char; 16 * 1024];
@@ -99,26 +59,62 @@ pub fn passwd_home() -> Option<PathBuf> {
 }
 
 #[cfg(not(unix))]
-pub fn passwd_home() -> Option<PathBuf> {
+fn passwd_home() -> Option<PathBuf> {
     None
 }
 
 fn guard(ledger: &Path, from: i64) -> Result<()> {
     use crate::runtime::{EnvSource, ProcessEnv};
-    let Some(exe) = ProcessEnv.current_exe() else {
+    if ProcessEnv.var(ALLOW_MIGRATE_ENV).as_deref() == Some("1") {
+        return Ok(());
+    }
+    let Some(home) = home_that_shares(ledger) else {
         return Ok(());
     };
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let home = passwd_home();
-    let shared = home.as_deref().map(|h| real(&default_path(h)));
-    let ledger = real(ledger);
-    let allow = ProcessEnv.var(ALLOW_MIGRATE_ENV);
-    let home = home.filter(|_| shared.as_deref() == Some(ledger.as_path()));
-    let shown = home.as_deref().map(default_path).unwrap_or(ledger);
-    match migrate_refusal(&exe, &shown, home.as_deref(), allow.as_deref(), from) {
-        Some(text) => anyhow::bail!(text),
-        None => Ok(()),
+    let running = ProcessEnv
+        .current_exe()
+        .context("locating the running horch binary")?;
+    let path = ProcessEnv.var_os("PATH").unwrap_or_default();
+    anyhow::ensure!(
+        installed_horches(&home, &path).any(|installed| has_same_content(&running, &installed)),
+        "{running} is not the installed horch, so it refuses to migrate the shared task ledger \
+         {ledger} from schema version {from} to {to}: the installed horch would then refuse it.\n\
+         Set HORCH_LEDGER_DB=<scratch file> to use a scratch ledger, \
+         or set {ALLOW_MIGRATE_ENV}=1 to migrate the shared ledger.",
+        running = running.display(),
+        ledger = ledger.display(),
+        to = schema::VERSION,
+    );
+    Ok(())
+}
+
+fn home_that_shares(ledger: &Path) -> Option<PathBuf> {
+    use crate::runtime::{EnvSource, ProcessEnv};
+    if !cfg!(unix) {
+        return None;
     }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let ledger = real(ledger);
+    passwd_home()
+        .into_iter()
+        .chain(ProcessEnv.var_os("HOME").map(PathBuf::from))
+        .find(|home| real(&default_path(home)) == ledger)
+}
+
+fn installed_horches<'p>(home: &Path, path: &'p OsStr) -> impl Iterator<Item = PathBuf> + 'p {
+    let default_folder = home.join(".local").join("bin");
+    let has_launcher = |folder: &PathBuf| folder.join(INSTALLED_LAUNCHER).is_file();
+    let other_folders = std::env::split_paths(path).filter(has_launcher);
+    std::iter::once(default_folder)
+        .chain(other_folders)
+        .map(|folder| folder.join("horch"))
+}
+
+fn has_same_content(a: &Path, b: &Path) -> bool {
+    let len = |file: &Path| std::fs::metadata(file).map(|meta| meta.len()).ok();
+    len(a).is_some()
+        && len(a) == len(b)
+        && matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn journal_mode(conn: &Connection) -> Result<String> {
@@ -142,6 +138,20 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
+        Store::open_guarded(path, &|from| guard(path, from))
+    }
+
+    pub fn open_without_upgrade(path: &Path) -> Result<Store> {
+        Store::open_guarded(path, &|from| {
+            anyhow::bail!(
+                "{} is schema version {from}, and this command does not upgrade it to {}",
+                path.display(),
+                schema::VERSION
+            )
+        })
+    }
+
+    fn open_guarded(path: &Path, guard: &dyn Fn(i64) -> Result<()>) -> Result<Store> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
@@ -160,8 +170,7 @@ impl Store {
         }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        schema::migrate_guarded(&mut conn, &|from| guard(path, from))
-            .context("migrating the task ledger schema")?;
+        schema::migrate_guarded(&mut conn, guard).context("migrating the task ledger schema")?;
         Ok(Store {
             conn,
             path: path.to_path_buf(),
