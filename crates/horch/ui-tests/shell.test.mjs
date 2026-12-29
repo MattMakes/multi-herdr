@@ -918,7 +918,8 @@ const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, ans
 const noRows = () => ({ rows: [] });
 const noTask = () => Promise.reject(new Error('no task'));
 const noGroups = () => ({ groups: [] });
-const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
+const noWorkflow = () => ({ workflows: [], nodes: [], edges: [] });
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runWorkflow: recorder(calls, 'runWorkflow', noWorkflow), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
 
 function pushTagged(list, tag, ...args) {
   list.push([tag, ...args]);

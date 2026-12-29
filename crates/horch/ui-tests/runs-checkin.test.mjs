@@ -295,7 +295,7 @@ test('Card 4 offers Jump only for a reachable pane and Copy for every task', () 
 const answerWith = value => () => Promise.resolve(value);
 const noStorage = () => ({ getItem: () => null, setItem: () => undefined });
 const liveBoardContext = agents => ({
-  api: { runsList: answerWith(fixture('runs.json')), runBoard: answerWith(fixture('board-active.json')), agents },
+  api: { runsList: answerWith(fixture('runs.json')), runBoard: answerWith(fixture('board-active.json')), runWorkflow: answerWith({ workflows: [], nodes: [], edges: [] }), agents },
   storage: noStorage(), state: state.decode('?view=runs'), navigateToRun: () => undefined, setRuns: () => undefined
 });
 
