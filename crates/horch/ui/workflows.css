@@ -10,7 +10,7 @@
 .wf-bar h1 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lg); line-height: 1.5 }
 .wf-bar .lineup { margin-inline-start: auto; gap: var(--s2) }
 .wf-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-width: 0 }
-.wf-state .text-button { color: var(--state); text-decoration: underline; text-underline-offset: 3px }
+#wf-problems { color: var(--state); text-decoration: underline; text-underline-offset: 3px }
 .wf-stage .cv-node.is-alert.is-selected { border-color: var(--exhausted) }
 .wf-stage .cv-node.is-alert.is-selected:not(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
 .wf-texts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start }

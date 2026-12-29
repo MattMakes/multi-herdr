@@ -44,7 +44,10 @@ const runFor = event => commandFor(event) ?? (isPlainKey(event) ? STAGE_KEYS[eve
 
 const openNow = (editor, { id, skill }) => id ? editor.openFromList(id) : editor.startWith(skill);
 const reading = id => store => model.openWorkflow(store, id);
-const openRequest =(store, request) => openNow(store.editor, request);
+const closeList = async store => {
+  store.isListOpen = false;
+};
+const openRequest = (store, request) => openNow(store.editor, request);
 
 const twinOf = (fresh, live) => fresh.querySelector(`#${CSS.escape(live.id)}`);
 const holds = element => child => child.contains(element);
@@ -322,7 +325,7 @@ export class Editor {
 
   async openFromList(id) {
     const { isListOpen } = this.store;
-    await this.run(reading(id));
+    await this.run(id === this.store.id ? closeList : reading(id));
     return isListOpen && !this.store.isListOpen && this.store.editor.showCanvas();
   }
 
