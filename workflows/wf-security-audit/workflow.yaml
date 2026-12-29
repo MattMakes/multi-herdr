@@ -69,6 +69,9 @@ phases:
       that asks for a new run with --no-push, because horch pushes each report when its task lands. The Check refuses a run that can push.
       Ask the operator, and do not finish before the reply, when the request and the repository do not say who can reach the system and what data it holds,
       or when the request tells of a leak or an attack and this ticket says incident = no.
+      A choice about how to close a threat, for example a login in the program or at a proxy, is not such a question:
+      write it in the file as an open question with your recommended answer, because the list of fixes brings it to the operator.
+      Do not put it to the operator in a message or in your done summary.
       Change no code. Cite a path and a line for each entry point and each control.
       Never write a secret value into a file, a commit or a message: give the path, the line and the kind.
     done_when: >-
@@ -148,6 +151,9 @@ phases:
       The only target is the code in your worktree: read it and run harmless tests of single functions. Attack no running system, and never try a secret at its provider.
       With incident = yes, give for each confirmed finding the first commit and the first release that have it.
       Give each finding an id F1, F2 and so on, its source ids, and the status CONFIRMED, DISMISSED or UNVERIFIED with the evidence.
+      When a fix needs a choice of the operator, for example a login in the program or at a proxy, write the choice into the list of fixes with 1 recommended answer,
+      so that a yes at the gate of phase 07 takes it. A recommended answer names no fact that only the operator has.
+      Do not ask for the choice in a message or in your done summary.
       Never write a secret value into a file, a commit or a message: give the path, the line and the kind. Tell the orchestrator at once when an earlier report has one.
       End your done summary with the number of open findings and this line: the run branch and its history list each hole, so read the visibility
       of the remote and get the approval of the operator before you push it, and let the docs name no open finding.
@@ -199,6 +205,7 @@ phases:
       For each finding, first write a test that sends the attack and fails, then fix the cause.
       Use made-up values in tests. Read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
       When it names ids, only these are approved. Otherwise the complete list of fixes is approved.
+      The approval takes the recommended answer of each choice in the list, unless the answer of the operator names another one. Do not ask for the choice again.
       Fix only approved findings, and list the others with the reason.
       When an approved fix needs a number that the approval does not give, for example a size or a count limit, use the number that you recommend and go on without a question.
       List each such number with its place in docs/security/07-fixes.md and in your done summary, so that the operator can change it.
