@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-ue-pipeline
-source_digest: "sha256:893e530413bf4220f3f9e56c7b66b7c0aa716b1d29b9686b89d4d1b655ce8cc1"
+source_digest: "sha256:0c248ca1182dd71e6cd9529634967e5f88c3b179a54f2f5e68d31bfce869028a"
 kind: procedure
 category: blender
 intent: >-
