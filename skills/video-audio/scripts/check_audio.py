@@ -21,6 +21,7 @@ import hashlib
 import json
 import math
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -1185,8 +1186,7 @@ def _premix_command(reference, seconds):
 
 def _length_and_hash(path):
     """Return the length in seconds and a short content hash of an audio file."""
-    with open(path, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()[:8]
+    digest = hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()[:8]
     return round(probe(path)["duration_sec"], 3), digest
 
 
