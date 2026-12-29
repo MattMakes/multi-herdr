@@ -2,6 +2,7 @@ use std::fs::File;
 use std::path::Path;
 use std::process::Output;
 
+use horch_core::fsx::pid_alive;
 use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{wait_for_or, Harness};
 
@@ -183,6 +184,14 @@ fn mail_u1_courier_digests_unread_mail_to_an_idle_orchestrator_until_inbox_acks(
     );
 }
 
+fn pane_lookup_callers(h: &Harness) -> Vec<u32> {
+    h.calls_of("herdr")
+        .iter()
+        .filter(|c| c["argv"][0] == "pane" && c["argv"][1] == "get")
+        .map(|c| c["caller"].as_u64().expect("the caller of a pane lookup") as u32)
+        .collect()
+}
+
 #[test]
 fn trf_04_courier_stays_while_mail_is_pending_and_the_pane_is_gone() {
     let harness = fleet();
@@ -194,22 +203,22 @@ fn trf_04_courier_stays_while_mail_is_pending_and_the_pane_is_gone() {
         .env("HORCH_RECORD_ID", "r1");
     let _ = tell.output().unwrap();
 
-    let lock_path = harness.state.join("mail/w1/courier.lock");
-    wait_for_or(
-        "the courier lock",
-        || courier_holds(&lock_path)?.then_some(()),
+    let after_tell = pane_lookup_callers(&harness).len();
+    let courier = wait_for_or(
+        "a pane lookup of the courier",
+        || pane_lookup_callers(&harness).get(after_tell).copied(),
         || format!("calls: {:?}", harness.calls_of("herdr")),
     );
-    let before = pane_lookups(&harness);
     wait_for_or(
-        "10 courier passes, or its exit",
+        "10 passes of the same courier, or its exit",
         || {
-            let passed = pane_lookups(&harness) > before + 10;
-            (passed || courier_holds(&lock_path) == Some(false)).then_some(())
+            let callers = pane_lookup_callers(&harness);
+            let passes = callers.iter().filter(|pid| **pid == courier).count();
+            (passes > 10 || !pid_alive(courier)).then_some(())
         },
         || format!("calls: {:?}", harness.calls_of("herdr")),
     );
-    assert_eq!(courier_holds(&lock_path), Some(true), "the courier stays");
+    assert!(pid_alive(courier), "the courier stays");
     let pending = std::fs::read_dir(harness.state.join("mail/w1/pending")).unwrap();
     assert_eq!(pending.count(), 1, "the message stays pending");
 
@@ -217,7 +226,7 @@ fn trf_04_courier_stays_while_mail_is_pending_and_the_pane_is_gone() {
     assert!(inbox.status.success(), "{}", text(&inbox));
     wait_for_or(
         "the courier to exit",
-        || (!courier_holds(&lock_path)?).then_some(()),
+        || (!pid_alive(courier)).then_some(()),
         || format!("calls: {:?}", harness.calls_of("herdr")),
     );
 }

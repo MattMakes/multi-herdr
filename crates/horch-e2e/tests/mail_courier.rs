@@ -1056,24 +1056,71 @@ fn a_courier_that_cannot_reach_the_pane_leaves_the_mail_to_one_that_can() {
     use horch_e2e::harness::wait_for;
     let h = idle_orchestrator("refused-lock");
     let refused = h.write_warmed("herdr-refused", REFUSED_HERDR.as_bytes());
-    let mail = Mail::under(&h.state, "w1");
-    mail.enqueue("worker-1", &format!("[worker-1] {GATE_QUESTION}"))
-        .unwrap();
-    let courier = |herdr: Option<&std::path::Path>| {
-        let mut courier = h.horch(&["mail", "courier", "--workspace", "w1"]);
-        herdr.map(|bin| courier.env("HORCH_HERDR_BIN", bin));
-        courier.stdout(std::process::Stdio::null());
-        courier.stderr(std::process::Stdio::null());
-        Agent(courier.spawn().unwrap())
-    };
-    let mut unable = courier(Some(&refused));
+    let mail = queue_the_question(&h);
+    let mut unable = courier_with(&h, &refused);
     wait_for("the first courier to take the lock", || {
         mail.courier_lock_path().exists().then_some(())
     });
     std::thread::sleep(Duration::from_millis(300));
-    let _able = courier(None);
+    let _able = courier_with(&h, &h.bin.join("herdr"));
     assert_the_question_arrives_1_time(&h);
     wait_for("the courier that cannot deliver to end", || {
         unable.0.try_wait().unwrap()
     });
+}
+
+fn queue_the_question(h: &Harness) -> Mail {
+    let mail = Mail::under(&h.state, "w1");
+    mail.enqueue("worker-1", &format!("[worker-1] {GATE_QUESTION}"))
+        .unwrap();
+    mail
+}
+
+fn courier_with(h: &Harness, herdr: &std::path::Path) -> Agent {
+    let mut courier = h.horch(&["mail", "courier", "--workspace", "w1"]);
+    courier.env("HORCH_HERDR_BIN", herdr);
+    courier.stdout(std::process::Stdio::null());
+    courier.stderr(std::process::Stdio::null());
+    Agent(courier.spawn().unwrap())
+}
+
+#[test]
+fn two_couriers_at_once_deliver_a_question_1_time() {
+    let h = idle_orchestrator("two-couriers");
+    queue_the_question(&h);
+    let herdr = h.bin.join("herdr");
+    let mut couriers = [courier_with(&h, &herdr), courier_with(&h, &herdr)];
+    assert_the_question_arrives_1_time(&h);
+    horch_e2e::harness::wait_for("1 of the 2 couriers to end", || {
+        couriers.iter_mut().find_map(|c| c.0.try_wait().unwrap())
+    });
+    assert_eq!(typed_lines(&h, GATE_QUESTION), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_courier_that_takes_over_does_not_deliver_a_question_again() {
+    use horch_e2e::harness::wait_for;
+    let mut h = idle_orchestrator("take-over");
+    h.set("HORCH_TEST_MAIL_POLL_MS", "100");
+    queue_the_question(&h);
+    let herdr = h.bin.join("herdr");
+    let outage = h.root.join("outage");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n[ -e '{}' ] && exit 1\nexec '{}' \"$@\"\n",
+        outage.display(),
+        herdr.display()
+    );
+    let first_herdr = h.write_warmed("herdr-first", script.as_bytes());
+    let mut first = courier_with(&h, &first_herdr);
+    assert_the_question_arrives_1_time(&h);
+
+    std::fs::write(&outage, "").unwrap();
+    let _second = courier_with(&h, &herdr);
+    wait_for("the first courier to end", || first.0.try_wait().unwrap());
+    let digests = typed_lines(&h, " unread message");
+    wait_for("a digest of the second courier", || {
+        (typed_lines(&h, " unread message") > digests).then_some(())
+    });
+    assert_eq!(typed_lines(&h, GATE_QUESTION), 1);
 }
