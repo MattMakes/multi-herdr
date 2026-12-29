@@ -2081,8 +2081,8 @@ mod tests {
         let fixture = Fixture::new();
         let claim = fixture.create("worker", None, "one");
         let common = fixture.repo.canonicalize().unwrap().join(".git");
-        let digest = <sha2::Sha256 as sha2::Digest>::digest(common.to_str().unwrap());
-        let registry = fixture.state.join(format!("worktrees/{digest:x}.json"));
+        let digest = crate::digest::sha256_bytes(common.to_str().unwrap().as_bytes()).hex();
+        let registry = fixture.state.join(format!("worktrees/{digest}.json"));
         assert!(registry.is_file(), "{}", registry.display());
         assert_eq!(fixture.landing.claims(&claim.path).unwrap(), vec![claim]);
     }

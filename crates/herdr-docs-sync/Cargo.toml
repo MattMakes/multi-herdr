@@ -14,12 +14,12 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-ureq = { version = "3", default-features = false, features = ["rustls"] }
-scraper = "0.21"
-ego-tree = "0.9"
-htmd = "0.1"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+scraper = { version = "0.29", default-features = false }
+ego-tree = "0.11"
+htmd = "0.8"
 serde_json.workspace = true
-quick-xml = "0.42"
+quick-xml = "0.43"
 
 [dev-dependencies]
 tempfile = "3"

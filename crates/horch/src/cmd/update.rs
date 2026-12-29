@@ -80,11 +80,7 @@ pub fn update(ctx: &RuntimeContext, names: &[String]) -> Result<std::process::Ex
 fn npm_packument(ctx: &RuntimeContext, package: &str) -> Result<Packument, String> {
     let registry = ctx.settings.npm_registry.as_deref();
     let url = cooldown::packument_url(registry.unwrap_or(cooldown::NPM_REGISTRY), package);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(REGISTRY_TIMEOUT))
-        .build()
-        .into();
-    let response = agent
+    let response = super::selfupdate::net::agent(REGISTRY_TIMEOUT)
         .get(&url)
         .header(
             "User-Agent",

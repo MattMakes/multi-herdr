@@ -92,6 +92,7 @@ fn nfr_05_no_new_runtime_crates() {
         "serde",
         "serde_json",
         "serde_yaml",
+        "serde-saphyr",
         "chrono",
         "uuid",
         "libc",
@@ -181,6 +182,7 @@ fn nfr_06_dependency_allowlist() {
             "serde",
             "serde_json",
             "serde_yaml",
+            "serde-saphyr",
             "sha2",
             "thiserror",
         ];

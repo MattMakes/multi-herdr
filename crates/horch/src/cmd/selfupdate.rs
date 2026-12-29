@@ -10,7 +10,7 @@ use horch_core::runtime::RuntimeContext;
 use serde::{Deserialize, Serialize};
 
 #[path = "../../../herdr-install/src/net.rs"]
-mod net;
+pub(super) mod net;
 
 use net::{agent, download, fetch_text, verify_digest, DOWNLOAD_TIMEOUT, USER_AGENT};
 

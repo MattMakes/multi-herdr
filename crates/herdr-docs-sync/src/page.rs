@@ -144,6 +144,15 @@ mod tests {
     }
 
     #[test]
+    fn neighbouring_code_elements_stay_separate_code_spans() {
+        let md = to_markdown(&page(
+            "<p><code>auto</code><code>login</code><code>non_login</code></p>",
+        ))
+        .unwrap();
+        assert!(md.contains("`auto` `login` `non_login`"), "{md}");
+    }
+
+    #[test]
     fn uses_dash_bullets() {
         let md = to_markdown(&page("<ul><li>one</li><li>two</li></ul>")).unwrap();
         let markers: Vec<char> = md

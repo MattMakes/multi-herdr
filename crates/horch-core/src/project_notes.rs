@@ -1,13 +1,15 @@
 use anyhow::{bail, Context, Result};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::digest::sha256_bytes;
+
 pub const MAX_FACTS: usize = 100;
 pub const MAX_FACT_BYTES: usize = 2048;
 pub fn path(state_root: &Path, project: &Path) -> Result<PathBuf> {
     let root = identity(project)?;
-    let key = Sha256::digest(root.to_string_lossy().as_bytes());
-    Ok(state_root.join("facts").join(format!("{key:x}.txt")))
+    let key = sha256_bytes(root.to_string_lossy().as_bytes()).hex();
+    Ok(state_root.join("facts").join(format!("{key}.txt")))
 }
 fn identity(project: &Path) -> Result<PathBuf> {
     let project = project

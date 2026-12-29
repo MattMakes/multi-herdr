@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-use boa_engine::module::{ModuleLoader, Referrer};
-use boa_engine::{Context, JsNativeError, JsResult, JsString, Module, Source};
+use boa_engine::module::{ModuleLoader, ModuleRequest, Referrer};
+use boa_engine::{Context, JsNativeError, JsResult, Module, Source};
 
 use super::typescript::strip_types;
 
@@ -153,10 +153,10 @@ impl ModuleLoader for Loader {
     fn load_imported_module(
         self: Rc<Self>,
         referrer: Referrer,
-        specifier: JsString,
+        request: ModuleRequest,
         context: &RefCell<&mut Context>,
     ) -> impl std::future::Future<Output = JsResult<Module>> {
-        let specifier = specifier.to_std_string_escaped();
+        let specifier = request.specifier().to_std_string_escaped();
         let result = self.resolve(referrer.path(), &specifier, &mut context.borrow_mut());
         async { result }
     }

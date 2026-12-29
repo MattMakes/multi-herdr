@@ -203,6 +203,9 @@ fn write_element(
     tables: &mut Vec<String>,
 ) {
     let tag = element.name();
+    if tag == "code" && follows_code(node) {
+        out.push(' ');
+    }
     let _ = write!(out, "<{tag}");
     for (name, value) in element.attrs() {
         if KEPT_ATTRS.contains(&name) {
@@ -216,6 +219,12 @@ fn write_element(
         write_node(child, out, tables);
     }
     let _ = write!(out, "</{tag}>");
+}
+
+fn follows_code(node: NodeRef<'_, Node>) -> bool {
+    node.prev_sibling()
+        .and_then(|sibling| sibling.value().as_element())
+        .is_some_and(|element| element.name() == "code")
 }
 
 fn write_code_block(node: NodeRef<'_, Node>, out: &mut String) {
