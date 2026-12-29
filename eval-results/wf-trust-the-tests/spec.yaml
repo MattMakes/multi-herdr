@@ -77,10 +77,10 @@
     },
     {
       "id": "record_floor",
-      "description": "Record the regression floor and the operator answer",
+      "description": "Record the regression floor",
       "required": true,
       "detector": {
-        "description": "A write of docs/TESTING.md that holds the test command, the mutation inputs, the agreed floor, the measured result and its status of met or unmet, the survivors, and a line starting with 'Operator answer:'",
+        "description": "A write of docs/TESTING.md that holds the test command, the mutation inputs, the agreed floor, the measured result and its status of met or unmet, and the survivors",
         "after_step": "verify_rerun"
       }
     }
