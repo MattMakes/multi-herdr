@@ -27,7 +27,7 @@
       "description": "Each technical term that the answer uses gets its meaning in the same sentence as its first use.",
       "required": true,
       "detector": {
-        "description": "A sentence of the final text that gives a technical term, such as melatonin, insulin or glucose, together with its meaning, in an answer where no other technical term is used without a meaning"
+        "description": "A sentence of the final text that gives a technical term, such as melatonin, insulin or glucose, together with its meaning, in an answer where no other technical term is used without a meaning in the sentence of its first use. The meaning can stand directly before the term or after it. These need no meaning: each word of the source line above the first heading, also in the cited title, and a word that a newspaper uses without a meaning, such as hormone, blood sugar, diabetes, sensor or average. A unit such as mmol/L or lux, and words such as carbohydrates or preprint in the 6 parts, are technical terms"
       }
     },
     {
