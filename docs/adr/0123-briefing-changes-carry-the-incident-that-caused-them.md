@@ -205,3 +205,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   again, and a 2nd worker started the same review and was stopped too. horch
   then moved the task to its fallback teammate. What happens after a
   safeguard stop is a decision of the operator.
+- When to ask a gate (orchestrator briefing): in 2 of 2 live runs of
+  `wf-create-app` (2026-12-29), the orchestrator asked for the go-on verdict of
+  phase 04 while phase 03 still ran, in its own words. The question matched no
+  gate, so both runs failed. A gate is now asked only when horch reports that
+  it waits, in the words of the gate.

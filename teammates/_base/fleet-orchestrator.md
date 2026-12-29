@@ -499,6 +499,8 @@ Both writers talk only in file paths: read the file, not the message.
   ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- Ask the question of a Gate only when horch reports that it waits. Use the
+  words of the gate.
 - Only the operator answers a gate that asks for an approval or a choice,
   after you put the question to them. The request is never an approval of
   work that did not exist when the operator wrote it.
