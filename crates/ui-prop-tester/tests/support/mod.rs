@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
 pub mod server;
+#[path = "../websocket_support/mod.rs"]
+mod websocket_support;
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
@@ -11,6 +13,7 @@ use std::sync::{mpsc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use ui_prop_tester::browser::websocket::WebSocket;
 use ui_prop_tester::driver::{Action, BrowserConfig, Driver, Observation};
 
 pub use server::{Fixture, Reply};
@@ -118,28 +121,17 @@ impl Drop for OwnedSlot {
 }
 
 fn browser_command(websocket_url: &str, method: &str, params: Value) -> Result<Value, String> {
-    let authority = websocket_url
-        .trim_start_matches("ws://")
-        .split('/')
-        .next()
-        .unwrap_or_default();
-    let stream = std::net::TcpStream::connect(authority).map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(READY_DEADLINE))
-        .map_err(|error| error.to_string())?;
-    let (mut socket, _) =
-        tungstenite::client(websocket_url, stream).map_err(|error| error.to_string())?;
+    let mut socket = WebSocket::connect(websocket_url, READY_DEADLINE)?;
     let request = json!({"id": 1, "method": method, "params": params});
     socket
-        .send(tungstenite::Message::text(request.to_string()))
+        .send(&request.to_string())
         .map_err(|error| error.to_string())?;
     loop {
-        let message = socket.read().map_err(|error| error.to_string())?;
-        let tungstenite::Message::Text(text) = message else {
-            continue;
-        };
-        let reply: Value =
-            serde_json::from_str(text.as_str()).map_err(|error| error.to_string())?;
+        let message = socket
+            .read(READY_DEADLINE)
+            .map_err(|error| error.to_string())?;
+        let text = message.ok_or("the browser closed the socket")?;
+        let reply: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         if reply["id"] == 1 {
             return match reply.get("error") {
                 Some(error) => Err(error.to_string()),

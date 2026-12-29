@@ -1,4 +1,5 @@
 mod actions;
+mod base64;
 mod boundary;
 mod cdp;
 mod cookies;
@@ -10,11 +11,11 @@ mod reflex;
 pub mod semaphore;
 pub mod shared_local;
 mod tracker;
+pub mod websocket;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -861,7 +862,7 @@ impl BrowserDriver {
             )
             .ok()?;
         let data = shot.get("data")?.as_str()?;
-        base64::engine::general_purpose::STANDARD.decode(data).ok()
+        base64::decode(data)
     }
 
     fn navigate_to_origin(&mut self) -> Result<(), DriverError> {

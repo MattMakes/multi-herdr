@@ -1,10 +1,12 @@
-use std::net::{TcpListener, TcpStream};
+mod websocket_support;
+
+use std::net::TcpListener;
 use std::thread::JoinHandle;
 
 use serde_json::{json, Value};
-use tungstenite::{Message, WebSocket};
 use ui_prop_tester::browser;
 use ui_prop_tester::BrowserConfig;
+use websocket_support::{accept, Message, ServerSocket};
 
 const ORIGIN: &str = "http://127.0.0.1:4321/";
 const SESSION: &str = "session-1";
@@ -29,7 +31,7 @@ impl FakeBrowser {
             url: format!("ws://{address}/devtools/browser/fake"),
             server: std::thread::spawn(move || {
                 let (stream, _) = listener.accept().expect("accept the driver");
-                let socket = tungstenite::accept(stream).expect("open the socket");
+                let socket = accept(stream).expect("open the socket");
                 Page::new(late).serve(socket);
             }),
         }
@@ -55,15 +57,15 @@ impl Page {
         }
     }
 
-    fn serve(mut self, mut socket: WebSocket<TcpStream>) {
+    fn serve(mut self, mut socket: ServerSocket) {
         while let Ok(message) = socket.read() {
             let Message::Text(text) = message else {
                 continue;
             };
-            let request: Value = serde_json::from_str(text.as_str()).expect("a CDP message");
+            let request: Value = serde_json::from_str(&text).expect("a CDP message");
             for message in self.answer(&request) {
                 socket
-                    .send(Message::text(message.to_string()))
+                    .send(&message.to_string())
                     .expect("answer the driver");
             }
         }

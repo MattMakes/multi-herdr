@@ -1,14 +1,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::ErrorKind;
-use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tungstenite::protocol::WebSocketConfig;
-use tungstenite::{Message, WebSocket};
 
 use super::reflex::Reflexes;
+use super::websocket::WebSocket;
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -60,7 +58,7 @@ impl fmt::Display for CdpError {
 }
 
 pub struct Cdp {
-    socket: WebSocket<TcpStream>,
+    socket: WebSocket,
     next_id: u64,
     events: VecDeque<Event>,
     replies: HashMap<u64, Result<Value, CdpError>>,
@@ -72,25 +70,8 @@ pub struct Cdp {
 
 impl Cdp {
     pub fn connect(url: &str, timeout: Duration) -> Result<Cdp, String> {
-        let address = socket_address(url)?;
-        let resolved = address
-            .to_socket_addrs()
-            .map_err(|error| format!("cannot resolve {address}: {error}"))?
-            .next()
-            .ok_or_else(|| format!("cannot resolve {address}"))?;
-        let stream = TcpStream::connect_timeout(&resolved, timeout)
-            .map_err(|error| format!("cannot connect to {url}: {error}"))?;
-        let _ = stream.set_nodelay(true);
-        stream
-            .set_read_timeout(Some(timeout))
-            .map_err(|error| error.to_string())?;
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(512 << 20))
-            .max_frame_size(Some(512 << 20));
-        let (socket, _) = tungstenite::client::client_with_config(url, stream, Some(config))
-            .map_err(|error| format!("cannot open the debugging socket {url}: {error}"))?;
         Ok(Cdp {
-            socket,
+            socket: WebSocket::connect(url, timeout)?,
             next_id: 1,
             events: VecDeque::new(),
             replies: HashMap::new(),
@@ -170,8 +151,7 @@ impl Cdp {
     }
 
     pub fn close(&mut self) {
-        let _ = self.socket.close(None);
-        let _ = self.socket.flush();
+        let _ = self.socket.close();
     }
 
     fn read_available(&mut self) {
@@ -201,7 +181,7 @@ impl Cdp {
         if let Some(session) = session {
             message["sessionId"] = Value::String(session.to_string());
         }
-        match self.socket.send(Message::text(message.to_string())) {
+        match self.socket.send(&message.to_string()) {
             Ok(()) => Ok(id),
             Err(error) => {
                 let reason = error.to_string();
@@ -212,21 +192,16 @@ impl Cdp {
     }
 
     fn read_one(&mut self, wait: Duration) -> bool {
-        let wait = wait.max(Duration::from_millis(1));
-        let _ = self.socket.get_mut().set_read_timeout(Some(wait));
-        match self.socket.read() {
-            Ok(Message::Text(text)) => {
-                self.dispatch(text.as_str());
+        match self.socket.read(wait.max(Duration::from_millis(1))) {
+            Ok(Some(text)) => {
+                self.dispatch(&text);
                 true
             }
-            Ok(Message::Close(_)) => {
+            Ok(None) => {
                 self.closed = Some("the browser closed the debugging socket".into());
                 false
             }
-            Ok(_) => true,
-            Err(tungstenite::Error::Io(error))
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-            {
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 false
             }
             Err(error) => {
@@ -275,20 +250,5 @@ impl Cdp {
         if self.reflexes.keeps(&event) {
             self.events.push_back(event);
         }
-    }
-}
-
-fn socket_address(url: &str) -> Result<String, String> {
-    let rest = url
-        .strip_prefix("ws://")
-        .ok_or_else(|| format!("{url} is not a ws:// debugging address"))?;
-    let authority = rest.split('/').next().unwrap_or_default();
-    if authority.is_empty() {
-        return Err(format!("{url} has no host"));
-    }
-    if authority.contains(':') && !authority.ends_with(']') {
-        Ok(authority.to_string())
-    } else {
-        Ok(format!("{authority}:80"))
     }
 }

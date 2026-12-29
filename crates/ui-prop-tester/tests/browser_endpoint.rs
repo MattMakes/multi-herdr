@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+mod websocket_support;
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,13 +13,13 @@ use std::time::{Duration, Instant};
 use clap::Parser;
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tungstenite::Message;
 use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider, SystemEndpoints};
 use ui_prop_tester::browser::shared_local::SharedLocal;
 use ui_prop_tester::browser::{find_chrome, headless_shell, open_with};
 use ui_prop_tester::cli::{BrowserCommand, Cli, Command as CliCommand};
 use ui_prop_tester::trace::{write_trace_file, Trace, TraceHeader, TraceState, Violation};
 use ui_prop_tester::{BrowserConfig, DriverError, DriverKind};
+use websocket_support::{accept, Message};
 
 const ORIGIN: &str = "http://127.0.0.1:4321/";
 const HELPER_CHROME: &str = "BROWSER_ENDPOINT_HELPER_CHROME";
@@ -110,21 +112,21 @@ fn answer(stream: TcpStream, url: &str, methods: &Mutex<Vec<String>>, closed: &P
     if &start == b"GET /json/version " {
         return answer_version(stream, url);
     }
-    let Ok(mut socket) = tungstenite::accept(stream) else {
+    let Ok(mut socket) = accept(stream) else {
         return;
     };
     while let Ok(message) = socket.read() {
         let Message::Text(text) = message else {
             continue;
         };
-        let request: Value = serde_json::from_str(text.as_str()).expect("a CDP message");
+        let request: Value = serde_json::from_str(&text).expect("a CDP message");
         let method = request["method"].as_str().expect("a method");
         methods.lock().unwrap().push(method.to_string());
         if method == "Browser.close" {
             fs::write(closed, "").expect("mark the browser closed");
         }
         let response = json!({"id": request["id"], "result": reply(method)});
-        if socket.send(Message::text(response.to_string())).is_err() {
+        if socket.send(&response.to_string()).is_err() {
             return;
         }
     }
