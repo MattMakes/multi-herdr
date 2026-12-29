@@ -191,11 +191,16 @@ test('no text of a graph becomes markup', () => {
   assert.match(markup, /&lt;img/);
 });
 
-test('few nodes open at 100 percent and a large graph opens whole', () => {
-  const row = count => Array.from({ length: count }, (_, index) => ({ id: `n${index}`, x: index * 400, y: 0 }));
-  assert.equal(opening(row(5), SIZE).zoom, 1);
-  assert.deepEqual(opening(row(12), SIZE), fitted(row(12), SIZE));
-  assert.ok(opening(row(12), SIZE).zoom < 1);
+const columnAt = (_, index) => ({ id: `n${index}`, x: index * 400, y: 0 });
+const chain = length => Array.from({ length }, columnAt);
+
+test('few nodes open at 100 percent from their start', () => {
+  assert.deepEqual(opening(chain(5), SIZE), { zoom: 1, x: 48, y: 210 });
+});
+
+test('a long graph opens readable from its start and fit shows the whole of it', () => {
+  assert.deepEqual(opening(chain(12), SIZE), { zoom: 0.75, x: 48, y: 227.5 });
+  assert.ok(fitted(chain(12), SIZE).zoom < 0.75);
 });
 
 test('a new node never covers a node that is present', () => {

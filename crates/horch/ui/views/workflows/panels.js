@@ -89,8 +89,9 @@ const teammateButton = node => node.teammate ? `<button class="text-button" data
 const teammateField = (view, node) => `<div>${view.isEditable ? teammateSelect(view, node) : '<h3>Teammate</h3>'}${teammateButton(node)}</div>`;
 const about = view => id => `<div><p class="note wf-about">${esc(skillOf(view.parts, id)?.description ?? 'This horch does not know the skill.')}</p><button class="text-button" data-wf="skill" data-id="${esc(id)}">Open ${esc(id)}</button></div>`;
 const entryTexts = (entries, node, className) => entries.filter(entry => entry.node === node.id).map(entry => `<p class="${className}">${esc(entry.text)}</p>`).join('');
+const nodeHints = texts => texts ? `<section class="wf-hints"><h3>Hints</h3>${texts}</section>` : '';
 const nodePanel = (view, node) => `<h2 tabindex="-1" id="wf-panel-title">${esc(titleOf(node))}</h2>
-${entryTexts(view.problems, node, 'form-error')}${entryTexts(view.hints, node, 'note')}${skillsOf(node).map(about(view)).join('')}
+${entryTexts(view.problems, node, 'form-error')}${skillsOf(node).map(about(view)).join('')}${nodeHints(entryTexts(view.hints, node, 'note'))}
 ${teammateField(view, node)}
 <label for="wf-instructions">Instructions<textarea id="wf-instructions" data-field="instructions" data-of="${esc(node.id)}" rows="5" maxlength="${LIMITS.instructions}"${locked(view)}>${esc(node.instructions)}</textarea></label>
 ${linkSection(view, node, 'in')}${linkSection(view, node, 'out')}${view.isEditable ? '<button data-wf="delete" id="wf-delete">Delete node</button>' : ''}`;

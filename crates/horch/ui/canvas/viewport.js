@@ -4,6 +4,7 @@ export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
 const FIT_ZOOM = 1;
 const FEW_NODES = 8;
+const READABLE_ZOOM = 0.75;
 const FIT_MARGIN = 48;
 
 export const START = Object.freeze({ x: FIT_MARGIN, y: FIT_MARGIN, zoom: 1 });
@@ -32,10 +33,15 @@ function fitBounds(bounds, size) {
 export const fitted = (nodes, size) => nodes.length ? fitBounds(boundsOf(nodes), size) : START;
 
 const centredOr = (length, limit) => Math.max(FIT_MARGIN, (limit - length) / 2);
-function fullSize(bounds, size) {
-  return { zoom: 1, x: centredOr(bounds.width, size.width) - bounds.left, y: centredOr(bounds.height, size.height) - bounds.top };
+function fromStart(bounds, size, zoom) {
+  return {
+    zoom,
+    x: centredOr(bounds.width * zoom, size.width) - bounds.left * zoom,
+    y: centredOr(bounds.height * zoom, size.height) - bounds.top * zoom
+  };
 }
-export const opening = (nodes, size) => nodes.length && nodes.length <= FEW_NODES ? fullSize(boundsOf(nodes), size) : fitted(nodes, size);
+const openingZoom = (nodes, size) => nodes.length <= FEW_NODES ? 1 : Math.max(READABLE_ZOOM, fitted(nodes, size).zoom);
+export const opening = (nodes, size) => nodes.length ? fromStart(boundsOf(nodes), size, openingZoom(nodes, size)) : START;
 
 const shiftInto = (start, length, limit) => start < FIT_MARGIN ? FIT_MARGIN - start : Math.min(0, limit - FIT_MARGIN - start - length);
 

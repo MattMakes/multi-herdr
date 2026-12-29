@@ -308,7 +308,7 @@ const backToCanvas = editor => {
   editor.canvas.focus();
 };
 const PICKER_KEYS = {
-  ArrowDown: editor => editor.picker.step(1), ArrowUp: editor => editor.picker.step(-1), Enter: editor => editor.picker.pick(), Escape: backToCanvas, Tab: backToCanvas
+  ArrowDown: editor => editor.picker.step(1), ArrowUp: editor => editor.picker.step(-1), Enter: editor => editor.picker.pickFound(), Escape: backToCanvas, Tab: backToCanvas
 };
 const COMMAND_KEYS = {
   z: (editor, event) => editor.travel(event.shiftKey ? redo : undo), y: editor => editor.travel(redo), s: editor => editor.save()

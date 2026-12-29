@@ -26,7 +26,7 @@ const groupMarkup = picker => ({ title, rows }, number) =>
 
 export class SkillPicker {
   constructor(canvas, { store, point, spot, near, onPick }) {
-    Object.assign(this, { store, spot, near, onPick, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [] });
+    Object.assign(this, { store, spot, near, onPick, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [], isFinding: false, isPickWanted: false });
     this.box = this.stage.ownerDocument.createElement('div');
     this.box.className = 'wf-picker';
     this.box.innerHTML = SHELL;
@@ -74,6 +74,7 @@ export class SkillPicker {
     const text = this.input.value.trim();
     this.turn += 1;
     clearTimeout(this.timer);
+    Object.assign(this, { isFinding: text !== '', isPickWanted: false });
     return text ? this.findLater(text, this.turn) : this.showEmpty();
   }
 
@@ -87,7 +88,13 @@ export class SkillPicker {
 
   async find(text, turn) {
     const answer = await this.store.ctx.api.searchParts({ q: text }).catch(failedSearch);
-    return turn === this.turn && this.show([{ title: 'Results', rows: answer.hits.map(hitRow) }], noteOf(answer));
+    return turn === this.turn && this.showAnswer(answer);
+  }
+
+  showAnswer(answer) {
+    this.isFinding = false;
+    this.show([{ title: 'Results', rows: answer.hits.map(hitRow) }], noteOf(answer));
+    return this.isPickWanted && this.pick();
   }
 
   showTeammate(name) {
@@ -100,6 +107,11 @@ export class SkillPicker {
   pick(index = this.index) {
     const row = this.rows[index];
     return row && this.take(row);
+  }
+
+  pickFound() {
+    this.isPickWanted = this.isFinding;
+    return !this.isFinding && this.pick();
   }
 
   take(row) {
