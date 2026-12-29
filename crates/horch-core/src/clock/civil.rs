@@ -280,6 +280,14 @@ impl Add<TimeDelta> for DateTime<Utc> {
     }
 }
 
+impl Add<std::time::Duration> for DateTime<Utc> {
+    type Output = DateTime<Utc>;
+
+    fn add(self, duration: std::time::Duration) -> DateTime<Utc> {
+        self + TimeDelta::from(duration)
+    }
+}
+
 impl AddAssign<TimeDelta> for DateTime<Utc> {
     fn add_assign(&mut self, delta: TimeDelta) {
         *self = *self + delta;

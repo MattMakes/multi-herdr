@@ -10,7 +10,7 @@ use horch_core::browser::supervisor::{stop, supervise, Outcome, StopError, Stopp
 use horch_core::browser::{
     cdp, BrowserPaths, BrowserRuntime, ChromeProcess, DevTools, LaunchSpec, Process,
 };
-use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::ids::WorkspaceId;
 use horch_core::procid::Stop;
 use horch_core::runtime::{MapEnv, RuntimeContext};
@@ -60,7 +60,7 @@ struct Fake {
 impl Fake {
     fn now_utc(&self) -> DateTime<Utc> {
         let base = horch_core::clock::parse("2026-12-01T10:00:00Z").unwrap();
-        base + TimeDelta::from(*self.elapsed.lock().unwrap())
+        base + *self.elapsed.lock().unwrap()
     }
 
     fn elapsed(&self) -> Duration {
