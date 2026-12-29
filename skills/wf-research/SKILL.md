@@ -1,6 +1,6 @@
 ---
 name: wf-research
-description: "Use when an operator asks a research question that needs sources: a literature survey, a comparison of papers or products, a science, market or technology question, or a check of a published result, and wants a cited report. An 11-phase workflow: plan with operator approval, parallel evidence, draft, claim and citation check, peer review, fixes, then a report with a provenance record. Not for how this codebase works: use research-codebase."
+description: "Use when an operator asks a research question and other people must be able to check the cited report, or a decision rests on it, also when it is urgent: a science, market, product or technology question, or a check of a published result. An 11-phase workflow with several researchers and a review: plan with operator approval, parallel evidence, draft, claim and citation check, peer review, fixes, then a report with a provenance record. For 1 literature survey that 1 agent writes, use literature-survey. For 1 table that compares given papers or products, use source-matrix. Not for how this codebase works: use research-codebase."
 ---
 
 # Workflow: research
@@ -66,14 +66,17 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
 3. Write the request of the operator, word for word, to a file. Leave out
    details that identify a patient, and any key or password. Write `[removed]`
    in their place.
-4. Plan the phases. Run `horch workflow plan wf-research --answer slug=<slug>
-   --answer '<question>=<text>' --dry-run`, with 1 `--answer` for each question
-   whose default does not fit. `breadth=broad`, `paper_code=yes`,
-   `reproduce=yes` and `improve=yes` add the phases 03 to 06. Then replace
-   `--dry-run` with `--request @<file> --out <dir>`. It writes `MAP.md`,
+4. Look at the plan before you write a ticket. This command shows the phases and
+   writes nothing: `horch workflow plan wf-research --answer slug=<slug>
+   --answer decision='<the decision>' --dry-run`. Add 1 `--answer` for each other
+   question whose default does not fit. `breadth=broad`, `paper_code=yes`,
+   `reproduce=yes` and `improve=yes` add the phases 03 to 06. Read the phases, and
+   correct the answers until they fit the request.
+5. Write the tickets in a later command: the same one with `--request @<file> --out
+   <dir>` in place of `--dry-run`. It writes `MAP.md`,
    `request.md` and 1 ticket per phase, with the slug in each path. Each ticket
    holds the persona, the skills, the check and the brief of its phase.
-5. Queue the map, and run phase 01. Its plan says how many researchers the
+6. Queue the map, and run phase 01. Its plan says how many researchers the
    question needs.
    - 1 researcher: phase 02 only.
    - 2 researchers: phases 02 and 03.
@@ -83,17 +86,17 @@ Phases 02 to 06 run at the same time, after the operator approves the plan.
      queue it with `horch ledger add --file <ticket> --primary
      evidence-researcher --fallback opus`. Requeue phase 07 when all copies are
      done.
-6. When the plan names other phases than the map, cancel the tasks that wait.
+7. When the plan names other phases than the map, cancel the tasks that wait.
    Plan again into a new folder with the right answers, the same slug and
    `--skip 01`, and queue the new map.
-7. Ask the operator the plan gate. Send the path of `plan.md`, a summary, the
+8. Ask the operator the plan gate. Send the path of `plan.md`, a summary, the
    permitted services, the number of researchers, and each experiment with its
    place, time and cost. Record the answer under `## Decisions` of `plan.md`,
    and set its status to `approved`. After a change, ask again.
-8. Release the phases that the answer permits. When a worker asks for something
+9. Release the phases that the answer permits. When a worker asks for something
    that the plan does not name, such as a service or a paid resource, ask the
    operator, and record the answer in `plan.md`.
-9. After phase 11, give the operator the path of `report.md` and of
+10. After phase 11, give the operator the path of `report.md` and of
    `provenance.md`, the result, and each open finding. For an HTML or PDF copy,
    write 1 more ticket for `research-writer` with the skill `document-preview`.
    When phase 06 kept a change, offer a separate ticket with a review that lands
