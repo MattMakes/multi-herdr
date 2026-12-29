@@ -42,6 +42,9 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
 ## Notice queries
 - [2] Crossref: no notice returned. OpenAlex: is_retracted false.
 
+## Removed statements
+- "<title of table 2>": its caption calls the data illustrative. TODO: experiment needed - <measurement>.
+
 ## Claims
 | Claim | Where | Sources | Result |
 |---|---|---|---|
@@ -79,5 +82,7 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
   `Links, identity and notices: skipped for all sources, caller limit.` Add
   which limit to widen if the caller wants the check.
 - Mention missing notes, a failed save and each replaced `References` heading.
-- The document explains each removed claim. Here, give the count and the short row
+- `Removed statements` stands here only when the document is published as it is,
+  with the `TODO` markers. Else the document explains each removed claim.
+- For each removed claim, give the count and the short row
   under `Claims`, plus any detail that the caller needs to decide something.

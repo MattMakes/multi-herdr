@@ -140,6 +140,8 @@ benchmark, dataset size, experiment setting, table, chart, image and
 - Remove any visual whose caption calls its data simulated, illustrative or
   made up, unless the user requested such data. Leave
   `TODO: experiment needed - <measurement>` in its place.
+- When the document is published as it is, write each marker in the check summary
+  and not in the document.
 - Compare each summary sentence with the data under it. Weaken the sentence
   where it says more than the data. One test on one dataset is not "always".
 - For a health subject, read the health rules:
@@ -159,8 +161,9 @@ benchmark, dataset size, experiment setting, table, chart, image and
 4. If you deleted claims, visuals or table entries, add a `Removed statements`
    section with one line for each: what went and why. Put it right before
    `## Sources`. In a health report, put it before the limits, because only the
-   source list follows the conclusion there. If you deleted nothing, leave the
-   section out.
+   source list follows the conclusion there. When the document is published as
+   it is, this section goes in the check summary and not in the document. If you
+   deleted nothing, leave the section out.
 5. End the document with `## Sources`, replacing any older reference list.
    Match the heading level to the draft.
 
@@ -189,10 +192,16 @@ Brackets in code, formulas and quotations are not citations. Leave them alone.
   save fails, put the full document in your reply and report the error.
 - **No destination:** put the full document in your reply. Do not create a file.
 
-Never deliver an excerpt or a list of edits in place of the document. Send the
-check summary next to it, outside the document. Use the layout in
-[check-summary.md](references/check-summary.md). Its 2 tables have 1 row for each
-claim and 1 row for each link.
+Never deliver an excerpt or a list of edits in place of the document.
+
+Then write the check summary with the layout in
+[check-summary.md](references/check-summary.md). With a destination, save it as
+`ai_docs/research/<name of the document>/claims.md`, also when the caller wants a
+short reply, and give its path. Without one, put it in the reply. It always has 2
+tables:
+
+- `| Claim | Where | Sources | Result |`, with 1 row for each claim;
+- `| Source | Address | Claims | Result |`, with 1 row for each link.
 
 ## What this skill touches
 
@@ -204,7 +213,7 @@ claim and 1 row for each link.
 | Host | `api.semanticscholar.org` | Second identity source when OpenAlex is not used for it |
 | Hosts | Those of the cited references and of replacements found by search | To read the evidence |
 | Read | The draft, notes and result files the caller named | To match claims to evidence |
-| Write | One document, at the destination the caller named. In `wf-research`, the 2 files of the phase | To deliver the result |
+| Write | One document, at the destination the caller named, and its check summary in `ai_docs/research/`. In `wf-research`, the 2 files of the phase | To deliver the result |
 | Program | `horch skills read`, for a health subject | To read the health rules |
 | Program | None other of its own. The optional commands of `scholarly-search` use `sh`, `awk` and `python3`, and that skill lists what they touch. | Index lookups with a fixed pace |
 
