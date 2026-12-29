@@ -504,13 +504,65 @@ fn list(library: &Library, json: bool) -> Result<()> {
 }
 
 #[derive(Serialize)]
-struct Found<'a> {
-    id: &'a str,
-    name: &'a str,
+pub(super) struct Found {
+    kind: &'static str,
+    pub(super) id: String,
+    name: String,
     source: &'static str,
-    score: f64,
+    pub(super) score: f64,
     reason: String,
-    summary: &'a str,
+    summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+impl Found {
+    pub(super) fn reason_and_note(&self) -> String {
+        let parts = [Some(self.reason.as_str()), self.note.as_deref()];
+        let parts: Vec<&str> = parts.into_iter().flatten().collect();
+        parts.join("; ")
+    }
+}
+
+fn note_of_the_skill(library: &Library, id: &str) -> Option<String> {
+    library.skills.lookup(id)?;
+    Some(format!("a skill has this id too: horch skills read {id}"))
+}
+
+pub(super) fn matching(ctx: &RuntimeContext, words: &str) -> Result<Vec<Found>> {
+    let library = Library::load(ctx, &Source { dir: None })?;
+    Ok(ranked(&library, library.offered()?, words))
+}
+
+fn ranked(library: &Library, offer: Offer, words: &str) -> Vec<Found> {
+    let searched: Vec<SearchedWorkflow> = offer
+        .workflows
+        .iter()
+        .map(|(source, workflow)| SearchedWorkflow {
+            workflow,
+            skills: match *source {
+                YOURS => logic_of_skills(library, workflow),
+                _ => Vec::new(),
+            },
+        })
+        .collect();
+    let hits = rank_workflows(&searched, words);
+    hits.into_iter()
+        .filter_map(|hit| {
+            let mut offered = offer.workflows.iter();
+            let (source, workflow) = offered.find(|(_, w)| w.id == hit.id)?;
+            Some(Found {
+                kind: "workflow",
+                note: note_of_the_skill(library, &hit.id),
+                id: hit.id,
+                name: workflow.title.clone(),
+                source,
+                score: hit.score,
+                reason: hit.reason,
+                summary: workflow.intent.replace('\n', " "),
+            })
+        })
+        .collect()
 }
 
 fn logic_of_skills(library: &Library, workflow: &Workflow) -> Vec<LogicGraph> {
@@ -524,32 +576,7 @@ fn logic_of_skills(library: &Library, workflow: &Workflow) -> Vec<LogicGraph> {
 fn search(library: &Library, words: &str, json: bool) -> Result<()> {
     let offer = library.offered()?;
     offer.report_drafts();
-    let (sources, workflows): (Vec<_>, Vec<_>) = offer.workflows.into_iter().unzip();
-    let searched: Vec<SearchedWorkflow> = workflows
-        .iter()
-        .zip(&sources)
-        .map(|(workflow, source)| SearchedWorkflow {
-            workflow,
-            skills: match *source {
-                YOURS => logic_of_skills(library, workflow),
-                _ => Vec::new(),
-            },
-        })
-        .collect();
-    let found: Vec<Found> = rank_workflows(&searched, words)
-        .into_iter()
-        .filter_map(|hit| {
-            let at = workflows.iter().position(|w| w.id == hit.id)?;
-            Some(Found {
-                id: &workflows[at].id,
-                name: &workflows[at].title,
-                source: sources[at],
-                score: hit.score,
-                reason: hit.reason,
-                summary: &workflows[at].intent,
-            })
-        })
-        .collect();
+    let found = ranked(library, offer, words);
     if json {
         return print_json(&found);
     }
@@ -560,14 +587,9 @@ fn search(library: &Library, words: &str, json: bool) -> Result<()> {
     let mut table = vec![["ID", "SOURCE", "SCORE", "NAME", "SUMMARY"]
         .map(String::from)
         .to_vec()];
-    table.extend(found.iter().map(|hit| {
-        vec![
-            hit.id.to_string(),
-            hit.source.to_string(),
-            format!("{:.3}", hit.score),
-            hit.name.to_string(),
-            hit.summary.replace('\n', " "),
-        ]
+    table.extend(found.into_iter().map(|hit| {
+        let score = format!("{:.3}", hit.score);
+        vec![hit.id, hit.source.into(), score, hit.name, hit.summary]
     }));
     output::print(&aligned(&table));
     Ok(())
@@ -1374,4 +1396,50 @@ fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {
         ]
     }));
     table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn library(names: &[&str]) -> Library {
+        let dir = tempfile::tempdir().unwrap();
+        let store = NamedWorkflows::in_data_root(dir.path());
+        for name in names {
+            let text = json!({
+                "version": 1, "id": "a", "name": name, "description": "d", "edges": [],
+                "nodes": [{"id": "n1", "skill": "tdd", "teammate": "opus", "x": 0, "y": 0}],
+            });
+            store.create(serde_json::from_value(text).unwrap()).unwrap();
+        }
+        Library {
+            workflows: WorkflowCatalog::bundled(),
+            named: store.list().unwrap(),
+            skills: SkillCatalog::bundled().unwrap(),
+            roster: Roster::builtin().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_workflow_is_found_by_its_id_and_by_its_name_in_any_case() {
+        let library = library(&["Blue Door"]);
+        let title = library.workflows.load("wf-video").unwrap().title;
+        for (given, id) in [
+            ("blue-door", "blue-door"),
+            ("BLUE door", "blue-door"),
+            ("wf-video", "wf-video"),
+            (&title.to_uppercase(), "wf-video"),
+        ] {
+            assert_eq!(library.find(given).unwrap().id(), id, "{given}");
+        }
+    }
+
+    #[test]
+    fn the_nearest_names_come_first() {
+        let library = library(&["Blue Door", "Blue Floor"]);
+        assert_eq!(
+            library.nearest("blue dor")[..2],
+            ["blue-door", "blue-floor"]
+        );
+    }
 }

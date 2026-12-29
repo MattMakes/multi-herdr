@@ -341,9 +341,9 @@ fn list_prints_the_web_and_toolchain_columns() {
     w.add_workflow("wf-tools", &second);
     assert_eq!(
         w.ok(&["list"]),
-        "ID          CATEGORY  PHASES  GATES  WEB           TOOLCHAIN      SUMMARY\n\
-         wf-fixture  general   4       2      web_ui = yes  none           Find and fix the hotspots of a project.\n\
-         wf-tools    general   4       2      no            node, sqlite3  Find and fix the hotspots of a project.\n"
+        "ID          SOURCE    CATEGORY  PHASES  GATES  WEB           TOOLCHAIN      SUMMARY\n\
+         wf-fixture  built-in  general   4       2      web_ui = yes  none           Find and fix the hotspots of a project.\n\
+         wf-tools    built-in  general   4       2      no            node, sqlite3  Find and fix the hotspots of a project.\n"
     );
 }
 
@@ -354,6 +354,8 @@ fn list_json_has_the_web_condition_and_the_tools() {
         w.json(&["list", "--json"]),
         json!([{
             "id": "wf-fixture",
+            "name": "Fix the hotspots",
+            "source": "built-in",
             "category": "general",
             "phases": 4,
             "gates": 2,
