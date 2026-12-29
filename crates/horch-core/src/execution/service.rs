@@ -503,6 +503,117 @@ mod tests {
         );
     }
 
+    mod role_entries {
+        use super::hooks_unsupported::World;
+        use super::*;
+        use crate::taskledger::runs::{self, NewRun};
+        use crate::taskledger::workers::NewWorker;
+        use crate::workspace::testing::FakeWorkspace;
+
+        const DEAD: u64 = 1;
+
+        fn live() -> u64 {
+            crate::procid::start_time(std::process::id()).unwrap()
+        }
+
+        fn add_worker(world: &World, role: &str, supervisor_started: u64) {
+            let new_run = NewRun {
+                slug: role.into(),
+                ..Default::default()
+            };
+            crate::taskledger::open(&world.ctx)
+                .unwrap()
+                .immediate(|tx| {
+                    let run = runs::create(tx, &world.tmp.path().join("project"), &new_run)?;
+                    let worker = NewWorker {
+                        run_id: run.run_id,
+                        persona: "claude-mate".into(),
+                        role: Some(role.into()),
+                        workspace_id: Some("w1".into()),
+                        ..Default::default()
+                    };
+                    let id = workers::insert(tx, &worker)?;
+                    let pid = std::process::id();
+                    workers::supervisor_started(tx, &id, pid, Some(supervisor_started))
+                })
+                .unwrap();
+        }
+
+        fn reserve(store: &ExecutionStore, mailbox: &Mailbox, role: &str) {
+            let mut record = LedgerRecordV1 {
+                record_id: role.into(),
+                role: role.into(),
+                workspace_id: Some("w1".into()),
+                updated_at: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            };
+            record.set_state(ExecutionStatus::Planned);
+            store.insert(record).unwrap();
+            mailbox.register_role(role, "p9").unwrap();
+        }
+
+        fn spawn(world: &World, workspace: &FakeWorkspace) -> Result<SpawnOutcome, SpawnError> {
+            workspace.workspace_create("w1", None, false).unwrap();
+            ExecutionService {
+                ctx: &world.ctx,
+                store: &store(world),
+                workspace,
+                mailbox: &mailbox(world),
+                tile: &|_, _| {},
+                open_pane: None,
+                ledger_worker: None,
+            }
+            .spawn(world.plan("claude-mate"), None)
+        }
+
+        fn store(world: &World) -> ExecutionStore {
+            ExecutionStore::open(&world.ctx.paths, &world.tmp.path().join("project"))
+        }
+
+        fn mailbox(world: &World) -> Mailbox {
+            Mailbox::in_context(&world.ctx, "w1")
+        }
+
+        #[test]
+        fn a_spawn_removes_the_entry_of_a_dead_worker_and_keeps_the_entry_of_a_live_one() {
+            let world = World::new();
+            let mailbox = mailbox(&world);
+            std::fs::create_dir_all(mailbox.dir()).unwrap();
+            for (role, started) in [("live-1", live()), ("dead-1", DEAD)] {
+                reserve(&store(&world), &mailbox, role);
+                add_worker(&world, role, started);
+            }
+
+            spawn(&world, &FakeWorkspace::new()).unwrap();
+
+            assert!(mailbox.role_taken("live-1"));
+            assert!(!mailbox.role_taken("dead-1"));
+        }
+
+        fn entry_stays_after_a_failed_launch(pane_closes: bool, supervisor_started: u64) -> bool {
+            let world = World::new();
+            add_worker(&world, "claude-mate-1", supervisor_started);
+            let workspace = FakeWorkspace::new();
+            workspace.fail_next("pane_run", "no answer in time");
+            if !pane_closes {
+                workspace.fail_next("pane_close", "no answer in time");
+            }
+
+            let failed = spawn(&world, &workspace).unwrap_err();
+
+            let stage = LaunchStage::Run;
+            assert!(matches!(failed, SpawnError::LaunchFailed { stage: s, .. } if s == stage));
+            mailbox(&world).role_taken("claude-mate-1")
+        }
+
+        #[test]
+        fn a_failed_launch_keeps_the_entry_only_when_its_worker_runs_in_a_pane_that_stays() {
+            assert!(entry_stays_after_a_failed_launch(false, live()));
+            assert!(!entry_stays_after_a_failed_launch(false, DEAD));
+            assert!(!entry_stays_after_a_failed_launch(true, live()));
+        }
+    }
+
     mod hooks_unsupported {
         use std::path::PathBuf;
 
@@ -527,14 +638,14 @@ mod tests {
         const OWN_HOOKS: &str = "hooks:\n  pre_tool: [{id: no-push, run: [/bin/true]}]\n  \
              post_check: [{use: check-ran-tests}]\n";
 
-        struct World {
-            tmp: tempfile::TempDir,
-            ctx: RuntimeContext,
+        pub(super) struct World {
+            pub(super) tmp: tempfile::TempDir,
+            pub(super) ctx: RuntimeContext,
             roster: Roster,
         }
 
         impl World {
-            fn new() -> World {
+            pub(super) fn new() -> World {
                 let tmp = tempfile::tempdir().unwrap();
                 let project = folder(tmp.path(), "project");
                 let home = folder(tmp.path(), "home");
@@ -576,7 +687,7 @@ mod tests {
                 World { tmp, ctx, roster }
             }
 
-            fn plan(&self, teammate: &str) -> ExecutionPlan {
+            pub(super) fn plan(&self, teammate: &str) -> ExecutionPlan {
                 let mut request = SpawnRequest::worker(Some(teammate.parse().unwrap()), "build");
                 request.from_pane = Some("p1".into());
                 let catalog = SkillCatalog::bundled().unwrap();

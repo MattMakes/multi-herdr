@@ -1982,6 +1982,71 @@ mod trf_44_tests {
         }
     }
 
+    fn reserved(id: &str, role: &str) -> LedgerRecordV1 {
+        let mut record = worker_record(id, role, "2026-01-01T00:00:00Z");
+        record.set_state(ExecutionStatus::Planned);
+        record
+    }
+
+    fn closed_by_recovery(f: &Fixture) -> Vec<String> {
+        let closed = f.ledger.recover_abandoned(crate::clock::now()).unwrap();
+        closed.into_iter().map(|r| r.record_id).collect()
+    }
+
+    fn process(name: &str, started: u64) -> String {
+        let pid = std::process::id();
+        format!("{name}_pid = {pid}, {name}_started = {started}")
+    }
+
+    fn live(name: &str) -> String {
+        process(name, crate::procid::start_time(std::process::id()).unwrap())
+    }
+
+    fn dead(name: &str) -> String {
+        process(name, 1)
+    }
+
+    #[test]
+    fn recovery_keeps_an_old_reserved_record_while_its_supervisor_is_alive() {
+        let f = fixture();
+        add_records(&f, [reserved("r1", "opus-1")].into_iter());
+        add_worker(&f, worker("opus-1", None), &live("supervisor"));
+
+        assert_eq!(closed_by_recovery(&f), [""; 0]);
+        let stored = f.ledger.read_stored().unwrap();
+        assert_eq!(stored[0].execution_status(), ExecutionStatus::Planned);
+    }
+
+    #[test]
+    fn recovery_keeps_the_record_of_a_live_agent_whose_supervisor_was_not_recorded() {
+        let f = fixture();
+        add_records(&f, [reserved("r1", "opus-1")].into_iter());
+        add_worker(&f, worker("opus-1", None), &live("agent"));
+
+        assert_eq!(closed_by_recovery(&f), [""; 0]);
+    }
+
+    #[test]
+    fn recovery_closes_the_record_of_a_dead_supervisor_also_when_its_agent_still_runs() {
+        let f = fixture();
+        add_records(&f, [reserved("r1", "opus-1")].into_iter());
+        let set = format!("{}, {}", dead("supervisor"), live("agent"));
+        add_worker(&f, worker("opus-1", None), &set);
+
+        assert_eq!(closed_by_recovery(&f), ["r1"]);
+    }
+
+    #[test]
+    fn a_live_worker_of_another_role_or_workspace_does_not_keep_a_reserved_record() {
+        let f = fixture();
+        add_records(&f, [reserved("r1", "opus-1")].into_iter());
+        add_worker(&f, worker("opus-2", None), &live("supervisor"));
+        let elsewhere = format!("workspace_id = 'w2', {}", live("supervisor"));
+        add_worker(&f, worker("opus-1", None), &elsewhere);
+
+        assert_eq!(closed_by_recovery(&f), ["r1"]);
+    }
+
     #[test]
     fn the_workers_of_a_project_do_not_each_scan_its_records() {
         const RECORDS: usize = 300;
