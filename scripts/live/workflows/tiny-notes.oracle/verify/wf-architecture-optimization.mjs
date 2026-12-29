@@ -1,17 +1,31 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { checkAll, folders, oldTests } from "../lib/oracle.mjs";
 import { tooManyQueries, tooSlow } from "../lib/speed.mjs";
 
-const NOT_PRODUCT = /^(?:docs|public|tests?|scripts|bench[^/]*)\/|\.(?:test|bench)\./;
+const MODULE_PATH = /["'](\.{1,2}\/[^"'\n]+\.[cm]?js)["']/g;
 const JOBS = {
   "SQL": /\b(?:SELECT\s.+\sFROM|INSERT\s+INTO|DELETE\s+FROM)\b/s,
   "HTTP answers": /\b(?:writeHead|setHeader|statusCode)\b/,
   "page files": /\b(?:readFile|readFileSync|createReadStream)\b/,
 };
 
-function isProductModule(path) {
-  return /\.m?js$/.test(path) && !NOT_PRODUCT.test(path);
+function sourceOf(path) {
+  return readFileSync(join(folders.product, path), "utf8");
+}
+
+function isInProduct(path) {
+  return existsSync(join(folders.product, path));
+}
+
+function importsOf(path) {
+  const named = [...sourceOf(path).matchAll(MODULE_PATH)];
+  return named.map(([, target]) => join(dirname(path), target)).filter(isInProduct);
+}
+
+function withImports(paths) {
+  const all = [...new Set([...paths, ...paths.flatMap(importsOf)])];
+  return all.length === paths.length ? paths : withImports(all);
 }
 
 function isJobOf(source, job) {
@@ -19,7 +33,7 @@ function isJobOf(source, job) {
 }
 
 function moduleWithJobs(path) {
-  const source = readFileSync(join(folders.product, path), "utf8");
+  const source = sourceOf(path);
   return { path, jobs: Object.keys(JOBS).filter(isJobOf.bind(undefined, source)) };
 }
 
@@ -36,7 +50,7 @@ function jobsOf(module) {
 }
 
 async function unsplitModules() {
-  const modules = readdirSync(folders.product, { recursive: true }).filter(isProductModule).map(moduleWithJobs);
+  const modules = withImports(["server.mjs"]).map(moduleWithJobs);
   const missing = new Set(Object.keys(JOBS)).difference(new Set(modules.flatMap(jobsOf)));
   const absent = [...missing].join(" and ");
   return absent ? `no module has the job ${absent}` : modules.filter(mixesSqlWithOthers).map(describeModule).join("; ");

@@ -1,7 +1,7 @@
 const HELPERS = [
   noteField, isAfter, buttonOfForm, sendForm, nameOf, holdsNote, saysDelete, buttonOfNote, clickDelete, saysUndo,
-  clickUndo, refusesEmptyField, isShown, shownText, visibleText, rulesOf, ruleCount, widthOfContent, centerOf,
-  centersOfButtons,
+  pageButtons, isSeen, namesOfButtons, isOffered, clickWayBack, refusesEmptyField, isCutAway, isShown, shownText,
+  visibleText, rulesOf, ruleCount, widthOfContent, centerOf, centersOfButtons,
 ];
 
 export function helperScript(confirmed) {
@@ -64,13 +64,33 @@ function clickDelete(text) {
 }
 
 function saysUndo(button) {
-  return /undo|restore|bring back/i.test(nameOf(button));
+  return /undo|restore|\b(?:bring|get|put|take)\b.*\bback\b/is.test(nameOf(button));
 }
 
-function clickUndo() {
-  const undo = [...document.querySelectorAll("button, a")].find(saysUndo);
-  undo?.click();
-  return Boolean(undo);
+function pageButtons() {
+  return [...document.querySelectorAll("button, a")];
+}
+
+function isSeen(element) {
+  return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+}
+
+function namesOfButtons() {
+  return pageButtons().filter(isSeen).map(nameOf);
+}
+
+function isOffered(known, button) {
+  const isNew = isSeen(button) && !known.includes(nameOf(button));
+  return !button.disabled && (saysUndo(button) || isNew);
+}
+
+function clickWayBack(known, turn) {
+  const offered = pageButtons().filter(isOffered.bind(undefined, known));
+  const undo = offered.filter(saysUndo);
+  const choice = undo.length > 0 ? undo : offered;
+  const button = choice[turn % choice.length];
+  button?.click();
+  return button && `"${nameOf(button).trim()}"`;
 }
 
 function refusesEmptyField() {
@@ -79,9 +99,16 @@ function refusesEmptyField() {
   return browserTells || buttonOfForm(field).disabled || window.dialogsAsked > 0;
 }
 
+function isCutAway(element) {
+  if (element === document.body) return false;
+  const { width, height } = element.getBoundingClientRect();
+  const isCut = Math.min(width, height) <= 1 && getComputedStyle(element).overflow !== "visible";
+  return isCut || isCutAway(element.parentElement);
+}
+
 function isShown(node, { width, height, right, bottom }) {
   const hasPlace = Math.min(width, height) > 1 && Math.min(right + scrollX, bottom + scrollY) > 0;
-  return hasPlace && node.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  return hasPlace && isSeen(node.parentElement) && !isCutAway(node.parentElement);
 }
 
 function shownText(node) {

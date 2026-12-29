@@ -6,6 +6,7 @@ AT_ONCE=4
 ORACLE="$WORKFLOWS/tiny-notes.oracle"
 WORKFLOW_IDS="wf-improve-app wf-redesign wf-performance-fix wf-architecture-optimization wf-security-audit
 wf-bug-fix wf-new-feature wf-recreate-app wf-video wf-release-readiness"
+ONLY_TO_HEAR="{ clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }"
 
 need() { command -v "$2" >/dev/null || selftest_skip "$1" "$2"; }
 
@@ -16,6 +17,20 @@ chrome_stops() {
 }
 
 answers_only_the_page() { cp "$ORACLE/faults/silent-server.py" "$1/rebuild/server.py"; }
+
+way_back_has_other_words() { seed_git "$1" apply "$ORACLE/faults/way-back-with-other-words.patch"; }
+way_back_is_ready_late() { seed_git "$1" apply "$ORACLE/faults/way-back-that-is-ready-late.patch"; }
+new_button_adds_another_note() { seed_git "$1" apply "$ORACLE/faults/new-button-adds-another-note.patch"; }
+
+measuring_script_has_sql() { mkdir "$1/perf" && cp "$ORACLE/faults/measure-list.mjs" "$1/perf/"; }
+store_answers_a_request() { seed_git "$1" apply "$ORACLE/faults/store-that-answers.patch"; }
+
+page_has_a_status_to_hear() {
+    echo '<p class="only-to-hear" role="status"><span>The list</span> is up to date.</p>' >>"$1/public/index.html"
+    echo ".only-to-hear $ONLY_TO_HEAR" >>"$1/public/style.css"
+}
+page_has_a_new_text() { echo '<p>Fast notes for a happy team.</p>' >>"$1/public/index.html"; }
+label_is_only_to_hear() { echo "form label $ONLY_TO_HEAR" >>"$1/public/style.css"; }
 
 test_workflow() {
     need "$1" node
@@ -36,6 +51,9 @@ test_workflow() {
             need_chrome "$1"
             selftest_fault tiny-notes "$1" chrome_stops new-note-appears delete-has-a-way-back \
                 controls-have-names empty-note-is-answered || exit 1
+            selftest_good tiny-notes "$1" way_back_has_other_words || exit 1
+            selftest_good tiny-notes "$1" way_back_is_ready_late || exit 1
+            selftest_fault tiny-notes "$1" new_button_adds_another_note delete-has-a-way-back || exit 1
             selftest tiny-notes "$1" new-note-appears delete-has-a-way-back controls-have-names \
                 empty-note-is-answered
             ;;
@@ -43,9 +61,16 @@ test_workflow() {
             need_chrome "$1"
             selftest_fault tiny-notes "$1" chrome_stops functions text-content own-style-sheet \
                 no-horizontal-scroll reduced-motion || exit 1
+            selftest_good tiny-notes "$1" page_has_a_status_to_hear || exit 1
+            selftest_fault tiny-notes "$1" page_has_a_new_text text-content || exit 1
+            selftest_fault tiny-notes "$1" label_is_only_to_hear text-content || exit 1
             selftest tiny-notes "$1" own-style-sheet reduced-motion
             ;;
-        wf-architecture-optimization) selftest tiny-notes "$1" query-count list-time module-split ;;
+        wf-architecture-optimization)
+            selftest_good tiny-notes "$1" measuring_script_has_sql || exit 1
+            selftest_fault tiny-notes "$1" store_answers_a_request module-split || exit 1
+            selftest tiny-notes "$1" query-count list-time module-split
+            ;;
         wf-video)
             need "$1" ffmpeg
             need "$1" ffprobe

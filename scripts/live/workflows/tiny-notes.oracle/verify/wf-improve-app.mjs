@@ -3,6 +3,7 @@ import { NotesPages } from "../lib/notes-page.mjs";
 import { checkAll, folders, oldTests } from "../lib/oracle.mjs";
 
 const MILK = "Buy milk";
+const NO_WAY_BACK = "1 press deletes a note, with no question and no way back";
 const CONTROLS = ["textbox", "button"];
 const FEWEST_CONTROLS = 3;
 const WORD = /\p{L}{3}/u;
@@ -24,15 +25,26 @@ async function hasNoNote(page) {
   return length === 0;
 }
 
-async function hasNote(page) {
-  const { length } = await page.program.notes();
-  return length === 1;
+function isMilk({ text }) {
+  return text === MILK;
 }
 
-async function bringBack(page) {
-  const pressed = await page.help("clickUndo");
-  const isBack = pressed && (await poll(hasNote.bind(undefined, page), 10_000));
-  const fault = pressed ? "the way back does not bring the note back" : "1 press deletes a note, with no question and no way back";
+async function hasMilk(page) {
+  const notes = await page.program.notes();
+  return notes.some(isMilk);
+}
+
+async function pressWayBack(page, known, presses) {
+  const pressed = await page.help("clickWayBack", known, presses.length);
+  if (pressed) presses.push(pressed);
+  return poll(hasMilk.bind(undefined, page), pressed ? 3_000 : 0);
+}
+
+async function bringBack(page, known) {
+  const presses = [];
+  const isBack = await poll(pressWayBack.bind(undefined, page, known, presses), 15_000);
+  const pressed = [...new Set(presses)].join(", ");
+  const fault = pressed ? `the note does not come back after a press on ${pressed}` : NO_WAY_BACK;
   return isBack ? "" : fault;
 }
 
@@ -40,11 +52,12 @@ async function finalDelete() {
   const page = await pages.open(folders.product, { notes: [MILK], confirmed: false });
   await page.waitToShow(MILK);
   const before = await page.text();
+  const known = await page.help("namesOfButtons");
   await page.pressDelete(MILK);
   const answered = await poll(hasAnswered.bind(undefined, page, before), 10_000);
   const isGone = answered && (await poll(hasNoNote.bind(undefined, page), 1_500));
   const fault = answered ? "" : "the button of a note does nothing";
-  return isGone ? bringBack(page) : fault;
+  return isGone ? bringBack(page, known) : fault;
 }
 
 function isControl({ ignored, role }) {
