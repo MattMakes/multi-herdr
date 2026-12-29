@@ -8,6 +8,10 @@ use super::model::*;
 
 pub const VERSION: i64 = 15;
 
+pub const FLOOR: i64 = 15;
+
+const _: () = assert!(FLOOR <= VERSION);
+
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
 }
@@ -774,12 +778,14 @@ const V15_TASK_COMMITS: &str = "CREATE TABLE task_commits (
 );";
 
 pub fn migrate(conn: &mut Connection) -> Result<()> {
-    migrate_guarded(conn, &|_| Ok(()))
+    migrate_guarded(conn, &|_, _| Ok(()))
 }
 
-pub fn migrate_guarded(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
+pub type Guard<'a> = &'a dyn Fn(&Connection, i64) -> Result<()>;
+
+pub fn migrate_guarded(conn: &mut Connection, guard: Guard) -> Result<()> {
     let seen: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if seen == VERSION {
+    if seen == VERSION || is_usable_newer(conn, seen)? {
         return Ok(());
     }
     let keys: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
@@ -787,6 +793,57 @@ pub fn migrate_guarded(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>)
     let migrated = migrate_unchecked(conn, guard);
     conn.pragma_update(None, "foreign_keys", keys)?;
     migrated
+}
+
+fn stored_floor(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA application_id", [], |r| r.get(0))?)
+}
+
+pub fn is_usable_newer(conn: &Connection, version: i64) -> Result<bool> {
+    let floor = stored_floor(conn)?;
+    Ok(version > VERSION && floor != 0 && floor <= VERSION)
+}
+
+pub fn locked_out(conn: &Connection, from: i64) -> Result<Vec<String>> {
+    let floor = stored_floor(conn)?;
+    let keeps_every_user = floor != 0 && FLOOR <= floor;
+    if !(1..VERSION).contains(&from) || keeps_every_user {
+        return Ok(Vec::new());
+    }
+    running(conn)
+}
+
+pub fn running(conn: &Connection) -> Result<Vec<String>> {
+    let mut live = live_processes(
+        conn,
+        "SELECT 'the worker ' || COALESCE(role, persona) || COALESCE(' in pane ' || pane_id, ''),
+                supervisor_pid, supervisor_started
+         FROM workers WHERE ended_at IS NULL AND supervisor_pid IS NOT NULL",
+    )?;
+    live.extend(live_processes(
+        conn,
+        "SELECT 'the watchdog of run ' || slug, watchdog_pid, watchdog_started
+         FROM runs WHERE ended_at IS NULL AND watchdog_pid IS NOT NULL",
+    )?);
+    Ok(live)
+}
+
+fn live_processes(conn: &Connection, sql: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, pid, started)| crate::procid::alive(*pid as u32, started.map(|s| s as u64)))
+        .map(|(name, pid, _)| format!("{name} (PID {pid})"))
+        .collect())
 }
 
 fn file_of(conn: &Connection) -> Option<PathBuf> {
@@ -1002,18 +1059,18 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
     )
 }
 
-fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
+fn migrate_unchecked(conn: &mut Connection, guard: Guard) -> Result<()> {
     let file = file_of(conn);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if current == VERSION || is_usable_newer(&tx, current)? {
+        return Ok(());
+    }
     if current > VERSION {
         return Err(newer_schema(file.as_deref(), current));
     }
-    if current == VERSION {
-        return Ok(());
-    }
     if current > 0 {
-        guard(current)?;
+        guard(&tx, current)?;
         if let Some(file) = &file {
             backup(file, current)?;
         }
@@ -1072,6 +1129,7 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
         require_whole_references(&tx, 15)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
+    tx.pragma_update(None, "application_id", FLOOR)?;
     tx.commit()?;
     Ok(())
 }

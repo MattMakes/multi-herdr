@@ -94,8 +94,50 @@ pub fn passwd_home() -> Option<PathBuf> {
     None
 }
 
-fn guard(ledger: &Path, from: i64) -> Result<()> {
+pub fn lockout_refusal(ledger: &Path, from: i64, live: &[String]) -> Option<String> {
+    if live.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "this horch does not migrate the task ledger {ledger} from schema version {from} to {to} \
+         now: a horch process of a running fleet could not use the ledger after that.\n{live}\n\
+         Run the command again when they have ended, \
+         or set {ALLOW_MIGRATE_ENV}=1 to migrate the ledger now.",
+        ledger = ledger.display(),
+        to = schema::VERSION,
+        live = live
+            .iter()
+            .map(|name| format!("  - {name}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ))
+}
+
+pub fn pending_lockout(ledger: &Path) -> Result<Vec<String>> {
+    if !ledger.exists() {
+        return Ok(Vec::new());
+    }
+    let store = Store::connect_read_only(ledger)?;
+    let from: i64 = store
+        .conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    schema::locked_out(&store.conn, from)
+}
+
+pub fn running(ledger: &Path) -> Result<Vec<String>> {
+    if !ledger.exists() {
+        return Ok(Vec::new());
+    }
+    schema::running(&Store::connect_read_only(ledger)?.conn)
+}
+
+fn guard(conn: &Connection, ledger: &Path, from: i64) -> Result<()> {
     use crate::runtime::{EnvSource, ProcessEnv};
+    if ProcessEnv.var(ALLOW_MIGRATE_ENV).as_deref() != Some("1") {
+        if let Some(text) = lockout_refusal(ledger, from, &schema::locked_out(conn, from)?) {
+            anyhow::bail!(text);
+        }
+    }
     let Some(exe) = ProcessEnv.current_exe() else {
         return Ok(());
     };
@@ -151,7 +193,7 @@ impl Store {
         }
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        schema::migrate_guarded(&mut conn, &|from| guard(path, from))
+        schema::migrate_guarded(&mut conn, &|tx, from| guard(tx, path, from))
             .context("migrating the task ledger schema")?;
         Ok(Store {
             conn,
@@ -165,7 +207,7 @@ impl Store {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .with_context(|| format!("reading the schema version of {}", path.display()))?;
-        if version == schema::VERSION {
+        if version == schema::VERSION || schema::is_usable_newer(&store.conn, version)? {
             return Ok(store);
         }
         drop(store);
@@ -212,7 +254,7 @@ fn upgrade_for_readers(path: &Path, from: i64) -> Result<()> {
         "the task ledger {ledger} is schema version {from} and this horch reads only up to \
          schema version {known}: run `horch self-update`, then try again"
     );
-    guard(path, from)?;
+    guard(&Store::connect_read_only(path)?.conn, path, from)?;
     let mut refused = REFUSED_UPGRADES
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
@@ -327,16 +369,136 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_schema_is_refused() {
+    fn a_newer_schema_that_records_no_floor_is_refused() {
         let dir = temp();
         let path = dir.path().join("ledger.sqlite3");
         drop(Store::open(&path).unwrap());
         let conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "user_version", schema::VERSION + 1)
             .unwrap();
+        conn.pragma_update(None, "application_id", 0).unwrap();
         drop(conn);
         let err = Store::open(&path).err().unwrap();
         assert!(format!("{err:#}").contains("self-update"), "{err:#}");
+    }
+
+    fn set_header(path: &Path, version: i64, floor: i64) {
+        let conn = Connection::open(path).unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        conn.pragma_update(None, "application_id", floor).unwrap();
+    }
+
+    fn header(path: &Path) -> (i64, i64) {
+        let conn = Connection::open(path).unwrap();
+        let read = |name: &str| -> i64 {
+            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        (read("user_version"), read("application_id"))
+    }
+
+    fn ledger_with_a_running_worker(dir: &Path) -> (PathBuf, String) {
+        use crate::taskledger::runs::{self, NewRun};
+        use crate::taskledger::workers::{self, NewWorker};
+        let path = dir.join("ledger.sqlite3");
+        let me = std::process::id();
+        let mut store = Store::open(&path).unwrap();
+        let worker = store
+            .immediate(|tx| {
+                let slug = "r1".to_string();
+                let run = runs::create(
+                    tx,
+                    dir,
+                    &NewRun {
+                        slug,
+                        ..Default::default()
+                    },
+                )?
+                .run_id;
+                let new = NewWorker {
+                    run_id: run,
+                    persona: "dev".into(),
+                    ..Default::default()
+                };
+                let id = workers::insert(tx, &new)?;
+                workers::supervisor_started(tx, &id, me, crate::procid::start_time(me))?;
+                Ok(id)
+            })
+            .unwrap();
+        (path, worker)
+    }
+
+    #[test]
+    fn a_new_ledger_records_the_floor() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        assert_eq!(header(&path), (schema::VERSION, schema::FLOOR));
+    }
+
+    #[test]
+    fn a_running_worker_checks_in_after_a_newer_horch_migrated_the_ledger_above_the_floor() {
+        let dir = temp();
+        let (path, worker) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION + 3, schema::VERSION);
+
+        let store = Store::open(&path).unwrap();
+        crate::taskledger::workers::checkin(store.conn(), &worker).unwrap();
+        drop(store);
+        Store::open_read_only(&path).unwrap();
+
+        assert_eq!(header(&path), (schema::VERSION + 3, schema::VERSION));
+    }
+
+    #[test]
+    fn a_newer_schema_whose_floor_is_above_this_horch_is_refused() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        set_header(&path, schema::VERSION + 1, schema::VERSION + 1);
+
+        let err = Store::open(&path).err().unwrap();
+        assert!(format!("{err:#}").contains("knows only up to"), "{err:#}");
+        let err = Store::open_read_only(&path).err().unwrap();
+        assert!(format!("{err:#}").contains("reads only up to"), "{err:#}");
+    }
+
+    #[test]
+    fn a_migration_that_locks_out_a_running_worker_is_refused_and_changes_nothing() {
+        let dir = temp();
+        let (path, _) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION - 1, 0);
+
+        let err = format!("{:#}", Store::open(&path).err().unwrap());
+
+        assert!(err.contains("does not migrate the task ledger"), "{err}");
+        assert!(err.contains("the worker dev (PID "), "{err}");
+        assert!(err.contains(ALLOW_MIGRATE_ENV), "{err}");
+        assert_eq!(header(&path), (schema::VERSION - 1, 0));
+        assert_eq!(pending_lockout(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_migration_locks_nobody_out_when_the_floor_stays_or_no_process_runs() {
+        let dir = temp();
+        let (path, worker) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION - 1, schema::FLOOR);
+        assert_eq!(pending_lockout(&path).unwrap(), Vec::<String>::new());
+
+        set_header(&path, schema::VERSION, schema::FLOOR);
+        let store = Store::open(&path).unwrap();
+        crate::taskledger::workers::end(
+            store.conn(),
+            &worker,
+            crate::taskledger::model::WorkerStatus::Done,
+            "done",
+            None,
+        )
+        .unwrap();
+        drop(store);
+        set_header(&path, schema::VERSION - 1, 0);
+        assert_eq!(pending_lockout(&path).unwrap(), Vec::<String>::new());
+        assert_eq!(pending_lockout(&dir.path().join("none")).unwrap().len(), 0);
     }
 
     #[test]

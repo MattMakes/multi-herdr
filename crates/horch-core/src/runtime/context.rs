@@ -194,6 +194,7 @@ pub struct Settings {
     pub verify: Option<String>,
     pub orchestrator_respawn: Option<String>,
     pub self_updated: bool,
+    pub allow_ledger_migrate: bool,
     pub self_update_dir: Option<PathBuf>,
     pub release_api: Option<String>,
     pub npm_registry: Option<String>,
@@ -248,6 +249,10 @@ impl Settings {
             verify: env.var(crate::taskledger::model::VERIFY_ENV),
             orchestrator_respawn: env.var(crate::taskledger::orchestrator::RESPAWN_ENV),
             self_updated: env.var_os("HORCH_SELF_UPDATED").is_some(),
+            allow_ledger_migrate: env
+                .var(crate::taskledger::store::ALLOW_MIGRATE_ENV)
+                .as_deref()
+                == Some("1"),
             self_update_dir: nonempty_path(env, "HORCH_SELF_UPDATE_DIR"),
             release_api: nonempty("HORCH_RELEASE_API"),
             npm_registry: nonempty("HORCH_NPM_REGISTRY"),

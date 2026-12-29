@@ -1,7 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use horch_core::runtime::{process, RuntimeContext};
+use horch_core::taskledger::store;
+
+use super::versions;
 
 pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     if cfg!(windows) {
@@ -15,7 +19,7 @@ pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     }
 }
 
-pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
+pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<ExitCode> {
     let dir = dir.map(PathBuf::from).unwrap_or_else(|| default_dir(ctx));
     let source = ctx
         .bins
@@ -27,6 +31,11 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .context("the running binary has no file name")?;
     let target = dir.join(file_name);
 
+    let kept = keep_version(ctx, &source)?;
+    if let Some(text) = held_text(&kept, &ledger_lockout(ctx)) {
+        eprintln!("{text}");
+        return Ok(ExitCode::from(horch::exit::REFUSED));
+    }
     place_horch(&source, &dir, &target)?;
     let herdr = horch_core::workspace::PaneHost::of(ctx);
     if let Err(e) = super::telemetry::restart_if_stale(ctx, &herdr, &target) {
@@ -51,8 +60,53 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .is_some_and(|path| process::on_path_in(path, &dir));
     println!("{}", path_help(&dir, on_path));
 
+    versions::record_bin_dir(&kept, &dir)?;
+    for old in versions::prune(ctx, &kept) {
+        println!("removed the unused {}", old.display());
+    }
     println!("\nInstalled version: {}", installed_version(&target)?);
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+fn keep_version(ctx: &RuntimeContext, source: &Path) -> Result<PathBuf> {
+    let kept = versions::dir_for(ctx, source)?;
+    for &bin in &horch::RELEASE_BINARIES {
+        let from = sibling(source, bin);
+        let to = kept.join(exe_name(bin));
+        if from.is_file() && !same_file(&from, &to) {
+            place_binary(&from, &to)?;
+        }
+    }
+    super::analyser::install(source, &kept)?;
+    println!("kept this build in {}", kept.display());
+    Ok(kept)
+}
+
+fn ledger_lockout(ctx: &RuntimeContext) -> Vec<String> {
+    if ctx.settings.allow_ledger_migrate {
+        return Vec::new();
+    }
+    store::pending_lockout(&ctx.paths.ledger_db).unwrap_or_default()
+}
+
+fn held_text(kept: &Path, live: &[String]) -> Option<String> {
+    if live.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "horch: this build is kept in {kept} and does not replace the installed horch now: \
+         it changes the task ledger, and a horch process of a running fleet could not use the \
+         ledger after that.\n{live}\n\
+         horch: install it again when they have ended (the next fleet start does that), \
+         or set {allow}=1 to install it now.",
+        kept = kept.display(),
+        allow = store::ALLOW_MIGRATE_ENV,
+        live = live
+            .iter()
+            .map(|name| format!("  - {name}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ))
 }
 
 fn place_horch(source: &Path, dir: &Path, target: &Path) -> Result<()> {

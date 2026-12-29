@@ -220,8 +220,10 @@ fn trf_48_newer_schema_error_names_the_backup() {
     let path = dir.path().join("ledger.sqlite3");
     drop(Store::open(&path).unwrap());
     let conn = Connection::open(&path).unwrap();
-    conn.pragma_update(None, "user_version", schema::VERSION + 1)
-        .unwrap();
+    for header in ["user_version", "application_id"] {
+        conn.pragma_update(None, header, schema::VERSION + 1)
+            .unwrap();
+    }
     drop(conn);
 
     let text = format!("{:#}", Store::open(&path).err().unwrap());

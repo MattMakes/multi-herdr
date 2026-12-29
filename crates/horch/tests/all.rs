@@ -20,6 +20,8 @@ mod context_policy_check;
 mod done_exit;
 #[path = "fleet_compete_briefing.rs"]
 mod fleet_compete_briefing;
+#[path = "install_cli.rs"]
+mod install_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
