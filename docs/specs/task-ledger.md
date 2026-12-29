@@ -898,8 +898,9 @@ folder is gone. It never judges the main checkout for a worktree task.
    herdr pane, `finish` then spawns each reviewer itself through
    `horch spawn <persona> --run <slug>` (the spawn gate decides) and sends
    the orchestrator 1 NOTE that names them; a refused spawn leaves its task
-   queued. When the pane host answers `Operation not permitted` to `finish`,
-   the sandbox of the worker closes it, and `finish` tries no spawn. The
+   queued. When the socket of the pane host (`HERDR_SOCKET_PATH` or
+   `HC_TERMINAL_SOCKET`) refuses `finish` with a permission error, the sandbox
+   of the worker closes it, and `finish` tries no spawn. The
    tasks stay queued, the 1 NOTE says so, and the watchdog of the run starts
    the reviewers. In a run with paused automatic spawning, the NOTE asks the
    orchestrator to start them. The same holds for comment-sweep. The task's `review_mode` bounds the loop: `none` runs no review,
