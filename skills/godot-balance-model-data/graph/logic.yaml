@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-balance-model-data
-source_digest: "sha256:bdc0054c11b9584987051a8195829bc2af4db9f3b481b969c817b0dd9118546f"
+source_digest: "sha256:0b2584d574b95e195ceb6cc1a43825291ee2d253c5f96a9197a6050357683d32"
 kind: procedure
 category: godot
 intent: >-
