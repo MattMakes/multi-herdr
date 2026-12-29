@@ -1,13 +1,15 @@
 import { gestureFor } from './gestures.js';
 import { GRID, neighbour } from './layout.js';
 import { placeAll, rewrite, worldMarkup } from './markup.js';
-import { fitted, opening, revealing, zoomedAt } from './viewport.js';
+import { fitted, hiddenNodes, opening, paged, revealing, zoomedAt } from './viewport.js';
 
 const NOTICE_MS = 6000;
 const ZOOM_STEP = 1.2;
 const WHEEL_ZOOM = 0.01;
 const DIRECTIONS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-const SHELL = `<div class="cv-world"></div><p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
+const ARROWS = { left: ['← ', ''], up: ['↑ ', ''], down: ['', ' ↓'], right: ['', ' →'] };
+const moreButton = ([side, [before, after]]) => `<button type="button" class="cv-more cv-more-${side}" data-more="${side}" hidden>${before}<b></b> more<span></span>${after}</button>`;
+const SHELL = `<div class="cv-world"></div>${Object.entries(ARROWS).map(moreButton).join('')}<p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
 <div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit" aria-label="Show the whole graph">Fit</button></div>`;
 
 const NO_HOOKS = { onSelect() {}, onMove() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
@@ -22,6 +24,12 @@ const paintNode = (active, selected) => element => {
   element.classList.toggle('is-selected', element.dataset.node === selected);
   setTab(tab)(element);
   element.querySelectorAll('select, button').forEach(setTab(tab));
+};
+const paintMore = counts => button => {
+  const count = counts[button.dataset.more];
+  button.hidden = !count;
+  button.querySelector('b').textContent = count;
+  button.querySelector('span').textContent = count === 1 ? ' node' : ' nodes';
 };
 const paintWire = edge => wire => wire.classList.toggle('is-selected', samePair(edge, wire));
 
@@ -47,7 +55,9 @@ export class GraphCanvas {
     stage.tabIndex = 0;
     stage.innerHTML = SHELL;
     this.world = stage.querySelector('.cv-world');
+    this.moreButtons = [...stage.querySelectorAll('[data-more]')];
     this.listen();
+    new ResizeObserver(this.onResize.bind(this)).observe(stage);
   }
 
   listen() {
@@ -124,7 +134,21 @@ export class GraphCanvas {
     this.stage.style.backgroundPosition = `${x}px ${y}px`;
     this.stage.style.setProperty('--cv-cell', `${GRID * zoom}px`);
     this.stage.querySelector('[data-zoom="full"]').textContent = `${Math.round(zoom * 100)}%`;
+    this.showMore();
     this.hooks.onView(this.viewport);
+  }
+
+  showMore() {
+    this.moreButtons.forEach(paintMore(hiddenNodes(this.nodes, this.viewport, this.size())));
+  }
+
+  onResize() {
+    return this.viewport && this.showMore();
+  }
+
+  showNext(button) {
+    this.setViewport(paged(this.nodes, this.viewport, this.size(), button.dataset.more));
+    return button.hidden && this.focus();
   }
 
   setViewport(viewport) {
@@ -223,8 +247,12 @@ export class GraphCanvas {
   }
 
   onClick(event) {
-    const button = event.target.closest('[data-zoom]');
-    return button && ZOOMS[button.dataset.zoom](this);
+    const button = event.target.closest('[data-zoom], [data-more]');
+    return button && this.press(button);
+  }
+
+  press(button) {
+    return button.dataset.more ? this.showNext(button) : ZOOMS[button.dataset.zoom](this);
   }
 
   onKey(event) {

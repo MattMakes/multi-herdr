@@ -1,5 +1,5 @@
 import { esc, tipAttrs } from '../format.js';
-import { inPort, outPort, wirePath } from './layout.js';
+import { routesOf } from './layout.js';
 
 const ICONS = {
   note: '<path d="M3 3h10M3 6.5h10M3 10h6"/>',
@@ -23,36 +23,34 @@ const wireDot = wire => wire.tip ? '<circle class="cv-wire-dot" r="5"/>' : '';
 const wireGroup = wire =>
   `<g class="cv-wire ${wire.color}" data-from="${esc(wire.from)}" data-to="${esc(wire.to)}"${wireTip(wire)}><path class="cv-wire-hit"/><path class="cv-wire-line"/>${wireDot(wire)}</g>`;
 
-const wireShade = wire =>
-  `<g class="cv-wire cv-shade ${wire.color}" data-from="${esc(wire.from)}" data-to="${esc(wire.to)}"><path class="cv-wire-line"/></g>`;
-
 export const worldMarkup = ({ nodes, wires }) =>
-  `<svg class="cv-wires" aria-hidden="true">${wires.map(wireGroup).join('')}<path class="cv-wire-line cv-loose"/></svg>${nodes.map(nodeCard).join('')}<svg class="cv-wires cv-shades" aria-hidden="true">${wires.map(wireShade).join('')}</svg>`;
+  `<svg class="cv-wires" aria-hidden="true">${wires.map(wireGroup).join('')}<path class="cv-wire-line cv-loose"/></svg>${nodes.map(nodeCard).join('')}`;
 
 export function placeNode(element, place) {
   element.style.transform = `translate(${place.x}px, ${place.y}px)`;
 }
 
-function placeDot(from, to, dot) {
-  dot.setAttribute('cx', (from.x + to.x) / 2);
-  dot.setAttribute('cy', (from.y + to.y) / 2);
-}
+const placeDot = ({ x, y }) => dot => {
+  dot.setAttribute('cx', x);
+  dot.setAttribute('cy', y);
+};
 
 const setPath = path => line => line.setAttribute('d', path);
-function drawWire(places, group) {
-  const [from, to] = [outPort(places.get(group.dataset.from)), inPort(places.get(group.dataset.to))];
-  group.querySelectorAll('path').forEach(setPath(wirePath(from, to)));
-  group.querySelectorAll('circle').forEach(placeDot.bind(null, from, to));
-}
+const drawWire = routes => (group, index) => {
+  const { path, ring } = routes[index];
+  group.querySelectorAll('path').forEach(setPath(path));
+  group.querySelectorAll('circle').forEach(placeDot(ring));
+};
 
-export const drawWires = (places, groups) => groups.forEach(group => drawWire(places, group));
+const endsOf = ({ dataset: { from, to } }) => ({ from, to });
+export const drawWires = (places, groups) => groups.forEach(drawWire(routesOf(places, groups.map(endsOf))));
 
 const byId = node => [node.id, node];
 const placeFrom = places => element => placeNode(element, places.get(element.dataset.node));
 export function placeAll(world, nodes) {
   const places = new Map(nodes.map(byId));
   world.querySelectorAll('[data-node]').forEach(placeFrom(places));
-  drawWires(places, world.querySelectorAll('.cv-wire'));
+  drawWires(places, [...world.querySelectorAll('.cv-wire')]);
 }
 
 const focusedIn = region => region.contains(region.ownerDocument.activeElement) ? region.ownerDocument.activeElement.id : '';
