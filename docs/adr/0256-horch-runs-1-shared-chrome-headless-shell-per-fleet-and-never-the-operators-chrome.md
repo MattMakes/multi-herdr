@@ -2,7 +2,7 @@
 
 `horch browser` owns the Chrome of a fleet. It installs `chrome-headless-shell`
 into the data root
-([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)) and runs 1 instance per fleet. Each worker, MCP
+([ADR 0290](0290-programs-that-horch-installs-live-in-the-data-root.md)) and runs 1 instance per fleet. Each worker, MCP
 server and test gets an isolated browser context in that instance. Before
 this, every component started its own Chrome: a run measured 64 Chrome main
 processes, about 13 GB of memory and a load of 49.

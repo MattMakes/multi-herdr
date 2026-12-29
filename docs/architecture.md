@@ -192,7 +192,7 @@ operator's Google Chrome. The state lives under `<state root>/browser/`
 | `browser/exclusive.queue/` | 1 file for each process that waits for `exclusive.lock`, in the order they came ([ADR 0289](adr/0289-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md)) |
 
 The programs live in the data root, which no sandboxed worker can write
-([ADR 0267](adr/0267-programs-that-horch-installs-live-in-the-data-root.md)):
+([ADR 0290](adr/0290-programs-that-horch-installs-live-in-the-data-root.md)):
 
 | path | what |
 |---|---|

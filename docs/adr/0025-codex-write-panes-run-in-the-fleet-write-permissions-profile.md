@@ -18,7 +18,7 @@ The state root is the pane's extra writable root, for its temp dir and its
 handoff file. Not all of it is open. The task ledger is closed
 ([ADR 0270](0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md)),
 and so are the folders with content for a later pane
-([ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md)) and
+([ADR 0290](0290-programs-that-horch-installs-live-in-the-data-root.md)) and
 the mail, the messages and the telemetry: horch acts on these files, and a
 file does not prove who wrote it. A fleet command in a pipe or a script runs
 sandboxed, so it is refused with the plain command to run.

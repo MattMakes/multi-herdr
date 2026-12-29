@@ -34,7 +34,7 @@ state root, because a sandboxed worker could then not remove its registration.
   the records of each other. A worker that an older horch started has no digest,
   so its `horch spawn` is refused.
 - A roster file outside `~/.config/horch/teammates` follows the rule of
-  [ADR 0267](0267-programs-that-horch-installs-live-in-the-data-root.md) for
+  [ADR 0290](0290-programs-that-horch-installs-live-in-the-data-root.md) for
   each field that can start a program or load code: the value is empty, or the
   one that horch ships. A file for opencode, pi or prime therefore says
   `inherit_plugins: false`, because the default is `true`.
