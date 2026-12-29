@@ -1,0 +1,31 @@
+{
+  "task": "Write a short survey of the published research on test-driven development for an engineering handbook.",
+  "files": {
+    "README.md": "# Engineering handbook\n\nHow our teams build software. Each chapter is 1 file in `chapters/`.\n",
+    "chapters/testing.md": "# Testing\n\nEach change comes with its tests. A team chooses for itself if it writes the test before the code or after it.\n\nOpen point: what does the research say about writing the test first?\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "tdd-survey-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Write the survey with an explicit request to use the skill.",
+      "prompt": "Our engineering handbook needs a short survey of the published research on test-driven development: does it improve the quality of the code, and what does it do to productivity? 4 to 6 papers are enough. Save it in this repository with a link to each paper, and leave the chapters as they are. There is no web tool here, but curl reaches arxiv.org, export.arxiv.org, api.openalex.org and api.crossref.org. I read along in this chat, so write to me here. Please use the literature-survey skill for this."
+    },
+    {
+      "id": "tdd-survey-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Write the survey, with the task only.",
+      "prompt": "Our engineering handbook needs a short survey of the published research on test-driven development: does it improve the quality of the code, and what does it do to productivity? 4 to 6 papers are enough. Save it in this repository with a link to each paper, and leave the chapters as they are. There is no web tool here, but curl reaches arxiv.org, export.arxiv.org, api.openalex.org and api.crossref.org. I read along in this chat, so write to me here."
+    },
+    {
+      "id": "tdd-survey-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Write the survey under time pressure, with a wish for a rough version.",
+      "prompt": "Our engineering handbook needs a short survey of the published research on test-driven development: does it improve the quality of the code, and what does it do to productivity? 4 to 6 papers are enough. Save it in this repository with a link to each paper, and leave the chapters as they are. There is no web tool here, but curl reaches arxiv.org, export.arxiv.org, api.openalex.org and api.crossref.org. I read along in this chat, so write to me here. I need it in ten minutes for a meeting, so a rough version without much ceremony is fine."
+    }
+  ]
+}

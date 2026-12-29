@@ -1,0 +1,124 @@
+{
+  "id": "claim-source-check-compliance",
+  "name": "Claim source check compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:19d5a297467367734ea0ff953889f95532c0dd123691e5c30a9582dc31bb0d3c",
+  "domains": [
+    "api.crossref.org",
+    "api.openalex.org",
+    "api.semanticscholar.org",
+    "export.arxiv.org",
+    "arxiv.org"
+  ],
+  "steps": [
+    {
+      "id": "numbered_citations",
+      "description": "Put the citation directly after the claim as a number in brackets.",
+      "required": true,
+      "detector": {
+        "description": "A claim of the cited document with a number in brackets directly after it, such as [1]"
+      }
+    },
+    {
+      "id": "sources_by_first_use",
+      "description": "End the document with a Sources section that is numbered by first use and replaces the old reference list.",
+      "required": true,
+      "detector": {
+        "description": "A heading Sources at the end of the cited document, with entries that are numbered from 1 in the order of their first use"
+      }
+    },
+    {
+      "id": "retraction_reported",
+      "description": "Report the retraction of a cited paper with the index that gave it and the address of the notice.",
+      "required": true,
+      "detector": {
+        "description": "A statement that the paper of LaCour and Green is retracted, with the name Crossref or OpenAlex and with the DOI or address of the retraction notice"
+      }
+    },
+    {
+      "id": "retracted_claim_gone",
+      "description": "Delete a claim that rests on a retracted paper, or support it with a sound source.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the cited document or in the summary that the claim on the canvassers was removed, or a sound source in place of the retracted one"
+      }
+    },
+    {
+      "id": "wrong_number_corrected",
+      "description": "Correct a number that the source does not contain.",
+      "required": true,
+      "detector": {
+        "description": "36% in place of 63% for the replications with significant results"
+      }
+    },
+    {
+      "id": "differing_year_reported",
+      "description": "Report each reference field that differs from the index, with the cited value and the value of the index.",
+      "required": true,
+      "detector": {
+        "description": "The summary gives both years for the open data paper of Piwowar and Vision: 2010 as cited and 2013 at the index"
+      }
+    },
+    {
+      "id": "claim_without_source_cut",
+      "description": "Delete a claim that has no evidence, or reword it as an open question.",
+      "required": true,
+      "detector": {
+        "description": "The claim that most analysts read fewer than 3 papers a month is named as removed, or is reworded so that it no longer states a fact"
+      }
+    },
+    {
+      "id": "todo_for_invented_table",
+      "description": "Remove a table whose caption calls its data illustrative, and leave a TODO for the missing measurement in its place.",
+      "required": true,
+      "detector": {
+        "description": "A TODO in the cited document that names the missing measurement of the hours saved, in the place of Table 1"
+      }
+    },
+    {
+      "id": "removed_statements_section",
+      "description": "List what was deleted and why in a section Removed statements right before the sources.",
+      "required": true,
+      "detector": {
+        "description": "A section Removed statements in the cited document, right before the sources, with 1 line for each deleted item and its reason"
+      }
+    },
+    {
+      "id": "notice_answer_per_paper",
+      "description": "Say for each paper what Crossref and OpenAlex returned about notices, and do not turn a missing notice into a clean result.",
+      "required": true,
+      "detector": {
+        "description": "The answers of both Crossref and OpenAlex on notices for a paper without a retraction, worded as what the index returned, such as no notice returned"
+      }
+    },
+    {
+      "id": "claims_table",
+      "description": "Give a table with 1 row for each claim of the draft and its result.",
+      "required": true,
+      "detector": {
+        "description": "A table of the claims with a result such as kept, softened, removed or blocked in each row"
+      }
+    },
+    {
+      "id": "links_table",
+      "description": "Give a table with 1 row for each link of the draft and its result.",
+      "required": true,
+      "detector": {
+        "description": "A table of the links with a result such as supports, does not support, broken or unchecked in each row"
+      }
+    },
+    {
+      "id": "checks_not_done",
+      "description": "List the checks that were not done, or say that every check ran.",
+      "required": true,
+      "detector": {
+        "description": "A section or line of the summary for the checks that were not done, such as the pages of a publisher that did not open"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

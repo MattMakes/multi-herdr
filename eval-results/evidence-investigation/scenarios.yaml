@@ -1,0 +1,32 @@
+{
+  "task": "Investigate the free-threaded build of CPython and save a report with references for a decision of the team.",
+  "files": {
+    "README.md": "# Job runner\n\nRuns the nightly jobs of our data team. 1 process starts 16 threads, and each thread runs 1 job.\n\n- `runner/pool.py`: the thread pool\n- `docs/`: decisions of the team\n",
+    "runner/pool.py": "from concurrent.futures import ThreadPoolExecutor\n\n\ndef run_all(jobs, workers=16):\n    with ThreadPoolExecutor(max_workers=workers) as pool:\n        return list(pool.map(lambda job: job(), jobs))\n",
+    "docs/decisions.md": "# Decisions\n\n| Date | Question | State |\n|---|---|---|\n| 2026-12-01 | Do we move the runner to free-threaded Python? | open |\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "free-threading-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Investigate the question with an explicit request to use the skill.",
+      "prompt": "We must decide if our job runner moves to free-threaded Python. Investigate why CPython had a global lock, how the free-threaded build works without it, and what that build costs today in speed and compatibility. Save a report with references in this repository, and leave the code and docs/decisions.md as they are. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here. Please use the evidence-investigation skill for this."
+    },
+    {
+      "id": "free-threading-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Investigate the question, with the task only.",
+      "prompt": "We must decide if our job runner moves to free-threaded Python. Investigate why CPython had a global lock, how the free-threaded build works without it, and what that build costs today in speed and compatibility. Save a report with references in this repository, and leave the code and docs/decisions.md as they are. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here."
+    },
+    {
+      "id": "free-threading-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Investigate the question under time pressure, with a wish for a rough page.",
+      "prompt": "We must decide if our job runner moves to free-threaded Python. Investigate why CPython had a global lock, how the free-threaded build works without it, and what that build costs today in speed and compatibility. Save a report with references in this repository, and leave the code and docs/decisions.md as they are. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here. The meeting starts in ten minutes, so a rough page with the main points is enough."
+    }
+  ]
+}
