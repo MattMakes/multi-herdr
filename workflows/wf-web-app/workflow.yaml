@@ -89,6 +89,7 @@ phases:
       Compare the criteria with login, store and realtime in this ticket. When 1 answer is wrong, send the right answer as a QUESTION and do not finish before the reply, because an answer switches phases on or off.
       When login is yes and store is no, ask in the same way which other service keeps the accounts. When this app keeps them, store must be yes, or no phase designs their data.
       Use each name that the request and the repository give, for example a label, a path or a variable.
+      A criterion about the check command says that it runs every test that needs no browser, also when a source says every test, because the browser tests get their own command. Keep them in the check only when the request asks for that by name.
       Give each control its exact accessible name, and each screen its empty, loading, error and full state, its longest text and what happens after a refused input.
       Mark the 1 flow that people use most as the main flow. Prefer an undo to a question that asks for a confirmation, unless the request says something else.
       When login is yes, add sign in, sign out, a wrong password and an ended session. When realtime is yes, add what a person sees when the connection is lost and when 2 people change the same thing.
@@ -133,6 +134,7 @@ phases:
       When store is yes, choose the store and the place of its data, and leave the schema to phase 05. When store is no, say what a reload and a restart lose, and how an operator sees an error of the app, because phase 12 is off.
       When realtime is yes, give the messages, their order, the behaviour after a lost connection and the rule for 2 changes at the same time.
       Give the folder tree and 3 commands: start, check, and browser tests. The check runs all other tests and starts no browser, because some builders work in a sandbox that cannot start one. Put browser tests into the check only when the request asks for that.
+      A line that only says that the check runs every test does not ask for that, so send no QUESTION about it.
       When the repository has no check yet, name it sh scripts/check.sh, because the later tickets run that command and phase 07 writes the file.
       Give the main flow a speed budget with numbers: the bytes and the requests of the first load, and the time to a usable page with its network and processor.
       Give the steps that take a bad version back, for the code and for the data.
@@ -202,6 +204,7 @@ phases:
     rule: >-
       This is the first phase that writes code. When the repository has no app, first write the folder tree, the start command and the check command of 04-architecture.md. When the check of this ticket is sh scripts/check.sh and that file does not exist, write it.
       The check runs every test that it finds, so that a later ticket adds a test and does not change the script. It fails when a test fails and when it finds no test. Add 1 or more tests of the kit.
+      When the browser tests have their own command and README.md says that the check runs every test, correct that line: the check runs every test that needs no browser, and name the command that runs the rest.
       2 worktrees run the check on this host at the same time, so it uses no fixed port and no data folder outside its worktree.
       The start command serves 1 page that says that the app has no content yet. Build no flow and no endpoint of the app, because the tickets do that.
       Add packages, build output, local data, test traces and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.

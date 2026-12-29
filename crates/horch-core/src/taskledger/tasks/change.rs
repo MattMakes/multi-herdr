@@ -14,6 +14,7 @@ use crate::taskledger::model::{
     TaskStatus, WorkKind, WorkerStatus, WorktreeStatus,
 };
 use crate::taskledger::runs;
+use crate::taskledger::safeguard;
 use crate::taskledger::sql_words::{self, word};
 use crate::taskledger::store::optional;
 use crate::taskledger::util::{self, About};
@@ -368,18 +369,10 @@ pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
             task.status
         );
     }
-    conn.execute(
-        &format!(
-            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
-                updated_at = ?3
-             WHERE task_id = ?1",
-            queued = word(TaskStatus::Queued)
-        ),
-        params![
-            task.task_id,
-            format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
-            util::now()
-        ],
+    set_held(
+        conn,
+        task,
+        &format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
     )?;
     if let Some(w) = &task.current_worker_id {
         let why = format!("task held by the operator: {reason}");
@@ -402,17 +395,35 @@ pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     get(conn, &task.task_id)
 }
 
+fn set_held(conn: &Connection, task: &Task, held_reason: &str) -> Result<()> {
+    conn.execute(
+        &format!(
+            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
+                updated_at = ?3
+             WHERE task_id = ?1",
+            queued = word(TaskStatus::Queued)
+        ),
+        params![task.task_id, held_reason, util::now()],
+    )?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requeue {
     Skipped,
     Queued,
     Held,
+    SafeguardStop,
 }
 
 pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
     let task = get(conn, task_id)?;
     if !matches!(task.status.as_str(), "running" | "landing") {
         return Ok(Requeue::Skipped);
+    }
+    if safeguard::stopped_the_holder_of(conn, &task)? {
+        hold_after_a_safeguard_stop(conn, &task)?;
+        return Ok(Requeue::SafeguardStop);
     }
     let max = runs::get(conn, &task.run_id)?.max_attempts;
     let failed = failed_attempts(conn, &task)?;
@@ -466,17 +477,28 @@ fn failed_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
     Ok(attempts)
 }
 
+fn hold_after_a_safeguard_stop(conn: &Connection, task: &Task) -> Result<()> {
+    let reason = safeguard::REASON;
+    set_held(
+        conn,
+        task,
+        &format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
+    )?;
+    util::event(
+        conn,
+        &about_holder(task),
+        Actor::Horch,
+        EventKind::Blocked,
+        &format!(
+            "{t} is held for the operator: {reason}. Release it with horch ledger requeue {t} \"<reason>\".",
+            t = task.short()
+        ),
+    )
+}
+
 fn hold_after_failures(conn: &Connection, task: &Task, failed: &[Worker]) -> Result<()> {
     let held = format!("{} attempts failed", failed.len());
-    conn.execute(
-        &format!(
-            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
-                updated_at = ?3
-             WHERE task_id = ?1",
-            queued = word(TaskStatus::Queued)
-        ),
-        params![task.task_id, held, util::now()],
-    )?;
+    set_held(conn, task, &held)?;
     util::event(
         conn,
         &about_holder(task),

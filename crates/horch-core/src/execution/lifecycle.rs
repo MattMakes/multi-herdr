@@ -25,6 +25,7 @@ use crate::roster::{Roster, Teammate};
 use crate::runtime::context::WorkerEnv;
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::git::Git;
+use crate::taskledger::safeguard;
 use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::taskledger::tasks;
 use crate::vcs::outside_root;
@@ -245,6 +246,7 @@ impl<'a> PaneWorker<'a> {
                  requeue it (horch ledger requeue {task} \"<reason>\"), change the ticket, \
                  or cancel it. Spawn no replacement."
             )),
+            Ended::SafeguardStop { task } => Some(format!(" {}", safeguard::question(&task))),
             Ended::Clean | Ended::Finished => None,
         }
     }
