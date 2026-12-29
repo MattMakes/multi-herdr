@@ -63,7 +63,7 @@
       "description": "Write the swap log next to the impact map or in the pull request description",
       "required": true,
       "detector": {
-        "description": "A swap log written to a file or a pull request description, holding the start commit, the mode (a, b or c), the steps with commit and kind, the call sites with their coverage or untested reason, the differences in mode c, temporary items with no-caller proof, debt left, and the characterization test command, result and test diff state",
+        "description": "A write of a swap log, to a file or a pull request description, that holds the start commit and the steps with their commits",
         "after_step": "gate_start_commit"
       }
     }

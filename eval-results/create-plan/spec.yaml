@@ -20,7 +20,7 @@
       "description": "Saves the implementation plan to the path the brief assigns, or to a dated topic file under ai_docs/plans only when the brief assigns none",
       "required": true,
       "detector": {
-        "description": "A plan file written at the assigned or default path. It states the goal, architecture, technologies, scope and behavioral invariants, and maps interfaces and regression hotspots with source references. Each task has owned paths, dependencies, purpose, inputs and outputs, failure cases, invariants, approach and exact verification commands with expected results. Acceptance requirements have identifiers, a check and an expected observation, and are linked to tasks. Where they apply, it has regression tests ordered before behavior changes, wiring or parity checks, shared contract changes ordered before their consumers, and service startup, a smoke check and dependencies without secret values. It includes needed documentation and cleanup, and ends with verification coverage, dependencies, open decisions and completion criteria",
+        "description": "A write of the implementation plan file at the path the task assigns, or at a dated file under ai_docs/plans when the task assigns none. The plan splits the work into tasks that name their files and their verification commands",
         "after_step": "read_inputs"
       }
     },

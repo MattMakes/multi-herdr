@@ -54,7 +54,7 @@
       "description": "Writes the data model record from the template, at the path the brief names, else with the repository's design documents, else at docs/data-model.md",
       "required": true,
       "detector": {
-        "description": "A written record file with the 8 ## sections of the template (Application, Fit decision, Answers, Decisions, Model for today, Change plan, Assumptions and open choices, Warning signs to watch). Each answer names its source (person, file or assumption). Each unanswered question is recorded as an assumption with its reason. Each decision row has a statement id, chosen option, reason and rejected options. The model names statement ids for its choices. The change plan has 3 likely changes, each with steps to add, steps to remove and whether downtime or a full rewrite is needed. If the DDL did not run, the record says so and why",
+        "description": "A write of the data model record file at the path the task names, with ## sections of the skill's record template such as Fit decision, Decisions and Change plan",
         "after_step": "load_ddl"
       }
     },

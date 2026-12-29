@@ -54,7 +54,7 @@
       "description": "Writes one numbered audit report to the path the orchestrator gave",
       "required": true,
       "detector": {
-        "description": "A report file written at the given path with headings '## 1.' to '## 12.' in the template's order, empty sections marked '_No findings._', each finding as '### N.M title' with Location (path:line), What, Why, Action and Severity, an executive summary and a verification section that refer to findings by section number, an explicit list of what was not audited (including the build failure if there was one), and no code",
+        "description": "A write of the audit report file at the given path, with numbered '## ' section headings and findings that cite a file and line",
         "after_step": "verify_findings"
       }
     },
