@@ -126,10 +126,10 @@ answer its question yourself or mark it unanswered.
 as well, one after the other. The provenance record then states that nobody
 independent helped.
 
-For each source, note the title, authors, year, venue, address, what you
-opened (full text, abstract or record page), the finding, the method, and the
-weak points. Save the notes of every source to the evidence file before the
-draft. Keep the notes out of the survey.
+For each source, note the title, authors, year, venue, address, what you opened (full
+text, abstract or record page), the finding, the method, and the weak points. Save your
+notes to the evidence file after each batch of sources, at the latest before the draft.
+A session that stops loses the notes that are not saved. Keep the notes out of the survey.
 
 When one paper is available in several places, cite the address most likely to
 last: a DOI page, arXiv, OpenReview, a scholarly index such as Semantic

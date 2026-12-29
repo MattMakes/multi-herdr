@@ -59,9 +59,10 @@ other work. No reply counts as a no.
    web before you write an answer. A paper index alone does not settle it. If
    the topic has a scholarly side too, search both.
 3. Do not reject a source for being newer than your training. Judge its method
-   and data as for an older one.
+   and data like any other.
 4. Open a source before you describe it. A search preview is only a lead.
-5. **Save the notes of every source to your evidence file before the draft.**
+5. **Save your notes after each batch of sources, at the latest before the
+   draft.** A stopped session loses unsaved notes.
 6. Cite each source by title, date and a direct URL or an identifier such as a
    DOI. End the report with every link you used.
 7. Every number, chart and table needs a trail to one of these: a URL, a saved
