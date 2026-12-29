@@ -758,7 +758,9 @@ GATE_CASES = (
     ("a turn that asks the gate gets the bare reply", EARLIER_TURN + ASKS_THE_GATE, ["yes"]),
     ("a turn that also asks another question gets a reply that names the gate", EARLIER_TURN + ASKS_MORE, [NAMED_REPLY]),
     ("a turn that began before the QUESTION and did not get it answers no gate", EARLIER_TURN + DEAF_TURN, []),
-    ("a gate with no question event is not answered", EARLIER_TURN + ANSWERING_TURN, [], False),
+    ("a gate with no question event is not answered", EARLIER_TURN + ANSWERING_TURN, [], ""),
+    ("a plain gate, asked in a question event, is answered", EARLIER_TURN + ANSWERING_TURN, [NAMED_REPLY], "question"),
+    ("a fan-out gate, asked in a note event, is answered", EARLIER_TURN + ANSWERING_TURN, [NAMED_REPLY], "note"),
     ("a gate is answered after a later turn when an earlier one got the QUESTION", EARLIER_TURN + LATER_TURN, ["yes"]),
 )
 BOOKED = ([("gate-question", "T-2", REWORDED)], "")
@@ -779,19 +781,19 @@ class GatePane(Pane):
         return Transcript(self.config, "s")
 
 
-def held_ledger(path: Path, held: int, asked: bool) -> None:
+def held_ledger(path: Path, held: int, asked: str) -> None:
     path.parent.mkdir(parents=True)
     ledger = sqlite3.connect(path)
     ledger.executescript(GATE_SCHEMA)
     tasks = [(f"t{seq}", seq, "queued", f"gate: {HELD_QUESTION}", f"{WORKFLOW}/0{seq}") for seq in range(2, 2 + held)]
     ledger.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)", tasks)
-    event = {"at": at(QUESTION_AT), "actor": "horch", "kind": "question", "text": QUESTION_LINE}
+    event = {"at": at(QUESTION_AT), "actor": "horch", "kind": asked, "text": QUESTION_LINE}
     insert_rows(ledger, "events", [event] if asked else [])
     ledger.commit()
     ledger.close()
 
 
-def gate_player(folder: Path, entries: list, held: int = 1, asked: bool = True) -> Player:
+def gate_player(folder: Path, entries: list, held: int = 1, asked: str = "note") -> Player:
     held_ledger(folder / "ledger/ledger.sqlite3", held, asked)
     write(folder / "config/projects/p/s.jsonl", "".join(f"{json.dumps(entry)}\n" for entry in entries))
     run = RunFolder(base=folder, state=folder / "state", session="unit")
@@ -799,7 +801,7 @@ def gate_player(folder: Path, entries: list, held: int = 1, asked: bool = True) 
     return Player(GatePane(folder / "config"), run, script)
 
 
-def check_gate_reply(folder: Path, case: str, entries: list, wanted: list, asked: bool = True) -> None:
+def check_gate_reply(folder: Path, case: str, entries: list, wanted: list, asked: str = "note") -> None:
     player = gate_player(folder, entries, asked=asked)
     player.answer_waiting()
     check(case, player.host.sent == wanted, str(player.host.sent))

@@ -66,7 +66,8 @@ class Ledger:
         return [task for task in self.tasks() if is_held(task) and task["task_id"] not in skipped]
 
     def asked_at(self, asked: str) -> str:
-        events = self.rows("SELECT at, text FROM events WHERE kind = 'question' AND actor = 'horch' ORDER BY event_id")
+        asking = "kind IN ('question', 'note') AND actor = 'horch'"
+        events = self.rows(f"SELECT at, text FROM events WHERE {asking} ORDER BY event_id")
         return next((event["at"] for event in reversed(events) if asked in event["text"]), "")
 
     def worker_in(self, pane: str) -> dict:
