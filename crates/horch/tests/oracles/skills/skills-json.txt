@@ -75,9 +75,9 @@
       "skill_file_bytes": 34366
     },
     {
-      "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
+      "description": "Use when you fix a bug, or implement, add or change behavior in code, also when the change is small or urgent. Load it before you edit the code. It gives the order of work (a failing test, the smallest change, the related suite) and the evidence to report.",
       "name": "tdd",
-      "skill_file_bytes": 3015
+      "skill_file_bytes": 3452
     },
     {
       "description": "Use when tracing an endpoint, function, event, job, or comparing behavior across old and new implementations.",
