@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from host import Host, environments, running_commands, session_argument
-from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl
+from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl, transcripts_of
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
 from rules import asks_to_change_approved, intake_lines, names_input, names_question, permitting_phases, questions_in
 from runfolder import RunFolder, now
@@ -112,8 +112,12 @@ def is_on_branch(project: Path, branch: str, path: str) -> bool:
     return listed.returncode == 0 and bool(listed.stdout.strip())
 
 
+def claude_sessions(workers: list) -> set:
+    return {w["session_id"] for w in workers if w["session_id"] and w.get("harness") != "codex"}
+
+
 def session_files(config: Path, sessions: set) -> set:
-    found = [path for path in config.glob("projects/*/*.jsonl") if path.stem in sessions]
+    found = [path for session in sessions for path in transcripts_of(config, session) if path.is_file()]
     nested = [part for path in found for part in path.with_suffix("").rglob("*.jsonl")]
     return {*found, *nested}
 
@@ -234,7 +238,7 @@ class Player:
     def transcript_files(self) -> set:
         own = self.host.transcript()
         workers = self.ledger.workers()
-        sessions = {own.session, *(worker["session_id"] for worker in workers)}
+        sessions = {own.session, *claude_sessions(workers)}
         return session_files(own.config_dir, sessions) | recorded_transcripts(workers)
 
     def quiet_secs(self) -> float:
