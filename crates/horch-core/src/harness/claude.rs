@@ -2270,7 +2270,7 @@ mod tests {
             .iter()
             .filter_map(|dir| dir.strip_prefix("/state/horch/"));
         let folders: Vec<PathBuf> = names.map(|n| tmp.path().join("state").join(n)).collect();
-        assert_eq!(folders.len(), 9);
+        assert_eq!(folders.len(), 12);
         let full = sandboxed(json!({}));
         let mut report = full.clone();
         report.horch_access = HorchAccess::Report;
@@ -2491,7 +2491,7 @@ mod tests {
             .is_none());
         assert_eq!(
             settings["permissions"]["deny"].as_array().unwrap().len(),
-            2 * (CLOSED_DIRS.len() + 1) + 1
+            2 * CLOSED_DIRS.len() + 1
         );
 
         let plain = Teammate {
