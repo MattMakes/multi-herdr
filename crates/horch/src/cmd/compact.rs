@@ -1589,6 +1589,68 @@ mod tests {
         );
     }
 
+    fn end_a_wait_for_idle_after_the_worker_tells(line: &str) -> Vec<String> {
+        let f = Fleet::in_world(World::with_env(&fixture_home(), |env| {
+            env.with("HORCH_ROLE", "sonnet-1")
+                .with("HORCH_RECORD_ID", "r-1")
+        }));
+        let pane = f.pane("sonnet-1");
+        f.ws.set_agent_states(&pane, &[(Some("claude"), Some("working"))]);
+        f.w.worker("r-1", "sonnet-1", "claude", "sonnet", Some(SMALL));
+        let env = f.env();
+        let t = target(&env, "sonnet-1").ok().unwrap();
+        let dir = env.job_dir("sonnet-1");
+        let mut job = new_job("sonnet-1", Some(&t.row.record));
+        job.step = Step::WaitIdle.as_str().into();
+        std::fs::create_dir_all(&dir).unwrap();
+        jobfile::create_job(&dir, &job).unwrap();
+        let _beat = horch_core::heartbeat::start(&dir);
+        record_ready_line(&f.w.ctx, "orchestrator", line);
+
+        let log = dir.join(LOG_FILE);
+        let ports = Ports {
+            pane: &t.pane,
+            log: &log,
+            job: RefCell::new(job),
+            ..ports_on(&env, &t.row.record, &dir)
+        };
+        let fail = job::run(&ports, &plan_for(&env, &t, Some(0)).unwrap()).unwrap_err();
+        assert_eq!(fail.step, Step::WaitIdle);
+        f.mail()
+            .into_iter()
+            .map(|m| m.text)
+            .filter(|text| text.contains("sonnet-1"))
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_that_declines_the_compaction_gives_a_note_and_not_an_alarm() {
+        let reports = end_a_wait_for_idle_after_the_worker_tells(
+            "[sonnet-1] NOTE: I need the background shell. I continue my task without the compaction.",
+        );
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert!(
+            reports[0].starts_with("[horch] NOTE: sonnet-1 declined the compaction"),
+            "{reports:?}"
+        );
+        assert!(
+            reports[0].contains("I continue my task without the compaction."),
+            "{reports:?}"
+        );
+    }
+
+    #[test]
+    fn a_busy_worker_that_did_not_decline_the_compaction_is_still_an_alarm() {
+        for line in [
+            "[sonnet-1] NOTE: The tests pass.",
+            "[sonnet-1] BLOCKED: I cannot continue without the compaction.",
+        ] {
+            let reports = end_a_wait_for_idle_after_the_worker_tells(line);
+            assert_eq!(reports.len(), 1, "{line}: {reports:?}");
+            assert!(reports[0].starts_with("[horch] BLOCKED:"), "{reports:?}");
+        }
+    }
+
     struct RefusesText<'a>(&'a SimCodex);
 
     impl WorkspaceClient for RefusesText<'_> {
