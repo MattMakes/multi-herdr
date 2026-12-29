@@ -1,6 +1,6 @@
 schema_version: 1
 skill: plain-explanation
-source_digest: "sha256:37e8242836e3762ccc993ab729716baba21be6c3608c4db21b6c27fe880d0d19"
+source_digest: "sha256:706d6a3b8ecf2fb579d88c37b63d7d7043c72fad180a98d05fe0a9c053aa08b4"
 kind: procedure
 category: general
 intent: >-
@@ -68,7 +68,7 @@ scenes:
     steps:
       - id: check-answer
         when: "the 6 parts are written"
-        do: "Check the headings, the technical terms, the comparison, each claim and number, and that part 5 names a real limit. Fix what fails."
+        do: "Check the headings, the meaning of each unit, abbreviation and science word at its first use, the comparison, each claim and number, and that part 5 names a real limit. Fix what fails."
         check: "every checklist item holds"
         needs: [write-six-parts]
         source: {file: SKILL.md, section: 4. Check before you send}
