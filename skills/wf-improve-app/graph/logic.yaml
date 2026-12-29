@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-app
-source_digest: "sha256:823351632d7174ce1922124707b98820d6c497b33a56452590b58eb4bf652198"
+source_digest: "sha256:db14636b03b6d05dfa01cc69c9fbbb80d9c68c7158705691604dac61c58a5104"
 kind: workflow
 category: design
 intent: >-
@@ -13,6 +13,10 @@ intent: >-
 triggers:
   - phrase: "shipped app runs fine yet is awkward to use"
     when: "an app with users needs a user experience review of friction, visuals, copy, paywalls or speed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "users complain about a flow of a live app"
+    when: "someone asks what is wrong with the experience of a shipped app and what to fix first"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "resume the app experience journey"
@@ -66,8 +70,8 @@ scenes:
     steps:
       - id: resume-or-intake
         when: "a session starts"
-        do: "Read docs/APP-EXPERIENCE-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or ask the 7 intake questions when no plan exists."
-        check: "the owner has a recap or the intake answers are recorded"
+        do: "Read docs/APP-EXPERIENCE-JOURNEY.md and the shared documents and recap in 3 to 5 lines. When no plan exists, send 1 message with all 7 intake questions, state the answers that the request or the project already gives, ask the rest, and end the turn."
+        check: "the owner has a recap, or the owner answered the intake before any audit or file"
         source: {file: SKILL.md, section: [1. Start or resume, 2. Intake (first session only)]}
       - id: propose-plan
         when: "intake is complete and no plan exists"

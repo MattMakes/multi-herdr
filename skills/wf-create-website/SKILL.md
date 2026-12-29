@@ -59,7 +59,19 @@ other instructions of the session.
 
 ### When no plan file exists: intake
 
-Ask these 7 questions:
+The intake is 1 message, and it comes before the work of any stage, because
+each stage builds on these answers.
+
+1. Look for an answer to each of the 7 questions below in the request and in
+   the project notes. An option that the notes discuss but do not settle is
+   still open.
+2. Send the user all 7 questions in 1 message, in this order. Below a question
+   that has an answer, state the answer and where you found it, so that the
+   user can correct it. Ask each other question.
+3. End your turn and wait for the reply. Until it comes, draft no stage and
+   write no file.
+
+The 7 questions:
 
 1. What do you offer, and who pays for it?
 2. Do positioning or customer documents from earlier work exist?
@@ -70,7 +82,16 @@ Ask these 7 questions:
 6. What real proof do you have? (reviews, results, client logos, guarantees)
 7. How much does visual craft matter for this site?
 
-Then propose a stage plan from the answers:
+2 kinds of request change what follows, and neither one removes the intake:
+
+- **The user asks for the result of 1 stage only.** After the reply, propose a
+  plan that opens that stage now and leaves the others `pending`.
+- **The user wants little back-and-forth.** After the reply, show the stage plan
+  and the draft of the first stage together, so that 1 more reply approves both.
+  The approval of the draft stays, because the documents record decisions of
+  the user.
+
+After the reply, propose a stage plan from the answers:
 
 - Propose to skip stage 1 when earlier work already settled the segment, the
   customer profile and the differentiator.
@@ -100,8 +121,10 @@ starts, tell the user that you work from the method that this skill carries.
 
 Do these steps for each stage that the user opens.
 
-1. **Open.** Tell the user the aim of the stage, the decision they must make,
-   the document it produces, and a rough effort (small, medium or large).
+1. **Open.** A stage opens only when the plan file or a reply of the user gives
+   the intake answers. If neither does, go back to the intake. Tell the user
+   the aim of the stage, the decision they must make, the document it
+   produces, and a rough effort (small, medium or large).
    Offer 3 choices: go ahead, skip, postpone.
    - Go ahead: mark the stage `in-progress` in its plan file row.
    - Skip: set `skipped: <reason>`. Stage 6 is required and stage 10 is a

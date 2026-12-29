@@ -81,7 +81,18 @@ accepted the stage plan.
 
 ### 2. First-run interview
 
-Ask these 7 questions. Group them in 1 message if the requester prefers.
+The interview is 1 message, and it comes before any design work, because the
+stage plan and each design choice rest on the answers.
+
+1. Look for an answer to each of the 7 questions below in the request and in
+   the project notes.
+2. Send the requester all 7 questions in 1 message, in this order. Below a
+   question that has an answer, state the answer and where you found it, so
+   that the requester can correct it. Ask each other question.
+3. End your turn and wait for the reply. Propose the stage plan of step 3 only
+   after it.
+
+The 7 questions:
 
 1. What is the app for, and which single feature makes it different from others?
 2. Which language, framework, data mapping layer and database do you prefer?
@@ -97,6 +108,16 @@ If question 6 shows that demand is not checked, say plainly that the
 requester should confirm demand before spending on architecture. Do not
 treat the idea as validated. Continue only if the requester
 explicitly chooses to go on, and log that choice as a risk.
+
+2 kinds of request change what follows, and neither one removes the interview:
+
+- **The requester asks for 1 stage or 1 document only.** After the reply,
+  propose a plan that runs stage 1, stage 2 and the stages that fill this
+  document, and defers the others.
+- **The requester wants little process or back-and-forth.** After the reply,
+  show the stage plan, the tracker and the draft of the first stage together,
+  so that 1 more reply approves all of them. The approval of the draft stays,
+  because these choices cost a lot to undo.
 
 ### 3. Propose the stage plan, then build the tracker
 
@@ -121,7 +142,9 @@ After the requester confirms the plan, write the tracker with 1 row per stage
 
 ### 4. Open a stage
 
-Before a stage starts, tell the requester:
+A stage opens only when the tracker or a reply of the requester gives the
+interview answers. If neither does, go back to step 2. Before a stage starts,
+tell the requester:
 
 - the decision the stage asks for, and its purpose,
 - the files it will edit,

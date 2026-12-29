@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-design-code-architecture
-source_digest: "sha256:b8ae9f514ccf6d90fda792fe5ba77c8c60f8d095f3557a924d469cbbf2ad7ec9"
+source_digest: "sha256:07a97fd0da1dbe628d747bcc7859b07176401418adcc799370f90d324f6ba5e7"
 kind: workflow
 category: general
 intent: >-
@@ -110,8 +110,8 @@ scenes:
         source: {file: SKILL.md, section: 1. Read before anything else}
       - id: run-interview
         when: "no tracker exists"
-        do: "Ask the 7 interview questions, flag unchecked demand as a risk, propose run, skip or lighten for each stage, and write the tracker after the requester confirms."
-        check: "the tracker exists with 9 rows and the confirmed skips"
+        do: "Send 1 message with all 7 interview questions, state the answers that the request or the project notes already give, ask the rest, flag unchecked demand as a risk, and end the turn. After the reply, propose run, skip or lighten for each stage, and write the tracker after the requester confirms."
+        check: "the requester answered the interview before any design work, and the tracker exists with 9 rows and the confirmed skips"
         needs: [choose-mode]
         optional: true
         report_skip_reason: true
