@@ -122,12 +122,10 @@ Date: <YYYY-MM-DD, or "unknown">
 
 ## Conflicts and gaps
 - <Sources that disagree, and what evidence could not be found>
-- <Each blocked check, and the fault that caused it>
 - <Each experiment that was not run>
 
 ## Open questions
 - <What stays undecided, and each Important finding that is not fixed>
-- <A retraction check that was skipped, and the service that the caller forbade>
 
 ## Next steps
 - <What to read, ask or measure>
@@ -137,6 +135,11 @@ Date: <YYYY-MM-DD, or "unknown">
 ```
 
 `<label>` is `verified`, `inferred`, `unverified` or `blocked`.
+
+The report states what the sources and the result files say. A check of your own
+that is blocked, failed or skipped goes in `provenance.md`, under `## Checks` and
+`## Not done`, and not in the report. A record of your run, such as `claims.md`,
+an evidence file or `provenance.md`, is never an entry of `## Sources`.
 
 Put number comparisons in a table, with a source for each row. Add a diagram or
 an equation only if it explains something faster than prose does. A paper or a

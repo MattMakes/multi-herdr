@@ -101,14 +101,18 @@ checks:
     || { echo "This phase lands no project file: $c. Save the kept change as experiments/best.patch and put the project files back to the restore point."; false; }
   cited_entries: >-
     f=ai_docs/research/{slug}/cited.md; test -s $f || f="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$f";
-    awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
+    awk '/^\140\140\140/ { code = !code } code { next }
+    list && !/https?:\/\// && /(^|[ \140]|{slug}\/)(plan|draft|cited|claims|fixes|revised|report|provenance|evidence-[0-9]+|review|review-plan|review-evidence)\.md/ { print "## Sources names a record of this run: " $0; bad = 1 }
+    { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
     if (!entries) print "## Sources has no numbered entry and no line None"; exit bad || !entries }' "$f"
   report_entries: >-
     f=ai_docs/research/{slug}/report.md; test -s $f || f="$(g=$(git rev-parse --git-common-dir); git -C "$g" rev-parse --show-toplevel 2>/dev/null || if test "${g##*/}" = .git; then echo "$g/.."; else echo "${PWD%/.worktrees/*}"; fi)/$f";
-    awk '/^\140\140\140/ { code = !code } code { next } { gsub(/\140[^\140]*\140/, "") }
+    awk '/^\140\140\140/ { code = !code } code { next }
+    list && !/https?:\/\// && /(^|[ \140]|{slug}\/)(plan|draft|cited|claims|fixes|revised|report|provenance|evidence-[0-9]+|review|review-plan|review-evidence)\.md/ { print "## Sources names a record of this run: " $0; bad = 1 }
+    { gsub(/\140[^\140]*\140/, "") }
     /^## Sources[ ]*$/ { list = 1 } list && (/^[0-9]+\. / || /^None/) { entry[$1 + 0] = 1; entries++ }
     !list { while (match($0, /\[[0-9]+\]/)) { cited[substr($0, RSTART + 1, RLENGTH - 2) + 0] = 1; $0 = substr($0, RSTART + RLENGTH) } }
     END { for (n in cited) if (n + 0 < 1000 &&!(n in entry)) { print "[" n "] has no entry in ## Sources"; bad = 1 }
@@ -280,6 +284,7 @@ phases:
     rule: >-
       Read ai_docs/research/{slug}/plan.md first, then each ai_docs/research/{slug}/evidence-<n>.md, and the other inputs of this ticket. Use nothing else as evidence.
       Follow the outline of the plan. Put the source id after each claim. Show conflicts and holes.
+      The draft states what the sources and result files say. A blocked, failed or skipped check or search of this run is not part of the answer: leave it out, and phase 11 lists it in provenance.md.
       Add no source, and do not do the citation pass: phase 08 does it.
       For a health subject, follow the health rules of literature-survey: horch skills read literature-survey references/health.md.
       They give the evidence classes, the reporting list, the notice and the order of the last sections.
@@ -310,7 +315,8 @@ phases:
     rule: >-
       Read ai_docs/research/{slug}/plan.md first for the permitted services, then ai_docs/research/{slug}/draft.md, each ai_docs/research/{slug}/evidence-<n>.md, and the other inputs of this ticket.
       Accept a source only when it contains the claim itself. Soften or remove a claim that no source supports, and record it.
-      Do not edit draft.md. Mark a check that you could not do as blocked.
+      Do not edit draft.md. Mark a check that you could not do as blocked, in claims.md and not in cited.md. Remove from cited.md each sentence that only states a check of this run.
+      ## Sources never names a record of this run, such as claims.md or an evidence file. A result file of phases 04 to 06 can be an entry.
       For a health subject, keep the notice, the evidence class and the uncertainty of each finding, as in the health rules of literature-survey: horch skills read literature-survey references/health.md.
     done_when: >-
       ai_docs/research/{slug}/cited.md is the full draft with a ## Sources list that has an entry for each number in the text, or the line "None" with the reason, and ai_docs/research/{slug}/claims.md has 1 row for each claim and for each link with its result.
@@ -357,6 +363,7 @@ phases:
     inputs:
       - ai_docs/research/{slug}/plan.md
       - ai_docs/research/{slug}/review.md
+      - ai_docs/research/{slug}/review-evidence.md
       - ai_docs/research/{slug}/cited.md
       - ai_docs/research/{slug}/claims.md
       - ai_docs/research/{slug}/evidence-1.md
@@ -375,6 +382,7 @@ phases:
       Start from cited.md and keep its numbered citations. When revised.md exists already, edit it in place and do not copy cited.md again. Fix each Critical finding or remove the claim.
       Fix each Important finding or list it under open questions.
       Add no claim that the evidence files and the results of phases 04 to 06 do not hold: name the missing evidence in fixes.md instead. Do not change review.md.
+      A passage that ai_docs/research/{slug}/review-evidence.md quotes word for word from a source in ## Sources is evidence too. Cite the number of that source.
       For a health subject, no fix breaks the health rules of literature-survey: horch skills read literature-survey references/health.md.
       When the review has no finding, revised.md is the text of cited.md, and fixes.md says so.
     done_when: >-
@@ -409,7 +417,8 @@ phases:
       Compare each row of fixes.md with the text of revised.md. Check again each claim and citation that changed from cited.md.
       Do not fix the text yourself, except to remove a claim that the conclusion does not need.
       End ai_docs/research/{slug}/provenance.md with the section "## Open findings". Write 1 line there that starts with "- [ ]" for each fault that a change of revised.md or fixes.md closes:
-      a Critical finding that is still open, an Important finding that is neither fixed nor in the open questions, a row of fixes.md that revised.md does not show, or a changed claim that its source does not support.
+      a Critical finding that is still open, an Important finding that is neither fixed nor in the open questions, a row of fixes.md that revised.md does not show, a changed claim that its source does not support,
+      a sentence of revised.md that only states a check of this run, or an entry of its ## Sources that names a record of this run.
       The fix worker gets only these lines, so each line names the path of the file, the place, the fault and the correction, and ends with "Edit this file in place, and do not copy cited.md again." Write no such line in another place of the 2 files.
       With an open line, the result in ai_docs/research/{slug}/provenance.md is "blocked", and horch queues a fix and a new check. The next round writes the 2 files again.
       A blocked check is no finding. List it under "## Checks".

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-ground-rules
-source_digest: "sha256:c535ee883069e297c613fb7d1decb70d93fe473cbb608f93d28f89b516f78cc7"
+source_digest: "sha256:509ec442db7ff21d0c3f296f0f66d4b9f18651c1f78da7adfcb1e753d57e77cd"
 kind: reference
 category: general
 intent: >-
@@ -72,7 +72,7 @@ topics:
   - id: permitted-services
     title: "Permitted services"
     triggers: ["a search command needs a fallback", "a service fails"]
-    summary: "Query only the services that the plan lists. Pass them to a search command through its fallback flag. The plan names Crossref and OpenAlex by default for the retraction check. If a caller forbids one, the skipped check is an open point of the report. A paid service needs its own yes."
+    summary: "Query only the services that the plan lists. Pass them to a search command through its fallback flag. The plan names Crossref and OpenAlex by default for the retraction check. If a caller forbids one, list the skipped check under Not done of provenance.md, not in the report. A paid service needs its own yes."
     source: {file: SKILL.md, section: Permitted services}
   - id: severity
     title: "Severity levels"

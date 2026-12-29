@@ -33,7 +33,8 @@ In `wf-research`, this skill does 2 phases. The files are in
   12 papers" says what may be evidence. Check those 12 for notices all the same.
   Skip the check only when the caller forbids the request itself: no network, no
   index lookups, or no Crossref or OpenAlex. In `wf-research`, `plan.md` permits
-  both by default. A skipped check is an open point of the report.
+  both by default. A skipped check is an open point: list it in the check
+  summary, under `Checks not done`, and not in the document.
 - **Report what you saw.** "Crossref returned no notice" is a valid result.
   "This paper is not retracted" is not, because an index can lag or have gaps.
 - **Keep certainty words honest.** Leave "verified", "reproduced", "confirmed"
@@ -69,6 +70,10 @@ abstract. For each one, find the note or reference behind it.
 
 Evidence can be a web page, a paper, a note, a file of raw results or the
 generating script. Each can have an entry in the reference list.
+
+A record of your own check is not evidence. The claim table, the check summary
+and the other files of this run never get an entry. A sentence that says what you
+could not check belongs in the summary, not in the document.
 
 ### 3. Open every link
 

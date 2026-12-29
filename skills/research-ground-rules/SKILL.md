@@ -80,7 +80,7 @@ count as 1 entry.
   ask. Name the service that you would add.
 - The plan names Crossref and OpenAlex as permitted by default, for the
   retraction check. A caller can forbid either one. Then skip that check, and
-  list it as an open point of the report.
+  list it under `## Not done` of `provenance.md`.
 - With no plan, use the services that the task names. If it names none, use the
   web tools of your host and the 1 index that fits the question, tell the
   orchestrator which, and permit no fallback.

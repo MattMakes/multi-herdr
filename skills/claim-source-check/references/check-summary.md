@@ -70,7 +70,7 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
   is 1 of the 4 of step 3 of the skill. When you checked no link, keep the rows
   and write `unchecked: caller limit`.
 - When a caller forbids Crossref or OpenAlex, the retraction check that was
-  skipped is an open point of the report. Name it under `Checks not done`.
+  skipped is an open point. Name it under `Checks not done`, not in the document.
 - For each paper, name the indexes you asked and what each one returned. Do not
   shorten this to "all papers are fine".
 - Keep `broken` and `unchecked` apart. The first is a result about the link. The
