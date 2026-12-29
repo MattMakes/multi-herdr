@@ -1,3 +1,4 @@
+import functools
 import json
 import re
 import subprocess
@@ -95,8 +96,13 @@ def fire_fields(found: dict, phases: list) -> dict:
     }
 
 
+def answer_for(answers: dict, placeholder: re.Match) -> str:
+    return answers.get(placeholder[1], placeholder[0])
+
+
 def filled(paths: list, answers: dict) -> list:
-    return [PLACEHOLDER.sub(lambda name: answers.get(name[1], name[0]), path) for path in paths]
+    fill = functools.partial(answer_for, answers)
+    return [PLACEHOLDER.sub(fill, path) for path in paths]
 
 
 def spec_of(workflow: str, found: dict, plan: dict) -> dict:
