@@ -89,7 +89,7 @@ parse all exit 0. Read the output, not only the exit code.
    `docs/live-checks/godot-codex.md`.
 
 **Steps 4 to 7 in 1 call.** In a GUT project, run `scripts/godot-check.sh`
-instead, before `DONE:` and after each fix; then steps 8 and 9. It skips
+instead, before `DONE:` and after each fix; then steps 8, 9 and 10. It skips
 gdUnit4 and `addons/`: `references/commands.md`, "Land check".
 
 4. **Import when `.godot/` is missing or files were added.**
@@ -150,15 +150,21 @@ gdUnit4 and `addons/`: `references/commands.md`, "Land check".
    error. For another scene, add `--scene res://path.tscn`.
    Check: the grep in step 9 finds nothing.
 
-9. **Grep every log.** Search the import, parse check, test and smoke logs for
-   `SCRIPT ERROR`, `Parse Error`, `ERROR:` and `WARNING:`. Each hit in a file you
-   changed is a failure to fix. A hit in a file you did not change goes in the
-   report as "pre-existing". Fix and repeat from step 4.
+9. **Grep every log** after the last Godot call:
+   `grep -nE 'SCRIPT ERROR|Parse Error|ERROR:|WARNING:' .godot/horch-home/logs/*`.
+   Each hit in a file you changed is a failure to fix. A hit in a file you did
+   not change goes in the report as "pre-existing". Fix and repeat from step 4.
    Check: 0 hits in changed files.
 
-10. **Report.** One line to the orchestrator with the engine version, each
-    step's result and the log paths. A reader must be able to run the same
-    checks from your message alone.
+10. **Report.** Put this line in your last message, with each value filled in.
+    A check that you did not run gets `not run` and the reason:
+
+    `Verify: Godot <version>. Import: exit <n>. Parse check: <n> files, <n> failed. C# build: <n> errors, or no C#. Tests: <framework>, <n> of <n> passed, or none. Smoke run: <n> frames, exit <n>. Log grep: <n> hits in changed files, <n> in others. Logs: .godot/horch-home/logs/`
+
+    The message starts with `DONE:` when each check passed. If you could not
+    verify, it starts with `BLOCKED:` and says what stopped you.
+    Check: the line names the log folder, and a reader can run the same checks
+    from it.
 
 ## Rules
 
@@ -179,14 +185,6 @@ gdUnit4 and `addons/`: `references/commands.md`, "Land check".
 - Never edit `.godot/` contents (except `.godot/horch-home/`), `.import` files,
   or binary `.res` and `.scn` files. Never delete `.godot/` unless the
   orchestrator agrees: the next import rebuilds every asset.
-- A `DONE:` names the Godot version, the parse check result, the C# build
-  result (C# projects), the test framework with counts, the smoke run, and the
-  grep result. Example:
-
-  `[godot-gameplay-programmer] DONE: Double jump works. Godot 4.7.2. Parse check: 41 files, 0 failed. GUT res://test/player: 12 of 12 passed; full suite 88 of 88. Smoke run 120 frames: 0 SCRIPT ERROR, 0 ERROR. Logs: .godot/horch-home/logs/.`
-
-- If you could not verify, the report starts with `BLOCKED:`, not `DONE:`, and
-  says what stopped you.
 
 ## Review checklist
 
@@ -199,7 +197,7 @@ gdUnit4 and `addons/`: `references/commands.md`, "Land check".
 - [ ] C# project: `dotnet build` with 0 errors.
 - [ ] Tests ran with exact counts; gdUnit4 exit code read with its table.
 - [ ] Smoke run and the grep show 0 hits in changed files.
-- [ ] The `DONE:` line has the version, each result and the log paths.
+- [ ] The `Verify:` line has the version, each result and the log folder.
 
 ## References
 

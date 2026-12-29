@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-build-verify
-source_digest: "sha256:c732eaedbb5cfad4597c92bf4da2d29edff9a36a535cff120af110fae18a78fd"
+source_digest: "sha256:a77cd8753d6a1a6a159f48743af3040e39d4646ffb2ddb5551c4bd56eb19d58d"
 kind: procedure
 category: godot
 intent: >-
@@ -193,7 +193,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: grep-logs
         when: "the import, parse, test and smoke logs exist"
-        do: "Grep every log for SCRIPT ERROR, Parse Error, ERROR: and WARNING:; fix each hit in a changed file and repeat from the import."
+        do: "After the last Godot call, grep .godot/horch-home/logs/ for SCRIPT ERROR, Parse Error, ERROR: and WARNING:; fix each hit in a changed file and repeat from the import."
         check: "0 hits in changed files; hits in unchanged files are named as pre-existing"
         needs: [smoke-run]
         source: {file: SKILL.md, section: Workflow}
@@ -223,12 +223,12 @@ scenes:
     type: FINALIZE
     goal: "Report exact results so a reader can repeat the checks."
     entry_conditions: ["every verify step passed or BLOCKED: is chosen"]
-    exit_conditions: ["one line reached the orchestrator"]
+    exit_conditions: ["the last message holds the Verify: line"]
     steps:
       - id: report
         when: "the grep shows 0 hits in changed files"
-        do: "Send one DONE: line with the engine version, parse check result, C# build result, test counts, smoke run, grep result and log paths; if unverified start with BLOCKED:."
-        check: "the line holds the version, each result and the log paths"
+        do: "Put the Verify: line in the last message with the engine version, import, parse check, C# build, test counts, smoke run, log grep and log folder; start with DONE: when each check passed, and with BLOCKED: if unverified."
+        check: "the Verify: line holds the version, each result and the log folder"
         needs: [grep-logs]
         source: {file: SKILL.md, section: Workflow}
 findings: []
