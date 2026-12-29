@@ -20,7 +20,9 @@ const routed = ({ nodes, edges }) => routesOf(new Map(nodes.map(byId)), edges);
 
 const STEPS = Array.from({ length: 101 }, (_, index) => index / 100);
 const bezier = ([start, startPull, endPull, end], t) => (1 - t) ** 3 * start + 3 * (1 - t) ** 2 * t * startPull + 3 * (1 - t) * t ** 2 * endPull + t ** 3 * end;
-const pointAt = ([x0, y0, x1, y1, x2, y2, x3, y3]) => t => ({ x: bezier([x0, x1, x2, x3], t), y: bezier([y0, y1, y2, y3], t) });
+const isEven = (_, index) => index % 2 === 0;
+const isOdd = (_, index) => index % 2 === 1;
+const pointAt = numbers => t => ({ x: bezier(numbers.filter(isEven), t), y: bezier(numbers.filter(isOdd), t) });
 const numbersIn = text => text.match(/-?[\d.]+/g).map(Number);
 const curvePoints = curve => STEPS.map(pointAt(numbersIn(curve)));
 const pointsOf = path => path.split('M').slice(1).flatMap(curvePoints);
@@ -86,12 +88,9 @@ test('a long workflow names the nodes outside each edge', () => {
   assert.deepEqual(hiddenNodes(grid, fitted(grid, DESK), DESK), { left: 0, up: 0, down: 0, right: 0 });
 });
 
-const MOST_STEPS = 99;
-function walk({ nodes, port, size }, side) {
-  const ports = [port];
-  while (hiddenNodes(nodes, ports.at(-1), size)[side] && ports.length < MOST_STEPS) ports.push(paged(nodes, ports.at(-1), size, side));
-  return ports;
-}
+const pressed = ({ nodes, size }, side) => port => hiddenNodes(nodes, port, size)[side] ? paged(nodes, port, size, side) : port;
+const pressAgain = press => ports => [...ports, press(ports.at(-1))];
+const walk = (view, side) => Array(12).fill(null).reduce(pressAgain(pressed(view, side)), [view.port]);
 const shownIn = (nodes, ports, size) => nodes.filter(node => ports.some(port => isShown(port, size)(node))).length;
 
 test('the edge button leads through all nodes to the end, and back to the start', () => {
