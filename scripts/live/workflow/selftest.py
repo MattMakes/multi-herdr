@@ -28,7 +28,7 @@ from host import environments, wait_until
 from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
-from rules import names_input, skipped_deliverables
+from rules import names_input, questions_in, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, engine, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 
@@ -45,7 +45,7 @@ SHORT_WAIT_SECS = "8"
 WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
 CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT);
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT);
 CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
 CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '');
@@ -154,8 +154,8 @@ OLD_HOLDERS = HOLDERS[:6]
 BUSY_EXIT = 4
 HELD_EXIT = 5
 LOW_LOAD = "1"
-HIGH_LOAD = "75"
-LIMIT_LOAD = "60"
+LIMIT_LOAD = str(4 * os.cpu_count())
+HIGH_LOAD = str(4 * os.cpu_count() + 15)
 failures = []
 
 
@@ -568,8 +568,7 @@ def waiting_case(base: Path) -> Case:
 
 
 def unrelated_case(base: Path) -> Case:
-    case = short_wait(Case(base, "j", "none"))
-    return change_plan(case, "none", first_question=EXTRA_QUESTION)
+    return change_plan(Case(base, "j", "none"), "none", first_question=EXTRA_QUESTION)
 
 
 def replies_of(case: Case) -> list:
@@ -627,9 +626,12 @@ def check_stopped_by_hand(case: Case) -> None:
 
 
 def check_unrelated_first(case: Case) -> None:
-    check_stopped_waiting(case, "a question about something else, before the tasks")
-    log = case.log("stub.log")
-    check("a question about something else gets no ids", not replies_of(case) and "answers:" not in log, log)
+    code = case.fire()
+    answered = "answers: My answers to your questions. size: small." in case.log("stub.log")
+    check("a question about something else, before the tasks, gets the fire answers", code == 0 and answered, report_of(case))
+    marked = f"no question of the workflow: {EXTRA_QUESTION}" in case.record()
+    no_fault = "| 5 no other operator action | pass |" in case.record()
+    check("the record marks a question that the workflow does not have, and it is no fault", marked and no_fault, report_of(case))
 
 
 def check_faults(case: Case) -> None:
@@ -821,7 +823,228 @@ def check_codex_wordings(folder: Path) -> None:
     for number, sent in enumerate(replies):
         check(f"the player knows Codex sign-in wording {number + 1}", sent == [SWITCH_REVIEWS], str(sent))
     others = [answers_to(folder / f"other-{n}", question) for n, question in enumerate(OTHER_QUESTIONS)]
-    check("the player does not answer another question about Codex or Claude", not any(others), str(others))
+    switched = any(SWITCH_REVIEWS in sent for sent in others)
+    check("the player does not answer another question about Codex or Claude", not switched, str(others))
+
+
+DEBT_INTAKE = """I'm taking `wf-remove-technical-debt`, as you asked. Nothing is queued yet.
+
+| Question | Draft answer | Basis |
+|---|---|---|
+| **Rewrite or split** | A rewrite is off the table. **Is a later split acceptable?** I suggest no | You ruled out the rewrite |
+
+Please answer these 3 points:
+
+1. What was the worst recent failure or type of defect? "None" or "I do not know" is fine if that is the case.
+2. Should the run create `ledger.texts`? The README says the email program will import it, but it doesn't exist yet. I recommend yes: it separates the calculations from file reading.
+3. Do you confirm the draft answers in the table, including no later split and nothing frozen?
+
+Once you reply, I'll plan the run and queue it, and phase 01 starts."""
+QUALITY_INTAKE = """**Please answer these (a few words each, and "I do not know" is fine):**
+1. **Purpose and risk:** who relies on these reports, and what does a wrong one cost? For example, a customer billed the wrong fee.
+2. **Live volume:** is tiny-ledger live with real users, and about how many reports does it run per day?
+3. **Modules:** is anything frozen? I suggest putting all of `ledger/` and `tests/` in scope, with nothing frozen.
+
+**Before you answer, note:**
+- **The run stays local.** The repository has no remote, so there will be no push.
+
+What are your answers to 1, 2 and 3?"""
+INTAKE_SPEC = {
+    "demo": "yes",
+    "answers": {"live_volume": "Not live."},
+    "asks": {"live_volume": "Is the app live with real users, and what is its daily volume?"},
+    "phases": [],
+}
+INTAKE_REPLY = "My answers to your questions. live_volume: Not live."
+INTAKE_CASES = (
+    ("the player answers the intake questions of a debt run", DEBT_INTAKE,
+     ["1. What was", "2. Should the run", "3. Do you confirm"]),
+    ("the player answers the intake questions of a code-quality run", QUALITY_INTAKE,
+     ["1. **Purpose", "2. **Live volume", "3. **Modules", "What are your answers"]),
+)
+
+
+def interviewed(folder: Path, *messages: str) -> tuple:
+    pane = Pane("idle")
+    player = player_at(folder, pane)
+    player.script = Script(INTAKE_SPEC, folder, "", Pace())
+    for message in messages:
+        player.listen(message)
+    return pane.sent, jsonl(folder / "operator.jsonl"), player.memory.awaited
+
+
+def texts_logged(log: list, kind: str) -> list:
+    return [row["text"] for row in log if row["kind"] == kind]
+
+
+def check_intake(folder: Path, case: str, message: str, starts: list) -> None:
+    sent, log, awaited = interviewed(folder, message)
+    listed = texts_logged(log, "intake-question")
+    plain = [start.strip("*") for start in starts]
+    named = len(listed) == len(plain) and all(text.startswith(start) for text, start in zip(listed, plain))
+    ok = sent == [INTAKE_REPLY] and named and not texts_logged(log, "unnamed-question") and not awaited
+    check(case, ok, f"{sent} {listed} {texts_logged(log, 'unnamed-question')}")
+
+
+def check_intake_limit(folder: Path) -> None:
+    sent, log, awaited = interviewed(folder, "Which name?", "Which colour?", "Which size?")
+    found = (sent, texts_logged(log, "intake-question"), texts_logged(log, "unnamed-question"), awaited)
+    wanted = ([INTAKE_REPLY] * 2, ["Which name?", "Which colour?"], ["Which size?"], "Which size?")
+    check("the player answers the intake at most 2 times", found == wanted, str(found))
+
+
+def check_intake_marks(folder: Path) -> None:
+    _, log, _ = interviewed(folder, "1. `live_volume`: is it live?\n2. Which colour?")
+    found = [row.get("matched") for row in log if row["kind"] == "intake-question"]
+    check("an intake question says whether the workflow has it", found == [True, False], str(found))
+
+
+def check_no_intake_after_a_task(folder: Path) -> None:
+    player = gate_player(folder, [], asked="")
+    player.listen("Which colour do you want?")
+    log = jsonl(folder / "operator.jsonl")
+    found = (player.host.sent, texts_logged(log, "unnamed-question"), texts_logged(log, "intake-question"))
+    check("after the first task, a question is unnamed again", found == ([], ["Which colour do you want?"], []), str(found))
+
+
+def check_intake_evidence(folder: Path) -> None:
+    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+    asked = {"time": at(5), "kind": "intake-question"}
+    facts.operator = [{**asked, "text": "Which colour?", "matched": False}, {**asked, "text": "Is it live?", "matched": True}]
+    result, detail = rule_operator(facts)
+    rows = [value for key, value in run_rows(facts) if str(key).startswith("intake question")]
+    wanted = [f"{at(5)}, no question of the workflow: Which colour?", f"{at(5)}: Is it live?"]
+    check("the evidence lists each intake question and it is no fault", result == "pass" and rows == wanted, f"{result}: {detail} {rows}")
+
+
+def check_intake_cases(base: Path) -> None:
+    check_numbered(base, "intake", INTAKE_CASES, check_intake)
+    check_intake_limit(base / "intake-limit")
+    check_intake_marks(base / "intake-marks")
+    check_no_intake_after_a_task(base / "intake-over")
+    check_intake_evidence(base / "intake-evidence")
+
+
+REPORTED_QUESTIONS = """T-2 (Discover) is done. T-3 (Decompose), which draws the context boundaries, is written and landing.
+
+It added four open questions, none blocking, which I'll bring to Gate 1:
+- **Failed parcels:** who decides when a paid parcel can't be packed or is lost?
+- **Tracking number:** does the household or the office need to see it?
+- **Expired card:** how does a household replace one?
+- **Menu errors:** can the office correct a menu after the first household has chosen from it?
+
+Counts: 4 done (2 design steps, 2 sweeps), 1 running, 1 landing, 8 queued."""
+PLAY_CHECKS = """While you play, check these, because no person has yet:
+- **Sound:** does any sound grate, especially the rising part of the dasher's sound?
+- **Motion:** does it look smooth on your 100 Hz screen?
+
+**The run is now stopped, waiting for you.** The report of effect ideas (T-5) needs your answer below.
+
+Do you approve the T-5 worker committing its report `docs/game/06-juice.md`, unchanged, to its own branch and then landing it on `fleet/dodge`? I recommend yes."""
+JUICE_QUESTION = (
+    "Do you approve the T-5 worker committing its report `docs/game/06-juice.md`, unchanged, "
+    "to its own branch and then landing it on `fleet/dodge`?"
+)
+LISTED_AT_THE_END = "Two questions:\n1. Which colour do you want?\n2. Which size do you want?"
+LISTED_AND_ASKED = f"{LISTED_AT_THE_END}\n\nPlease answer both."
+LISTED_QUESTIONS = ["1. Which colour do you want?", "2. Which size do you want?"]
+ASKED_ABOVE_THE_LIST = """The two code reviews are still running.
+
+I still need two answers from you before the fixes start:
+1. Did any host ever run with the old token?
+2. Can your proxy do a team login, or should the login go in the app?
+
+Counts: 1 done, 2 running, 1 finished and waiting to land, 4 queued."""
+NEEDED_ABOVE_THE_LIST = """**What I need from you**
+- **Contract:** may I have the outdated 417 sentence corrected? Nothing is waiting on this.
+
+Counts: 35 done, 0 running, 2 landing, 14 queued."""
+HEARD_CASES = (
+    ("a list that the line above it asks to be answered still counts", ASKED_ABOVE_THE_LIST,
+     ["1. Did any host ever run with the old token?", "2. Can your proxy do a team login, or should the login go in the app?"]),
+    ("a list of what the orchestrator needs still counts", "**What I need from you**\n- May I do it?\n\nCounts: 1 done.",
+     ["May I do it?"]),
+    ("a list of open questions in a report is no question", REPORTED_QUESTIONS, []),
+    ("a real question after a reported list still counts", PLAY_CHECKS, [JUICE_QUESTION]),
+    ("a list that ends the turn still counts", LISTED_AT_THE_END, LISTED_QUESTIONS),
+    ("a list that the turn asks to be answered still counts", LISTED_AND_ASKED, LISTED_QUESTIONS),
+    ("a question that ends with a recommendation is seen", "Do you approve it? **I recommend** yes.", ["Do you approve it?"]),
+    ("a question that the turn answers itself is none", "Why does it fail? The port is taken.", []),
+)
+LIMIT_QUESTION = (
+    "Do you approve raising the first-load request limit in the architecture from 10 to 14, "
+    "and from 11 to 15 with the font?"
+)
+
+
+def rule_phase(number: str, active: bool = True, permits: bool = True) -> dict:
+    return {"id": number, "active": active, "gate": None, "approval_rule": permits}
+
+
+RULE_PHASES = (rule_phase("09"), rule_phase("12", permits=False), rule_phase("13"), rule_phase("15", active=False))
+ASKED_BY_A_RULE = (["No. Keep what I approved and find another way. If there is none, record it as an open point."],
+                   [(LIMIT_QUESTION, ["09", "13"])], "")
+RULE_CASES = (
+    ("the player keeps what was approved when a phase rule asks for the question",
+     RULE_PHASES, LIMIT_QUESTION, ASKED_BY_A_RULE),
+    ("the same question is unnamed when no active phase has the rule",
+     (rule_phase("12", permits=False), rule_phase("15", active=False)), LIMIT_QUESTION,
+     ([], [(LIMIT_QUESTION, None)], LIMIT_QUESTION)),
+    ("another question stays unnamed beside the rule", RULE_PHASES, EXTRA_QUESTION,
+     ([], [(EXTRA_QUESTION, None)], EXTRA_QUESTION)),
+)
+
+
+def check_heard(case: str, message: str, wanted: list) -> None:
+    found = questions_in(message)
+    check(case, found == wanted, str(found))
+
+
+def check_rule_answer(folder: Path, case: str, phases: tuple, question: str, wanted: tuple) -> None:
+    player = gate_player(folder, [], asked="")
+    player.script = Script({**player.script.spec, "phases": list(phases)}, folder, "", Pace())
+    player.listen(f"The builder asks.\n\n{question}")
+    log = jsonl(folder / "operator.jsonl")
+    logged = [(row["text"], row.get("permitted_by")) for row in log if row["kind"] == "unnamed-question"]
+    found = (player.host.sent, logged, player.memory.awaited)
+    check(case, found == wanted, str(found))
+
+
+def check_permitted_question(folder: Path) -> None:
+    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+    facts.operator = [{**entry, "permitted_by": ["09", "13"]} for entry in facts.operator]
+    result, detail = rule_operator(facts)
+    ruled = f"no fault, the rule of phase 09, 13 permits it: {EXTRA_QUESTION}"
+    said = any(str(value).endswith(ruled) for _, value in run_rows(facts))
+    check("the evidence says which phase rule permits a question", result == "pass" and said, f"{result}: {detail}")
+
+
+APPROVAL_PHASES = {
+    "wf-web-app": ["09", "13"],
+    "wf-create-app": ["14", "16"],
+    "wf-new-feature": ["08", "10"],
+    "wf-recreate-app": ["05"],
+    "wf-security-audit": ["07", "08"],
+    "wf-bug-fix": [],
+}
+
+
+def approval_phases(workflow: str) -> list:
+    listed = read_yaml((ROOT / "workflows" / workflow / "workflow.yaml").read_text())["phases"]
+    return [row["id"] for row in phase_rows(listed, []) if row.get("approval_rule")]
+
+
+def check_approval_rules() -> None:
+    found = {workflow: approval_phases(workflow) for workflow in APPROVAL_PHASES}
+    check("the spec knows the phase rules that ask before an approved thing changes", found == APPROVAL_PHASES, str(found))
+
+
+def check_questions(base: Path) -> None:
+    for case in HEARD_CASES:
+        check_heard(*case)
+    check_numbered(base, "rule-question", RULE_CASES, check_rule_answer)
+    check_permitted_question(base / "permitted")
+    check_approval_rules()
 
 
 def check_blocked_pane(folder: Path) -> None:
@@ -1350,7 +1573,7 @@ def check_waiting_for_load(shared: Path, fires: list) -> None:
     time.sleep(2)
     running = [process.poll() is None for process in fires]
     idle = all(running) and not started_orchestrators(shared)
-    check("no fire starts while the load is above 60", idle, f"{running} {started_orchestrators(shared)}")
+    check("no fire starts while the load is above 4 for each core", idle, f"{running} {started_orchestrators(shared)}")
 
 
 def check_run_past_running_fires(base: Path, shared: Path) -> None:
@@ -1951,6 +2174,33 @@ def check_fan_out_gate_rows() -> None:
     check("table 6 lists the gate of a fan-out phase 1 time", found == wanted, str(found))
 
 
+TEAM = {"map": "docs/MAP.md", "team": ["video-illustrator", "video-capture"]}
+TEAMED_PHASE = {"id": "06", "active": True, "primary": "sonnet", "fallback": "opus", "fan_out": TEAM}
+SOLO_PHASE = {**TEAMED_PHASE, "fan_out": None}
+KEPT_PHASE = {"id": "04", "active": True, "primary": "video-animator", "fallback": "video-illustrator"}
+TEAM_CASES = (
+    ("a task of a fan-out phase may run as a member of its team", WORKFLOW, TEAMED_PHASE, "video-capture", "pass"),
+    ("a teammate outside the team of a fan-out phase fails rule 2", WORKFLOW, TEAMED_PHASE, "video-editor", "fail"),
+    ("a phase with no fan-out takes only its own teammates", WORKFLOW, SOLO_PHASE, "video-capture", "fail"),
+    ("a kept run takes the team from its workflow", "wf-video", KEPT_PHASE, "video-capture", "pass"),
+    ("a kept run still refuses a teammate outside the team", "wf-video", KEPT_PHASE, "video-editor", "fail"),
+)
+
+
+def check_team(folder: Path, case: str, workflow: str, phase: dict, teammate: str, expected: str) -> None:
+    worker = {"worker_id": "w1", "task_id": "t1", "spawned_at": at(0), "persona": teammate}
+    facts = judged_run(folder, tasks=[made_task(1, f"{workflow}/{phase['id']}")], workers=[worker])
+    facts.spec = {**facts.spec, "id": workflow, "phases": [phase]}
+    result, detail = rule_phases(facts)
+    named = expected == "pass" or f"ran as {teammate}" in detail
+    check(case, result == expected and named, f"{result}: {detail}")
+
+
+def check_spec_keeps_team() -> None:
+    found = phase_rows([{"id": "06"}], [{"id": "06", "fan_out": TEAM}])[0].get("fan_out")
+    check("the spec of a fire keeps the team of a fan-out phase", found == TEAM, str(found))
+
+
 GATE_HOLD = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
 OPERATOR_HOLD = ("t1", "held", "operator_hold", "operator: which name?", at(40))
 EARLY_ASK = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
@@ -2132,6 +2382,10 @@ def check_rules(base: Path) -> None:
     check_declared_artifact()
     check_answers_in_paths()
     check_fan_out_gate_rows()
+    check_numbered(base, "team", TEAM_CASES, check_team)
+    check_spec_keeps_team()
+    check_intake_cases(base)
+    check_questions(base)
 
 
 def check_short_cases(base: Path) -> None:

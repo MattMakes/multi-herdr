@@ -193,7 +193,12 @@ def unnamed_questions(facts: Facts) -> list:
     asked = [entry for entry in facts.operator if entry["kind"] == "unnamed-question"]
     unnamed = [entry for entry in asked if not names_question(entry["text"], facts.spec, held)]
     board = Board(facts.tasks, waits, facts.events)
-    return [(entry, board.excuse(entry["time"])) for entry in unnamed]
+    return [(entry, permission(entry) or board.excuse(entry["time"])) for entry in unnamed]
+
+
+def permission(entry: dict) -> str:
+    phases = entry.get("permitted_by")
+    return f"the rule of phase {', '.join(phases)} permits it" if phases else ""
 
 
 def question_row(number: int, entry: dict, excuse: str) -> tuple:
@@ -201,10 +206,20 @@ def question_row(number: int, entry: dict, excuse: str) -> tuple:
     return (f"unnamed question {number}", f"{entry['time']} {ruled}: {entry['text']}")
 
 
+def intake_row(number: int, entry: dict) -> tuple:
+    unmatched = "" if entry["matched"] else ", no question of the workflow"
+    return (f"intake question {number}", f"{entry['time']}{unmatched}: {entry['text']}")
+
+
+def intake_rows(facts: Facts) -> list:
+    asked = [entry for entry in facts.operator if entry["kind"] == "intake-question"]
+    return [intake_row(number, entry) for number, entry in enumerate(asked, 1)]
+
+
 def question_rows(facts: Facts) -> list:
     found = unnamed_questions(facts)
     listed = [question_row(number, *question) for number, question in enumerate(found, 1)]
-    return [("questions that the workflow does not name", len(found)), *listed]
+    return [*intake_rows(facts), ("questions that the workflow does not name", len(found)), *listed]
 
 
 def events_of(facts: Facts, task: dict, kind: str) -> list:
@@ -472,10 +487,22 @@ def state_fault(facts: Facts, phase: dict, task: dict) -> list:
     return [f"phase {phase['id']}: {task['name']} is {task['status']}"]
 
 
+def declared_fan_out(workflow: str, phase: str) -> "dict | None":
+    source = WORKFLOWS / workflow / "workflow.yaml"
+    listed = read_yaml(source.read_text())["phases"] if source.is_file() else []
+    return next((found.get("fan_out") for found in listed if found["id"] == phase), None)
+
+
+def team_of(facts: Facts, phase: dict) -> list:
+    kept_without = "fan_out" not in phase
+    fan_out = declared_fan_out(facts.spec["id"], phase["id"]) if kept_without else phase["fan_out"]
+    return (fan_out or {}).get("team", [])
+
+
 def teammate_fault(facts: Facts, phase: dict, task: dict) -> list:
     if not phase.get("primary"):
         return []
-    planned = {phase.get("primary"), phase.get("fallback")}
+    planned = {phase.get("primary"), phase.get("fallback"), *team_of(facts, phase)}
     other = [name for name in teammates_of(facts.workers_of(task)) if name not in planned]
     return [f"phase {phase['id']}: {task['name']} ran as {', '.join(other)}"] if other else []
 

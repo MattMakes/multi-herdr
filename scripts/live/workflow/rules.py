@@ -9,13 +9,30 @@ NAMED_GATE_WAIT = "workflow_gate"
 WORKER_ASKS = ("question", "blocked")
 HAD_SETTLED = "the run had settled"
 NOBODY_WAITED = "no task waited and the run settled without an answer"
+ASKS_SOMEWHERE = re.compile(r"\?[*_`\"')\]]*(?:\s|$)")
+LIST_ITEM = re.compile(r"[ \t]*(?:[-*+•]|\d+[.)])[ \t]")
+ASKS_FOR_ANSWERS = re.compile(
+    r"(?i)(?:^|[.!:][*_]* +)[*_]*(?:please|reply|answer|tell me|let me know|choose|pick|confirm)\b"
+)
+LEADS_TO_ASKS = re.compile(r"(?i)\bneeds?\b[^.:]{0,40}\b(?:answers?|from you)\b|\bplease\b")
+APPROVED_THING =re.compile(r"(?i)\b(?:limits?|scope|contracts?|criteri(?:on|a)|requirements?|budget|security|expected load)\b")
+CHANGE_OF_IT = re.compile(
+    r"(?i)\b(?:raise[sd]?|raising|lower(?:s|ed|ing)?|change[sd]?|changing|relax(?:es|ed|ing)?|loosen(?:s|ed|ing)?"
+    r"|weaken(?:s|ed|ing)?|drop(?:s|ped|ping)?|remove[sd]?|removing|exceed(?:s|ed|ing)?|increase[sd]?|increasing"
+    r"|reduce[sd]?|reducing)\b"
+)
 
 
 def names_input(line: str, spec: dict) -> bool:
     asks = spec.get("asks", {})
     return "?" in line and any(
-        is_written_as_input(line, key) or quotes_ask(line, asks.get(key, "")) for key in spec["answers"]
+        is_written_as_input(line, key) or quotes_ask(line, asks.get(key, "")) for key in {*spec["answers"], *asks}
     )
+
+
+def intake_lines(message: str) -> list:
+    asking = (line for line in message.splitlines() if ASKS_SOMEWHERE.search(line))
+    return [line for line in asking if not line.lstrip().startswith("|")]
 
 
 def is_written_as_input(line: str, key: str) -> bool:
@@ -40,9 +57,33 @@ def names_question(question: str, spec: dict, held: list) -> bool:
     return not unnamed_question(question, gates + holds)
 
 
+def is_prose(line: str) -> bool:
+    return bool(line.strip()) and not line[:1].isspace() and not LIST_ITEM.match(line)
+
+
+def lead_of(lines: list, index: int) -> str:
+    return next((line for line in reversed(lines[:index]) if is_prose(line)), "")
+
+
+def is_report_item(lines: list, index: int) -> bool:
+    after = [line for line in lines[index + 1 :] if is_prose(line)]
+    asked = LEADS_TO_ASKS.search(lead_of(lines, index)) or any(map(ASKS_FOR_ANSWERS.search, after))
+    return bool(LIST_ITEM.match(lines[index])) and bool(after) and not asked
+
+
 def questions_in(message: str) -> list:
-    found = (unnamed_question(line, []) for line in message.splitlines())
+    lines = message.splitlines()
+    asking = (line for index, line in enumerate(lines) if not is_report_item(lines, index))
+    found = (unnamed_question(line, []) for line in asking)
     return [question for question in found if question]
+
+
+def asks_to_change_approved(question: str) -> bool:
+    return bool(APPROVED_THING.search(question) and CHANGE_OF_IT.search(question))
+
+
+def permitting_phases(spec: dict) -> list:
+    return [phase["id"] for phase in spec["phases"] if phase["active"] and phase.get("approval_rule")]
 
 
 def outputs_of(phase: dict) -> list:

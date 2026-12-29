@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 UI_PROP_TESTER = "ui-prop-tester"
-PLANNED_KEYS = ("primary", "fallback", "skills", "artifacts", "gate", "step")
+PLANNED_KEYS = ("primary", "fallback", "fan_out", "skills", "artifacts", "gate", "step")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -56,6 +56,11 @@ def declared_paths(artifact) -> list:
     return [artifact] if isinstance(artifact, str) else list(artifact or [])
 
 
+def asks_before_approved_changes(rule: str) -> bool:
+    sentences = re.split(r"(?<=\.)\s+", " ".join(rule.split()))
+    return any("lowers security" in sentence and "send a QUESTION" in sentence for sentence in sentences)
+
+
 def phase_row(phase: dict, active: dict) -> dict:
     found = active.get(phase["id"])
     when = phase.get("when")
@@ -65,6 +70,7 @@ def phase_row(phase: dict, active: dict) -> dict:
         "title": phase.get("title", ""),
         "active": bool(found),
         "reason": "active" if found else skipped,
+        "approval_rule": asks_before_approved_changes(phase.get("rule", "")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }
 
