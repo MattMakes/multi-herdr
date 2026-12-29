@@ -562,16 +562,21 @@ def _run(cli) -> int:
     return 0
 
 
+def _missing_argument(cli) -> str | None:
+    if not cli.track:
+        return "give a TRACK"
+    if not cli.cues:
+        return "give --cues out/cues.json, the cue list that step 0 writes from the film's timeline"
+    return None
+
+
 def main(argv=None) -> int:
     cli = parse(sys.argv[1:] if argv is None else argv)
     if cli.self_test:
         return self_test()
-    if not cli.track:
-        say("arrange.py: give a TRACK", file=sys.stderr)
-        return 2
-    if not cli.cues:
-        say("arrange.py: give --cues out/cues.json, the cue list that step 0 writes from the film's timeline",
-            file=sys.stderr)
+    missing = _missing_argument(cli)
+    if missing:
+        say(f"arrange.py: {missing}", file=sys.stderr)
         return 2
     return _run(cli)
 
