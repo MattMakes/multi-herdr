@@ -1791,45 +1791,53 @@ mod tests {
             }
         }
 
-        fn start_while_the_ledger_is_locked(
-            wait: Option<Duration>,
-            held: Duration,
-        ) -> (Result<()>, String) {
+        fn start_worker(pane: &WorkerPane, brief: &Brief, wait: Duration) -> Result<()> {
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            ctx.settings.ledger_wait = Some(wait);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
+            worker.enter_context(brief)?;
+            worker.set_running(brief)
+        }
+
+        #[test]
+        fn a_worker_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
             let pane = WorkerPane::new();
             let db = pane.path("ledger.sqlite3");
             let id = ledger_worker(&db, "spawning");
             let mut brief = pane.brief();
             brief.ledger_db = Some(db.to_string_lossy().into_owned());
             brief.worker_id = Some(id.clone());
-            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let mut ctx = pane.ctx();
-            ctx.settings.ledger_wait = wait;
-            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
-            worker.enter_context(&brief).unwrap();
-            worker.store().unwrap().start(session_r1()).unwrap();
+            let project = pane.project.to_string_lossy().into_owned();
+            let state = pane.path("brief-state");
+            brief.state_dir = Some(state.to_string_lossy().into_owned());
+            ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project,
+            )
+            .start(session_r1())
+            .unwrap();
+            let status = || {
+                let ledger = crate::taskledger::Store::open_read_only(&db).unwrap();
+                let row = crate::taskledger::workers::get(ledger.conn(), &id).unwrap();
+                row.status
+            };
             let holder = crate::taskledger::Store::open(&db).unwrap();
             holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
-            let started = std::thread::scope(|scope| {
-                scope.spawn(move || {
-                    std::thread::sleep(held);
-                    drop(holder);
-                });
-                worker.set_running(&brief)
-            });
-            let ledger = crate::taskledger::Store::open(&db).unwrap();
-            let row = crate::taskledger::workers::get(ledger.conn(), &id).unwrap();
-            (started, row.status)
-        }
 
-        #[test]
-        fn a_worker_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
-            let (short, long) = (Duration::from_millis(50), Duration::from_secs(60));
-            let (refused, status) = start_while_the_ledger_is_locked(Some(short), short * 20);
+            let (refused, while_locked, started) = std::thread::scope(|scope| {
+                let patient = scope.spawn(|| start_worker(&pane, &brief, LEDGER_WAIT));
+                let refused = start_worker(&pane, &brief, Duration::from_millis(50));
+                let while_locked = status();
+                drop(holder);
+                (refused, while_locked, patient.join().unwrap())
+            });
+
             assert!(refused.is_err());
-            assert_eq!(status, "spawning");
-            let (started, status) = start_while_the_ledger_is_locked(Some(long), short * 10);
+            assert_eq!(while_locked, "spawning");
             started.unwrap();
-            assert_eq!(status, "starting");
+            assert_eq!(status(), "starting");
         }
 
         struct LedgerExit {
