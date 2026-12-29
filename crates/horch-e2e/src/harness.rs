@@ -1093,13 +1093,13 @@ mod tests {
 
     use super::{
         choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
-        unique, unique_token, Harness, OWNER_FILE,
+        unique, unique_token, Harness, OWNER_FILE, REAP_GRACE,
     };
     use crate::process::{commands_with_environment, signal_groups};
 
     struct Hanging {
         pid: u32,
-        ended_by: std::thread::JoinHandle<Option<i32>>,
+        ended_by: Option<std::thread::JoinHandle<Option<i32>>>,
     }
 
     fn hanging_fake(program: &Path, root: &Path) -> Hanging {
@@ -1116,9 +1116,28 @@ mod tests {
         fn of(mut child: std::process::Child) -> Hanging {
             Hanging {
                 pid: child.id(),
-                ended_by: std::thread::spawn(move || {
+                ended_by: Some(std::thread::spawn(move || {
                     std::os::unix::process::ExitStatusExt::signal(&child.wait().unwrap())
-                }),
+                })),
+            }
+        }
+
+        fn has_ended(&self) -> bool {
+            self.ended_by
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished)
+        }
+
+        fn ending_signal(mut self) -> Option<i32> {
+            self.ended_by.take().unwrap().join().unwrap()
+        }
+    }
+
+    impl Drop for Hanging {
+        fn drop(&mut self) {
+            if !self.has_ended() {
+                // SAFETY: plain syscall; the process is a child of this test that still runs.
+                unsafe { libc::kill(self.pid as libc::pid_t, libc::SIGKILL) };
             }
         }
     }
@@ -1128,7 +1147,7 @@ mod tests {
     }
 
     #[test]
-    fn a_process_that_the_first_scan_misses_gets_sigterm_from_a_later_scan() {
+    fn a_process_that_only_a_slow_later_scan_finds_gets_the_grace_after_its_sigterm() {
         let h = Harness::new("reap-miss");
         let _named_by_command = hanging_fake(&h.bin.join("herdr"), &h.root);
         let missed = named_only_by_environment(&h.root);
@@ -1141,21 +1160,19 @@ mod tests {
             if scans == 1 {
                 found.remove(&missed.pid);
             }
+            if scans == 2 {
+                std::thread::sleep(REAP_GRACE);
+            }
             found
         };
         let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
-        let foreign_ran_on = !foreign.ended_by.is_finished();
-        if foreign_ran_on {
-            // SAFETY: plain syscall; the process is a child of this test that still runs.
-            unsafe { libc::kill(foreign.pid as libc::pid_t, libc::SIGKILL) };
-        }
 
         assert_eq!(reaped.message(), "");
-        assert_eq!(missed.ended_by.join().unwrap(), Some(libc::SIGTERM));
         assert!(
-            foreign_ran_on,
+            !foreign.has_ended(),
             "teardown signalled a process of another root"
         );
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
     }
 
     #[test]
@@ -1179,7 +1196,7 @@ mod tests {
             "{:?}",
             reaped.message()
         );
-        assert_eq!(missed.ended_by.join().unwrap(), Some(libc::SIGTERM));
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
     }
 
     fn a_group_signal_that_misses(groups: &[u32], signal: &str) {
@@ -1202,7 +1219,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(reaped.message(), "");
-        assert_eq!(starting.ended_by.join().unwrap(), Some(libc::SIGTERM));
+        assert_eq!(starting.ending_signal(), Some(libc::SIGTERM));
     }
 
     fn ignores_sigterm(h: &Harness) -> (Hanging, std::process::ChildStdin) {
@@ -1235,7 +1252,7 @@ mod tests {
             "{}",
             reaped.message()
         );
-        assert_eq!(stubborn.ended_by.join().unwrap(), Some(libc::SIGKILL));
+        assert_eq!(stubborn.ending_signal(), Some(libc::SIGKILL));
     }
 
     #[test]
