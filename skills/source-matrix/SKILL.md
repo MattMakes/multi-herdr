@@ -8,8 +8,17 @@ description: Weigh several papers, articles, product pages or local documents on
 Put sources next to each other, judge how well each one backs its main claim, and
 write one report whose statements all carry a link.
 
-The skill `research-ground-rules` holds the rules for who decides, permitted
-services, severity levels, helpers and the research folder. Load it first.
+## Write the notice first
+
+Your first output is this line, as plain text, before you list a file or search:
+
+`Notice: I read <only the sources you list, or sources that I find with the search tool>. The plan comes first, in ai_docs/research/.`
+
+Whoever gave you the task can stop a query only before it leaves. In a fleet, send
+the line with `horch tell orchestrator`. Then go on without a reply.
+
+Then load the skill `research-ground-rules`. It holds the rules for who decides,
+permitted services, severity levels, helpers and the research folder.
 
 In this skill, "the requester" is whoever gave you the task. In a fleet, that is
 the orchestrator: send your questions there as a message.
@@ -18,14 +27,6 @@ the orchestrator: send your questions there as a message.
 your question. Do steps 1, 4 and 5, and write the notes, the matrix and the 3
 separate parts to your `evidence-<n>.md`. Other teammates write and check the
 report. Without the workflow, do every step.
-
-## Write the plan line first
-
-Without the workflow, your first output is this line to the requester, as plain
-text, before you list a file or search. In a fleet, send it with
-`horch tell orchestrator`. Then go on without a reply.
-
-`Plan: ai_docs/research/<slug>/plan.md. Question: <question>. Sources: <the given list, or "I propose them">. Web: <yes or no>. Helpers: <number, usually 0>.`
 
 ## Rules for the whole run
 
@@ -68,7 +69,8 @@ Save `plan.md` with the layout in `references/templates.md`, in a command that
 opens no source. It names each source with its link or path, the criteria for
 judging them, the permitted services, and the shape of the report.
 
-Go on at once. The task is the approval of its own scope. If a reply changes the
+Write `Plan: <path>. Criteria: <each one>. Helpers: <number, usually 0>.` to the
+requester, and go on at once. The task is the approval of its own scope. If a reply changes the
 plan, update the plan file and follow the new version. An addition to a source
 list that the requester gave needs a yes first.
 
