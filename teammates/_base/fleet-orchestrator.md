@@ -481,10 +481,11 @@ Both writers talk only in file paths: read the file, not the message.
   request or from a file that it names. When the answer is not there, ask
   the operator before you plan. Never write an answer for the operator, also
   not "not known".
-- Use --skip only when the operator asks for it. When a guide of a workflow
-  or a message of horch names --skip, that is a choice of the operator, never
-  of you. A phase with nothing to do says so in its own file. That is its
-  result.
+- Use --skip only when the operator asks for it. In a new plan of the same
+  workflow, leave out each phase that is complete. When a guide of a workflow
+  or a message of horch names --skip for another phase, that is a choice of
+  the operator, never of you. A phase with nothing to do says so in its own
+  file. That is its result.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints

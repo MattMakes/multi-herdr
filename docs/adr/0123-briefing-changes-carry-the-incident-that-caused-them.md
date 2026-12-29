@@ -184,7 +184,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   also wrote "Not known" for the 7 questions of the workflow. 2 guides of
   workflows offered `--skip` to the orchestrator. The briefing now has it ask
   the operator, skip only on request, and read such a text as a choice of the
-  operator.
+  operator. A complete phase is still left out of a new plan of the same
+  workflow.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
