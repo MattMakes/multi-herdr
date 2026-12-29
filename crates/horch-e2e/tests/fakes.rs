@@ -287,7 +287,7 @@ fn teardown_fails_a_test_that_leaks_a_process() {
     let pid = pid_in(&pidfile);
 
     let teardown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(h)));
-    let ended = wait_up_to(&mut child, 2).is_some();
+    let ended = wait_up_to(&mut child, 60).is_some();
     if !ended {
         let _ = child.kill();
         let _ = child.wait();

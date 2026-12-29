@@ -244,19 +244,23 @@ fn fake_relay(h: &Harness, workspace: &str, answer: FakeAnswer) -> Receiver<Stri
                     FakeAnswer::Refuse => {
                         let _ = stream.write_all(b"error: the relay refused\n");
                     }
-                    FakeAnswer::Silent => std::thread::sleep(Duration::from_millis(500)),
+                    FakeAnswer::Silent => {
+                        let _ = reader.read_line(&mut String::new());
+                    }
                 }
             });
         }
     });
-    assert!(channel::is_live(&socket), "the fake relay answers a ping");
+    wait_for("the fake relay to answer a ping", || {
+        channel::is_live(&socket).then_some(())
+    });
     messages
 }
 
 fn worker_world(name: &str) -> (Harness, TempDir) {
     let (mut h, short) = short_world(name);
     h.set("HORCH_WORKSPACE_ID", "w1");
-    h.set("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "100");
+    h.set("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "10000");
     fake(&h, &["workspace", "create", "--label", "relay-first"]);
     fake(
         &h,

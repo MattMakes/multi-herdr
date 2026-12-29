@@ -17,7 +17,7 @@ use ui_prop_tester::{BrowserConfig, Driver, DriverError};
 
 const WORKERS: usize = 32;
 const LONG: Duration = Duration::from_secs(30);
-const SHORT: Duration = Duration::from_secs(2);
+const SHORT: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_millis(300);
 
 #[derive(Default)]

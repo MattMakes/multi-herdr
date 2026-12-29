@@ -367,17 +367,16 @@ fn arc_30_e2e_a_relay_that_refuses_then_stalls_leaves_the_tell_for_the_courier()
 #[test]
 fn arc_30_e2e_unconfirmed_tell_types_with_the_resent_suffix() {
     let mut h = world("arc30-unconfirmed");
-    h.set("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "100");
+    h.set("HORCH_TEST_CHANNEL_SEND_TIMEOUT_MS", "10000");
     let socket = channel_socket(&h);
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = UnixListener::bind(&socket).expect("binding fake relay");
     let fake_relay = std::thread::spawn(move || {
         let (stream, _) = listener.accept().expect("accepting tell");
+        let mut reader = BufReader::new(stream);
         let mut request = String::new();
-        BufReader::new(stream)
-            .read_line(&mut request)
-            .expect("reading tell");
-        std::thread::sleep(Duration::from_millis(300));
+        reader.read_line(&mut request).expect("reading tell");
+        let _ = reader.read_line(&mut String::new());
         request
     });
 

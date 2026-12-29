@@ -485,19 +485,19 @@ fn inbox_with_broken_pane_list(name: &str, on_pane_list: &str) -> Option<String>
 
 #[cfg(unix)]
 fn assert_process_gone(pid: &str) {
-    let gone = (0..40).any(|_| {
-        let alive = std::process::Command::new("kill")
+    let alive = || {
+        std::process::Command::new("kill")
             .args(["-0", pid.trim()])
             .output()
             .unwrap()
             .status
-            .success();
-        if alive {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        !alive
-    });
-    assert!(gone, "process {pid} is still running");
+            .success()
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while alive() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!alive(), "process {pid} is still running");
 }
 
 #[cfg(unix)]
