@@ -98,6 +98,11 @@ skill_links:
     when: ["phase 02 or 03 surveys scholarly work", "phases 07 to 11 handle a health subject"]
     reason: "literature-survey gives the survey method and the health rules."
   - type: similar_to
+    target: source-matrix
+    class: informational
+    when: ["1 table that compares given papers or products is the whole result"]
+    reason: "source-matrix writes 1 comparison table with 1 agent; this workflow has several researchers, a review and a provenance record."
+  - type: similar_to
     target: research-codebase
     class: informational
     when: ["the question is how the code of this project works"]
