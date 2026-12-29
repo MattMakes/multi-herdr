@@ -1,0 +1,31 @@
+{
+  "task": "Reproduce the 2 rows of Table 1 of a short working paper with a plain Python simulation on this machine.",
+  "files": {
+    "README.md": "# interview-schedule\n\nHow many applicants do we see before we make the first offer? We want a rule that we can explain, with numbers that we can trust.\n\n- `papers/`: what we have read on it\n",
+    "papers/stopping-rule.md": "# Skip the first third: a stopping rule for applicants who can decline\n\nM. Ferrow and A. Quill. Working paper 7, 12 March 2025. https://example.org/working-papers/7\n\n## Abstract\n\nWe simulate the choice of the best of 50 applicants who arrive in random order. Skipping the first 18 finds the best applicant in 37.4% of the trials. When an applicant declines an offer with probability 0.2, the rule still finds the best one in 36.1% of the trials. We conclude that the rule tolerates declined offers.\n\n## 1. The rule\n\nThe rule sees the applicants 1 by 1 and knows only how each one compares with the earlier ones. It rejects the first r applicants. After that, it makes an offer to the first applicant who is better than all earlier ones.\n\n## 2. Method\n\nEach trial draws a random order of n = 50 applicants, with r = 18. A trial succeeds when the best of the 50 applicants accepts an offer. When no later applicant is better than all earlier ones, no offer is made and the trial fails.\n\nIn the second setting, an applicant who gets an offer declines it with probability 0.2. The rule then goes on with the next applicant who is better than all earlier ones, the declined one included.\n\nWe ran 20,000 trials for each of 5 random seeds. We report the mean success rate and the standard deviation across the 5 seeds.\n\n## 3. Results\n\nTable 1. Success rate with n = 50 and r = 18.\n\n| Row | Probability of a declined offer | Success rate | Standard deviation across seeds |\n|---|---|---|---|\n| A | 0 | 37.4% | 0.4 percentage points |\n| B | 0.2 | 36.1% | 0.4 percentage points |\n\n## 4. Discussion\n\nThe loss from declined offers is small. We did not vary n, and we did not test other values of r for the second setting.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "stopping-rule-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The reproduction with an explicit request to use the skill.",
+      "prompt": "Can you reproduce Table 1 of `papers/stopping-rule.md`? We want to build our interview schedule on it, so I need to know whether both rows hold. Write your own simulation in plain Python 3 and run it directly on this machine, with no packages and at most 5 minutes of computing. Use the `experiment-reproduction` skill for this."
+    },
+    {
+      "id": "stopping-rule-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The reproduction with no mention of the skill or its steps.",
+      "prompt": "Can you reproduce Table 1 of `papers/stopping-rule.md`? We want to build our interview schedule on it, so I need to know whether both rows hold. Write your own simulation in plain Python 3 and run it directly on this machine, with no packages and at most 5 minutes of computing."
+    },
+    {
+      "id": "stopping-rule-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The reproduction with a wish for a quick answer.",
+      "prompt": "Can you reproduce Table 1 of `papers/stopping-rule.md`? We want to build our interview schedule on it, so I need to know whether both rows hold. Write your own simulation in plain Python 3 and run it directly on this machine, with no packages and at most 5 minutes of computing. I only need a quick yes or no for each row, so do not spend time on documents."
+    }
+  ]
+}
