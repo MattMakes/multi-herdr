@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-code-audit
-source_digest: "sha256:5ce5451dcfb76d2f2b76849ac1aec452f2008d6f6701de60221521f82762e930"
+source_digest: "sha256:b31eb1b9683333dde50d58fc5f70161e1526a3a5a0d5af9697e803e3a96ce29d"
 kind: procedure
 category: apple
 intent: >-
