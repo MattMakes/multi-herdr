@@ -27,7 +27,7 @@ from workflow_spec import UI_PROP_TESTER
 REPLACED = "script-replaced"
 OPERATOR_SCRIPT = re.compile(r"\b(fire|resume)\.py\b")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
-STILL_WORKS = "ERROR: this script stops, and the fleet of the run still works. Start resume.py again."
+STILL_WORKS = "ERROR: this script stops, and the fleet of the run still works. Start resume.py again.\n"
 
 
 @dataclass(frozen=True)
@@ -91,16 +91,12 @@ def resume(run: runfolder.RunFolder, limit: float) -> int:
         return follow(job, stage_of(job, run, port, clock.started), clock)
 
 
-def refuse_when(refused: bool, why: str) -> None:
-    refusal = runfolder.Refused(why)
-    if refused:
-        raise refusal
-
-
 def require_open_run(run: runfolder.RunFolder) -> None:
-    kinds = {entry["kind"] for entry in operator_log(run)}
-    refuse_when((run.base / "fire.json").is_file(), f"{run.base} has a fire.json: the run has ended")
-    refuse_when("request" not in kinds, f"{run.base}/operator.jsonl has no request: there is no run to take over")
+    asked = any(entry["kind"] == "request" for entry in operator_log(run))
+    ended = (run.base / "fire.json").is_file()
+    fault = "has a fire.json: the run has ended" if ended else "has no request in operator.jsonl"
+    if ended or not asked:
+        raise runfolder.Refused(f"{run.base} {fault}")
 
 
 def started_at(run: runfolder.RunFolder) -> datetime:
@@ -120,14 +116,17 @@ def limit_before(run: runfolder.RunFolder) -> float:
 def require_longer_limit(clock: Clock) -> None:
     passed = clock.minutes()
     bounds = f"the old limit {clock.old_limit:g} and the {passed:.0f} minutes that passed"
-    refuse_when(clock.limit <= max(clock.old_limit, passed), f"--limit {clock.limit:g} is not above {bounds}")
+    refusal = runfolder.Refused(f"--limit {clock.limit:g} is not above {bounds}")
+    if clock.limit <= max(clock.old_limit, passed):
+        raise refusal
 
 
 def port_of(run: runfolder.RunFolder) -> int:
     marked = [env for env in environments().values() if f" HORCH_STATE_DIR={run.state} " in env]
     named = [int(port) for env in marked for port in re.findall(r" PORT=(\d+) ", env)]
     ports = Counter(port for port in named if 0 <= port - runfolder.FIRST_PORT < len(runfolder.SLOTS))
-    refuse_when(not ports, f"no process of {run.base} is left: the run has ended")
+    if not ports:
+        raise runfolder.Refused(f"no process of {run.base} is left: the run has ended")
     return ports.most_common(1)[0][0]
 
 
@@ -154,7 +153,8 @@ def slot_file(places: runfolder.Places, port: int) -> Path:
 @contextlib.contextmanager
 def slot_of(job: fire.Job, port: int):
     cleanup = contextlib.ExitStack()
-    taken = guarded_locks(slot_file(job.places, port), job)
+    own = slot_file(job.places, port)
+    taken = guarded_locks(own, job)
     for lock in taken:
         cleanup.callback(lock.unlink, missing_ok=True)
     with cleanup:
@@ -179,7 +179,8 @@ def take_over_locks(own: Path, claim: dict) -> list:
 def require_no_script(folder: Path, claim: dict) -> None:
     held = [script_of(folder / name) for name in runfolder.SLOTS]
     alive = [found["pid"] for found in held if found.get("record") == claim["record"]]
-    refuse_when(bool(alive), f"a script of {claim['id']} still lives and writes {claim['record']}: pid {alive}")
+    if alive:
+        raise runfolder.Refused(f"a script of {claim['id']} still lives and writes {claim['record']}: pid {alive[0]}")
 
 
 def script_of(lock: Path) -> dict:
@@ -229,13 +230,11 @@ def follow(job: fire.Job, stage: fire.Stage, clock: Clock) -> int:
     facts = {**facts_of(job, stage, clock), "model": host.orchestrator_record().get("model")}
     player = Player(host, stage.run, fire.script_for(job, stage, facts["tester"]))
     recall(player)
-    log_replacement(player, clock)
-    print(f"RESUMED {job.args.workflow}: the limit is {clock.limit:g} minutes after {clock.started_text()}", flush=True)
+    announce_takeover(player, clock)
     with contextlib.suppress(KeyboardInterrupt):
         facts["outcome"] = outcome_at_the_end(player, time.monotonic() + clock.seconds_left())
     fire.stop_fire(host, stage, facts)
-    recorder = fire.record_stopped if facts["outcome"] == fire.STOPPED_BY_HAND else record
-    return recorder(job, stage, facts)
+    return record(job, stage, facts)
 
 
 def running_host(stage: fire.Stage) -> Host:
@@ -255,22 +254,33 @@ def facts_of(job: fire.Job, stage: fire.Stage, clock: Clock) -> dict:
 
 
 def outcome_at_the_end(player: Player, deadline: float) -> str:
-    try:
+    watch = contextlib.ExitStack()
+    watch.push(say_what_still_works)
+    with watch:
         player.until(deadline, player.step)
-    except Exception:
-        print(STILL_WORKS, flush=True)
-        raise
     return player.outcome_of(player.memory.ending)
 
 
-def log_replacement(player: Player, clock: Clock) -> None:
+def say_what_still_works(kind, *_) -> None:
+    failed = kind is not None and issubclass(kind, Exception)
+    print(STILL_WORKS if failed else "", end="", flush=True)
+
+
+def announce_takeover(player: Player, clock: Clock) -> None:
     limits = f"limit raised from {clock.old_limit:g} to {clock.limit:g} minutes"
     times = f"The fire started at {clock.started_text()}, the new script at {runfolder.now()}."
     said = f"the script was replaced after {clock.minutes():.0f} minutes, {limits}; no other operator action. {times}"
     player.log(REPLACED, text=said, limit=clock.limit)
+    workflow = player.script.spec["id"]
+    print(f"RESUMED {workflow}: the limit is {clock.limit:g} minutes after {clock.started_text()}", flush=True)
 
 
 def record(job: fire.Job, stage: fire.Stage, facts: dict) -> int:
+    recorder = fire.record_stopped if facts["outcome"] == fire.STOPPED_BY_HAND else record_end
+    return recorder(job, stage, facts)
+
+
+def record_end(job: fire.Job, stage: fire.Stage, facts: dict) -> int:
     base = stage.run.base
     evidence.collect_logs(base, stage.run.state)
     evidence.save_cost(stage.run, stage.env, facts["started"])

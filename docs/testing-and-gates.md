@@ -87,8 +87,8 @@ change of the Rust rule changes both.
 
 `scripts/script-tests.sh` runs a slow suite only when a file that the suite
 reads differs from the base ([ADR 0244](adr/0244-a-slow-script-suite-runs-only-when-its-files-change.md)).
-The suites are `skill-intake`, `app-recreate`, `godot`, `ddd` and the hark
-engine. The file list of each suite is in the script. When a suite starts to
+The suites are `skill-intake`, `app-recreate`, `godot`, `resume`, `ddd` and the
+hark engine. The file list of each suite is in the script. When a suite starts to
 read a new file, add the file to its list.
 
 The script finds each folder under `tests/skills/` that holds a `test_*.py`

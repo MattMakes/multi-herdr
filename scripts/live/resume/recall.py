@@ -58,24 +58,22 @@ def entries_after_last_message(player: Player, log: list) -> list:
 
 
 def recall_unlogged_replies(player: Player) -> None:
-    for task in player.fresh_gates(player.ledger.held_gates()):
-        recall_gate_reply(player, task)
-    for gate in player.ledger.open_default_gates():
-        recall_demo_reply(player, gate)
+    demos = [gate for gate in player.ledger.open_default_gates() if is_demo_answered(player, gate)]
+    player.memory.done |= {("demo", gate["task_id"]) for gate in demos}
+    held = player.fresh_gates(player.ledger.held_gates())
+    replies = [(task, typed_reply(player, task)) for task in held]
+    for task, reply in [found for found in replies if found[1]]:
+        book_gate_reply(player, task, reply)
 
 
-def recall_gate_reply(player: Player, task: dict) -> None:
+def is_demo_answered(player: Player, gate: dict) -> bool:
+    return bool(DEMO_REPLIES & set(typed_since(player, gate["ready_at"])))
+
+
+def typed_reply(player: Player, task: dict) -> str:
     asked = player.ledger.asked_at(f"QUESTION: {task['name']} waits at an operator gate:")
     typed = typed_since(player, asked) if asked else []
-    reply = next((text for text in typed if answers_gate(player, task, text)), "")
-    if reply:
-        player.memory.once("gate", task["task_id"], task["held_reason"])
-        log_gate_reply(player, task, reply)
-
-
-def recall_demo_reply(player: Player, gate: dict) -> None:
-    if DEMO_REPLIES & set(typed_since(player, gate["ready_at"])):
-        player.memory.once("demo", gate["task_id"])
+    return next((text for text in typed if answers_gate(player, task, text)), "")
 
 
 def typed_since(player: Player, since: str) -> list:
@@ -94,7 +92,8 @@ def answers_gate(player: Player, task: dict, text: str) -> bool:
     return text == reply or text.startswith(f"Answer to the gate of {task['name']} (")
 
 
-def log_gate_reply(player: Player, task: dict, text: str) -> None:
+def book_gate_reply(player: Player, task: dict, text: str) -> None:
+    player.memory.once("gate", task["task_id"], task["held_reason"])
     question = task["held_reason"].removeprefix(GATE_PREFIX)
     files = named_files(player.script.spec, question)
     asked = {"task": task["name"], "phase": phase_of(task), "question": question, "files": files}

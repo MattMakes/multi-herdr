@@ -136,6 +136,8 @@ other_suites() {
   step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
   step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
   step python3 -I -B scripts/live/hooks-codex/approve.py --self-test
+  step_if_changed resume scripts/live/resume scripts/live/workflow scripts/live/workflow.sh \
+    -- python3 -B scripts/live/resume/resume_test.py
   step node --test crates/horch/ui-tests/*.test.mjs
   step_if_changed ddd 'skills/ddd-*' tests/skills/ddd -- ddd_tests
   step_if_changed ddd-golden 'skills/ddd-*' tests/skills/ddd \

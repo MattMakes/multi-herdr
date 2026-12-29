@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import secrets
 import shutil
@@ -21,6 +22,8 @@ from selftest import change_plan, check, failures, finished, gate_player, make_f
 GATE = "Approve docs/stub/late.md and docs/stub/interviews/after-kill.md?"
 AFTER_KILL = "docs/stub/interviews/after-kill.md"
 KILL_WAIT_SECS = 240
+CI_JOB_WITHOUT_BINARIES = "scripts"
+STUB_PROGRAMS = [selftest.ROOT / "target/debug" / name for name in ("horch", "fake-herdr")]
 ASKED = EARLIER_TURN + ANSWERING_TURN
 ANSWERED = ASKED + [said(25, "user", NAMED_REPLY), said(26, "assistant", "I go on.")]
 GATE_ENTRY = {"kind": "gate", "task": "T-2", "question": HELD_QUESTION, "text": "yes", "delivered": True}
@@ -38,14 +41,25 @@ def main() -> int:
     base.mkdir(parents=True, mode=0o700)
     for number, case in enumerate(MEMORY_CASES):
         check_memory(base / f"memory-{number}", *case)
-    make_fixture(base / "fixtures", "stub")
-    check_killed_between_two_gates(two_gate_case(base))
+    check_with_the_stub(base)
     print(f"resume test: {len(failures)} failures")
     if failures:
         print(f"kept: {base}")
         return 1
     shutil.rmtree(base, ignore_errors=True)
     return 0
+
+
+def check_with_the_stub(base: Path) -> None:
+    absent = [str(program) for program in STUB_PROGRAMS if not program.is_file()]
+    unbuilt = f"{', '.join(absent)} is absent"
+    if absent and os.environ.get("GITHUB_JOB") == CI_JOB_WITHOUT_BINARIES:
+        print(f"SKIP the fire with the stub: {unbuilt}, and the CI job {CI_JOB_WITHOUT_BINARIES} builds no binaries")
+        return
+    check("the programs of the stub are built", not absent, f"{unbuilt}; run cargo build --workspace --bins")
+    if not absent:
+        make_fixture(base / "fixtures", "stub")
+        check_killed_between_two_gates(two_gate_case(base))
 
 
 def check_memory(folder: Path, name: str, transcript: list, log: list, sent: list, logged: list) -> None:
