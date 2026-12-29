@@ -7,9 +7,11 @@ const [project, work] = process.argv.slice(2);
 await withProgram(refusesBadTexts, project, work);
 
 async function refusesBadTexts(program) {
-  for (const bad of BAD_TEXTS) {
-    const { status } = await program.addNote(bad);
-    assert.equal(status, 400, `the text ${JSON.stringify(bad)} gives ${status}`);
-  }
+  for (const bad of BAD_TEXTS) await refuses(program, bad);
   assert.deepEqual(await program.notes(), []);
+}
+
+async function refuses(program, bad) {
+  const { status } = await program.addNote(bad);
+  assert.equal(status, 400, `the text ${JSON.stringify(bad)} gives ${status}`);
 }
