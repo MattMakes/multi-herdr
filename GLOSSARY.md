@@ -565,6 +565,13 @@ A multi-phase project for a fleet run, as the folder `workflows/wf-<name>/`:
 ticket for each phase.
 _Avoid_: playbook, pipeline, recipe
 
+**Named workflow**:
+A workflow that a person built as a graph: each node is 1 skill with its
+teammate, and a link makes the next node wait for the report. It is 1 file in
+`<data root>/workflows/`, and horch compiles it to a workflow in memory. Its id
+never starts with `wf-`.
+_Avoid_: custom workflow, user workflow
+
 **Phase**:
 1 step of a workflow with an id of 2 digits, a teammate, its inputs, its
 output, its checks and the condition `when` it runs on the answers. `plan`

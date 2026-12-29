@@ -42,6 +42,8 @@ mod ledger_cli;
 mod ledger_facts;
 #[path = "ledger_step_back.rs"]
 mod ledger_step_back;
+#[path = "named_workflow_cli.rs"]
+mod named_workflow_cli;
 #[path = "parallel_map_cli.rs"]
 mod parallel_map_cli;
 #[path = "printed_commands_cli.rs"]
