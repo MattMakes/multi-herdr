@@ -2500,7 +2500,19 @@ CLAUDE_TABLE = """
 6034 5352 5352 S node /npx/playwright-mcp
 7001 4175 7001 Ss /bin/zsh -c source /run/snap.sh && eval 'sleep 600' < /dev/null && pwd -P >| /run/cwd
 """
-TABLE_CASES = (("npm exec of an MCP helper is no running command", CLAUDE_TABLE, 4175, ["sleep 600"]),)
+CODEX_TABLE = """
+51303 51198 51100 S codex app-server
+51741 51303 51741 Ss /bin/zsh -lc sleep 31; true
+51841 51741 51741 S sleep 31
+51747 51303 51747 Ss+ /bin/zsh -lc sleep 32; true
+51888 51747 51747 S+ sleep 32
+51753 51303 51753 S /bin/sleep 41
+"""
+CODEX_COMMANDS = ["/bin/zsh -lc sleep 31; true", "/bin/zsh -lc sleep 32; true"]
+TABLE_CASES = (
+    ("npm exec of an MCP helper is no running command", CLAUDE_TABLE, 4175, ["sleep 600"]),
+    ("a Codex MCP server, which leads no session, is no running command", CODEX_TABLE, 51303, CODEX_COMMANDS),
+)
 
 
 def check_process_table(folder: Path, case: str, table: str, agent: int, expected: list) -> None:

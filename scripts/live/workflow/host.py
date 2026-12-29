@@ -109,7 +109,7 @@ def group_of(rows: list, pid: int) -> str:
 def is_own_command(fields: list, group: str) -> bool:
     pid, own, state, line = fields[0], fields[2], fields[3], fields[4]
     helper = AGENT_MONITOR in line or line.startswith(HELPER_PROGRAM)
-    return pid == own != group and not state.startswith("Z") and not helper
+    return pid == own != group and "s" in state and not state.startswith("Z") and not helper
 
 
 def running_commands(agent_pid: int) -> list:
