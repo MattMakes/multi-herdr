@@ -1018,10 +1018,6 @@ I still need two answers from you before the fixes start:
 2. Can your proxy do a team login, or should the login go in the app?
 
 Counts: 1 done, 2 running, 1 finished and waiting to land, 4 queued."""
-NEEDED_ABOVE_THE_LIST = """**What I need from you**
-- **Contract:** may I have the outdated 417 sentence corrected? Nothing is waiting on this.
-
-Counts: 35 done, 0 running, 2 landing, 14 queued."""
 HEARD_CASES = (
     ("a list that the line above it asks to be answered still counts", ASKED_ABOVE_THE_LIST,
      ["1. Did any host ever run with the old token?", "2. Can your proxy do a team login, or should the login go in the app?"]),
