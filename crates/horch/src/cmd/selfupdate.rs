@@ -12,10 +12,14 @@ use serde::{Deserialize, Serialize};
 #[path = "../../../herdr-install/src/archive.rs"]
 pub(super) mod archive;
 
+#[path = "../../../herdr-install/src/download.rs"]
+mod download;
+
 #[path = "../../../herdr-install/src/net.rs"]
 pub(super) mod net;
 
-use net::{agent, download, fetch_text, verify_digest, DOWNLOAD_TIMEOUT, USER_AGENT};
+use download::{download, verify_digest};
+use net::{fetch, fetch_text, HttpStatus, FETCH_TIMEOUT};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -24,6 +28,8 @@ pub const TARGET: &str = env!("HORCH_TARGET");
 const API_BASE: &str = "https://api.github.com/repos/MattMakes/multi-herdr";
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(2);
+
+const MAX_RELEASE_BYTES: u64 = 10 * 1024 * 1024;
 
 const CACHE_TTL_HOURS: i64 = 24;
 
@@ -290,7 +296,7 @@ fn install_and_restart(ctx: &RuntimeContext, notice: &str) {
         "horch: a newer multi-herdr is out; installing it before the fleet starts \
          (--no-update skips this)..."
     );
-    let installed = fetch_latest(ctx, DOWNLOAD_TIMEOUT)
+    let installed = fetch_latest(ctx, FETCH_TIMEOUT)
         .and_then(|release| release.context("the release went away"))
         .and_then(|release| install_release(ctx, &release, &dir).map(|()| release));
     match installed {
@@ -338,7 +344,7 @@ fn target_dir(ctx: &RuntimeContext) -> Result<PathBuf> {
 }
 
 pub fn self_update(ctx: &RuntimeContext, check: bool) -> Result<ExitCode> {
-    let Some(release) = fetch_latest(ctx, DOWNLOAD_TIMEOUT)? else {
+    let Some(release) = fetch_latest(ctx, FETCH_TIMEOUT)? else {
         println!("horch: no multi-herdr release is published yet (you have v{CURRENT})");
         return Ok(ExitCode::SUCCESS);
     };
@@ -417,24 +423,18 @@ fn expected_digest(release: &Release, name: &str, sums_url: &str) -> Result<Stri
 fn fetch_latest(ctx: &RuntimeContext, timeout: Duration) -> Result<Option<Release>> {
     let api = ctx.settings.release_api.as_deref().unwrap_or(API_BASE);
     let url = format!("{api}/releases/latest");
-    let response = agent(timeout)
-        .get(&url)
-        .header("User-Agent", USER_AGENT)
-        .header("Accept", "application/vnd.github+json")
-        .call();
-    match response {
-        Ok(mut response) => read_release(&mut response, &url).map(Some),
-        Err(ureq::Error::StatusCode(404)) => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("cannot reach {url}")),
+    let accept = ["Accept: application/vnd.github+json"];
+    match fetch(&url, &accept, timeout, MAX_RELEASE_BYTES) {
+        Ok(body) => parse_release(&String::from_utf8_lossy(&body)).map(Some),
+        Err(error) if is_not_found(&error) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
-fn read_release(response: &mut ureq::http::Response<ureq::Body>, url: &str) -> Result<Release> {
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .with_context(|| format!("reading {url}"))?;
-    parse_release(&body)
+fn is_not_found(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<HttpStatus>()
+        .is_some_and(|answer| answer.status == 404)
 }
 
 fn flat_name(name: &str) -> Result<&str> {

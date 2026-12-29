@@ -1,4 +1,5 @@
 mod archive;
+mod download;
 mod manifest;
 mod net;
 mod place;
@@ -153,10 +154,10 @@ fn print_dry_run(cli: &Cli, target: Target, version: &str, asset: &Asset) -> Res
 }
 
 fn download_verified(asset: &Asset) -> Result<Vec<u8>> {
-    let bytes = net::download(&asset.url)?;
+    let bytes = download::download(&asset.url)?;
     match &asset.sha256 {
         Some(expected) => {
-            net::verify_digest(&bytes, expected)?;
+            download::verify_digest(&bytes, expected)?;
             step("checksum verified");
         }
         None => step("no checksum published for this channel; skipping verification"),

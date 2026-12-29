@@ -2,13 +2,15 @@
 
 `crates/herdr-install` installs the latest Herdr CLI. It is the Rust port of
 <https://herdr.dev/install.sh> and <https://herdr.dev/install.ps1>, as 1
-binary that needs no shell, no curl and no PowerShell. It reads the same
+binary that needs no shell and no PowerShell. It reads the same
 release manifests as `herdr update` (`crates/herdr-install/src/manifest.rs`),
-so installs and updates agree on what "latest" means. Fetching uses ureq
-with rustls (`crates/herdr-install/src/net.rs`), so there is no OpenSSL to
-find at build or run time on any platform. Avoiding that system dependency
-is the reason the installer is a Rust binary rather than a shell script
-plus curl.
+so installs and updates agree on what "latest" means. Fetching runs the
+`curl` of the operating system with an argument list
+(`crates/herdr-install/src/net.rs`). macOS and Windows 10 or newer ship it,
+and its TLS code gets its fixes from the operating system, so horch builds
+and updates no TLS or crypto crate. The installer is a Rust binary rather
+than a shell script plus curl because 1 program then holds the checks and
+the Windows layout for every platform.
 
 On Windows, `crates/herdr-install/src/place.rs` puts each Herdr version in
 its own release directory and points a `current` junction plus a visible

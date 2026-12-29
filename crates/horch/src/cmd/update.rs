@@ -80,18 +80,10 @@ pub fn update(ctx: &RuntimeContext, names: &[String]) -> Result<std::process::Ex
 fn npm_packument(ctx: &RuntimeContext, package: &str) -> Result<Packument, String> {
     let registry = ctx.settings.npm_registry.as_deref();
     let url = cooldown::packument_url(registry.unwrap_or(cooldown::NPM_REGISTRY), package);
-    let response = super::selfupdate::net::agent(REGISTRY_TIMEOUT)
-        .get(&url)
-        .header(
-            "User-Agent",
-            &format!("horch/{}", super::selfupdate::CURRENT),
-        )
-        .header("Accept", "application/json")
-        .header("Accept-Encoding", "gzip")
-        .call()
-        .map_err(|e| format!("cannot reach {url}: {e}"))?;
-    let raw = response.into_body().into_reader().take(MAX_PACKUMENT_BYTES);
-    read_packument(raw).map_err(|e| format!("reading {url}: {e}"))
+    let headers = ["Accept: application/json", "Accept-Encoding: gzip"];
+    let body = super::selfupdate::net::fetch(&url, &headers, REGISTRY_TIMEOUT, MAX_PACKUMENT_BYTES)
+        .map_err(|e| format!("{e:#}"))?;
+    read_packument(&body[..]).map_err(|e| format!("reading {url}: {e}"))
 }
 
 pub fn read_packument(raw: impl Read) -> std::io::Result<Packument> {
