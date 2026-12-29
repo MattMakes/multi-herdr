@@ -45,6 +45,16 @@ because each rule closes 1 failure that the engine does not turn into an exit co
 
 ## Method: write and run a SceneTree tool
 
+Steps 7, 8, 9 and 12 are 1 command each. Set the scratch save of step 2 first. `S` is the absolute
+path of the `scripts` folder of this skill, and `L` is a scratch folder for the logs.
+
+```sh
+sh $S/godot-run.sh 300 $L/import.log godot --headless --path <project> --import
+GODOT_RUN_REQUIRE="failed=0" sh $S/godot-run.sh 120 $L/parse.log godot --headless --path <project> -s $S/parse_check.gd
+GODOT_RUN_REQUIRE="<summary text>" sh $S/godot-run.sh <seconds> $L/tool.log godot --headless --path <project> -s <tool>
+sh $S/godot-procs.sh <project>
+```
+
 1. Start from the tool template in
    [references/script-tool-template.md](references/script-tool-template.md); copy the block into a file. Write the entry as `extends SceneTree`. Name no
    `class_name` script and no autoload in it, and keep game objects in untyped variables.
@@ -72,17 +82,13 @@ because each rule closes 1 failure that the engine does not turn into an exit co
    If a tool must be under `res://`, copy it in for the run and remove it after.
 7. Run the import in a fresh clone and after a new `class_name`, a merge, a branch switch or new
    art (see [references/import-and-parse.md](references/import-and-parse.md)).
-8. Parse-check the project before the first real run of the tool. Copy the block of
-   [references/script-parse-check.md](references/script-parse-check.md) into `parse_check.gd` and
-   run `godot --headless --path <project> -s <absolute path>/parse_check.gd` with the scratch
-   save of step 2. It loads every script under `res://`. Run a tool outside `res://` once on a tiny input instead.
+8. Parse-check the project with `parse_check.gd` before the first real run of the tool. It loads
+   every script under `res://`. Run a tool outside `res://` once on a tiny input instead.
    Check: the last line is `PARSE_CHECK checked=<n> failed=0`.
    Why: `--check-only` has no autoloads, reports false "Identifier not found" errors, and can
    exit 0 on a real parse error.
-9. Run the tool through `sh godot-run.sh <seconds> <log> godot --headless ...`. Copy the block in
-   [references/script-godot-run.md](references/script-godot-run.md) into a file. It writes
-   the log, stops the run at the alarm, and fails on error lines. Check the copy first:
-   `sh godot-run.sh 5 /tmp/run-smoke.log true` exits 0.
+9. Run the tool through `godot-run.sh`. It writes the log, stops the run at the alarm, and fails
+   on error lines ([exit codes](references/script-godot-run.md)).
    Check: the exit code is 0 and the log holds the summary line you set in
    `GODOT_RUN_REQUIRE`. A sweep or calibration marks a run invalid on any `SCRIPT ERROR`.
    Why: a tool that failed to compile still exits 0 and prints plausible but empty results.
@@ -100,9 +106,8 @@ because each rule closes 1 failure that the engine does not turn into an exit co
       dictionary.
     - `PackedStringArray` has no `map()`. Use a loop.
     Check: the parse check passes and the tool prints non-empty values.
-12. After the last run, list the Godot processes that are left. Copy the block of
-    [references/script-godot-procs.md](references/script-godot-procs.md) into a file and run
-    `sh godot-procs.sh <worktree path>`. Stop only the ones it marks `MINE`, by PID.
+12. After the last run, list the Godot processes that are left with `godot-procs.sh`. Stop only
+    the ones it marks `MINE`, by PID.
     Check: it lists no `MINE` process.
     Why: a hung or background run keeps a slot, a lock and a CPU after the agent moves on.
 13. Delete your scratch save slots.
@@ -185,7 +190,6 @@ Read each file when its case applies.
 - [references/run-hygiene.md](references/run-hygiene.md): before a batch and before done.
 - [references/task-runner.md](references/task-runner.md): 1 runner file for dev commands.
 - [references/pitfalls.md](references/pitfalls.md): search it for an error text or a symptom.
-- [references/script-godot-run.md](references/script-godot-run.md): any headless command.
-- [references/script-godot-procs.md](references/script-godot-procs.md): before you stop a
-  process or report done.
+- [references/script-parse-check.md](references/script-parse-check.md): skip folders, or read a
+  parse check failure.
 - [references/artifacts.md](references/artifacts.md): a project has none of the tool files yet.

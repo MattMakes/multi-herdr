@@ -1,0 +1,3 @@
+scripts/godot-procs.sh
+scripts/godot-run.sh
+scripts/parse_check.gd
