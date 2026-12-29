@@ -19,7 +19,7 @@ from quota import answer, claude_hold
 from workflow_spec import UI_PROP_TESTER, Cli, fixture_of, load, naming_the_workflow, uses_skill
 
 ROOT = Path(__file__).resolve().parents[3]
-NEEDED = ("claude", "git", "herdr", "ruby")
+NEEDED = ("cargo", "claude", "git", "herdr", "ruby")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 NO_PUSH_WORKFLOWS = ("wf-security-audit",)
 SCREEN_QUESTIONS = {
@@ -104,11 +104,17 @@ def spec_for(job: Job, run: runfolder.RunFolder, env: dict) -> dict:
     return naming_the_workflow(found)
 
 
-def require_programs(names: list) -> None:
-    absent = runfolder.absent_program(names)
+def require_programs(names: list, path: str = "") -> None:
+    absent = runfolder.absent_program(names, path)
     skipped = runfolder.Skip(absent)
     if absent:
         raise skipped
+
+
+def tester_variables(job: Job, run: runfolder.RunFolder, spec: dict) -> dict:
+    if not uses_skill(spec, UI_PROP_TESTER):
+        return {}
+    return {"UI_PROP_TESTER_BIN": str(runfolder.build_ui_prop_tester(job.places, run))}
 
 
 def prepare(job: Job) -> Stage:
@@ -116,7 +122,8 @@ def prepare(job: Job) -> Stage:
     run = seeded_folder(job)
     env = runfolder.pane_environment(job.places, run)
     spec = spec_for(job, run, env)
-    require_programs(spec["toolchain"])
+    env.update(tester_variables(job, run, spec))
+    require_programs(spec["toolchain"], env["PATH"])
     return Stage(run, env, spec)
 
 
@@ -190,14 +197,6 @@ def make_run_without_push(host: Host, workflow: str) -> None:
         raise runfolder.Refused(f"horch ledger run new --no-push exits {done.returncode}: {done.stderr.strip()}")
 
 
-def tester_for(job: Job, stage: Stage) -> str:
-    if not uses_skill(stage.spec, UI_PROP_TESTER):
-        return ""
-    tester = str(runfolder.build_ui_prop_tester(job.places))
-    stage.env["UI_PROP_TESTER_BIN"] = tester
-    return tester
-
-
 def start_orchestrator(host: Host, tester: str, workflow: str) -> str:
     host.start_server()
     host.probe(tester)
@@ -230,7 +229,7 @@ def observe(job: Job, stage: Stage, fire: dict, host: Host) -> None:
 
 
 def play(job: Job, stage: Stage, fire: dict) -> None:
-    fire["tester"] = tester_for(job, stage)
+    fire["tester"] = stage.env.get("UI_PROP_TESTER_BIN", "")
     host = Host(stage.run, stage.env)
     cleanup = contextlib.ExitStack()
     cleanup.callback(stop_fire, host, stage, fire)

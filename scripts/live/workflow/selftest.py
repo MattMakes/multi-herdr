@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import fire
 import host
+import runfolder
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from evidence import fire_of, tables_of, written_rules
 from host import environments, wait_until
@@ -348,7 +349,8 @@ def check_gate(case: Case) -> None:
 
 def check_processes(case: Case, foreign: subprocess.Popen) -> None:
     seen = case.variables_seen()
-    check("each worker sees UI_PROP_TESTER_BIN", bool(seen) and set(seen) == {TESTER}, str(seen))
+    built = str(case.base / "bin/ui-prop-tester")
+    check("each worker sees UI_PROP_TESTER_BIN", bool(seen) and set(seen) == {built}, str(seen))
     check("a live process of another fleet is not stopped", foreign.poll() is None, "the process ended")
     left = case.left_processes()
     check("no process of the fire is left", not left, str(left))
@@ -395,6 +397,26 @@ def check_full_fire(case: Case, foreign: subprocess.Popen) -> None:
     check_limits(case)
     check_long_launch(case)
     check_result_notes(case)
+    check_login_shell(case)
+
+
+def path_without(program: str) -> str:
+    folders = os.environ["PATH"].split(os.pathsep)
+    return os.pathsep.join(folder for folder in folders if not (Path(folder) / program).exists())
+
+
+def on_a_bare_host(case: Case) -> Case:
+    set_key(case.folder / "spec.json", "toolchain", ["ui-prop-tester"])
+    case.env["PATH"] = path_without("ui-prop-tester")
+    write(case.folder / "h/.zprofile", 'export PATH="$HOME/.local/bin:$PATH"\n')
+    write(case.folder / "h/.local/bin/horch", "#!/bin/sh\necho 'horch 0.0.0'\n", 0o755)
+    return case
+
+
+def check_login_shell(case: Case) -> None:
+    report = (case.base / "logs/probe.txt").read_text().splitlines()
+    own = str(case.base / "bin/horch")
+    check("a login shell of a fire finds the horch of the run first", report[2:3] == [own], str(report))
 
 
 def typed_texts(case: Case) -> list:
@@ -1399,6 +1421,26 @@ def check_hung_cleanup(base: Path) -> None:
     check_stop_of("a ledger that cannot be read leaves no process of the fire", unreadable, returns=False)
 
 
+CARGO_STAND_IN = """#!/bin/sh
+mkdir -p target/debug
+echo built > "target/debug/$4"
+"""
+
+
+def check_built_before_copy(folder: Path) -> None:
+    write(folder / "cargo", CARGO_STAND_IN, 0o755)
+    (folder / "checkout").mkdir()
+    checkout = folder / "checkout"
+    places = Places(root=checkout, main=checkout, fixtures=folder, scratch=folder, evidence=folder, stubbed=False)
+    run = RunFolder(base=folder / "run", state=folder / "state", session="unit")
+    run.horch.parent.mkdir(parents=True)
+    real, runfolder.CARGO = getattr(runfolder, "CARGO", "cargo"), str(folder / "cargo")
+    with contextlib.suppress(runfolder.Refused):
+        runfolder.copy_horch(places, run)
+    runfolder.CARGO = real
+    check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
+
+
 def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "stub")
     make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
@@ -1409,6 +1451,7 @@ def check_refusals(base: Path) -> None:
     check_remote(Case(base, "d", "yes", fixture="remote"))
     check_run_past_held_slots(Case(base, "e", "yes"))
     check_old_holders(base / "old-holders")
+    check_built_before_copy(base / "build-first")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
@@ -1423,7 +1466,7 @@ def both_at_once(first, second) -> list:
 
 
 def check_fires(base: Path, foreign: subprocess.Popen) -> Case:
-    full = change_plan(Case(base, "a", "yes"), "yes", foreign.pid, prompts={"01": [0]})
+    full = on_a_bare_host(change_plan(Case(base, "a", "yes"), "yes", foreign.pid, prompts={"01": [0]}))
     refused_demo = Case(base, "b", "no")
     both_at_once(functools.partial(check_full_fire, full, foreign), functools.partial(check_demo_no, refused_demo))
     silent_demo = Case(base, "c", "none")

@@ -24,7 +24,8 @@ EXIT_NO_ANSWER = 124
 COMMAND_SHOWN = 200
 AGENT_MONITOR = "fsmonitor--daemon"
 CHANNEL_DIALOG = ("Loading development channels", "server:horch", "\u276f 1. I am using this for local development")
-PROBE_SCRIPT = "p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; command -v horch; horch --version; printenv UI_PROP_TESTER_BIN; echo end"
+HORCH_SEEN = "command -v horch; horch --version"
+PROBE_SCRIPT = f"p=$PATH; . ~/.zshrc >/dev/null 2>&1; PATH=$p; {HORCH_SEEN}; zsh -lc '{HORCH_SEEN}' </dev/null 2>/dev/null | tail -2; printenv UI_PROP_TESTER_BIN; echo end"
 
 
 def paused(done, pause: float) -> bool:
@@ -210,10 +211,13 @@ class Host:
         version = subprocess.run([str(self.run.horch), "--version"], capture_output=True, text=True).stdout.strip()
         expected = [str(self.run.horch), version]
         other = f"the pane runs another horch: {seen[:2]}, not {self.run.horch} {version}"
-        unseen = f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[2:]}"
+        login = f"a login shell of the pane runs another horch: {seen[2:4]}, not {self.run.horch} {version}"
+        unseen = f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[4:]}"
         if seen[:2] != expected:
             raise Refused(other)
-        if tester and seen[2:] != [str(tester)]:
+        if seen[2:4] != expected:
+            raise Refused(login)
+        if tester and seen[4:] != [str(tester)]:
             raise Refused(unseen)
 
     def orchestrator_record(self) -> dict:

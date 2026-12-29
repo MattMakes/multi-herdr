@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import time
@@ -38,6 +39,8 @@ STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE
 
 LOAD_FACTOR = 4
 PACE_LIMIT = 3
+CARGO = "cargo"
+ZSH_STARTUP = (".zshenv", ".zprofile", ".zshrc", ".zlogin")
 
 
 class Skip(Exception):
@@ -135,6 +138,10 @@ class RunFolder:
         return self.base / "bin/horch"
 
     @property
+    def zsh(self) -> Path:
+        return self.base / "zsh"
+
+    @property
     def policy(self) -> Path:
         return self.state / "policy.json"
 
@@ -151,7 +158,15 @@ def new_run_folder(places: Places, workflow: str) -> RunFolder:
     for folder in (run.logs, run.ledger.parent, run.horch.parent):
         folder.mkdir(parents=True)
     new_state(run)
+    write_zsh_startup(run)
     return run
+
+
+def write_zsh_startup(run: RunFolder) -> None:
+    own_programs_first = f'export PATH={shlex.quote(str(run.horch.parent))}:"$PATH"'
+    run.zsh.mkdir()
+    for name in ZSH_STARTUP:
+        (run.zsh / name).write_text(f'[ -r "$HOME/{name}" ] && . "$HOME/{name}"\n{own_programs_first}\n')
 
 
 def new_state(run: RunFolder) -> None:
@@ -160,13 +175,14 @@ def new_state(run: RunFolder) -> None:
     run.policy.write_text(json.dumps(policy) + "\n")
 
 
-def program_is_present(name: str) -> bool:
+def program_is_present(name: str, path: str = "") -> bool:
     probe = PROBES.get(name, f"command -v {name}")
-    return subprocess.run(["sh", "-c", probe], capture_output=True).returncode == 0
+    env = {**os.environ, "PATH": path or os.environ["PATH"]}
+    return subprocess.run(["sh", "-c", probe], capture_output=True, env=env).returncode == 0
 
 
-def absent_program(names: list) -> str:
-    return next((name for name in names if not program_is_present(name)), "")
+def absent_program(names: list, path: str = "") -> str:
+    return next((name for name in names if not program_is_present(name, path)), "")
 
 
 def is_alive(pid: int) -> bool:
@@ -308,17 +324,26 @@ def copy_roster(places: Places, run: RunFolder) -> None:
         set_model(roster / name)
 
 
-def copy_horch(places: Places, run: RunFolder) -> None:
-    built = places.root / "target/debug/horch"
+def build(places: Places, package: str) -> None:
+    subprocess.run([CARGO, "build", "--quiet", "-p", package], cwd=places.root, check=True)
+
+
+def copy_built(places: Places, run: RunFolder, program: str) -> Path:
+    built = places.root / "target/debug" / program
     if not built.is_file():
         raise Refused(f"{built} is missing; run cargo build --workspace --bins")
-    shutil.copy2(built, run.horch)
+    return Path(shutil.copy2(built, run.horch.parent / program))
 
 
-def build_ui_prop_tester(places: Places) -> Path:
-    command = ["cargo", "build", "--quiet", "-p", "ui-prop-tester"]
-    subprocess.run(command, cwd=places.root, check=True)
-    return places.root / "target/debug/ui-prop-tester"
+def copy_horch(places: Places, run: RunFolder) -> None:
+    if not places.stubbed:
+        build(places, "horch")
+    copy_built(places, run, "horch")
+
+
+def build_ui_prop_tester(places: Places, run: RunFolder) -> Path:
+    build(places, "ui-prop-tester")
+    return copy_built(places, run, "ui-prop-tester")
 
 
 def fire_variables(run: RunFolder) -> dict:
@@ -333,6 +358,7 @@ def fire_variables(run: RunFolder) -> dict:
         "HORCH_TEAMMATES_DIR": str(run.base / "teammates"),
         "HORCH_NO_UPDATE": "1",
         "HORCH_NO_SELF_CHECK": "1",
+        "ZDOTDIR": str(run.zsh),
     }
 
 
