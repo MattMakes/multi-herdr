@@ -7,16 +7,21 @@ PROMPTS_PER_PHASE = 3
 CLOSED_ITSELF = "closed by itself"
 STILL_OPEN = "still open at the end"
 TYPED_INTO = "typed into by the operator player"
-QUESTION_END = re.compile(r"\?[*_`\"')\]]*[ \t]*$")
+QUESTION_END = re.compile(r"\?[*_`\"')\]]*(?=[ \t]*(?:[*_]*I recommend\b[^?]*)?$)")
 
 
 def is_named(line: str, asks: list) -> bool:
     return any(ask.lower() in line or line in ask.lower() for ask in asks)
 
 
+def asked_part(line: str) -> str:
+    found = QUESTION_END.search(line)
+    return line[: found.end()].strip(" \t*_`>#-") if found else ""
+
+
 def unnamed_question(text: str, asks: list) -> str:
-    lines = [line.strip(" \t*_`>#-") for line in text.splitlines() if QUESTION_END.search(line)]
-    return next((line for line in lines if not is_named(line.lower(), asks)), "")
+    asked = filter(None, map(asked_part, text.splitlines()))
+    return next((line for line in asked if not is_named(line.lower(), asks)), "")
 
 
 @dataclass
