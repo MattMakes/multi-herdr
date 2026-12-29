@@ -348,8 +348,8 @@ class Player:
     def watch_workers(self) -> None:
         pending = self.unchecked_workers() if self.script.tester else []
         shown = environments() if pending else {}
-        for worker in pending:
-            self.record_variable(worker, shown.get(worker["agent_pid"], ""))
+        for worker in [found for found in pending if shown.get(found["agent_pid"], "").strip()]:
+            self.record_variable(worker, shown[worker["agent_pid"]])
 
     def panes(self) -> list:
         listed = ("pane", "list", "--workspace", self.host.workspace)

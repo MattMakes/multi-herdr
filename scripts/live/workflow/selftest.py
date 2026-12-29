@@ -808,12 +808,25 @@ def check_gate_questions(folder: Path) -> None:
     check("a question before the QUESTION is unnamed", found == unnamed, str(found))
 
 
+def check_ended_worker(folder: Path) -> None:
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    ended.wait()
+    player = gate_player(folder, [])
+    player.script = Script(player.script.spec, folder, TESTER, Pace())
+    worker = {"worker_id": "ended", "agent_pid": ended.pid}
+    player.ledger = SimpleNamespace(live_workers=functools.partial(list, [worker]))
+    player.watch_workers()
+    logged = jsonl(folder / "operator.jsonl")
+    check("a worker that ended before the script read it gets no value", not logged, str(logged))
+
+
 def check_no_long_waits(base: Path) -> None:
     check_codex_wordings(base / "unit")
     check_blocked_pane(base / "unit")
     check_gate_replies(base / "gates")
     check_gate_questions(base / "gate-questions")
     check_unknown_screen(base / "screen")
+    check_ended_worker(base / "ended-worker")
     silent = functools.partial(check_not_started, silent_start_case(base), "a start with no transcript")
     blocked = functools.partial(check_not_started, blocked_start_case(base), "a start in a blocked pane")
     both_at_once(silent, blocked)
