@@ -472,10 +472,22 @@ def state_fault(facts: Facts, phase: dict, task: dict) -> list:
     return [f"phase {phase['id']}: {task['name']} is {task['status']}"]
 
 
+def declared_fan_out(workflow: str, phase: str) -> "dict | None":
+    source = WORKFLOWS / workflow / "workflow.yaml"
+    listed = read_yaml(source.read_text())["phases"] if source.is_file() else []
+    return next((found.get("fan_out") for found in listed if found["id"] == phase), None)
+
+
+def team_of(facts: Facts, phase: dict) -> list:
+    kept_without = "fan_out" not in phase
+    fan_out = declared_fan_out(facts.spec["id"], phase["id"]) if kept_without else phase["fan_out"]
+    return (fan_out or {}).get("team", [])
+
+
 def teammate_fault(facts: Facts, phase: dict, task: dict) -> list:
     if not phase.get("primary"):
         return []
-    planned = {phase.get("primary"), phase.get("fallback")}
+    planned = {phase.get("primary"), phase.get("fallback"), *team_of(facts, phase)}
     other = [name for name in teammates_of(facts.workers_of(task)) if name not in planned]
     return [f"phase {phase['id']}: {task['name']} ran as {', '.join(other)}"] if other else []
 
