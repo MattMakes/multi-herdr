@@ -1081,8 +1081,18 @@ mod tests {
 
         daemon.installed = SystemTime::now() - std::time::Duration::from_secs(60);
         assert_eq!(daemon.stop(), None);
-        let status = child.wait().unwrap();
-        assert_eq!(status.signal(), Some(libc::SIGTERM), "{status:?}");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let poll = std::time::Duration::from_millis(20);
+        let status = crate::runtime::process::wait_until(&mut child, deadline, poll).unwrap();
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(
+            status.and_then(|ended| ended.signal()),
+            Some(libc::SIGTERM),
+            "the daemon ended as {status:?} within 10 s of the stop"
+        );
         assert!(
             !daemon.socket().exists(),
             "a stopped daemon kept its socket"
