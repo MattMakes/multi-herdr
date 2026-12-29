@@ -68,14 +68,14 @@ open first.
 | `messaging` | the worker brief, the mailbox, and the send path of a message (`post`: `send`, `answer`, `queue`) | `crates/horch-core/src/messaging/post.rs`, `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
 | `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, the walkthrough sidecar, and the store of drafts and question threads | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/walk.rs`, `crates/horch-core/src/review/store.rs` |
-| `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
+| `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`), the gates with a default answer (`gates.rs`, table `task_gates`), the review loops (`loops.rs`, table `task_loops`) and the fan-out expansion (`tasks/expand.rs`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<data root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
-| `workflows` | workflow files: the schema, the catalog, the validator, the planner and the `when` condition of a phase on the answers of the operator | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/plan.rs`, `crates/horch-core/src/workflows/when.rs` |
+| `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`) | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
@@ -134,7 +134,7 @@ in `harness/capabilities.rs`.
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
-| `workflow.rs` | `horch workflow list`, `plan` (the plannable workflows of `workflows/`; the parser is in `crates/horch-core/src/workflows/schema.rs` and the planner in `crates/horch-core/src/workflows/plan.rs`) |
+| `workflow.rs` | `horch workflow list`, `show`, `check` and `plan` over the workflows of `workflows/` or of `--dir`. The command gathers facts and `horch_core::workflows` decides |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process

@@ -19,7 +19,7 @@ so `yes` and `no` stay text.
 
 ## Consequences
 
-- `horch workflow check` runs the rules V1 to V19 for each combination of the
+- `horch workflow check` runs the rules V1 to V20 for each combination of the
   answers to `choice` and `yes_no` questions. A workflow with more than 1024
   combinations is an error, not a sample.
 - A phase that its `when` switches off takes its gate with it, and `plan`
@@ -62,6 +62,6 @@ so `yes` and `no` stay text.
   main checkout is visible to the next worker.
 - `--dir <path>` reads another folder in the place of `workflows/`, so an
   author can check a workflow before it is compiled in.
-- A skill with `references/workflow.md` still lists and plans until its
-  workflow is in `workflows/`. It has no answers, and `show` and `check`
-  refuse it.
+- horch no longer reads `references/workflow.md` of a skill. An installed
+  skill that ships this file does not list or plan as a workflow. Its author
+  writes `<folder>/<id>/workflow.yaml` and passes `--dir <folder>`.

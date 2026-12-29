@@ -31,6 +31,7 @@ Each recipe names every file to change and the check for each step.
 | [add-skill.md](recipes/add-skill.md) | a new bundled skill |
 | [add-teammate.md](recipes/add-teammate.md) | a new persona in `teammates/` |
 | [add-command.md](recipes/add-command.md) | a new `horch` command |
+| [add-workflow.md](recipes/add-workflow.md) | a new workflow in `workflows/` |
 | [add-skill-graph.md](recipes/add-skill-graph.md) | the graph of a skill or the `skill_links` of a teammate |
 | [video-pipeline.md](recipes/video-pipeline.md) | the video recipe of the orchestrator |
 

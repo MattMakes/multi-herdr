@@ -92,6 +92,7 @@ The root owns what no child doc covers:
 - `.cargo/mutants.toml`: the files that `cargo mutants` examines
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
+- `workflows/`: 1 folder `wf-<name>/` per workflow (`workflow.yaml` and `guide.md`), plus `_final.yaml`. Rules: `workflows/README.md`. Recipe: `docs/recipes/add-workflow.md`
 - `herdr-docs/`: the mirror of the Herdr docs that `crates/herdr-docs-sync` writes: `tui/` (the `herdr` TUI server), `core/` (`herdr-core`) and `app/` (`herdr-app`). Refresh it with `just herdr-docs`
 - `eval-results/`: the evaluation records of the skills, `<skill>/ER-<nnn>.md`, and the compliance spec `<skill>/spec.yaml`. Run the evaluation each time a skill is added or its content changes. Never edit or delete an older record. Rules: `eval-results/README.md`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
@@ -121,6 +122,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 
 - `teammates/` and its subfolders: `crates/horch-core/build.rs` and the roster loader read every `.md` except `README.md` as a teammate
 - `skills/` and every folder under it: the build compiles every file into the binary except dot files and Python caches, and a file inside a skill folder changes that skill's `digest`. `skills/<name>/graph/` is the exception to the rules below it: it is outside `content_digest` (which decides when a logic graph is stale), the `verbatim: true` file check and the size budgets, and the build still compiles it into the binary and every materialized bundle ([ADR 0205](docs/adr/0205-a-skill-keeps-its-logic-graph-in-graph-and-a-teammate-keeps-its-link-conditions-in-front-matter.md))
+- `workflows/` and its subfolders: `crates/horch-core/build.rs` compiles the files into the binary
 - `crates/horch/src/cmd/`: every entry needs a row in `docs/architecture.md` (`crates/horch-core/tests/architecture_doc.rs`). Its rules are in `crates/horch/AGENTS.md`
 - `crates/horch/ui/`: `ui_assets_serve_every_file` fails on any file that is not `index.html`, `.js` or `.css`. Its rules are in `crates/horch/AGENTS.md`
 - `crates/horch/review-ui/`: `rev_ui_assets_serve_every_file` fails the same way. Its rules are in `crates/horch/AGENTS.md`
@@ -128,7 +130,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 
 ### Repository rules
 
-- `teammates/` and `skills/` are product data that horch ships. They are not instruction files for agents that work in this repository. Adding a file there adds a teammate or a skill to the binary
+- `teammates/`, `skills/` and `workflows/` are product data that horch ships. They are not instruction files for agents that work in this repository. Adding a file there adds a teammate or a skill to the binary
 - Code carries no comments ([ADR 0004](docs/adr/0004-no-comments-in-code.md)). `scripts/comments/comment_lint.py check` fails on a new one. Never raise `scripts/comments/baseline.json` to pass
 - Code that nothing uses is deleted, not kept for later ([ADR 0198](docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)). `scripts/deadcode/dead_lint.py check` fails on it where the compiler does not look: a `pub` item only tests name, an `allow(dead_code)`, a script definition, a fixture, a test file no suite runs. Never add an entry to `scripts/deadcode/keep.json` to pass
 - A decision that the code cannot state goes in a new ADR in `docs/adr/`, with a line in `docs/adr/README.md`
@@ -141,7 +143,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 ## Work Guidance
 
 - Start with the contributor handbook `docs/README.md`, then `docs/architecture.md` to find the file for a concern
-- Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
+- Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate, a command or a workflow
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
 - While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
 - A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs after `ci.yml` passes on a push to `main` ([ADR 0254](docs/adr/0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md)). Use `/push-pr` to open a pull request and `/release` to follow a release

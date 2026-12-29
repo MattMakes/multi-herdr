@@ -109,8 +109,17 @@ _Avoid_: pause, freeze, blocked task
 **Workflow gate**:
 A queued task that waits at an operator question from the `Gate` column of
 its `MAP.md` row. It records `held_reason` `gate: <question>`, and
-`horch ledger requeue` opens it.
+`horch ledger requeue` opens it. The gate of a fan-out phase opens with
+`horch ledger add-map <map> --into T-n` instead.
 _Avoid_: gate (alone), approval step, DDD gate
+
+**Gate with a default**:
+A workflow gate whose cell also names an answer and a time, for example
+`operator (default yes after 30s): Create a demo video of the changes?`. The
+time starts when the last blocker is done. `horch ledger gate ask` restarts it
+1 time, and `horch ledger gate answer T-n yes|no` records the answer. With no
+answer, the watchdog applies the default.
+_Avoid_: timed gate, auto-approve
 
 **Local-only run**:
 A run with no remote: land never pushes its run branch, and it has no `pr`
@@ -551,10 +560,43 @@ and `code-standard`, our own skills and the project's rules win over it.
 _Avoid_: book summary, reading skill
 
 **Workflow**:
-A folder `workflows/wf-<name>/`: `workflow.yaml` with the questions, the
-phases and the final steps, and `guide.md` for people. `horch workflow plan` turns it into
-`MAP.md` and 1 ticket for each phase.
+A multi-phase project for a fleet run, as the folder `workflows/wf-<name>/`:
+`workflow.yaml` with the questions, the phases and the final steps, and
+`guide.md` for people. `horch workflow plan` turns it into `MAP.md` and 1
+ticket for each phase.
 _Avoid_: playbook, pipeline, recipe
+
+**Phase**:
+1 step of a workflow with an id of 2 digits, a teammate, its inputs, its
+output, its checks and the condition `when` it runs on the answers. `plan`
+writes 1 ticket for it, with the field `Phase: <workflow id>/<phase id>`. It
+is not the skill phase of a spawn (`horch spawn --phase`).
+_Avoid_: stage, step (for this)
+
+**Fan-out phase**:
+A phase whose tickets are not known at plan time. `plan` writes 1 ticket with
+the fields `Fan-out` (the map that a later phase writes) and `Team`, and
+`horch ledger add-map <map> --into T-n` replaces that ticket with the tickets
+of the map. It is not a context fan-out.
+_Avoid_: parallel phase, placeholder phase
+
+**Fire**:
+1 real run of a workflow on a small fixture project, with
+`scripts/live/workflow.sh <id>`. A plan, a dry run or a run with fake
+harnesses is not a fire.
+_Avoid_: smoke run, trial (for this)
+
+**Hook**:
+A check that runs before or after an action of a worker. The key `hooks` of a
+teammate, a base, a workflow or a phase declares it, on 1 of 8 events. It is
+not a Claude Code hook, which the harness runs by itself.
+_Avoid_: callback, trigger
+
+**Built-in hook**:
+A hook that horch ships: `turn-gate`, `keep-landed-work`, `check-ran-tests`
+and `rust-format`. A `use:` entry names it. A `run:` entry is a hook of your
+own.
+_Avoid_: default hook, plugin
 
 **Code standard**:
 The `code-standard` skill: the fleet's code rules and the order of

@@ -34,7 +34,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0224](0224-skill-bundles-close-over-explicit-gating-edges.md) Skill bundles close over explicit gating edges only
 - [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed 16-value category axis
 - [0226](0226-book-skills-load-lazily-and-lose-conflicts.md) Book skills load lazily and lose every conflict
-- [0227](0227-workflows-are-marked-by-references-workflow-md.md) Workflows are marked by references/workflow.md
+- [0227](0227-workflows-are-marked-by-references-workflow-md.md) Workflows are marked by references/workflow.md (replaced by 0259)
+- [0259](0259-workflows-live-as-yaml-and-guides-in-workflows.md) Workflows live as YAML and guides in workflows/
 - [0228](0228-code-standard-is-the-single-code-authority.md) code-standard is the single fleet authority for code rules
 - [0229](0229-horch-review-serves-a-local-review-page.md) horch review serves a local review page
 - [0231](0231-teammate-search-ranks-a-ticket-on-its-title-and-goal-and-damps-by-category.md) Teammate search ranks a ticket on its title and Goal, and damps by category
@@ -203,6 +204,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0250](0250-a-watchdog-retries-a-failed-worktree-cleanup-once-an-hour.md) A watchdog retries a failed worktree cleanup once an hour and records only a new reason
 - [0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md) A worker hands an error to a debugger through the ledger
 - [0260](0260-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
+- [0261](0261-fan-out-phases-expand-with-add-map-into.md) Fan-out phases expand with add-map --into
+- [0262](0262-artifact-review-loops-advance-in-completion-transaction.md) Artifact review loops advance in the completion transaction
 - [0264](0264-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 - [0266](0266-git-never-answers-for-the-parent-of-a-worktree.md) Git never answers for the parent of a worktree
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported

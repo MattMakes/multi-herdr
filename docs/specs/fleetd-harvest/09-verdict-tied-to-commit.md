@@ -258,7 +258,7 @@ Automated, 1 test for each requirement, in the same `tests` module:
 
 Existing tests that must still pass. **NOT RUN**. MAIN today: not measured in this run. Run
 `cargo test -p horch-core --lib taskledger::finish::land` and
-`cargo test -p horch-e2e --test taskledger a_commit_after_the_land_is_checked_and_reviewed_again`.
+`cargo test -p horch-e2e --test all taskledger::a_commit_after_the_land_is_checked_and_reviewed_again`.
 
 Manual, with the fix. **NOT RUN**
 

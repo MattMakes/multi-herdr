@@ -104,6 +104,8 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   - `Fan-out`: the map whose tickets replace this ticket. `horch ledger requeue` refuses such a
     ticket and names `horch ledger add-map <map> --into T-<n>`.
   - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.
+    Each ticket of that map needs a check, so `add-map --into` refuses `Check: none`. A ticket that
+    waits at a gate also needs `--answer` ([task-ledger.md](task-ledger.md) section 5.5c).
   - `Loop`: the phases that fix the findings of this review, and the highest number of review rounds.
     The optional last part names the report with the verdict, a `.md` path inside the project.
     `horch workflow plan` writes it when the report is in `ai_docs/`, because `Own` cannot name that
@@ -191,6 +193,8 @@ The first lines of a ticket that splits a god file:
   `operator (default yes after 30s): Create a demo video of the changes?`. The default is `yes` or
   `no`, and the time is `5s` to `3600s`. A cell needs both or neither. `add-map` refuses each other
   text in parentheses after `operator`, and a default on a ticket that another ticket waits for.
+  `horch ledger gate answer T-<n> yes|no` answers such a gate
+  (`docs/specs/task-ledger.md` section 5.5c).
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
 - Below the table: `## Waves`, `## Critical path` and `## Open questions`, then the optional

@@ -143,6 +143,10 @@ answer.
 | `pr_declined_reason` | TEXT NULL | `run close --pr-declined "<reason>"` |
 | `orchestrator_stopped_at` | TEXT NULL | a deliberate stop (`horch fleet stop`, `run close`): no respawn after it. An orchestrator launch clears it. |
 | `orchestrator_respawns`, `last_respawn_at` | INTEGER, TEXT NULL | the respawn guard: at most 1 in 10 min and 3 in a run (section 9) |
+| `max_attempts` | INTEGER | the failed attempts that hold a task (5.7). Default 3. |
+| `watchdog_version`, `watchdog_exe` | TEXT NULL | the version and binary of the running watchdog |
+| `auto_spawn_paused`, `auto_spawn_paused_reason`, `auto_merge`, `merge_method`, `pr_merged_at`, `pr_merge_commit` | | see 4.14 |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | `native` or `import`, and the `import_raw` row of an imported row |
 
 A workspace holds at most 1 active run that is not a solo run
 (`solo-<title>`): `run new` refuses a 2nd. `run new` in a herdr pane
@@ -217,6 +221,15 @@ contract; the row is the routing and state around it.
 | `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
 | `category` | TEXT NULL | 1 of the 16 category words (`godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`), from the ticket's `**Category:**` line. A CHECK constraint holds the list. Added by schema v13 ([ADR 0225](../adr/0225-skills-and-teammates-use-a-closed-category-axis.md)). |
 | `held_reason` | TEXT NULL | why a `queued` task does not start (5.7). NULL: not held. |
+| `attempt_floor` | INTEGER | the attempt count at the last `requeue`, so the task gets the attempt limit anew (5.7) |
+| `kind` | TEXT | `work` or `review` |
+| `parent_task_id` | TEXT NULL FK | the task that a review or an error report is for (5.9) |
+| `work_kind` | TEXT NULL | the ticket field `Kind`: `feature`, `quality`, `refactor`, `security`, `docs` or `report` |
+| `review_mode` | TEXT NULL | `none`, `light` or `full`, from `Review` |
+| `ticket_snapshot`, `ticket_sha` | TEXT NULL | the ticket text that the claim prints, and its sha256 |
+| `check_none` | INTEGER 0/1 | 1: the ticket says `Check: none` |
+| `supersedes_task_id` | TEXT NULL FK | the task that this task replaces (4.14) |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
 `tasks.status`:
@@ -278,6 +291,12 @@ counts how many tasks can run at once.
 | `agent_started` | INTEGER NULL | the agent's start time |
 | `previous_worker_id` | TEXT NULL FK | the dead worker this one replaces (same task). The claim uses it to hand over transcript and worktree. |
 | `resumed_from_session` | TEXT NULL | set when spawned with `--resume`; the session it continues |
+| `legacy_record_id` | TEXT NULL | the session record that the row came from, or that names it |
+| `handoff_path` | TEXT NULL | the handoff file of `horch ledger handoff` |
+| `target_task_id` | TEXT NULL FK | the task that the spawn was made for |
+| `backend` | TEXT | `herdr` or `hc` |
+| `controller_worker_id`, `brief_path`, `requested_persona`, `substituted_from`, `substitution_reason` | TEXT NULL | see 4.14 |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 
 **Session (written by the worker):**
 
@@ -399,10 +418,15 @@ no process uses it, and the row becomes `cleaned`. Else the folder stays for
 | `branch` | TEXT | the unit branch |
 | `base` | TEXT | the branch it lands on |
 | `base_commit` | TEXT | where it started |
-| `status` | TEXT | `open`, `landing`, `landed`, `cleanup_failed`, `cleaned`, `unlanded`, `abandoned` |
+| `status` | TEXT | `open`, `landing`, `landed`, `cleanup_failed`, `cleaned`, `unlanded`, `abandoned`, `archived`, `trashed` |
 | `landed_commit` | TEXT NULL | the base tip after the fast-forward |
 | `check_output_path` | TEXT NULL | the gate's log, for a red gate |
 | `bytes_on_disk` | INTEGER NULL | measured just before removal |
+| `bytes`, `bytes_measured_at` | INTEGER NULL, TEXT NULL | the size that triage measured, and when |
+| `archive_ref` | TEXT NULL | the ref that keeps the commits of an archived worktree |
+| `decision`, `decided_at` | TEXT NULL | the triage decision: `LAND`, `PR`, `FINISH`, `ARCHIVE`, `KEEP` or `DELETE` |
+| `bytes_freed` | INTEGER NULL | what a triage removal freed |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 | `created_at`, `landed_at`, `cleaned_at` | TEXT | audit |
 | `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned`, or the intent of a command that runs git now |
 | `group_name` | TEXT NULL | the group that shares this worktree, at `<repo>/.worktrees/G-<group>`. `task_id` and `worker_id` are then NULL: the members are in `worktree_group_tasks`. Added by schema v15. |
@@ -447,6 +471,8 @@ out of order, or mark one passed by saying so: horch checks the evidence.
 | `review_task_ids` | TEXT NULL (JSON array) | for `code-sweep`: the reviewer tasks it queued (5.5 step 2); for `comment-sweep`: its 1 task |
 | `started_at`, `ended_at` | TEXT | audit |
 | `note` | TEXT NULL | why `failed` or `not_applicable` |
+| `judged_rev` | TEXT NULL | the tree that the step judged ([ADR 0088](../adr/0088-finish-keeps-a-passed-step-while-its-judged-tree-stands.md)) |
+| `answers_path` | TEXT NULL | the `answers.md` of a code-sweep round |
 
 PK (`task_id`, `worker_id`, `seq`). `not_applicable` is set only by horch,
 from facts (for example: the diff has no file in a language
@@ -488,7 +514,7 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
 
 ### 4.13 `run_gates` and `outbox`
 
-- `run_gates`: `run_id`, `tip_sha`, `command`, `exit_code`, `log_path`,
+- `run_gates`: `gate_id`, `run_id`, `tip_sha`, `command`, `exit_code`, `log_path`,
   `started_at`, `ended_at`. `horch ledger run gate` writes 1 row per gate.
   `run close` needs a passing row for the current run-branch tip.
 - `outbox`: `id`, `run_id`, `event`, `key` (unique), `text`, `created_at`,
@@ -532,6 +558,44 @@ holds the rule on message text.)
 The fixed 5-pane `orchestration` recipe (`orchestration-orchestrator` and
 `orchestration-worker`) runs without a task ledger. Its messages are outside
 the file-and-event trail of this section.
+
+### 4.15 Schema v16: gates, review loops and schema moves
+
+Schema v16 adds 3 tables and the polling indexes
+([ADR 0276](../adr/0276-the-upgrade-to-schema-16-adds-the-polling-indexes.md)).
+
+`task_gates`: 1 row for a gate with a default answer (5.7). A gate without a
+default has no row.
+
+| field | type | used for |
+|---|---|---|
+| `task_id` | TEXT PK | the held task |
+| `default_ans` | TEXT | `yes` or `no` |
+| `timeout_s` | INTEGER | 5 to 3600 |
+| `ready_at`, `asked_at`, `deadline_at` | TEXT NULL | set when the last blocker is done; all NULL while the gate waits |
+| `answer` | TEXT NULL | `yes` or `no` |
+| `answered_by` | TEXT NULL | `operator` or `default` |
+| `answered_at` | TEXT NULL | when |
+
+`task_loops`: 1 row for each review task of a loop (5.5c).
+
+| field | type | used for |
+|---|---|---|
+| `review_task_id` | TEXT PK | the review task |
+| `fix_phases` | TEXT (JSON array) | the phase ids of the `fix` list of the `Loop` field |
+| `max_rounds` | INTEGER | 1 to 5 |
+| `round` | INTEGER | the round of this review, from 1 |
+
+`schema_moves`: 1 row for each `horch ledger step-back`, with `from_version`,
+`to_version`, `at_us` and `live_processes`.
+
+Older migrations hold 2 more tables:
+
+- `worktree_modes`: `worktree_id`, `run_id`, `name`, `scratch`. A row marks a
+  scratch worktree.
+- `skill_steps`: 1 report of `horch ledger step`: `id`, `task_id`, `attempt`,
+  `worker_id`, `persona`, `skill_id`, `step_id`, `status` (`done`, `skipped`
+  or `blocked`), `note` and `recorded_at`.
 
 ## 5. How the fields are used: the flows
 
@@ -1019,7 +1083,8 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    gate-waiting, queued or unqueued.
 6. A `Gate` column in `MAP.md` makes a workflow gate (5.7). A cell with a
    question, with or without an `operator:` prefix, queues that ticket held
-   at the gate. An empty cell or `none` queues it open.
+   at the gate. An empty cell or `none` queues it open. A cell can also give a
+   default answer and a time (5.5c).
 
 ### 5.5b The review gate and its notes file
 
@@ -1118,6 +1183,62 @@ N1 change L8-L8 "| 02 | [Apply the retry limit to every request](02-retry-limit-
 - waves
 ```
 
+### 5.5c Gates with a default, fan-out and review loops
+
+A workflow plan (5.5a) uses these 3 forms. Each one also works in a map that
+a person writes. The fields are in
+[ticket-format.md](ticket-format.md).
+
+**A gate with a default answer**
+([ADR 0260](../adr/0260-operator-gate-with-default-answer-and-timeout.md)).
+The `Gate` cell reads
+`operator (default yes after 30s): <question>`. `add-map` writes the hold of
+5.7 and 1 row of `task_gates`. No other task can wait for such a ticket.
+
+- The time starts when the last blocker is done. The watchdog applies the
+  default at the deadline and sends the orchestrator 1 `NOTE`. When a blocker
+  opens again, the gate waits again and its times are deleted.
+- `horch ledger gate ask T-<n>` prints the question and restarts the time
+  1 time, only before the deadline.
+- `horch ledger gate answer T-<n> yes|no` records the answer of the operator.
+  It wins over the default, before and after the deadline. `yes` queues the
+  task. `no` cancels it and stops its worker. The command exits 1 and changes
+  nothing when the work is landing or done (`no`), when the run is closed
+  (`yes`), or when a blocker is still open.
+- `requeue` also says yes, and `cancel` also says no.
+- Both commands are for the orchestrator. A worker pane cannot run them.
+
+**Fan-out**
+([ADR 0261](../adr/0261-fan-out-phases-expand-with-add-map-into.md)). A ticket
+with `Fan-out` and `Team` is a placeholder that no worker claims. It waits at
+its gate, and `requeue` refuses it.
+
+```bash
+horch ledger add-map <MAP.md> --into T-<n> --dry-run
+horch ledger add-map <MAP.md> --into T-<n> --answer "<words of the operator>"
+```
+
+1 transaction queues the tickets of the map, makes each open task that waits
+for T-n also wait for every new ticket, and ends T-n as `done` with the summary
+`expanded into T-a to T-b`. It queues nothing when a blocker of T-n is not
+done, when a primary or a fallback is not in `Team`, when a ticket has
+`Check: none`, or when T-n waits at a gate and there is no `--answer`. Each new
+ticket gets the phase of T-n, at least its `Review` mode, and its `Reviewers`.
+horch reads the map from the tip of the run branch, and from the project
+folder when the branch does not have it.
+
+**Review loops**
+([ADR 0262](../adr/0262-artifact-review-loops-advance-in-completion-transaction.md)).
+A ticket with `Loop` is a review whose report ends with `Verdict: accept` or
+`Verdict: changes`. `ledger done` refuses a report with no verdict, with
+`not-run`, or with a verdict that disagrees with its open findings (lines that
+start with `- [ ]`). On `changes`, the transaction that marks the review done
+queues a fix task and a new review, and each task that waited for the review
+also waits for the new one. The loop stops at `max` rounds, or when a round has
+no fewer open findings than the round before it. The waiting tasks then go on
+the hold `gate: Phase <id> still asks for changes after <n> rounds.
+Continue?`, which has no default.
+
 ### 5.6 Done and "is the run done?"
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
@@ -1173,7 +1294,9 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
   last blocker is `done`, horch sends the orchestrator 1 question:
   `[horch] QUESTION: T-<n> waits at an operator gate: <question>. Its
   blockers are done. Ask the operator, then open the gate with horch ledger
-  requeue T-<n> "<reason>".`
+  requeue T-<n> "<reason>".` A fan-out ticket names `add-map --into` in place
+  of `requeue`, and a gate with a default names `gate ask` and `gate answer`
+  (5.5c).
 - `ledger status` names the hold and its release: `held by the operator:
   <reason>` or `waits at an operator gate: <question>`, each with the
   `requeue` command.
@@ -1313,6 +1436,9 @@ All under `horch ledger`. `--json` on every read command.
 | `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
 | `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing. Like `add` and `task`, it warns when a ticket asks for a review and the run has no `code-sweep` step |
+| `add-map <MAP.md> --into T-<n> [--answer "<text>"] [--dry-run]` | orchestrator | queue the tickets of the map in place of a fan-out ticket, and end it (5.5c). `--into` excludes `--again` |
+| `gate ask <task>` | orchestrator | print the question of a gate with a default, and restart its time 1 time (5.5c) |
+| `gate answer <task> yes\|no` | orchestrator | record the answer of the operator (5.5c) |
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6). The line `Reviews:` of its output names the review steps of the run |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
@@ -1491,7 +1617,9 @@ The source files are not deleted or changed. A second import skips a
 |---|---|---|
 | `finding_id` | INTEGER PK | key |
 | `kind` | TEXT | see below |
+| `project_id`, `run_id` | TEXT NULL | where it was found |
 | `task_id`, `worker_id`, `worktree_id` | TEXT NULL | what it is about |
+| `created_at` | TEXT | when the import recorded it |
 | `detail` | TEXT | facts: branch, ahead count, dirty files, bytes, the old summary |
 | `status` | TEXT | `open`, `requeued`, `dismissed` |
 | `decided_by`, `decided_at`, `decision_note` | TEXT NULL | who chose what, and why |

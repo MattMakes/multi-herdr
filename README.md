@@ -484,6 +484,8 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch rules <command>`            | anyone       | Keep, test and deliver [language rules](#language-rules) (`add`, `list`, `show`, `match`, `archive`, `restore`, `remove`, `pending`, `approve`, `decline`) |
 | `horch hook list [--teammate <name>]` | anyone     | Print the hooks: the checks that run before or after an action of a worker (`--runs` counts the past runs) |
 | `horch hook off <id>` / `horch hook on <id>` | orchestrator | Turn a hook off or on, also in the panes that run now |
+| `horch workflow <list\|show\|check\|plan>` | anyone      | Read, check and plan the [workflows](#workflows) |
+| `horch ledger gate <ask\|answer> T-<n>` | orchestrator | Ask and answer a gate with a default answer |
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 
@@ -1156,7 +1158,10 @@ question with `-c hooks.state={...}`. A user hook that you approved in Codex
 runs. A project or plugin hook that you did not approve is skipped with no
 dialog, and the pane prints 1 line for each file. To approve a hook, start
 `codex` in the folder and review it. When horch cannot list the hooks, the pane
-starts with all hooks off. These are per-launch settings, not edits to
+starts with all hooks off. Codex records an approval for the text of the hook
+entry and not for the script that the entry calls. An approved hook whose
+script changes therefore runs with no new review, so review a script before you
+approve its hook. These are per-launch settings, not edits to
 your global Codex configuration. Verified with Codex CLI 0.177.3; see the
 [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 and [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference).
@@ -1334,26 +1339,105 @@ contributor handbook, including the gate rules: never run the gate under
   product or marketing book as steps and checks. A teammate offers them only
   in `available_skills`, and they lose every conflict with `code-standard`,
   our own skills and the project's rules.
-- Workflow skills (`wf-*`, 11 of them): a multi-phase project, such as
-  `wf-create-app` or `wf-release-readiness`, planned as a fleet run.
+- Workflow skills (`wf-*`, 11 of them): the guided journey of a multi-phase
+  project, such as `wf-create-app` or `wf-release-readiness`, for 1 person
+  without a fleet. For a fleet run, use a workflow (below).
 
-**Workflows.** A workflow is a folder `workflows/wf-<name>/` with the intake
-questions and the phases in `workflow.yaml` and a guide for you in `guide.md`:
+## Workflows
+
+A workflow is a multi-phase project for a fleet run. It lives in the folder
+`workflows/wf-<name>/`: `workflow.yaml` holds the questions, the phases and the
+final steps, and `guide.md` is for you. The workflows are built into horch.
+Give the orchestrator your request and it picks a workflow, or use the
+commands yourself:
 
 ```sh
-horch workflow list
-horch workflow show wf-create-app                 # print the guide, the questions and the phases
-horch workflow plan wf-create-app --request @request.txt --out ai_docs/plans/my-app --include 09
-horch workflow plan wf-create-app --next          # the state of each phase of the active run
+horch workflow list                              # each workflow, with its web rule and toolchain
+horch workflow show wf-new-feature               # the guide, the questions, the phases and the final steps
+horch workflow check wf-new-feature              # prints "1 workflows, 0 problems."
+horch workflow plan wf-new-feature --answer web_ui=yes --dry-run
+horch workflow plan wf-new-feature --request @request.txt --answer web_ui=yes --out ai_docs/plans/search-box
+horch workflow plan wf-new-feature --next        # the state of each phase of the active run
 ```
 
-`--out` writes `MAP.md`, `request.md` and 1 ticket for each phase. `--request`
-is what you ask for, word for word, as text or as `@<file>`, and each ticket
-names it. It also prints the `horch ledger run new` line for the map: with
-`--verify full` when a phase asks for a code review and you chose no profile.
-Then queue the map with `horch ledger add-map`. A phase with a
-`Gate` question waits for you until the orchestrator runs
-`horch ledger requeue` with your answer.
+- `check` validates for each combination of the answers and exits 1 on a
+  problem. `--tools` also looks for each program of the toolchain on your host.
+- `--answer <question>=<value>` answers a question, and you repeat the flag for
+  each one. A question with no default is required, and `plan` names the
+  questions that need an answer. The output names each default that it used:
+
+  ```
+  Answers: data_change=no, size=standard, trust_boundary=yes, web_ui=yes
+  Default used for: size, data_change, trust_boundary
+  ```
+
+- `--out` writes `MAP.md`, `request.md` and 1 ticket for each phase.
+  `--request` is what you ask for, word for word, as text or as `@<file>`. The
+  output gives the next commands, such as `horch ledger add-map --dry-run` and
+  `horch ledger run new <slug> --verify full`.
+
+**What happens in the run.**
+
+- **Gates.** A phase with a `Gate` question waits for your answer. The
+  orchestrator records it with `horch ledger requeue`.
+- **Gates with a default.** Some gates carry an answer that applies after a
+  time. The orchestrator runs `horch ledger gate ask T-<n>`, which prints the
+  question and restarts the time 1 time, and then
+  `horch ledger gate answer T-<n> yes|no`. Your answer also replaces a default
+  that already applied, unless the work is already done.
+- **Demo video.** A workflow that changes a web page ends with the step `demo`.
+  Its gate is `Create a demo video of the changes? (default yes after 30s)`, so
+  a run that nobody watches makes the video. The videos stay in
+  `ai_docs/plans/<slug>/demo/` of your main checkout, which git ignores, and
+  only `docs/demo/README.md`, with the path and the length of each one, lands.
+  The step needs `node`, Chrome, `ffmpeg` and `python3`.
+- **Parallel build.** A later phase of some workflows is 1 placeholder ticket.
+  When the map of its tickets exists, the orchestrator replaces it with
+  `horch ledger add-map <MAP.md> --into T-<n> --answer '<your words>'`.
+- **Review loops.** A review report ends with `Verdict: accept` or
+  `Verdict: changes`. On `changes`, horch queues a fix and a new review, and
+  asks you after the last round.
+
+To add or change a workflow, see
+[docs/recipes/add-workflow.md](docs/recipes/add-workflow.md).
+
+## Hooks
+
+A hook is a check that runs before or after an action of a worker. The key
+`hooks` of a teammate, a base, a workflow or a phase declares it. horch runs
+the same hooks on each harness.
+
+```sh
+horch hook list                       # the built-in hooks
+horch hook list --teammate opus       # the merged hooks of 1 teammate, with the level of each
+horch hook list --runs                # how often each hook passed, blocked or failed
+horch hook off rust-format            # turn 1 hook off, also in the panes that run now
+horch hook off rust-format --task T-3 # only for the worker of this task
+horch hook on rust-format
+```
+
+`horch hook list` prints the id, the event, what a finding does, the state and
+a description:
+
+```
+turn-gate  turn_end  block  on  a worker does not end its turn while its task is working and nothing wakes it
+keep-landed-work  pre_finish  block  on  a branch does not revert files that other tasks landed
+check-ran-tests  post_check  warn  on  a check that passed ran at least 1 test
+rust-format  pre_finish  block  on  the changed Rust files are formatted
+```
+
+The base of the workers, `fleet-worker`, runs `keep-landed-work`,
+`rust-format` and `check-ran-tests`. `turn-gate` is off until a teammate names
+it: `turn_end: [{use: turn-gate}]`. Only the orchestrator and you can run
+`off` and `on`. The switches are in `~/.config/horch/hooks.yaml`.
+
+A hook of your own is a `run` entry: a list of words that no shell reads, with
+an `id`. Only a teammate file in `~/.config/horch/teammates` can have one. A
+file in a project names built-in hooks with `use`, and so does a teammate with a
+`sandbox` or `horch_access: report`.
+
+OpenCode and Prime panes run only the hooks of the ledger events
+(`post_claim`, `pre_finish`, `post_check`, `post_finish`, `pre_done`).
 
 **Categories.** Each skill (`category:` in `graph/logic.yaml`), teammate
 (`categories:`) and ticket (`**Category:**`) carries 1 of 16 categories,
@@ -1742,6 +1826,8 @@ deterministically; an agent decides only where semantic judgment is needed.
 | `telemetry`, `usage` | live token telemetry; what a run cost |
 | `vcs` | git and landing |
 | `taskledger` | the task ledger: tasks, workers, finish steps, wakes, session records |
+| `workflows` | the `workflows/` files: schema, validator and planner |
+| `hooks` | the runner of the `hooks` of a teammate, base, workflow and phase |
 
 The spec is `docs/specs/architecture.md`.
 
