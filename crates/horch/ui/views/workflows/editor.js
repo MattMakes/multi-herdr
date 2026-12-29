@@ -1,5 +1,5 @@
 import { GraphCanvas } from '../../canvas/canvas.js';
-import { COLUMN, NODE_W, PORT_Y, ROW, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
+import { COLUMN, NODE_W, PORT_Y, ROW, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
 import { toGraph } from '../../canvas/viewport.js';
 import { canvasModel, titleOf } from './cards.js';
 import { LIMITS, addNode, connect, disconnect, link, linkRefusal, nodeOf, removeNode, updateNode } from './graph.js';
@@ -37,7 +37,6 @@ export class Editor {
     host.innerHTML = SHELL;
     host.querySelector('#wf-filter').value = store.search;
     this.canvas = new GraphCanvas(host.querySelector('.wf-stage'), this.canvasHooks());
-    this.canvas.viewport = store.viewport;
     host.addEventListener('click', this.onClick.bind(this));
     host.addEventListener('input', this.onInput.bind(this));
     host.addEventListener('keydown', this.onKey.bind(this));
@@ -74,7 +73,7 @@ export class Editor {
   paint(typedIn) {
     const view = viewOf(this.store);
     Object.keys(REGIONS).forEach(name => this.write(name, REGIONS[name](view), name === typedIn));
-    this.canvas.selection = view.selection;
+    Object.assign(this.canvas, { selection: view.selection, viewport: view.viewport });
     this.canvas.show(canvasModel(view));
   }
 
@@ -170,7 +169,7 @@ export class Editor {
     const graph = this.graph();
     const isAtSpot = !side || (near.isWire && side === near.side);
     const place = isAtSpot ? { x: side === 'in' ? spot.x - NODE_W : spot.x, y: spot.y - PORT_Y } : beside(graph, nodeOf(graph, near.id), side);
-    const added = addNode(graph, { skill: row.id, teammate, x: snap(place.x), y: snap(place.y) });
+    const added = addNode(graph, { skill: row.id, teammate, ...freePlace(graph.nodes, { x: snap(place.x), y: snap(place.y) }) });
     const { id } = added.nodes.at(-1);
     const pair = side === 'in' ? [id, near?.id] : [near?.id, id];
     this.change(side ? connect(added, ...pair).graph : added);

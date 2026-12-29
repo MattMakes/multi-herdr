@@ -67,7 +67,12 @@ function recordCall(calls, name, params, signal) {
 }
 
 const recorder = (calls, name) => recordCall.bind(null, calls, name);
-const fakeApi = calls => ({ series: recorder(calls, 'series'), breakdown: recorder(calls, 'breakdown'), invocations: recorder(calls, 'invocations') });
+const WORKFLOWS = { workflows: [
+  { id: 'ship', name: `Ship ${HOSTILE}`, source: 'yours', skills: ['tdd'], teammates: ['opus'] },
+  { id: 'other', name: 'Other', source: 'yours', skills: ['check'], teammates: ['idle-mate'] },
+  { id: 'wf-bug-fix', name: 'Fix a bug', source: 'built-in', skills: ['tdd'], teammates: ['opus'] }
+] };
+const fakeApi = calls => ({ workflows: async () => WORKFLOWS, series: recorder(calls, 'series'), breakdown: recorder(calls, 'breakdown'), invocations: recorder(calls, 'invocations') });
 const pusher = list => (...values) => list.push(values);
 
 function fakeContext(overrides = {}) {
@@ -386,4 +391,15 @@ test('a median of 60 minutes or more shows as a duration', () => {
   assert.equal(medianText(1864.9), '1d 7h');
   assert.equal(medianText(95), '1h 35m');
   assert.equal(medianText(null), '—');
+});
+
+test('the drawer lists only the named workflows of the operator that use the teammate', async () => {
+  const { uses } = await teammate.load('opus', fakeContext(), new AbortController().signal);
+  assert.deepEqual(uses.map(workflow => workflow.id), ['ship']);
+});
+
+test('the drawer still loads when the workflows cannot be read', async () => {
+  const ctx = fakeContext();
+  ctx.api.workflows = () => Promise.reject(new Error('busy'));
+  assert.equal((await teammate.load('opus', ctx, new AbortController().signal)).uses, null);
 });

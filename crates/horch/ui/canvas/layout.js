@@ -54,6 +54,12 @@ export function columnLayout(graph) {
 export const placed = graph => graph.nodes.every(isPlaced) ? graph : columnLayout(graph);
 
 export const snap = value => Math.round(value / GRID) * GRID;
+const covers = place => node => Math.abs(node.x - place.x) < NODE_W && Math.abs(node.y - place.y) < NODE_H;
+export function freePlace(nodes, place) {
+  const blocker = nodes.find(covers(place));
+  return blocker ? freePlace(nodes, { x: place.x, y: blocker.y + ROW }) : place;
+}
+
 export const outPort = node => ({ x: node.x + NODE_W, y: node.y + PORT_Y });
 export const inPort = node => ({ x: node.x, y: node.y + PORT_Y });
 
