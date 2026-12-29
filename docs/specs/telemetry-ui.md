@@ -953,16 +953,16 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 - Tables: a column with a number in any row is numeric. Its header and every cell, `—` included, align right. An empty string cell prints `—`. Header buttons have no inline padding, so a header lines up with its cells. An in-cell bar sits under the number at the cell bottom and does not move the text baseline; a value of `0` draws no bar. A focused row draws a 2px `--accent` ring on all 4 sides. `.clip` clips text at `12ch` and `.clip-wide` at `22ch`; the full value is in the tooltip.
 - Spacing: `--s1: 4px`, `--s2: 8px`, `--s3: 12px`, `--s4: 16px`, `--s6: 24px`, `--s8: 32px`, `--s12: 48px`; `--radius: 12px`; `--pill: 999px`; `--target: 44px` minimum interactive target height; max shell width `1600px`.
 - Breakpoints (verified in design critique at `390px`, `768px`, `1440px`):
-  - `<= 1100px`: the masthead grid becomes 2 columns (brand, connection) and the nav takes its own row; the System `.two-up.pair-wide` collapses to 1 column.
+  - `<= 1100px`: the System `.two-up.pair-wide` collapses to 1 column.
   - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`; the first column of a `.table-scroll` table is sticky, except inside `.drawer-tables`. Wider screens have no sticky column.
   - `<= 540px`: the masthead has 3 rows: brand, then status with the 3 buttons in 1 row, then the nav as 1 horizontally scrolling row with scroll snap and no scrollbar. The server URL is hidden. The active nav pill scrolls into view. Stacked brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid with full-width selects; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`. The page never scrolls sideways.
 - `@media (prefers-reduced-motion: reduce)`: disables all animations and transitions.
 
 ### 7.2 Global chrome, URL state, and interactions
 
-1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
+1. **Masthead (`<header>`)**: a 2-column grid (brand, connection) with `--s3` vertical padding. The nav has its own row under them at every width, because 10 views do not fit beside them. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
-   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Runs`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`, `Skill Graph`. The `Runs` view hides the time brush and the filter bar. At `<= 1340px` the nav takes its own row under the masthead.
+   - Second row: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Runs`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`, `Skill Graph`, `Workflows`. The `Runs` view hides the time brush and the filter bar.
    - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.

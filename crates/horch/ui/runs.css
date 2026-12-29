@@ -22,11 +22,6 @@
 
 #brush-wrap[hidden], #filters[hidden] { display: none }
 
-@media (min-width: 1341px) and (max-width: 1520px) {
-  .mast { grid-template-columns: minmax(0, 1fr) auto }
-  .mast nav { grid-column: 1 / -1; grid-row: 2 }
-}
-
 .rb-layout { display: grid; grid-template-columns: var(--rb-picker) minmax(0, 1fr); gap: var(--s6); align-items: start }
 .rb-picker { position: sticky; top: var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); max-height: calc(100dvh - var(--s8)); overflow: auto; padding-inline-end: var(--s1) }
 .rb-ws { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2) }
