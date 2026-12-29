@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait as awaited_futures
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1080,7 +1081,7 @@ def check_stalled_on_a_question(world: World, case: str, wanted: bool) -> None:
     held = contextlib.ExitStack()
     held.enter_context(no_worker_at_work(world))
     with held:
-        check(case, stalled_for(player, 1201) == wanted)
+        check(case, stalled_for(player, 301) == wanted)
 
 
 def check_long_wait_row(folder: Path, entries: list) -> None:
@@ -1458,19 +1459,12 @@ ANSWERS_POOLS = "#!/bin/sh\necho '{\"pools\": %s}'\n"
 POOL_CASES = (("{}", False), ('{"codex": {}}', True), ('{"codex": {"error": "logged out"}}', False))
 
 
-def collect(found: list, call) -> None:
-    try:
-        found.append(repr(call()))
-    except (SystemExit, runfolder.Refused) as why:
-        found.append(str(why))
-
-
 def said_within(call, seconds: float = 15) -> str:
-    found = []
-    thread = threading.Thread(target=collect, args=(found, call), daemon=True)
-    thread.start()
-    thread.join(seconds)
-    return found[0] if found else "still waiting"
+    pool = ThreadPoolExecutor(max_workers=1)
+    asked = pool.submit(call)
+    pool.shutdown(wait=False)
+    done = asked in awaited_futures([asked], seconds).done
+    return str(asked.exception() or repr(asked.result())) if done else "still waiting"
 
 
 def stand_in_stage(folder: Path, horch: str) -> fire.Stage:
@@ -1486,21 +1480,30 @@ def check_codex_pool(folder: Path, pools: str, wanted: bool) -> None:
     check(f"Codex is available for the pools {pools}: {wanted}", found is wanted, str(found))
 
 
-def check_hanging_calls(folder: Path) -> None:
-    stage = stand_in_stage(folder, HANGS)
+def hanging_calls(stage: fire.Stage) -> list:
+    cli = Cli(stage.run.horch, stage.env)
     fired_host = host.Host(stage.run, stage.env)
-    calls = {
-        "quota": functools.partial(quota.answer, Cli(stage.run.horch, stage.env), "quota"),
-        "versions": functools.partial(fire.versions_of, stage),
-        "run new": functools.partial(fire.make_run_without_push, fired_host, WORKFLOW),
-        "the probe": functools.partial(fired_host.check_probe, ["a", "b"], ""),
-    }
+    cost = functools.partial(evidence.save_cost, stage.run, stage.env, at(0))
+    named = "no answer in 1 s"
+    return [
+        ("quota", functools.partial(quota.answer, cli, "quota"), named),
+        ("versions", functools.partial(fire.versions_of, stage), named),
+        ("run new", functools.partial(fire.make_run_without_push, fired_host, WORKFLOW), named),
+        ("the probe", functools.partial(fired_host.check_probe, ["a", "b"], ""), named),
+        ("the cost report", cost, "None"),
+    ]
+
+
+def check_ends_at_the_limit(name: str, call, wanted: str) -> None:
+    said = said_within(call)
+    check(f"{name} with a horch that hangs ends at the limit", wanted in said, said)
+
+
+def check_hanging_calls(folder: Path) -> None:
+    calls = hanging_calls(stand_in_stage(folder, HANGS))
     with limit_of(1):
-        for name, call in calls.items():
-            said = said_within(call)
-            check(f"{name} with a horch that hangs ends at the limit", "no answer in 1 s" in said, said)
-        cost = said_within(functools.partial(evidence.save_cost, stage.run, stage.env, at(0)))
-    check("the cost report with a horch that hangs ends at the limit", cost == "None", cost)
+        for case in calls:
+            check_ends_at_the_limit(*case)
 
 
 @contextlib.contextmanager

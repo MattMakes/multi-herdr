@@ -13,7 +13,7 @@ from rules import names_input, names_question, questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
-WAIT_LIMIT_SECS = 1200.0
+WAIT_LIMIT_SECS = 300.0
 START_LIMIT_SECS = 180.0
 IDLE_LIMIT_SECS = 1200.0
 LONG_COMMAND_LIMIT_SECS = 3600.0
