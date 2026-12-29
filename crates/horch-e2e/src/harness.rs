@@ -698,9 +698,10 @@ fn reap_with(
             })
             .collect())
     };
-    let until = std::time::Instant::now() + REAP_GRACE;
+    let mut grace = Grace::starting(Instant::now());
     let first: Vec<u32> = all.iter().map(|p| p.pid).collect();
     loop {
+        let listed_at = Instant::now();
         let left = left(&groups)?;
         if left.is_empty() {
             return Ok(reaped(Vec::new()));
@@ -712,15 +713,45 @@ fn reap_with(
             .collect();
         let late_groups = others_groups(late.iter().map(|(_, pgid)| *pgid), own_group);
         signal_groups_and_members(&mut signal_group, &late_groups, &late, "TERM");
+        if !late.is_empty() {
+            grace.restart(listed_at, Instant::now());
+        }
         signalled.extend(late);
         groups.extend(late_groups);
-        if std::time::Instant::now() >= until {
+        if grace.is_over_for(listed_at) {
             let kill = others_groups(left.iter().map(|p| p.pgid), own_group);
             let members: Vec<(u32, u32)> = left.iter().map(|p| (p.pid, p.pgid)).collect();
             signal_groups_and_members(&mut signal_group, &kill, &members, "KILL");
             return Ok(reaped(leak_lines(left, &first)));
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+struct Grace {
+    restarts_until: Instant,
+    ends: Instant,
+}
+
+#[cfg(unix)]
+impl Grace {
+    fn starting(now: Instant) -> Grace {
+        let ends = now + REAP_GRACE;
+        Grace {
+            restarts_until: ends,
+            ends,
+        }
+    }
+
+    fn restart(&mut self, listed_at: Instant, signalled_at: Instant) {
+        if listed_at < self.restarts_until {
+            self.ends = signalled_at + REAP_GRACE;
+        }
+    }
+
+    fn is_over_for(&self, listed_at: Instant) -> bool {
+        listed_at >= self.ends
     }
 }
 
@@ -1087,13 +1118,13 @@ pub fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use horch_core::harness::prime::MAX_SOCKET_BYTES;
 
     use super::{
         choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
-        unique, unique_token, Harness, OWNER_FILE, REAP_GRACE,
+        unique, unique_token, Grace, Harness, OWNER_FILE, REAP_GRACE,
     };
     use crate::process::{commands_with_environment, signal_groups};
 
@@ -1173,6 +1204,19 @@ mod tests {
             "teardown signalled a process of another root"
         );
         assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
+    }
+
+    #[test]
+    fn only_a_sigterm_from_a_list_of_the_first_grace_restarts_the_grace() {
+        let start = Instant::now();
+        let signalled_at = start + REAP_GRACE * 2;
+        let mut grace = Grace::starting(start);
+
+        grace.restart(start, signalled_at);
+        grace.restart(start + REAP_GRACE, signalled_at + REAP_GRACE);
+
+        assert!(!grace.is_over_for(signalled_at + REAP_GRACE - Duration::from_millis(1)));
+        assert!(grace.is_over_for(signalled_at + REAP_GRACE));
     }
 
     #[test]
