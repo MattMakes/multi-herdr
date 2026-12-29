@@ -31,7 +31,9 @@ each watchdog: 1 branch wrote 144,952 events in 9 days.
 that nobody made anything in it: no file, no commit, no stash, and no process of
 a worker or in the folder. Before this, the empty folder stayed `abandoned` and
 held the run open for a decision that the operator did not have to make. A fact
-that cannot be read counts as not proved, and no option skips a check. This
+that cannot be read counts as not proved, and no option skips a check. The 1
+exception is a process that is older than the folder
+([ADR 0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md)). This
 removal writes no intent
 ([ADR 0288](0288-git-runs-outside-the-write-transaction-of-the-ledger.md)): the
 repair of an intent opens the row again, and the row of a cancelled task must

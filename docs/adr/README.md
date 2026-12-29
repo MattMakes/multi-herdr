@@ -145,6 +145,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0090](0090-ledger-paths-are-matched-in-canonical-form.md) Ledger paths are stored and matched in canonical form
 - [0080](0080-a-ledger-change-commits-before-its-signal-or-its-wake-is-sent.md) A ledger change commits before its signal or its wake is sent
 - [0089](0089-ledger-git-calls-never-force.md) The ledger's git calls never force and never lose work
+- [0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md) A process that is older than the worktree does not keep it
 - [0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md) The finish pipeline keeps a passed step while its judged tree stands, and lands by fast-forward under a lock
 - [0086](0086-complexity-sweep-sends-each-language-to-a-tool-that-parses-it.md) The complexity sweep sends each language to a tool that parses it
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs

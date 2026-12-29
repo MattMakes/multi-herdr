@@ -66,21 +66,39 @@ pub fn parent(pid: u32) -> Option<u32> {
 
 pub fn working_in(folder: &std::path::Path) -> std::io::Result<Vec<u32>> {
     let folder = folder.canonicalize()?;
-    let mut working = working_folders()?;
+    let mut working = working_folders(folder.metadata()?.created().ok())?;
     working.retain(|(_, path)| path.starts_with(&folder));
     Ok(working.into_iter().map(|(pid, _)| pid).collect())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
-fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
-    folders_of(imp::pids()?, imp::working_folder, imp::is_own)
+const LEAD_OF_AN_OLDER_PROCESS: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn working_folders(
+    made: Option<std::time::SystemTime>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    let may_be_inside = |pid| Ok(imp::is_own(pid)? && !is_older(imp::started_at(pid), made));
+    folders_of(imp::pids()?, imp::working_folder, may_be_inside)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn is_older(
+    process_started: Option<std::time::SystemTime>,
+    folder_made: Option<std::time::SystemTime>,
+) -> bool {
+    let (Some(started), Some(made)) = (process_started, folder_made) else {
+        return false;
+    };
+    made.duration_since(started)
+        .is_ok_and(|lead| lead >= LEAD_OF_AN_OLDER_PROCESS)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
 fn folders_of(
     pids: Vec<libc::pid_t>,
     working_folder: impl Fn(libc::pid_t) -> std::io::Result<std::path::PathBuf>,
-    is_own: impl Fn(libc::pid_t) -> std::io::Result<bool>,
+    may_be_inside: impl Fn(libc::pid_t) -> std::io::Result<bool>,
 ) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
     let mut found = Vec::new();
     for pid in pids {
@@ -89,7 +107,7 @@ fn folders_of(
             Ok(folder) => found.push((id, folder)),
             Err(e) if has_ended(&e) => {}
             Err(e) => {
-                if e.kind() == std::io::ErrorKind::PermissionDenied && !is_own(pid)? {
+                if e.kind() == std::io::ErrorKind::PermissionDenied && !may_be_inside(pid)? {
                     continue;
                 }
                 return Err(std::io::Error::new(
@@ -108,7 +126,9 @@ fn has_ended(e: &std::io::Error) -> bool {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
-fn working_folders() -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+fn working_folders(
+    _made: Option<std::time::SystemTime>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
@@ -589,39 +609,67 @@ mod tests {
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn folders_when(error: i32, own: bool) -> Result<Vec<(u32, std::path::PathBuf)>, String> {
+    fn folders_when(
+        error: i32,
+        may_be_inside: bool,
+    ) -> Result<Vec<(u32, std::path::PathBuf)>, String> {
         let folder = |pid| match pid {
             7 => Err(std::io::Error::from_raw_os_error(error)),
             _ => Ok("/work".into()),
         };
-        folders_of(vec![7, 8], folder, |_| Ok(own)).map_err(|e| e.to_string())
+        folders_of(vec![7, 8], folder, |_| Ok(may_be_inside)).map_err(|e| e.to_string())
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn a_process_that_changed_its_user_or_ended_during_the_scan_is_skipped() {
-        for (error, own) in [
+    fn an_unreadable_process_that_cannot_be_inside_or_that_ended_is_skipped() {
+        for (error, may_be_inside) in [
             (libc::EPERM, false),
             (libc::EACCES, false),
             (libc::ESRCH, true),
             (libc::ENOENT, true),
         ] {
-            let found = folders_when(error, own);
+            let found = folders_when(error, may_be_inside);
             assert_eq!(found, Ok(vec![(8, "/work".into())]), "error {error}");
         }
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn an_unreadable_folder_of_an_own_process_is_an_error_that_names_it() {
-        for (error, own) in [
+    fn an_unreadable_process_that_may_be_inside_is_an_error_that_names_it() {
+        for (error, may_be_inside) in [
             (libc::EPERM, true),
             (libc::EACCES, true),
             (libc::EIO, false),
         ] {
-            let refused = folders_when(error, own).unwrap_err();
+            let refused = folders_when(error, may_be_inside).unwrap_err();
             assert!(refused.contains("the process 7: "), "{refused}");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn at(second: u64) -> Option<std::time::SystemTime> {
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(second))
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_that_started_60_s_before_the_folder_is_older() {
+        assert!(is_older(at(1_000), at(1_060)));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_that_started_after_the_folder_or_less_than_60_s_before_it_is_not_older() {
+        assert!(!is_older(at(1_061), at(1_000)), "after the folder");
+        assert!(!is_older(at(1_001), at(1_060)), "59 s before the folder");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_or_a_folder_without_a_known_time_is_not_older() {
+        assert!(!is_older(None, at(1_061)));
+        assert!(!is_older(at(1_000), None));
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
