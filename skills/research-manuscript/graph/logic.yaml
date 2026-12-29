@@ -1,6 +1,6 @@
 schema_version: 1
 skill: research-manuscript
-source_digest: "sha256:606809cef570db226b5f4e050c94df813663c8f85cf3d658f4650426b13bfcac"
+source_digest: "sha256:1855fa7eb8f9088c10e4995069fd3e1932b3db39d3a15ace5691a6235fae5683"
 kind: procedure
 category: general
 intent: >-
@@ -74,10 +74,26 @@ scenes:
         source: {file: SKILL.md, section: Write a draft}
       - id: take-outline
         when: "the inputs are complete"
-        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline and the claim table, send a summary as a notice, and go on."
-        check: "plan.md has the outline; with no workflow, each claim has a status and points to a place in a file"
+        do: "Read all the research and take the outline of plan.md. With no workflow, write the outline there."
+        check: "plan.md has the outline"
         needs: [check-inputs]
+        source: {file: SKILL.md, section: Write a draft}
+      - id: save-claim-table
+        when: "the outline is in plan.md and the task has no workflow"
+        do: "Write claims.md with a status for each claim and a place for each file that supports it."
+        check: "claims.md exists before the body, and no row names a file without a place"
+        needs: [take-outline]
+        optional: true
+        report_skip_reason: true
         source: {file: references/drafting.md, section: Claim table}
+      - id: send-outline-notice
+        when: "the claim table is saved"
+        do: "Write the Outline line to the requester with the path of plan.md, the parts, the main claims and the gaps. Go on without a reply."
+        check: "the line comes before the first sentence of the body"
+        needs: [save-claim-table]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Write a draft}
   - id: write
     type: ACT
     goal: "Write or revise the body."
@@ -105,7 +121,7 @@ scenes:
     steps:
       - id: citation-pass
         when: "the body is complete and the task has no workflow"
-        do: "Go through the claims in reading order, open the supporting passage again, and add a number, rewrite or cut. Build the Sources list by first use."
+        do: "Open each cited file again, go through the claims in reading order, and add a number, rewrite or cut. Build the Sources list by first use."
         check: "each claim has a citation, and each source is cited"
         needs: [write-body]
         optional: true
@@ -113,7 +129,7 @@ scenes:
         source: {file: references/drafting.md, section: Citation pass}
       - id: audit
         when: "the text is complete"
-        do: "Answer each audit question by reading the text, fix each fault and, with no workflow, complete the checklist of claims.md."
+        do: "Open the saved text again, answer each audit question from it, fix each fault and, with no workflow, complete the checklist of claims.md."
         check: "no fault or checklist item is open without a mention in the final report"
         needs: [write-body]
         source: {file: references/drafting.md, section: Audit}
@@ -125,8 +141,8 @@ scenes:
     steps:
       - id: report-paths
         when: "the audit is complete"
-        do: "Give the paths of the files written and any unrun plotting script, and list the gaps and unsettled questions."
-        check: "each named file exists"
+        do: "List the gaps and unsettled questions, and end with the Files line: the path of each file written and of any unrun plotting script."
+        check: "each file written is in the line, and each named file exists"
         needs: [audit]
         source: {file: SKILL.md, section: Write a draft}
 findings: []

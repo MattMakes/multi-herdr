@@ -9,7 +9,7 @@ Turn existing research into 1 Markdown paper: outline first, then the body. Read
 
 The skill `research-ground-rules` holds the rules for who decides, the research folder, status labels and severity levels. Load it first. Every path below is in `ai_docs/research/<slug>/`.
 
-Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, and `horch skills read` for the rules of a health subject or a formal review.
+Use file tools: read, search and write. In a shell, run only the git commands that `research-ground-rules` names for the folder, the commit of your files when git tracks it, `horch skills read` for the rules of a health subject or a formal review, and 1 inline command that calculates numbers from the data.
 
 ## Which part you do
 
@@ -29,11 +29,19 @@ Use file tools: read, search and write. In a shell, run only the git commands th
 
 1. **Check the inputs.** You need a topic and research on it. Ask for whichever is absent, and create no file until you have both.
 2. **Find the folder.** The ticket or the plan gives the slug. With no workflow, make it as `research-ground-rules` says, and look in `ai_docs/research/` for an earlier version. For a requested revision, keep its folder and go to "Revise a draft" below.
-3. **Take the outline.** Read all the research. In `wf-research`, the outline is in `plan.md`. With no workflow, write it there under `## Outline`, save the claim table in `claims.md`, send a summary of at most 10 lines as a notice, and go on.
-4. **Write the body.** Save `draft.md` with every part in the table below. Put the source id after each claim, as `references/drafting.md` shows. In `wf-research`, go to step 6.
-5. **Cite, only with no workflow.** Make a separate pass from top to bottom. Tie each claim to its source, repair or cut the claims that fail, add `Sources`, and save the cited text as `report.md`. Write `provenance.md` from the layout in `research-ground-rules`.
-6. **Audit.** Read the text once more for overstatement, unlabelled provisional results, numbers of unknown origin and visuals with no stated origin. Fix each one.
-7. **Report.** Give the paths of the files that you wrote and of any plotting script. List the open gaps and the unsettled questions.
+3. **Take the outline.** Read all the research. In `wf-research`, the outline is in `plan.md`: go to step 6. With no workflow, write it there under `## Outline`.
+4. **Save the claim table.** Write `claims.md` from the layout in `references/drafting.md`, before the first sentence of the body.
+5. **Send the outline notice.** Your next output is this line to the requester, as plain text, before any other command:
+
+   `Outline: <path of plan.md>. Parts: <each part>. Main claims: <each one>. Gaps: <each one>.`
+
+   In a fleet, the requester is the orchestrator. Go on without a reply. The requester can correct the outline before the text exists, so the same line in your last message comes too late.
+6. **Write the body.** Save `draft.md` with every part in the table below. Put the source id after each claim, as `references/drafting.md` shows. In `wf-research`, go to step 8.
+7. **Cite, only with no workflow.** Make a separate pass from top to bottom. First open each cited file again. Tie each claim to its source, repair or cut the claims that fail, add `Sources`, and save the cited text as `report.md`. Write `provenance.md` from the layout in `research-ground-rules`.
+8. **Audit.** Open the saved text again and read it for overstatement, unlabelled provisional results, numbers of unknown origin and visuals with no stated origin. Fix each one.
+9. **Report.** List the open gaps and the unsettled questions. End with the line `Files: <path>, <path>, ...`, with 1 path for each file that you wrote and for any plotting script.
+
+When time is short, write a shorter paper and shorter files, but leave out no file of your row in the table above. Without them, nobody can check a claim.
 
 ## Fix the findings of a review
 
@@ -57,7 +65,7 @@ This is phase 10 of `wf-research`.
 | Related work | Relates the subject to what others did, as far as the research covers it |
 | Method | Describes how the work was done or how the notes were combined |
 | Evidence | Gives results by theme or question, or proposes experiments |
-| Limitations | Says what the evidence cannot show, and lists unsettled questions |
+| Limitations | Says what the evidence cannot show, names each conflict between sources with both citations, and lists unsettled questions |
 | Conclusion | Answers the problem at the strength the evidence allows |
 | Sources | Lists the references, with nothing after it. Not in `draft.md` of `wf-research`: phase 08 adds it |
 
@@ -105,5 +113,6 @@ For a revision that the user requested outside a workflow, edit `report.md` in p
 | Writes | `ai_docs/research/<slug>/` | The files of your task, plus a plotting script if there is a plot |
 | Programs | `git`, as `research-ground-rules` says | To find the folder and to commit your files |
 | Programs | `horch skills read`, for a health subject, or a scoping or systematic review | To read the rules of `literature-survey` |
+| Programs | 1 inline command, such as `python3 -c` or `awk`, for arithmetic only | To calculate a share or a mean. `claims.md` shows the inputs and the arithmetic |
 
 It runs no other program and contacts no host. A plotting script is saved for the user to run, and links are copied but not opened.

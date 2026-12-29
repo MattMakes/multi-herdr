@@ -17,11 +17,11 @@ With no workflow, save it as `claims.md` before you write the body:
 # Claims: <working title>
 
 ## Claims
-| ID | Claim | Support | Status |
+| ID | Claim | Support: file and place | Status |
 | --- | --- | --- | --- |
 | C1 | Sensor B drifted 4.1 % over the season | notes/field-log.md, "Week 20" | supported |
-| C2 | Shade affects drift | notes/a.md says yes, notes/b.md says no | conflicting |
-| C3 | Battery life under load | none | gap |
+| C2 | Shade affects drift | notes/a.md, "Result", says yes. notes/b.md, line 12, says no | conflicting |
+| C3 | Battery life under load | notes/plan.md, "Tests to do": no value yet | gap |
 
 ## Verification checklist
 | Item | Type | How it was checked | Result |
@@ -32,7 +32,7 @@ With no workflow, save it as `claims.md` before you write the body:
 ```
 
 - Use these statuses: `supported`, `preliminary`, `inferred`, `unverified`, `conflicting`, `gap`. They say how strong the support is. The status labels of `research-ground-rules` say what was checked, and they go in the report.
-- Point to a place in a file, not only to the file.
+- Give each file in `Support` a place: a heading, a line, a row or an entry. This holds for a short file and for a gap too. Write `none` only when no file speaks of the claim.
 - Fill in the checklist during the citation pass and the audit. Write what you did, such as "compared with row 12 of drift.csv". Leave an item `open` if you did not check it, and mention it in the final report.
 - For a calculation, record the inputs and the arithmetic so that a reader can repeat it.
 
@@ -134,8 +134,9 @@ Answer each question by reading the draft, not from memory:
 - Are all parts of the outline present, with `Sources` at the end when you did the citation pass?
 - Is any sentence stronger than the passage it cites?
 - Does every number lead back to a source or to a recorded calculation? Delete those that do not.
-- Is every preliminary, inferred or unverified statement labelled as such?
+- Is every preliminary, inferred or unverified statement labelled in the sentence that makes it?
 - Does each visual state its origin and earn its place?
-- Do the conflicts and caveats of the evidence all appear in the draft?
+- Does `Limitations` name each conflict between sources, with both citations?
+- Does each caveat of a source stand next to its result?
 - Does each claim have a source id or a citation?
 - For a health subject: is the notice under the title, does each main finding have its class and the items of the reporting list, and is the order at the end correct?
