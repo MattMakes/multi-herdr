@@ -18,7 +18,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release. `release-prepare.sh` validates the `changelog.d/` fragments, joins them under the new version in `CHANGELOG.md` and deletes them
-- `release-retry.sh <run-id>`: re-runs the failed jobs of a release run while the failure is a job that no runner took, up to 5 attempts. `release-retry.yml` runs it ([ADR 0267](../docs/adr/0267-a-release-waits-out-a-missing-macos-runner.md)). It needs `gh`
+- `release-retry.sh <run-id>`: re-runs the failed jobs of a `ci`, `auto-release` or `release` run while its only failure is a job that no runner took, up to 5 attempts. `release-retry.yml` runs it ([ADR 0267](../docs/adr/0267-a-release-waits-out-a-missing-macos-runner.md)). It needs `gh`
 - `build-analyser.sh <out-dir>`: builds the complexity analyser of a release from the pinned commit of `MattMakes/skill-marketplace` and writes `complexity-sweep.tar.gz` and `complexity-sweep.zip`. `release.yml` runs it once and packs the result into every archive. It needs `git`, `node`, `npm` and `zip`
 - `herdr-fleet`, `herdr-run`, `remove-zsh-fleet-function`: the launchers that `horch install` places, and the cleanup of the old zsh function
 - `dev/overlap_check.py`: a developer tool

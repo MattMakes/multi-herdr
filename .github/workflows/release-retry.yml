@@ -2,7 +2,7 @@ name: release-retry
 
 on:
   workflow_run:
-    workflows: [auto-release, release]
+    workflows: [ci, auto-release, release]
     types: [completed]
 
 permissions:

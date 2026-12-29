@@ -99,6 +99,11 @@ class ReleaseRetry(Scratch):
         self.assertEqual(done.returncode, 1)
         self.assertEqual(reruns, [])
 
+    def test_a_run_with_a_job_that_failed_on_a_runner_is_not_re_run_for_a_starved_job(self):
+        done, reruns = self.retry({"conclusion": "failure", "jobs": [STARVED, BROKEN]})
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(reruns, [])
+
     def test_a_re_run_that_fails_on_a_runner_ends_the_retries(self):
         done, reruns = self.retry(no_runner(), {"conclusion": "failure", "jobs": [BROKEN]}, no_runner())
         self.assertEqual(done.returncode, 1)
