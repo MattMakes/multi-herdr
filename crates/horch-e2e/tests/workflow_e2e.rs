@@ -1388,7 +1388,11 @@ fn walk_to_the_last_ticket(h: &Harness, workflow: &Workflow) {
 fn write_the_accepting_reports(h: &Harness, workflow: &Workflow) {
     let reviews = workflow.phases.iter().filter(|p| p.review_loop.is_some());
     for report in reviews.flat_map(|p| p.artifact.iter()) {
-        write_files(&h.project, &[(report, "Verdict: accept\n")]);
+        let report = (workflow.fire.answers.iter())
+            .fold(report.clone(), |path, (question, answer)| {
+                path.replace(&format!("{{{question}}}"), &answer.0)
+            });
+        write_files(&h.project, &[(&report, "Verdict: accept\n")]);
     }
 }
 
