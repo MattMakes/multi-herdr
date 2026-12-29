@@ -47,8 +47,7 @@ review the text. Do not do their part.
    starts with `Unresolved:`. A sourced statement that is not a measured or
    recorded fact starts with `Estimate:`, `Projection:` or `Opinion:`, and names
    who made it.
-4. **A deadline shortens the text, not the steps.** For a rough page, write a
-   short report and short files, but write each file of the run.
+4. **A deadline shortens the text, not the steps.** Write each file, but short.
 
 ## Files
 
@@ -76,7 +75,8 @@ Create each file when its stage has content, never as a blank placeholder.
 2. Note every limit in the request, such as years, region or study type. Apply
    each one when you plan, when you word queries and when you select sources.
 3. Read [references/planning-and-staffing.md](references/planning-and-staffing.md),
-   choose the number of researchers, and save the plan before the first search.
+   choose the number of researchers, and save `plan.md` before the first search: each
+   subquestion, the kind of evidence that would settle it, and each service to query.
 4. In `wf-research`, stop here. The orchestrator asks for the plan's approval.
    Else write `Plan: <path>. Questions: <each one>. Helpers: <number>.` and go on.
 
@@ -87,9 +87,8 @@ smaller scope leaves out.
 
 ### 2. Gather evidence
 
-Read [references/searching.md](references/searching.md) before the first query
-and [references/evidence-notes.md](references/evidence-notes.md) before the
-first note.
+Read [references/searching.md](references/searching.md) before the first query and
+[references/evidence-notes.md](references/evidence-notes.md) before the first note.
 
 - Make at least 3 distinct searches from different angles, for example history,
   mechanism and current use. Save every query exactly as typed.
@@ -104,8 +103,9 @@ phase of `wf-research`, name them in your DONE line instead.
 
 ### 3. Draft
 
-First save `evidence-<n>.md` with every opened source, in a command that writes no
-draft. Then write the report yourself, also when helpers gathered the evidence, as
+First save `evidence-<n>.md` in a command that writes no draft: each exact query, and
+for each opened source its link, origin (original, second-hand or self) and trust
+(high, medium or low). Then write the report yourself, also when helpers gathered the evidence, as
 [references/report-and-record.md](references/report-and-record.md) says. Save
 `draft.md`, and trace each important statement and number to a note, a link,
 recorded tool output or a file on disk.
