@@ -42,7 +42,7 @@ scenes:
     type: PREPARE
     goal: "Fix the question, the sources and the criteria."
     entry_conditions: ["a question and at least a subject or a list of sources"]
-    exit_conditions: ["the plan is saved and its summary is sent"]
+    exit_conditions: ["the plan is saved"]
     steps:
       - id: settle-question
         when: "the request arrives"
@@ -51,7 +51,7 @@ scenes:
         source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
       - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, send the Plan: line as the next output, and go on."
+        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, and go on."
         check: "no source was opened before the plan was saved"
         needs: [settle-question]
         source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: read-sources
         when: "the plan is saved"
-        do: "Open each source, write the notes of at most 5 sources to the evidence file before you open more, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        do: "Send the Plan: line, open each source, write the notes of at most 5 sources to the evidence file before you open more, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
         needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}
