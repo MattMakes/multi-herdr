@@ -1673,8 +1673,13 @@ fn render_report(cx: &Ctx<'_>, state: &State, g: &Graded, r: &Rulings, overall: 
         for f in g.findings.iter().filter(|f| f.severity == sev) {
             report.push_str(&finding_line(f, r));
             if !g.ruled.contains(&f.id) && r.waiver(&f.id).is_none() {
+                let settle = if sev == "Critical" {
+                    "ask the orchestrator to waive it"
+                } else {
+                    "answer it as `F<n>: fixed in <commit>`"
+                };
                 report.push_str(&format!(
-                    " — no reviewer of round {} ruled on it, so it stays open. When it is fixed, ask the orchestrator to waive it",
+                    " — no reviewer of round {} ruled on it, so it stays open. When it is fixed, {settle}",
                     state.round
                 ));
             }
@@ -1836,7 +1841,9 @@ fn ask_orchestrator(
     let text = format!(
         "QUESTION: {short} code-sweep round {round} is the last review round, and {n} findings still block ({list}). \
          Waive each one that does not block: horch ledger waive {short} {first} \"<reason>\". \
-         Or tell the author to answer it in {answers}. Report: {report}",
+         Or tell the author to answer it in {answers}. \
+         Do not waive a fixed Important finding: the author writes `F<n>: fixed in <commit>` in that file and runs finish again. \
+         Only a waiver settles a Critical finding, also after a fix. Report: {report}",
         short = task.short(),
         n = blocking.len(),
         answers = bound.answers.display(),
@@ -3035,6 +3042,38 @@ mod tests {
                 "orchestrator verdict: T-1 code-sweep round 1: F1 waived: second",
             ]
         );
+    }
+
+    #[test]
+    fn the_question_of_the_last_round_says_that_a_fixed_important_finding_is_not_waived() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[MEH]);
+        w.finish();
+        let round = round_folder(&w, 1);
+        let question: String = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM outbox WHERE event = 'question'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            question,
+            format!(
+                "QUESTION: T-1 code-sweep round 1 is the last review round, and 1 findings still block (F1). \
+                 Waive each one that does not block: horch ledger waive T-1 F1 \"<reason>\". \
+                 Or tell the author to answer it in {}. \
+                 Do not waive a fixed Important finding: the author writes `F<n>: fixed in <commit>` in that file and runs finish again. \
+                 Only a waiver settles a Critical finding, also after a fix. Report: {}",
+                round.join("answers.md").display(),
+                round.join("report.md").display()
+            )
+        );
+        std::fs::write(round.join("answers.md"), "F1: fixed in e4308a9\n").unwrap();
+        assert!(w.finish().complete);
     }
 
     #[test]

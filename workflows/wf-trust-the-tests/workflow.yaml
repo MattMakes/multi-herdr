@@ -130,10 +130,11 @@ phases:
     rule: >-
       Change no code and no test, and revert each mutation.
       Rerun the mutation tool with the scope, tool, settings and time budget of phase 02, and repeat each hand-made mutation of phases 02 and 03. In a later round, run each command again and copy no old result.
+      For the floor, count only the survivors of that tool run and of the hand-made mutations that the reports of phases 02 and 03 list. A new probe of this phase, which is a mutation that those reports do not list, never counts for the floor and is never an open line, because a new session can always find 1 more. Write each new probe that survives as a plain item of the report. Only in a later round, what a fix of this loop broke is an open line, also when a new probe shows it.
       Judge the triage of each survivor again: a wrong "equivalent" hides a missing assertion.
       Read the diff and the git history from the commit where the run branch starts, to find a change of product code and a test that this run deleted, skipped or weakened.
       Compare the result with the floor agreed at intake. A result below it is `Floor status: unmet`; only the operator changes the agreed floor.
-      Open findings are: a survivor that is a missing assertion while the floor is unmet, a test that phase 01 marked to strengthen or replace and that still cannot fail,
+      Open findings are: a survivor that counts for the floor and is a missing assertion while the floor is unmet, a test that phase 01 marked to strengthen or replace and that still cannot fail,
       a new test whose expected value has no source, a flaky test with a cause in the test, a test that this run deleted, skipped or weakened, and product code that this run changed.
       Write each open finding as 1 line that starts with "- [ ]". The fix worker gets only these lines and the path of this report, not the rule of phase 03.
       So each line gives the file, the source of the expected value and the mutation that proves the test, and ends with the order to change test code only and to correct the row in `docs/testing/03-hardening.md`. For changed product code, the order is to put it back.

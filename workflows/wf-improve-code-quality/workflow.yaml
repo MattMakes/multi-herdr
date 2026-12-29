@@ -270,6 +270,7 @@ phases:
       Export the start commit and the present code with `git archive` to 2 temporary folders, and delete both at the end.
       Give both copies the same inputs, those of the phase 01 tests and new ones at the limits of each rule. A difference is a finding, unless a report lists it as a decided change with its test.
       In the present copy, break each important rule in turn, and see a test fail at an assertion. A test that records the old output on purpose is a valid pin and not a finding.
+      In a later round, repeat the breaks of the earlier report. A new break of a later round that no test catches is a plain item and not an open line, because a new session can always find 1 more. What a fix of this loop broke is an open line, also when a new break shows it.
       Look in the git history for a change of a frozen module, and for a phase 01 test that a later phase changed, deleted or skipped. Only a test that follows an entry point that moved, and a new value that a report lists as a decided change, are no findings. Read each seam commit of docs/TESTING.md.
       A hotspot is not a finding when it is in a frozen module, when the operator accepted it, or when docs/TESTING.md gives the reason why no test can pin its code.
       Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the file, the input, both results and an order to change the code or the test, because the fix worker gets only these lines and the path of this report.

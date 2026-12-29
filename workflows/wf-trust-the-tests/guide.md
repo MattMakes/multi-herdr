@@ -60,7 +60,7 @@ The 4 phases run one after the other, because each one uses the result of the on
 1. **Audit the tests (01).** The audit comes first, because a test command that skips tests makes each later number wrong.
 2. **Put faults into the code (02).** The mutation run shows which faults no test notices. The worker removes each fault again.
 3. **Repair the tests (03).** The new tests answer the findings of phases 01 and 02. This is the only phase that changes tests, so it gets a code review before it lands.
-4. **Measure again (04).** A new session repeats the run with the same tool, scope and settings, so that you can compare the 2 results. When it finds a weak test, horch queues a fix and a second measurement.
+4. **Measure again (04).** A new session repeats the run with the same tool, scope and settings, so that you can compare the 2 results. Only that tool run and the hand-made mutations that the reports of phases 02 and 03 list count for the floor. A new probe of phase 04 that survives is a plain item in `docs/TESTING.md` and never an open line, because a new session can always find 1 more. In a later round there is 1 exception: what a fix of this loop broke is an open line. When phase 04 finds a weak test, horch queues a fix and a second measurement.
 
 After phase 04, the run gate runs the check command 1 more time, and the pull request opens.
 

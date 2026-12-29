@@ -203,7 +203,7 @@ phases:
       Revert each mutation and leave no change in the code. Count only a failed assertion as a kill.
       Write each open finding as a line that starts with "- [ ]": a criterion with no proof, a missed mutant that breaks a criterion, a todo!() of this run, an ignore mark that starts with "phase 03" or "phase 08", and each open line of an earlier report that the present code still shows. An ignore mark that starts with "timing" is not a finding.
       Say in each open line what closes it, because the fix task starts from these lines. For a fault of phase 06, name its test. That test must pass without its mark and with the same expected value.
-      In a later round, run each check again and do not copy an old result. When a fix changed code that a report of phases 04 to 07 judges, and that report does not cover the change, write an open line.
+      In a later round, run each check again and do not copy an old result. Repeat the hand-made faults of the earlier report. A new hand-made fault of a later round that the tests miss is a plain item and not an open line, because a new session can always find 1 more. What a fix of this loop broke is an open line, also when a new fault shows it. When a fix changed code that a report of phases 04 to 07 judges, and that report does not cover the change, write an open line.
     done_when: "Each criterion has a command and its output, the report has the counts of caught, missed, unviable and timeout, each missed mutant has a class and a reason, and each changed file that the run left out has a reason. The last line is `Verdict: accept` when no line is open, or `Verdict: changes` when 1 or more are open."
 
 final_review: "08"
