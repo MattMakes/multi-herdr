@@ -24,9 +24,9 @@ from host import environments, wait_until
 from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
-from rules import names_input
+from rules import names_input, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, fire_variables, git, slot
-from workflow_spec import Cli, phase_rows
+from workflow_spec import Cli, phase_rows, spec_of
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
@@ -1573,6 +1573,17 @@ def check_declared_artifact() -> None:
     check("the spec holds the declared artifacts of a skipped phase", found == wanted, str(found))
 
 
+def check_answers_in_paths() -> None:
+    listed = [{"id": "05", "artifact": "docs/{slug}/05.md"}, {"id": "06", "artifact": "docs/{slug}/06.md"}]
+    asked = {"fixture": "stub", "request": "Make the files."}
+    found = {"fire": asked, "phases": listed, "deliverables": ["docs/{slug}/05.md", "docs/{slug}/06.md"]}
+    plan = {"answers": {"slug": "stub-name"}, "phases": [{"id": "06", "artifacts": ["docs/stub-name/06.md"]}]}
+    made = spec_of(WORKFLOW, found, plan)
+    paths = (made["deliverables"], skipped_deliverables(made))
+    wanted = (["docs/stub-name/05.md", "docs/stub-name/06.md"], ["docs/stub-name/05.md"])
+    check("the spec fills the answers into the paths of the deliverables", paths == wanted, str(paths))
+
+
 GATE_HOLD = ("t1", "held", "workflow_gate", "gate: Approve docs/stub/late.md?", at(40))
 OPERATOR_HOLD = ("t1", "held", "operator_hold", "operator: which name?", at(40))
 EARLY_ASK = [("worker", "question", "m1", at(10)), ("orchestrator", "answered", "m1", at(20))]
@@ -1728,6 +1739,7 @@ def check_rules(base: Path) -> None:
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
+    check_answers_in_paths()
 
 
 def check_short_cases(base: Path) -> None:
