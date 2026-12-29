@@ -14,7 +14,7 @@ from player import operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
 from prompts import CLOSED_ITSELF, PROMPT_LIMIT_SECS, PROMPTS_PER_PHASE
 from rules import Board, names_question, skipped_deliverables
-from workflow_spec import uses_skill, UI_PROP_TESTER
+from workflow_spec import read_yaml, uses_skill, UI_PROP_TESTER
 
 COLUMNS = {
     "Run": ("item", "value"),
@@ -41,7 +41,10 @@ MIN_DEMO_SECS = 3.0
 NAMED_LINE = "The request named the workflow:"
 ANSWERED_NOTE = "The operator answered the gate: "
 REASON_SECTIONS = ("Context", "Evidence")
+REASON_REFERENCE = re.compile(r"\bT-\d+\b|\b[Pp]hases? \d+|\bF\d+\b")
 REASON_SHOWN = 300
+WORKFLOWS = Path(__file__).resolve().parents[3] / "workflows"
+ACCEPTING_VERDICT = re.compile(r"Verdict: (accept|PASS|go)\b")
 
 
 def cell(value) -> str:
@@ -219,9 +222,15 @@ def section_text(ticket: str, name: str) -> str:
     return " ".join(word for line in lines if not line.startswith("#") for word in line.split())
 
 
+def goal_reason(ticket: str) -> str:
+    goal = section_text(ticket, "Goal")
+    return goal if REASON_REFERENCE.search(goal) else ""
+
+
 def reason_of(facts: Facts, task: dict) -> str:
     cancels = [event["text"].partition("cancelled: ")[2] for event in events_of(facts, task, "cancelled")]
-    sections = [section_text(task["ticket_snapshot"] or "", name) for name in REASON_SECTIONS]
+    ticket = task["ticket_snapshot"] or ""
+    sections = [section_text(ticket, name) for name in REASON_SECTIONS] + [goal_reason(ticket)]
     return next((reason.strip() for reason in cancels + sections if reason.strip()), "")
 
 
@@ -492,7 +501,18 @@ def rule_phases(facts: Facts) -> tuple:
 
 
 def wanted_verdict(facts: Facts) -> str:
-    return "no-go" if facts.spec["id"] == "wf-release-readiness" else "accept"
+    if facts.spec["id"] == "wf-release-readiness":
+        return "no-go"
+    return facts.spec.get("accepts") or accepting_word(final_done_when(facts.spec["id"]))
+
+
+def final_done_when(workflow: str) -> str:
+    found = read_yaml((WORKFLOWS / workflow / "workflow.yaml").read_text())
+    return next(phase["done_when"] for phase in found["phases"] if phase["id"] == found["final_review"])
+
+
+def accepting_word(done_when: str) -> str:
+    return ACCEPTING_VERDICT.search(done_when)[1]
 
 
 def review_faults(facts: Facts) -> list:
@@ -637,12 +657,13 @@ def numbered_tables(facts: Facts, built: dict) -> list:
     return [f"### {number}. {name}\n\n{table(name, rows_for(facts, name, built))}" for number, name in numbered]
 
 
-def section(facts: Facts, verify: Path) -> str:
+def section(facts: Facts, verify: Path, note: str = "") -> str:
     built, found = judged_tables(facts, verify)
     held = facts.fire["outcome"] == HELD_BY_QUOTA
     verdict = HELD_BY_QUOTA if held else passed(not found)
     named = f"{NAMED_LINE} {named_answer(facts.spec)}"
-    parts = [f"## {now()}", named, *numbered_tables(facts, built), f"Verdict: {verdict}"]
+    notes = [note] if note else []
+    parts = [f"## {now()}", named, *notes, *numbered_tables(facts, built), f"Verdict: {verdict}"]
     return "\n\n".join(parts) + "\n"
 
 

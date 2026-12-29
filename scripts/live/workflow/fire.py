@@ -39,7 +39,10 @@ VERDICTS = {
     HELD_BY_QUOTA: ("HELD", EXIT_HELD),
     NOT_STARTED: ("NOT STARTED", EXIT_NOT_STARTED),
 }
-USAGE = "usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>] | --verify <id> | --self-test"
+USAGE = (
+    "usage: scripts/live/workflow.sh <workflow id> [--trial] [--limit <minutes>]"
+    " | --verify <id> | --score <run folder> | --self-test"
+)
 STOPS = {
     runfolder.Skip: ("SKIP", EXIT_SKIP),
     runfolder.Busy: ("BUSY", EXIT_BUSY),
@@ -67,6 +70,7 @@ def arguments() -> argparse.Namespace:
     parser.add_argument("--trial", action="store_true", help="write and read docs/live-checks/workflows/trial.md")
     parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MINUTES, help="minutes")
     parser.add_argument("--verify", action="store_true", help="prove that the newest evidence is true")
+    parser.add_argument("--score", metavar="RUN_FOLDER", help="score an ended run again, with no new run")
     parser.add_argument("--self-test", action="store_true", help="run the cases with a stub, with no model")
     return parser.parse_args()
 
@@ -246,10 +250,10 @@ def verdict_of(text: str) -> str:
     return text.rstrip().rpartition("Verdict: ")[2]
 
 
-def announce(job: Job, stage: Stage, fire: dict, text: str) -> int:
+def announce(job: Job, base: Path, fire: dict, text: str) -> int:
     word, code = VERDICTS[verdict_of(text)]
     ended = "" if fire["outcome"] == SETTLED else f"{fire['outcome']}; "
-    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}; raw logs in {stage.run.base}")
+    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}; raw logs in {base}")
     return code
 
 
@@ -282,7 +286,7 @@ def record(job: Job, stage: Stage, fire: dict) -> int:
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = with_codex_note(section_of(job, stage, fire), fire)
     append(evidence_file(job), job.args.workflow, text)
-    return announce(job, stage, fire, text)
+    return announce(job, stage.run.base, fire, text)
 
 
 def stopped_section(stage: Stage) -> str:
@@ -295,7 +299,7 @@ def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = stopped_section(stage)
     append(evidence_file(job), job.args.workflow, text)
-    return announce(job, stage, fire, text)
+    return announce(job, stage.run.base, fire, text)
 
 
 def fired(job: Job, stage: Stage) -> int:
@@ -346,6 +350,25 @@ def verify_workflow(job: Job) -> int:
     return answers.get(verdict, checked_answer)(job)
 
 
+def ended_run(folder: Path) -> dict:
+    saved = folder / "fire.json"
+    if not saved.is_file():
+        raise runfolder.Refused(f"{folder} has no fire.json: the run still works, or it is not a run folder")
+    return json.loads(saved.read_text())
+
+
+def score_again(job: Job) -> int:
+    folder = Path(job.args.score).resolve()
+    fire = ended_run(folder)
+    spec = fire["spec"]
+    scored = Job(job.places, argparse.Namespace(workflow=spec["id"], trial=fire["trial"]))
+    note = f"scored again on {runfolder.now()} with {commit_of(job.places.root)}, no new run"
+    verify = job.places.oracle(spec["fixture"]) / "verify.sh"
+    text = with_codex_note(section(Facts(fire), verify, note), fire)
+    append(evidence_file(scored), spec["id"], text)
+    return announce(scored, folder, fire, text)
+
+
 def self_test() -> int:
     suite = Path(__file__).with_name("selftest.py")
     return subprocess.run([sys.executable, str(suite)]).returncode
@@ -364,7 +387,7 @@ def stopped(why: Exception) -> int:
 def run_job(args: argparse.Namespace) -> int:
     handle_stops(interrupt)
     job = Job(runfolder.Places.of(ROOT), args)
-    action = verify_workflow if args.verify else fire_workflow
+    action = score_again if args.score else verify_workflow if args.verify else fire_workflow
     code = 1
     try:
         code = action(job)
@@ -382,7 +405,7 @@ def main() -> int:
     args = arguments()
     if args.self_test:
         return self_test()
-    return run_job(args) if args.workflow else usage()
+    return run_job(args) if args.workflow or args.score else usage()
 
 
 if __name__ == "__main__":

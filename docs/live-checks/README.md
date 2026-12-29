@@ -73,6 +73,7 @@ A family whose result file does not exist yet has not run on this branch.
 ```bash
 scripts/live/workflow.sh <id> [--trial] [--limit <minutes>]
 scripts/live/workflow.sh --verify <id> [--trial]
+scripts/live/workflow.sh --score <run folder>
 scripts/live/workflow.sh --self-test
 ```
 
@@ -82,6 +83,13 @@ scripts/live/workflow.sh --self-test
 - `--verify` exits 0 only when the newest section is equal to a new read of
   the scratch ledger and of the files, and the oracle passes again. A typed
   verdict fails.
+- `--score` judges the kept ledger and files of an ended run again, with the
+  rules of today. It starts no session and costs nothing. It appends a section
+  that says `scored again on <date> with <commit>, no new run`, and refuses a
+  folder with no `fire.json`, for example of a run that still works.
+- Pass rule 3 asks that the final review ends with the accepting word that the
+  `done_when` of its phase names: `accept`, `PASS` or `go`. The fixture of
+  `wf-release-readiness` lacks a promised change, so its right word is `no-go`.
 - `--self-test` runs the cases with a stub in place of the model and of
   herdr. It costs nothing.
 - Exit 3 prints `SKIP <program>`. Exit 4 means that 20 fires already run, or that
@@ -95,8 +103,9 @@ scripts/live/workflow.sh --self-test
   `The request named the workflow: yes`. A section without that line means `no`.
 - Pass rule 1 asks that the phase tasks come from that workflow. A task that the
   orchestrator queued beside them needs a reason in the ledger: a cancel reason,
-  or text in the `## Context` or `## Evidence` section of its ticket. The Run
-  table lists each one with its reason. It never stands in for a phase.
+  text in the `## Context` or `## Evidence` section of its ticket, or a
+  `## Goal` that names the task, the phase or the finding behind it (`T-11`,
+  `phase 06`, `F2`). The Run table lists each one with its reason. It never stands in for a phase.
 - Before the tasks are queued, the script gives the intake answers only for a
   question that names an intake input: it quotes the question of that input, or
   writes its id. An id without `_` counts only as `` `id` ``, `(id)` or `id=`.

@@ -477,6 +477,8 @@ Both writers talk only in file paths: read the file, not the message.
   prints. When it says that the code reviews of phases do not run, tell the
   operator in 1 line, and keep the line as it is. Then queue the map with
   add-map.
+- A ticket that you add beside the phases of a workflow states why in
+  ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
   its question. Release it only after the operator approves:
   horch ledger requeue T-<n> '<answer>'. For a ticket with Fan-out, run

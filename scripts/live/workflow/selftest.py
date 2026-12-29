@@ -30,7 +30,7 @@ from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, fire_variables, git, slot
-from workflow_spec import Cli, phase_rows, spec_of
+from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
@@ -182,7 +182,7 @@ def spec_phases(demo: str) -> list:
 
 def spec(fixture: str, demo: str) -> dict:
     asked = {"request": "Make the stub files.", "answers": {"size": "small"}, "demo": demo, "toolchain": []}
-    judged = {"final_review": "02", "deliverables": []}
+    judged = {"final_review": "02", "deliverables": [], "accepts": "accept"}
     asks = {"asks": {"size": SIZE_QUESTION}}
     return {"id": WORKFLOW, "fixture": fixture, "phases": spec_phases(demo), **asked, **asks, **judged}
 
@@ -463,6 +463,32 @@ def check_verify(case: Case, fixtures: Path) -> None:
     oracle.write_text("#!/bin/sh\necho 'ORACLE made: fail planted'\nexit 1\n")
     verify_fails(case, "--verify fails on a failing oracle", case.evidence.read_text(), "verify.sh fails")
     oracle.write_text(VERIFY)
+
+
+def scored(case: Case, folder: Path) -> tuple:
+    done = case.script("--score", str(folder))
+    return done.returncode, done.stdout + done.stderr
+
+
+def check_score_again(case: Case) -> None:
+    before = (case.record(), runs_of(case))
+    code, said = scored(case, case.base)
+    added = case.record().removeprefix(before[0])
+    noted = re.search(r"(?m)^scored again on \S+ with [0-9a-f]{40}(-dirty)?, no new run$", added)
+    check("--score appends a section and keeps the first", code == 0 and case.record().startswith(before[0]), said)
+    check("the new section says that it scores an old run", bool(noted), added[:600])
+    check("--score starts no run", runs_of(case) == before[1], str(runs_of(case)))
+    done = case.script("--verify", WORKFLOW, "--trial")
+    check("--verify accepts the section of --score", done.returncode == 0, done.stdout + done.stderr)
+
+
+def check_score_refused(case: Case) -> None:
+    working = case.folder / "working-run"
+    working.mkdir()
+    before = case.record()
+    code, said = scored(case, working)
+    check("--score refuses a run folder with no fire.json", code == 1 and "REFUSED" in said, said)
+    check("a refused --score writes nothing", case.record() == before, case.record()[-600:])
 
 
 def check_demo_no(case: Case) -> None:
@@ -1656,7 +1682,7 @@ def judged_phase(number: str, active: bool) -> dict:
 def judged_spec() -> dict:
     phases = [judged_phase("05", False), judged_phase("06", True), judged_phase("07", True)]
     wanted = ["docs/05.md", "docs/06.md", "docs/07.md"]
-    fixed = {"id": WORKFLOW, "fixture": "stub", "answers": {}, "demo": "-", "final_review": "06"}
+    fixed = {"id": WORKFLOW, "fixture": "stub", "answers": {}, "demo": "-", "final_review": "06", "accepts": "accept"}
     request = f"Make the files. {NAMES_WORKFLOW}"
     return {**fixed, "request": request, "phases": phases, "deliverables": wanted}
 
@@ -1707,6 +1733,52 @@ def check_rule_outputs(folder: Path) -> None:
     check("the record lists the deliverable of a skipped phase", listed in rows, str(rows))
     write(folder / "project/docs/07.md", "written\n")
     check("a skipped phase is no fault of rule 3", rule_outputs(facts)[0] == "pass", str(rule_outputs(facts)))
+
+
+VERDICT_SENTENCES = (
+    ("The last line is `Verdict: accept` when no line is open, else `Verdict: changes`.", "accept"),
+    ('The last line is "Verdict: PASS" with no open line, or "Verdict: HOLD" with 1 or more.', "PASS"),
+    ("The last line is Verdict: go with no open line, or Verdict: no-go with 1 or more.", "go"),
+)
+REFUSING = {"accept": "changes", "PASS": "HOLD", "go": "no-go"}
+MUST_REFUSE = "wf-release-readiness"
+
+
+def check_accepting_words() -> None:
+    found = [evidence.accepting_word(sentence) for sentence, _ in VERDICT_SENTENCES]
+    wanted = [word for _, word in VERDICT_SENTENCES]
+    check("the accepting word is read from the done_when of a review", found == wanted, str(found))
+
+
+def final_words(source: Path) -> list:
+    found = read_yaml(source.read_text())
+    final = next(phase for phase in found["phases"] if phase["id"] == found["final_review"])
+    return re.findall(r"Verdict: ([A-Za-z-]+)", final["done_when"])
+
+
+def judged_review(facts: Facts, report: Path, word: str) -> str:
+    write(report, f"Verdict: {word}\n")
+    return rule_outputs(facts)[0]
+
+
+def bundled_fault(facts: Facts, report: Path, source: Path) -> str:
+    workflow = source.parent.name
+    accepting = next(word for word in final_words(source) if word in REFUSING)
+    pair = (accepting, REFUSING[accepting])
+    right, wrong = reversed(pair) if workflow == MUST_REFUSE else pair
+    facts.spec = {**facts.spec, "id": workflow}
+    found = (judged_review(facts, report, right), judged_review(facts, report, wrong))
+    return "" if found == ("pass", "fail") else f"{workflow} {right}/{wrong}: {found}"
+
+
+def check_bundled_verdicts(folder: Path) -> None:
+    facts = judged_run(folder)
+    facts.spec = {key: value for key, value in facts.spec.items() if key != "accepts"}
+    write(folder / "project/docs/07.md", "written\n")
+    judge = functools.partial(bundled_fault, facts, folder / "project/docs/06.md")
+    sources = sorted(ROOT.glob("workflows/*/workflow.yaml"))
+    wrong = [fault for fault in map(judge, sources) if fault]
+    check("rule 3 takes the accepting word of each bundled workflow", bool(sources) and not wrong, "; ".join(wrong))
 
 
 def check_declared_artifact() -> None:
@@ -1778,6 +1850,16 @@ def made_event(number: int, actor: str = "orchestrator", kind: str = "added", te
 REASON = "T-1 to T-4 left 5 faults that no test catches."
 WHY = f"# Close 5 misses\n\n## Context\n\n- {REASON}\n\n## Steps\n\n1. Add tests.\n"
 ONLY_HEADINGS = "# Fix\n\n## Context\n\n## Evidence\n\n## Steps\n\n1. Fix it.\n"
+OF_A_TASK = "Correct the 4 findings of the review of T-11."
+OF_A_PHASE = "Close the gap that phase 06 left."
+OF_A_FINDING = "Correct finding F2 in the copy file."
+OF_NOTHING = "Correct the findings of the review."
+
+
+def goal_ticket(goal: str) -> str:
+    return f"# Fix\n\n## Goal\n\n{goal}\n\n## Steps\n\n1. Fix it.\n"
+
+
 PHASED = (made_task(1, f"{WORKFLOW}/06"),)
 ADDED = (made_event(1),)
 CANCEL = made_event(2, kind="cancelled", text="T-2 cancelled: phase 06 replaces it.")
@@ -1787,6 +1869,14 @@ WORKFLOW_CASES = (
      (*PHASED, made_task(2, ticket=ONLY_HEADINGS)), (*ADDED, made_event(2)), "no reason in the ledger"),
     ("an extra task with a reason in its ticket passes rule 1", "pass",
      (*PHASED, made_task(2, ticket=WHY)), (*ADDED, made_event(2)), REASON),
+    ("a Goal that names the task behind an extra task is its reason", "pass",
+     (*PHASED, made_task(2, ticket=goal_ticket(OF_A_TASK))), (*ADDED, made_event(2)), OF_A_TASK),
+    ("a Goal that names the phase behind an extra task is its reason", "pass",
+     (*PHASED, made_task(2, ticket=goal_ticket(OF_A_PHASE))), (*ADDED, made_event(2)), OF_A_PHASE),
+    ("a Goal that names the finding behind an extra task is its reason", "pass",
+     (*PHASED, made_task(2, ticket=goal_ticket(OF_A_FINDING))), (*ADDED, made_event(2)), OF_A_FINDING),
+    ("a Goal that names no task, phase or finding is no reason", "fail",
+     (*PHASED, made_task(2, ticket=goal_ticket(OF_NOTHING))), (*ADDED, made_event(2)), "no reason in the ledger"),
     ("an extra task with a cancel reason passes rule 1", "pass",
      (*PHASED, made_task(2, status="cancelled")), (*ADDED, made_event(2), CANCEL), "phase 06 replaces it."),
     ("a task that horch queued is not a task of the orchestrator", "pass",
@@ -1894,6 +1984,8 @@ def check_rules(base: Path) -> None:
     check_numbered(base, "workflow", WORKFLOW_CASES, check_rule_workflow)
     check_extra_task_is_no_phase(base / "no-phase")
     check_rule_outputs(base / "outputs")
+    check_accepting_words()
+    check_bundled_verdicts(base / "bundled")
     for number, question in enumerate(QUESTION_CASES):
         check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
@@ -1926,6 +2018,8 @@ def run_cases(base: Path) -> None:
     full = check_in_two_lanes(base)
     if full.base:
         check_verify(full, base / "fixtures")
+        check_score_again(full)
+        check_score_refused(full)
 
 
 def main() -> int:

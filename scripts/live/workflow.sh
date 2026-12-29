@@ -3,6 +3,7 @@ set -euo pipefail
 
 usage="usage: scripts/live/workflow.sh <id> [--trial] [--limit <minutes>]
        scripts/live/workflow.sh --verify <id> [--trial]
+       scripts/live/workflow.sh --score <run folder>
        scripts/live/workflow.sh --self-test"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
