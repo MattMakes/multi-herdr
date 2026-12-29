@@ -332,7 +332,7 @@ The request named the workflow: yes
 
 Commit of the fire: 15cac44c1 was `fleet/ecc-adoption` at 03469280a plus the commits c1f834dd4 and 352b33480. It was a local merge and is not on a landed branch.
 
-A newer rule, commit b65d3f93c, is not in the fire and fails this run on rule 5. The operator side typed no answer for the gate of phase 01: the orchestrator answered it with the words of the request. The newer rule accepts that only when the answer starts with `From the request:`, and the orchestrator of this fire did not have that instruction yet. The pass below is the verdict of the rules of the fire.
+Rule 5 changed after this run. The operator side typed no answer for the gate of phase 01: the orchestrator answered it with words it quoted from the request. Commit b65d3f93c, newer than the fire, failed that because the answer does not start with `From the request:`, an instruction that the orchestrator of this fire did not have. The commit "Accept a first gate answer that says the words are in the request" now takes `in the request` too, before the first quoted part. Of the 51 kept runs with a `fire.json`, only the rule 5 result of this run changed, from fail to pass.
 
 Codex: not available
 
