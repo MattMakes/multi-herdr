@@ -18,9 +18,13 @@ function isInProduct(path) {
   return existsSync(join(folders.product, path));
 }
 
+function pathFrom(path, [, target]) {
+  return join(dirname(path), target);
+}
+
 function importsOf(path) {
   const named = [...sourceOf(path).matchAll(MODULE_PATH)];
-  return named.map(([, target]) => join(dirname(path), target)).filter(isInProduct);
+  return named.map(pathFrom.bind(undefined, path)).filter(isInProduct);
 }
 
 function withImports(paths) {

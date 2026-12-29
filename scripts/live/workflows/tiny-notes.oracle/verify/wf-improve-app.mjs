@@ -37,7 +37,8 @@ async function hasMilk(page) {
 async function pressWayBack(page, known, presses) {
   const pressed = await page.help("clickWayBack", known, presses.length);
   if (pressed) presses.push(pressed);
-  return poll(hasMilk.bind(undefined, page), pressed ? 3_000 : 0);
+  const limit = pressed ? 3_000 : 0;
+  return poll(hasMilk.bind(undefined, page), limit);
 }
 
 async function bringBack(page, known) {
