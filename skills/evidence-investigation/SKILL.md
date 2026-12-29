@@ -12,8 +12,7 @@ The skill `research-ground-rules` holds the rules for who decides, permitted
 services, status labels, severity levels, the research folder and helpers. Load
 it first. This skill adds the steps of 1 investigation.
 
-**Requester** means whoever set the task. In a fleet that is the orchestrator,
-and you reach it by message.
+**Requester** means whoever set the task, in a fleet the orchestrator.
 
 **Out of scope:** work on funding applications, sales and administration. This
 skill answers research questions. Tell the requester when a task asks for
@@ -105,10 +104,11 @@ phase of `wf-research`, name them in your DONE line instead.
 
 ### 3. Draft
 
-Write the report yourself, also when helpers gathered the evidence. Follow
-[references/report-and-record.md](references/report-and-record.md). Save
-`draft.md`, then trace each important statement and every number to its origin:
-a note, a link, recorded tool output or a file on disk.
+First save `evidence-<n>.md` with every opened source, in a command that writes no
+draft. Then write the report yourself, also when helpers gathered the evidence, as
+[references/report-and-record.md](references/report-and-record.md) says. Save
+`draft.md`, and trace each important statement and number to a note, a link,
+recorded tool output or a file on disk.
 
 - No support: delete it, or soften it to what the evidence shows.
 - Your own conclusion: mark it `Deduction:`.
