@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use horch_e2e::harness::{self, copy_tree, fixtures, Harness};
 use serde_json::Value;
 
-#[path = "telemetry_ui_api/workflows.rs"]
 mod workflows;
 
 const NOW: &str = "2026-09-28T18:00:00Z";

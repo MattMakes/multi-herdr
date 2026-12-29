@@ -118,7 +118,7 @@ mod telemetry_sigterm;
 mod telemetry_skill_graph_prop;
 #[path = "telemetry_start_handshake.rs"]
 mod telemetry_start_handshake;
-#[path = "telemetry_ui_api.rs"]
+#[path = "telemetry_ui_api/mod.rs"]
 mod telemetry_ui_api;
 #[path = "telemetry_ui_invocations.rs"]
 mod telemetry_ui_invocations;
