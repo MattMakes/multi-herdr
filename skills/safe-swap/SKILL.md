@@ -113,8 +113,6 @@ Stop when all hold:
 4. Each temporary item is deleted with a no-caller proof, or listed as debt with a reason.
 5. Each commit is structure only or behavior only.
 
-If a characterization test must change, stop at once. That is a behavior change, and it needs a decision.
-
 ## Hand-offs
 
 - `change-impact-map`: before this skill, and again when the change grows past the map.
@@ -128,13 +126,9 @@ If a characterization test must change, stop at once. That is a behavior change,
 ## Common failures
 
 - Add code now and plan the tests for later. The tests do not come.
-- Sprout or wrap, then call the feature tested. The call site is not.
-- A commit that moves code and changes behavior. Neither part can be reviewed.
 - Reordering statements or renaming by hand during a tool-only pass. No tool checks it.
 - An extracted chunk that reads a field with the same name as a local it should take as a parameter.
 - A decorator that does not forward a default trait method or an inherited method. The inner behavior is skipped.
-- Change an expected value in a characterization test to make it pass. That hides a behavior change.
-- A switch read in many places, or a switch that is never removed.
 - Delete an old function after a build passes, with callers by string, reflection or config still present.
 - Fix an old bug inside a swap. Callers that depend on it break, and the swap is no longer a swap.
 
