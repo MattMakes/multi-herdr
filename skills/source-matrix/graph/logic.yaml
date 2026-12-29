@@ -51,10 +51,10 @@ scenes:
         source: {file: SKILL.md, section: "Step 1: Settle the question and the sources"}
       - id: save-plan
         when: "the question and the sources are fixed"
-        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, and go on."
+        do: "Find the research folder, save the plan with each source and the criteria in a command that opens no source, send the Plan: line as the next output, and go on."
         check: "no source was opened before the plan was saved"
         needs: [settle-question]
-        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan"]}
+        source: {file: SKILL.md, section: ["Step 2: Find the folder", "Step 3: Save the plan", "Send the plan line before you open a source"]}
   - id: read
     type: ACQUIRE
     goal: "Read each source and note the same fields for each."
@@ -63,7 +63,7 @@ scenes:
     steps:
       - id: read-sources
         when: "the plan is saved"
-        do: "Send the Plan: line, open each source, save the notes of every source to the evidence file before the draft, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
+        do: "Open each source, save the notes of every source to the evidence file before the draft, and record the claim, the kind of evidence, the limits and the numbers with units. Stop when 0 or 1 source is readable."
         check: "each source has all fields or an entry that says why it did not open"
         needs: [save-plan]
         source: {file: SKILL.md, section: "Step 4: Read the sources"}

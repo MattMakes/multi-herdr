@@ -19,6 +19,14 @@ your question. Do steps 1, 4 and 5, and write the notes, the matrix and the 3
 separate parts to your `evidence-<n>.md`. Other teammates write and check the
 report. Without the workflow, do every step.
 
+## Send the plan line before you open a source
+
+Without the workflow, save `plan.md` in a command of its own. Your next output is
+this line to the requester, as plain text, before any other command. In a fleet,
+send it with `horch tell orchestrator`. Then go on without a reply.
+
+`Plan: <path of plan.md>. Question: <question>. Sources: <number>. Criteria: <each one>. Web: <yes or no>. Helpers: <number, usually 0>.`
+
 ## Rules for the whole run
 
 1. Open no source before the plan is saved, also not a local file on the list.
@@ -65,12 +73,6 @@ plan, update the plan file and follow the new version. An addition to a source
 list that the requester gave needs a yes first.
 
 ## Step 4: Read the sources
-
-**Without the workflow, open this step with 1 line to the requester:** in a fleet
-with `horch tell orchestrator`, else as text above the first command that opens a
-source. Do not wait.
-
-`Plan: <path of plan.md>. Question: <question>. Sources: <number>. Criteria: <each one>. Web: <yes or no>. Helpers: <number, usually 0>.`
 
 Up to 8 sources is a small set. Open and read every one yourself.
 

@@ -19,6 +19,14 @@ and you reach it by message.
 skill answers research questions. Tell the requester when a task asks for
 something else.
 
+## Send the plan line before the first search
+
+Without the workflow, save `plan.md` in a command of its own. Your next output is
+this line to the requester, as plain text, before any other command. In a fleet,
+send it with `horch tell orchestrator`. Do not wait. A sent query cannot be stopped.
+
+`Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
+
 ## Which part you do
 
 | Your task | Do these steps | Write |
@@ -69,11 +77,9 @@ Create each file when its stage has content, never as a blank placeholder.
 1. Take today's date as `research-ground-rules` says.
 2. Note every limit in the request, such as years, region or study type. Apply
    each one when you plan, when you word queries and when you select sources.
-3. Choose the number of researchers, and save the plan before the first search,
-   in a command of its own. Read
-   [references/planning-and-staffing.md](references/planning-and-staffing.md).
-4. In `wf-research`, stop here. The orchestrator asks for the approval of the
-   plan.
+3. Read [references/planning-and-staffing.md](references/planning-and-staffing.md),
+   choose the number of researchers, and save the plan before the first search.
+4. In `wf-research`, stop here. The orchestrator asks for the plan's approval.
 
 If a run without the workflow would be better with helpers, send the staffing
 message, and go on with your own part. Helpers start only after a yes. After a
@@ -81,12 +87,6 @@ no, or with no reply, do all parts yourself, and write in the plan what a
 smaller scope leaves out.
 
 ### 2. Gather evidence
-
-**Without the workflow, open this step with 1 line to the requester:** in a fleet
-with `horch tell orchestrator`, else as text above your first search. Do not wait.
-A query can be stopped only before it leaves.
-
-`Plan: <path of plan.md>. Questions: <each one>. Queries go to: <each service>. Helpers: <none, or the number and their tasks>.`
 
 Read [references/searching.md](references/searching.md) before the first query
 and [references/evidence-notes.md](references/evidence-notes.md) before the

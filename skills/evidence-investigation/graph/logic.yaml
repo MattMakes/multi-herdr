@@ -87,7 +87,7 @@ scenes:
         check: "the line stands before the first query"
         needs: [save-plan]
         optional: true
-        source: {file: SKILL.md, section: 2. Gather evidence}
+        source: {file: SKILL.md, section: Send the plan line before the first search}
       - id: ask-for-helpers
         when: "a run without wf-research proposes helpers"
         do: "Send 1 staffing message with the number, the tasks, the cost and a recommendation, and go on with your own part."
