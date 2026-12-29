@@ -1883,6 +1883,7 @@ def hanging_calls(stage: fire.Stage) -> list:
     fired_host = host.Host(stage.run, stage.env)
     return [
         ("quota", functools.partial(quota.answer, Cli(stage.run.horch, stage.env), "quota"), AT_THE_LIMIT),
+        ("a command of the spec", functools.partial(Cli(stage.run.horch, stage.env).output, "workflow"), AT_THE_LIMIT),
         ("versions", functools.partial(fire.versions_of, stage), AT_THE_LIMIT),
         ("run new", functools.partial(fire.make_run_without_push, fired_host, WORKFLOW), AT_THE_LIMIT),
         ("the probe", functools.partial(fired_host.check_probe, ["a", "b"], ""), AT_THE_LIMIT),

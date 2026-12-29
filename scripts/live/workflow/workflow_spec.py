@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from host import limited_run
+
 UI_PROP_TESTER = "ui-prop-tester"
 PLANNED_KEYS = ("primary", "fallback", "fan_out", "skills", "artifacts", "gate", "step")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -16,7 +18,7 @@ class Cli:
     env: dict
 
     def output(self, *args: str) -> str:
-        done = subprocess.run([str(self.horch), *args], env=self.env, capture_output=True, text=True)
+        done = limited_run([str(self.horch), *args], env=self.env)
         if done.returncode != 0:
             raise SystemExit(f"FAIL horch {' '.join(args[:3])}: {done.stderr.strip()}")
         return done.stdout
