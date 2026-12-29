@@ -74,8 +74,16 @@ it as a message, and do not wait for a person.
     about people and risky tool output out of the text and the JSON. Name
     attempts, tasks, setup text values, invalid reasons, evidence and any
     other input text (gate names, median keys) only by a stable digest label,
-    except known class, rate, metric and setup item names.
-12. **Write the report** to the path the user names, or print it. Each
+    except known class, rate, metric and setup item names. The message that
+    hands over the report follows the same rule.
+12. **Write the report** to the path the user names, or print it. Build it
+    from the output of the helper, in this order:
+    1. the decision in words, with no figure;
+    2. for each side, the full output of `report`, unchanged, in a code
+       block. It starts with the setup and holds the rates, the sum checks
+       and both tables;
+    3. the full output of `compare`, when there are 2 sides;
+    4. your explanation. A wish for a short report shortens only this part. Each
     conclusion in it follows the next section.
 
 ## Conclusions and next tests
