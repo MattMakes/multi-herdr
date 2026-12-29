@@ -82,6 +82,8 @@ safeguard note.
 
 ## Output shape for a review
 
+Use it in the reply, or in the file that the user names.
+
 ```
 Resilience score: N/8 (<band>)
 Missing critical controls: <C1 | C3 | none>
@@ -91,16 +93,15 @@ Unknown checks:
   - <check>: <question for the user>
 Per dependency, 1 line for each remote dependency:
   - <name>: exposed to <modes>; add <layers>
-Retry defects, 1 line for each missing part (cap, jitter, fleet-wide budget):
-  - <call>: no <part>; set <value>
+Retry parts now, 1 line for each call that retries:
+  - <call>: cap <has it | missing, set N>; jitter <...>; fleet-wide budget <...>
 Starting values (confirm with your own measurements):
   - <setting>: <value> because <arithmetic>
-Plan, 1 for each release, schema change, load test or experiment:
-  1. <step>; abort or roll back when <condition>: <action>
+Plan, 1 table for each release, schema change, load test or experiment:
+  | Step | Go on when | Abort when | Recovery |
 ```
 
-Keep every line in a short report too: shorten the words, not the list. A step
-that cannot be undone names the check that must pass before it.
+A short report keeps every line and shortens each one to a few words.
 
 ## What this skill touches
 

@@ -81,7 +81,9 @@ Ship each step as its own deployment:
 6. Stop writing the old form once the rollback window has passed.
 7. Contract: remove the old structure, or enforce the strict constraint.
 
-State the supported versions and the recovery of each step. Steps 1 to 6:
+Write the plan as a table with 1 row for each step: step, supported versions,
+go on when, abort when, recovery. For step 3 the recovery is to stop the job:
+a batch is safe to run again until step 6 starts. Steps 1 to 6:
 each deployment runs against the schema of the step before it and after
 it, and recovers by a revert to the step before it. Step 7: only versions
 that never read or write the old structure are supported, and recovery is
