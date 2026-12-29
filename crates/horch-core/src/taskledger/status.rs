@@ -1001,6 +1001,7 @@ mod board_tests {
 
     use super::*;
     use crate::clock;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::{Actor, WorkerStatus};
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;
@@ -1050,7 +1051,7 @@ mod board_tests {
     }
 
     fn before_now(seconds: i64) -> String {
-        clock::stamp(clock::now() - chrono::Duration::seconds(seconds))
+        clock::stamp(clock::now() - TimeDelta::seconds(seconds))
     }
 
     #[test]

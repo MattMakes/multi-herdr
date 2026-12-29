@@ -50,7 +50,7 @@ of defence. Do not depend on it.
 | 12 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
 | 13 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
 | 14 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
-| 15 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed | the `Cargo.toml` you changed |
+| 15 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed, or `Cargo.lock` holds a package that no release target builds | the `Cargo.toml` you changed |
 | 16 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
 | 17 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
 | 18 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
@@ -235,9 +235,13 @@ commit, or the gate fails.
 ## Dependencies
 
 `scripts/check-deps.sh` holds the allowed direct dependencies of
-`horch-core`, `horch` and `horch-marketplace`. Do not add a crate. The only
-HTTP crate is `ureq` (client). The telemetry web server has its own parser.
-No async runtime. If you think you need one, ask first.
+`horch-core`, `horch` and `horch-marketplace`. Do not add a crate. No crate
+speaks HTTP: a fetch runs the system `curl`, and the telemetry web server has
+its own parser. No async runtime. If you think you need one, ask first
+([ADR 0293](adr/0293-a-small-need-is-built-here-and-the-lockfile-holds-only-crates-that-a-release-builds.md)).
+
+It also fails when `Cargo.lock` holds a package that no release target of
+`release.yml` builds. Find the parent with `cargo tree -i <package>`.
 
 ## Oracles, goldens and fixtures
 

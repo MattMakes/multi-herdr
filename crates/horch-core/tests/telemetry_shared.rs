@@ -1,4 +1,5 @@
 use crate::common;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration as StdDuration, Instant};
@@ -13,12 +14,12 @@ use horch_core::telemetry::collect::{read_ledgers, Collector, TICK_SAMPLES};
 use horch_core::telemetry::lock::{self, LockInfo};
 use horch_core::telemetry::store;
 
-fn now() -> chrono::DateTime<chrono::Utc> {
+fn now() -> DateTime<Utc> {
     clock::parse("2026-09-28T18:00:00Z").unwrap()
 }
 
-fn at(seconds: i64) -> chrono::DateTime<chrono::Utc> {
-    now() + chrono::Duration::seconds(seconds)
+fn at(seconds: i64) -> DateTime<Utc> {
+    now() + TimeDelta::seconds(seconds)
 }
 
 fn collector(w: &World) -> Collector {

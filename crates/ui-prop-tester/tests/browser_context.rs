@@ -1,15 +1,17 @@
+mod websocket_support;
+
 use std::io::ErrorKind;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tungstenite::{Message, WebSocket};
 use ui_prop_tester::browser;
 use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider};
 use ui_prop_tester::browser::open_with;
 use ui_prop_tester::{BrowserConfig, Driver, DriverError};
+use websocket_support::{accept, Message, ServerSocket};
 
 const CONTEXT: &str = "context-1";
 const ORIGIN: &str = "http://127.0.0.1:4321";
@@ -77,7 +79,7 @@ impl MockBrowser {
             server: std::thread::spawn(move || {
                 let (stream, _) = listener.accept().expect("accept the driver");
                 serve(
-                    tungstenite::accept(stream).expect("open the socket"),
+                    accept(stream).expect("open the socket"),
                     |socket, _, request| send_reply(socket, request, answer(method(request))),
                 )
             }),
@@ -90,14 +92,14 @@ impl MockBrowser {
 }
 
 fn serve(
-    mut socket: WebSocket<TcpStream>,
-    mut answer: impl FnMut(&mut WebSocket<TcpStream>, &mut Log, &Value),
+    mut socket: ServerSocket,
+    mut answer: impl FnMut(&mut ServerSocket, &mut Log, &Value),
 ) -> Log {
     let mut log = Log::default();
     while let Ok(message) = socket.read() {
         match message {
             Message::Text(text) => {
-                let request: Value = serde_json::from_str(text.as_str()).expect("a CDP message");
+                let request: Value = serde_json::from_str(&text).expect("a CDP message");
                 log.calls.push(Call {
                     method: method(&request).to_string(),
                     params: request["params"].clone(),
@@ -105,8 +107,7 @@ fn serve(
                 });
                 answer(&mut socket, &mut log, &request);
             }
-            Message::Close(_) => log.closed_cleanly = true,
-            _ => {}
+            Message::Close => log.closed_cleanly = true,
         }
     }
     log
@@ -116,7 +117,7 @@ fn method(request: &Value) -> &str {
     request["method"].as_str().expect("a method")
 }
 
-fn send_reply(socket: &mut WebSocket<TcpStream>, request: &Value, result: Result<Value, &str>) {
+fn send_reply(socket: &mut ServerSocket, request: &Value, result: Result<Value, &str>) {
     let response = match result {
         Ok(result) => json!({"id": request["id"], "result": result}),
         Err(message) => json!({"id": request["id"], "error": {"message": message}}),
@@ -124,9 +125,9 @@ fn send_reply(socket: &mut WebSocket<TcpStream>, request: &Value, result: Result
     send_message(socket, response);
 }
 
-fn send_message(socket: &mut WebSocket<TcpStream>, message: Value) {
+fn send_message(socket: &mut ServerSocket, message: Value) {
     socket
-        .send(Message::text(message.to_string()))
+        .send(&message.to_string())
         .expect("send a CDP message");
 }
 
@@ -135,18 +136,13 @@ fn serve_download_context(listener: &TcpListener, frame: &'static str) -> JoinHa
     stream.set_nodelay(true).expect("disable Nagle");
     std::thread::spawn(move || {
         serve(
-            tungstenite::accept(stream).expect("open the context socket"),
+            accept(stream).expect("open the context socket"),
             |socket, log, request| answer_download_context(socket, log, request, frame),
         )
     })
 }
 
-fn answer_download_context(
-    socket: &mut WebSocket<TcpStream>,
-    log: &mut Log,
-    request: &Value,
-    frame: &str,
-) {
+fn answer_download_context(socket: &mut ServerSocket, log: &mut Log, request: &Value, frame: &str) {
     let result = match method(request) {
         "Target.createBrowserContext" => Ok(json!({"browserContextId": frame})),
         "Target.createTarget" => Ok(json!({"targetId": frame})),
@@ -177,7 +173,7 @@ fn answer_download_context(
     }
 }
 
-fn send_download(socket: &mut WebSocket<TcpStream>, guid: &str) {
+fn send_download(socket: &mut ServerSocket, guid: &str) {
     send_message(
         socket,
         json!({
@@ -197,24 +193,24 @@ fn send_download(socket: &mut WebSocket<TcpStream>, guid: &str) {
     );
 }
 
-fn send_page_event(socket: &mut WebSocket<TcpStream>, method: &str, params: Value) {
+fn send_page_event(socket: &mut ServerSocket, method: &str, params: Value) {
     send_message(
         socket,
         json!({"method": method, "sessionId": "session-1", "params": params}),
     );
 }
 
-fn finish_mock_navigation(socket: &mut WebSocket<TcpStream>, log: &mut Log, frame: &str) {
+fn finish_mock_navigation(socket: &mut ServerSocket, log: &mut Log, frame: &str) {
     socket
-        .get_ref()
+        .stream
         .set_read_timeout(Some(Duration::from_millis(250)))
         .unwrap();
-    log.evaluated_during_load = match socket.get_ref().peek(&mut [0]) {
+    log.evaluated_during_load = match socket.stream.peek(&mut [0]) {
         Ok(1) => true,
         Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => false,
         other => panic!("expected a command or timeout, got {other:?}"),
     };
-    socket.get_ref().set_read_timeout(None).unwrap();
+    socket.stream.set_read_timeout(None).unwrap();
     send_page_event(
         socket,
         "Page.frameNavigated",

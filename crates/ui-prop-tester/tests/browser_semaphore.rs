@@ -1,3 +1,5 @@
+mod websocket_support;
+
 use std::net::{TcpListener, TcpStream};
 use std::num::NonZeroUsize;
 use std::process::Command;
@@ -7,13 +9,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tungstenite::{Message, WebSocket};
 use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider};
 use ui_prop_tester::browser::semaphore::{
     parse_limit, ContextSemaphore, DEFAULT_MAX_CONTEXTS, MAX_CONTEXTS_VARIABLE,
 };
 use ui_prop_tester::browser::{open_within, OpenLimits};
 use ui_prop_tester::{BrowserConfig, Driver, DriverError};
+use websocket_support::{accept, Message, ServerSocket};
 
 const WORKERS: usize = 32;
 const LONG: Duration = Duration::from_secs(30);
@@ -66,12 +68,12 @@ impl MockBrowser {
 }
 
 fn serve(stream: TcpStream, contexts: &Mutex<Contexts>, gate: &Mutex<Option<DisposeGate>>) {
-    let Ok(mut socket) = tungstenite::accept(stream) else {
+    let Ok(mut socket) = accept(stream) else {
         return;
     };
     while let Ok(message) = socket.read() {
         if let Message::Text(text) = message {
-            let request: Value = serde_json::from_str(text.as_str()).expect("a CDP message");
+            let request: Value = serde_json::from_str(&text).expect("a CDP message");
             if !answer(&mut socket, &request, contexts, gate) {
                 return;
             }
@@ -80,7 +82,7 @@ fn serve(stream: TcpStream, contexts: &Mutex<Contexts>, gate: &Mutex<Option<Disp
 }
 
 fn answer(
-    socket: &mut WebSocket<TcpStream>,
+    socket: &mut ServerSocket,
     request: &Value,
     contexts: &Mutex<Contexts>,
     gate: &Mutex<Option<DisposeGate>>,
@@ -95,7 +97,7 @@ fn answer(
         _ => {}
     }
     let response = json!({"id": request["id"], "result": reply(method)});
-    socket.send(Message::text(response.to_string())).is_ok()
+    socket.send(&response.to_string()).is_ok()
 }
 
 fn count_created(contexts: &Mutex<Contexts>) {

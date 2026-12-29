@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdError {
@@ -154,17 +154,86 @@ impl ExecutionId {
     }
 }
 
-pub(crate) fn mint_v7(at: DateTime<Utc>) -> uuid::Uuid {
-    let mut bytes = *uuid::Uuid::new_v4().as_bytes();
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Uuid([u8; 16]);
+
+impl Uuid {
+    pub(crate) fn new_v4() -> Self {
+        Self::with_version(crate::random::bytes(), 4)
+    }
+
+    fn with_version(mut bytes: [u8; 16], version: u8) -> Self {
+        bytes[6] = (bytes[6] & 0x0f) | (version << 4);
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        Self(bytes)
+    }
+
+    pub(crate) fn simple(&self) -> String {
+        self.0.iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+impl fmt::Display for Uuid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let hex = self.simple();
+        write!(
+            f,
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        )
+    }
+}
+
+fn mint_v7(at: DateTime<Utc>) -> Uuid {
+    let mut bytes = crate::random::bytes();
     let ms = at.timestamp_millis().max(0) as u64;
     bytes[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x70;
-    uuid::Uuid::from_bytes(bytes)
+    Uuid::with_version(bytes, 7)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Uuid {
+        fn as_bytes(&self) -> &[u8; 16] {
+            &self.0
+        }
+
+        fn get_version_num(&self) -> usize {
+            usize::from(self.0[6] >> 4)
+        }
+
+        fn parse_str(text: &str) -> Option<Self> {
+            let groups: Vec<&str> = text.split('-').collect();
+            if groups.iter().map(|g| g.len()).ne([8, 4, 4, 4, 12]) {
+                return None;
+            }
+            let hex = groups.concat();
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            u128::from_str_radix(&hex, 16)
+                .ok()
+                .map(|n| Self(n.to_be_bytes()))
+        }
+    }
+
+    #[test]
+    fn arc_02_uuid_text_format() {
+        let uuid = Uuid::with_version([0xab; 16], 4);
+        assert_eq!(uuid.to_string(), "abababab-abab-4bab-abab-abababababab");
+        assert_eq!(uuid.simple(), "abababababab4bababababababababab");
+        assert_eq!(Uuid::with_version([0; 16], 4).as_bytes()[8], 0x80);
+        assert_eq!(Uuid::with_version([0xff; 16], 4).as_bytes()[8], 0xbf);
+        assert_eq!(Uuid::parse_str(&uuid.to_string()), Some(uuid));
+        assert_eq!(Uuid::parse_str(&uuid.simple()), None);
+        assert_eq!(Uuid::new_v4().get_version_num(), 4);
+    }
 
     #[test]
     fn arc_02_ids_validate() {
@@ -254,17 +323,12 @@ mod tests {
 
         let id = ExecutionId::mint(at);
         assert_eq!(id.as_str().len(), 36);
-        assert_eq!(
-            uuid::Uuid::parse_str(id.as_str())
-                .unwrap()
-                .get_version_num(),
-            7
-        );
+        assert_eq!(Uuid::parse_str(id.as_str()).unwrap().get_version_num(), 7);
     }
 
     #[test]
     fn arc_02_legacy_ids_accepted() {
-        let v4 = uuid::Uuid::new_v4().to_string();
+        let v4 = Uuid::new_v4().to_string();
         for legacy in ["rec-o1", "perf-3", v4.as_str()] {
             let id = ExecutionId::new(legacy).unwrap();
             assert_eq!(id.as_str(), legacy);

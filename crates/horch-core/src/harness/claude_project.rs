@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::roster::Teammate;
 use crate::taskledger::git::Git;
+use crate::yaml;
 
 const SAFE_KEYS: [&str; 20] = [
     "$schema",
@@ -268,11 +269,11 @@ fn front_matter_keys(text: &str) -> Option<Vec<String>> {
         }
         yaml.push_str(line);
     }
-    match serde_yaml::from_str(&yaml).ok()? {
-        serde_yaml::Value::Null => Some(Vec::new()),
-        serde_yaml::Value::Mapping(front) => front
-            .keys()
-            .map(|key| key.as_str().map(str::to_owned))
+    match horch_marketplace::yaml::from_str(&yaml).ok()? {
+        yaml::Value::Null => Some(Vec::new()),
+        yaml::Value::Mapping(front) => front
+            .iter()
+            .map(|(key, _)| key.as_str().map(str::to_owned))
             .collect(),
         _ => None,
     }

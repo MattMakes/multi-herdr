@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-prop-tester
-source_digest: "sha256:32bfaefca270ed884a9327d4fc3e25e01ee7828eaadeed6b4d498ddddd1cf018"
+source_digest: "sha256:306a4b14d804822fefff9dc5982b8f9378d06726fc4349b08283e242c2ffb054"
 kind: procedure
 category: web
 intent: >-

@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::routing::quota_override::QuotaHistoryEntry;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,

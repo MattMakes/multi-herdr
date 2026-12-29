@@ -117,7 +117,7 @@ fn a_project_file_can_name_a_builtin_hook() {
 
 #[test]
 fn a_compiled_in_run_hook_has_no_relative_path() {
-    let hooks = |yaml: &str| serde_yaml::from_str::<HookMap>(yaml).unwrap();
+    let hooks = |yaml: &str| horch_marketplace::yaml::from_str::<HookMap>(yaml).unwrap();
     assert_eq!(
         run_origin_problem(&hooks(RUN), FileOrigin::Builtin).unwrap(),
         "pre_finish 'mine' has a relative path in run, and a compiled-in file has no folder"

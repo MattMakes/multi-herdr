@@ -90,9 +90,7 @@ fn nfr_05_no_new_runtime_crates() {
         "anyhow",
         "serde",
         "serde_json",
-        "serde_yaml",
-        "chrono",
-        "uuid",
+        "serde-saphyr",
         "libc",
         "sha2",
         "horch-marketplace",
@@ -111,14 +109,10 @@ fn nfr_05_no_new_runtime_crates() {
         "clap",
         "serde",
         "serde_json",
-        "chrono",
         "tempfile",
         "libc",
-        "ureq",
         "sha2",
         "flate2",
-        "tar",
-        "zip",
         "rusqlite",
     ];
     for d in deps(&repo().join("crates/horch/Cargo.toml")) {
@@ -175,14 +169,7 @@ fn assert_no_workspace_dep(banned: &[&str], exempt: &[&str], why: &str) {
 fn nfr_06_dependency_allowlist() {
     let manifest = repo().join("crates/horch-marketplace/Cargo.toml");
     if manifest.is_file() {
-        let allowed = [
-            "anyhow",
-            "serde",
-            "serde_json",
-            "serde_yaml",
-            "sha2",
-            "thiserror",
-        ];
+        let allowed = ["anyhow", "serde", "serde_json", "serde-saphyr", "sha2"];
         for d in deps(&manifest) {
             assert!(
                 allowed.contains(&d.as_str()),
@@ -192,8 +179,26 @@ fn nfr_06_dependency_allowlist() {
     }
     assert_no_workspace_dep(
         &["reqwest", "ureq", "hyper", "isahc", "attohttpc", "curl"],
-        &["herdr-install", "herdr-docs-sync", "horch"],
+        &[],
         "NFR-06: no HTTP crate",
+    );
+}
+
+#[test]
+fn nfr_05_check_deps_fails_on_a_package_no_release_target_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("Cargo.lock");
+    let lock = std::fs::read_to_string(repo().join("Cargo.lock")).unwrap();
+    let extra = "\n[[package]]\nname = \"phantom\"\nversion = \"1.0.0\"\n";
+    std::fs::write(&copy, lock + extra).unwrap();
+    let out = std::process::Command::new(repo().join("scripts/check-deps.sh"))
+        .env("HORCH_CARGO_LOCK", &copy)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "lock: Cargo.lock holds 'phantom 1.0.0', which no release target builds\n"
     );
 }
 
@@ -314,7 +319,7 @@ fn script_tests_hark_step_names_a_missing_pytest_and_fails_outside_ci() {
     assert!(
         out.contains(". Fix: ")
             && out.contains(" -m pip install ")
-            && out.contains(" 'pytest>=8' "),
+            && out.contains(" 'pytest>=9.0.3' "),
         "{out}"
     );
 }

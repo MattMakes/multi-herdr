@@ -3,8 +3,8 @@ use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration as StdDuration, Instant};
 
+use crate::clock::civil::{DateTime, Months, NaiveDate, TimeDelta, Utc};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 
 use crate::clock;
 use crate::routing::policy::{self, Policy};
@@ -285,7 +285,7 @@ pub fn append_quota_history(state_root: &Path, entries: &[QuotaHistoryEntry]) ->
 
 pub fn prune_quota_history(state_root: &Path, now: DateTime<Utc>) -> Result<usize> {
     let dir = crate::telemetry::dir(state_root);
-    let cutoff = (now - chrono::Duration::days(QUOTA_HISTORY_RETENTION_DAYS)).date_naive();
+    let cutoff = (now - TimeDelta::days(QUOTA_HISTORY_RETENTION_DAYS)).date_naive();
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
@@ -301,13 +301,13 @@ pub fn prune_quota_history(state_root: &Path, now: DateTime<Utc>) -> Result<usiz
     Ok(old.len())
 }
 
-fn history_month_end(name: &std::ffi::OsStr) -> Option<chrono::NaiveDate> {
+fn history_month_end(name: &std::ffi::OsStr) -> Option<NaiveDate> {
     let month = name
         .to_str()?
         .strip_prefix("quota-history-")?
         .strip_suffix(".jsonl")?;
-    let first = chrono::NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()?;
-    first.checked_add_months(chrono::Months::new(1))?.pred_opt()
+    let first = NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()?;
+    first.checked_add_months(Months::new(1))?.pred_opt()
 }
 
 pub fn read_quota_history(state_root: &Path, month: &str) -> Result<Vec<QuotaHistoryEntry>> {

@@ -376,7 +376,7 @@ mod tests {
     use super::*;
 
     fn parse(yaml: &str) -> Result<HookMap, String> {
-        serde_yaml::from_str(yaml).map_err(|e| e.to_string())
+        horch_marketplace::yaml::from_str(yaml).map_err(|e| e.to_string())
     }
 
     fn hooks(yaml: &str) -> HookMap {

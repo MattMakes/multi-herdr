@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::runtime::RuntimeContext;
 use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot};
 use horch_core::telemetry::store::{self, RollupRow, UnpricedRow, GROUPS};
@@ -107,7 +108,7 @@ pub fn usage(ctx: &RuntimeContext, args: UsageArgs) -> Result<()> {
     Ok(())
 }
 
-fn since_stamp(args: &UsageArgs, now: chrono::DateTime<chrono::Utc>) -> Result<Option<String>> {
+fn since_stamp(args: &UsageArgs, now: DateTime<Utc>) -> Result<Option<String>> {
     match (&args.since, &args.window) {
         (Some(s), _) => clock::parse(s)
             .map(clock::stamp)
@@ -139,7 +140,7 @@ pub fn build(
     snap: Snapshot,
     since: Option<String>,
     source: String,
-    now: chrono::DateTime<chrono::Utc>,
+    now: DateTime<Utc>,
 ) -> Report {
     let done = collect::done_record_ids(&collect::read_ledgers(state_root));
     let rows = store::rollup_rows(events.iter(), &args.by, &done);

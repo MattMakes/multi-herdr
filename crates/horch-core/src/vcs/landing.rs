@@ -3,8 +3,8 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Utc};
 use horch_marketplace::git::{GitOutput, GitRunner};
 use serde::{Deserialize, Serialize};
 
@@ -63,7 +63,7 @@ impl Claim {
         base_commit: String,
     ) -> Claim {
         Claim {
-            id: uuid::Uuid::new_v4().simple().to_string(),
+            id: crate::ids::Uuid::new_v4().simple(),
             name: name.to_owned(),
             role: role.to_owned(),
             record_id: record_id.map(str::to_owned),
@@ -1036,7 +1036,7 @@ fn stderr(output: &GitOutput) -> String {
 }
 
 mod rfc3339 {
-    use chrono::{DateTime, Utc};
+    use crate::clock::civil::{DateTime, Utc};
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub(super) fn serialize<S>(value: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
@@ -2077,8 +2077,8 @@ mod tests {
         let fixture = Fixture::new();
         let claim = fixture.create("worker", None, "one");
         let common = fixture.repo.canonicalize().unwrap().join(".git");
-        let digest = <sha2::Sha256 as sha2::Digest>::digest(common.to_str().unwrap());
-        let registry = fixture.state.join(format!("worktrees/{digest:x}.json"));
+        let digest = crate::digest::sha256_bytes(common.to_str().unwrap().as_bytes()).hex();
+        let registry = fixture.state.join(format!("worktrees/{digest}.json"));
         assert!(registry.is_file(), "{}", registry.display());
         assert_eq!(fixture.landing.claims(&claim.path).unwrap(), vec![claim]);
     }

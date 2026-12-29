@@ -232,7 +232,7 @@ impl World {
 }
 
 fn ago(seconds: i64) -> String {
-    let at = horch_core::clock::now() - chrono::Duration::seconds(seconds);
+    let at = horch_core::clock::now() - horch_core::clock::civil::TimeDelta::seconds(seconds);
     horch_core::clock::stamp(at)
 }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use crate::clock::civil::{DateTime, Utc};
 
 use super::Unread;
 use crate::execution::legacy::Record;
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn a_changed_record_is_due_and_an_equal_one_keeps_its_check() {
         let now = crate::clock::parse("2026-12-27T10:00:00Z").unwrap();
-        let later = now + chrono::Duration::seconds(30);
+        let later = now + crate::clock::civil::TimeDelta::seconds(30);
         let mut checks = RecordChecks::default();
         checks.follow(&Arc::new(vec![record("a", "t1"), record("b", "t1")]));
         for (at, id) in ["a", "b"].into_iter().enumerate() {

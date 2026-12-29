@@ -3,8 +3,8 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use anyhow::{ensure, Context, Result};
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::harness::HarnessKind;
@@ -110,7 +110,7 @@ pub fn append(state_root: &Path, run: &HookRun) -> Result<()> {
     if is_new_month {
         remove_older_than(
             &dir,
-            &month_file(at - Duration::days(HOOK_RUN_RETENTION_DAYS)),
+            &month_file(at - TimeDelta::days(HOOK_RUN_RETENTION_DAYS)),
         )?;
     }
     Ok(())

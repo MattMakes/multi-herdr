@@ -12,7 +12,7 @@ fail() { echo "FAIL $1: $2"; FAILED=1; }
 skip() { echo "SKIP $1: $2"; }
 
 MCP_COMMIT=2cea8d566dde07fbac28a61d698909d69724e853
-PIN_SET="annotated-doc==0.0.5 annotated-types==0.8.0 anyio==4.15.1 attrs==26.1.0 certifi==2026.7.22 cffi==2.1.1 click==8.5.0 cryptography==50.0.2 docutils==0.23 h11==0.16.0 httpcore==1.0.9 httpx==0.28.1 httpx-sse==0.4.3 idna==3.20 jsonschema==4.26.0 jsonschema-specifications==2025.9.1 markdown-it-py==4.2.0 mcp==1.30.0 mdurl==0.1.2 pycparser==3.0 pydantic==2.13.5 pydantic-core==2.46.5 pydantic-settings==2.15.0 pygments==2.21.0 pyjwt==2.15.1 python-dotenv==1.2.4 python-multipart==0.0.32 pyyaml==6.0.3 referencing==0.37.0 rich==15.0.0 rpds-py==2026.9.1 shellingham==1.5.4 sse-starlette==3.5.0 starlette==1.7.0 typer==0.27.3 typing-extensions==4.16.0 typing-inspection==0.4.4 uvicorn==0.54.0"
+PIN_SET="annotated-doc==0.0.7 annotated-types==0.8.0 anyio==4.16.0 attrs==26.1.0 certifi==2026.11.20 cffi==2.1.1 click==8.5.1 cryptography==51.0.1 docutils==0.23.2 h11==0.16.0 httpcore==1.0.9 httpx==0.29.0 httpx-sse==0.4.3 idna==3.22 jsonschema==4.26.0 jsonschema-specifications==2025.9.1 markdown-it-py==4.4.0 mcp==1.30.0 mdurl==0.1.2 pycparser==3.12 pydantic==2.14.4 pydantic-core==2.50.5 pydantic-settings==2.16.4 pygments==2.21.0 pyjwt==2.15.1 python-dotenv==1.2.4 python-multipart==0.0.37 pyyaml==6.0.3 referencing==0.37.0 rich==15.0.0 rpds-py==2026.9.1 shellingham==1.5.4 sse-starlette==4.0.1 starlette==1.11.2 typer==0.29.5 typing-extensions==4.16.0 typing-inspection==0.4.5 uvicorn==0.58.0"
 
 BLENDER=""
 for c in "${BLENDER_PATH:-}" "$(command -v blender 2>/dev/null || true)" /Applications/Blender.app/Contents/MacOS/Blender; do

@@ -36,6 +36,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0242](0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md) Claude reads language rules from a mirror in the project, and every other harness gets them as text
 - [0243](0243-a-language-rule-keeps-its-evidence-and-a-retro-archives-it-to-test-that-it-is-still-needed.md) A language rule keeps its evidence, and a retro archives it to test that it is still needed
 - [0266](0266-no-third-party-program-runs-in-the-fleet-and-a-needed-tool-is-built-here.md) No third-party program runs in the fleet, and a needed tool is built here
+- [0293](0293-a-small-need-is-built-here-and-the-lockfile-holds-only-crates-that-a-release-builds.md) A small need is built here, and the lockfile holds only crates that a release builds
+- [0294](0294-yaml-is-read-and-written-with-serde-saphyr.md) YAML is read and written with serde-saphyr
+- [0295](0295-ui-prop-tester-runs-a-specification-in-the-node-js-of-the-operator.md) ui-prop-tester runs a specification in the Node.js of the operator
+- [0296](0296-horch-fetches-over-https-with-the-curl-of-the-operating-system.md) horch fetches over HTTPS with the curl of the operating system
 
 ## Across subsystems
 

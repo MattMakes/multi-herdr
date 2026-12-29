@@ -7,7 +7,7 @@ poll="${RELEASE_RETRY_POLL_SECONDS:-30}"
 
 jobs_without_a_runner() {
   gh api "repos/{owner}/{repo}/actions/runs/$run_id/attempts/$1/jobs?per_page=100" \
-    --jq '[.jobs[] | select(.conclusion == "cancelled" and .runner_id == 0) | .name] | join(", ")'
+    --jq 'if any(.jobs[]; .conclusion == "failure") then "" else [.jobs[] | select(.conclusion == "cancelled" and .runner_id == 0) | .name] | join(", ") end'
 }
 
 conclusion_of_attempt() {

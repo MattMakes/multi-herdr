@@ -310,7 +310,7 @@ fn a_plan_that_cannot_be_made_is_a_typed_error() {
 fn a_phase_of_a_workflow_cannot_ask_for_the_review_reports() {
     let phase = "    edits: artifact\n";
     let asks = EXAMPLE_YAML.replacen(phase, &format!("{phase}    reads_reviews: true\n"), 1);
-    let error = serde_yaml::from_str::<Workflow>(&asks).unwrap_err();
+    let error = horch_marketplace::yaml::from_str::<Workflow>(&asks).unwrap_err();
     let says = error.to_string();
     assert!(says.contains("unknown field `reads_reviews`"), "{says}");
 }
@@ -357,7 +357,7 @@ fn a_ticket_that_a_question_informs_has_the_answer() {
 
 fn named_by_slug() -> Workflow {
     let yaml = with_slug_in_each_path(EXAMPLE_YAML);
-    let mut workflow: Workflow = serde_yaml::from_str(&yaml).unwrap();
+    let mut workflow: Workflow = horch_marketplace::yaml::from_str(&yaml).unwrap();
     workflow.phases[0].goal = "{slug}".into();
     let mut question = asking().questions.pop().unwrap();
     question.id = "slug".into();

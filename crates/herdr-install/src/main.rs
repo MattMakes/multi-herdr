@@ -1,3 +1,5 @@
+mod archive;
+mod download;
 mod manifest;
 mod net;
 mod place;
@@ -152,10 +154,10 @@ fn print_dry_run(cli: &Cli, target: Target, version: &str, asset: &Asset) -> Res
 }
 
 fn download_verified(asset: &Asset) -> Result<Vec<u8>> {
-    let bytes = net::download(&asset.url)?;
+    let bytes = download::download(&asset.url)?;
     match &asset.sha256 {
         Some(expected) => {
-            net::verify_digest(&bytes, expected)?;
+            download::verify_digest(&bytes, expected)?;
             step("checksum verified");
         }
         None => step("no checksum published for this channel; skipping verification"),
@@ -246,7 +248,7 @@ fn stage_package(
     std::fs::create_dir_all(&staging)?;
 
     match format {
-        Format::Zip => place::extract_zip(bytes, &staging),
+        Format::Zip => archive::unpack(bytes, &staging),
         Format::Binary => place::place_binary(bytes, &staging.join(place::exe_name())),
     }?;
     if !staging.join(place::exe_name()).is_file() {
@@ -379,27 +381,13 @@ mod tests {
         assert!(!cli.dry_run);
     }
 
-    fn zip_of(name: &str, contents: &[u8]) -> Vec<u8> {
-        use std::io::Write;
-        let mut buf = Vec::new();
-        {
-            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-            let options = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-            writer.start_file(name, options).unwrap();
-            writer.write_all(contents).unwrap();
-            writer.finish().unwrap();
-        }
-        buf
-    }
-
     #[test]
     fn stage_package_returns_a_staging_dir_holding_the_executable() {
         let tmp = tempfile::tempdir().unwrap();
         let releases = tmp.path().join("releases");
         let release = releases.join("1.0-x86_64");
         std::fs::create_dir_all(&releases).unwrap();
-        let bytes = zip_of(place::exe_name(), b"binary");
+        let bytes = archive::fixture::zip(&[(place::exe_name(), b"binary")]);
 
         let staging = stage_package(&bytes, &Format::Zip, &releases, &release).unwrap();
         assert_eq!(staging.parent(), Some(releases.as_path()));
@@ -429,7 +417,7 @@ mod tests {
         let releases = tmp.path().join("releases");
         let release = releases.join("1.0-x86_64");
         std::fs::create_dir_all(&releases).unwrap();
-        let bytes = zip_of("readme.txt", b"no binary here");
+        let bytes = archive::fixture::zip(&[("readme.txt", b"no binary here")]);
 
         let err = stage_package(&bytes, &Format::Zip, &releases, &release)
             .unwrap_err()

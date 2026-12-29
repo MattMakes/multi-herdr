@@ -10,6 +10,7 @@ pub mod model;
 pub mod resolver;
 pub mod source;
 pub mod store;
+pub mod yaml;
 
 #[cfg(all(test, unix))]
 #[path = "../tests/support/fixture_git.rs"]

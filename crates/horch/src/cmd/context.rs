@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::compaction::jobfile::{self, LOG_FILE};
 use horch_core::compaction::policy::{self, JobLiveness, RowInputs, RowState, EVENT_FAILED};
 use horch_core::compaction::window::{self, WindowDecision, WindowSource, HEADROOM_FLOOR};
@@ -840,6 +840,7 @@ impl Table {
 pub(crate) mod testkit {
 
     use super::*;
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::execution::legacy::{HistoryEntry, KIND_ORCHESTRATOR};
     use horch_core::runtime::MapEnv;
 
@@ -1024,7 +1025,7 @@ pub(crate) mod testkit {
     }
 
     pub fn minutes_ago(m: i64) -> String {
-        horch_core::clock::stamp(horch_core::clock::now() - chrono::Duration::minutes(m))
+        horch_core::clock::stamp(horch_core::clock::now() - TimeDelta::minutes(m))
     }
 
     pub fn dead_pid() -> u32 {

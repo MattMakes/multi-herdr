@@ -179,10 +179,10 @@ fn workflow_teammates(phases: &[Phase]) -> BTreeSet<String> {
 }
 
 fn skills_of_final_steps(workflows: &[Workflow]) -> Vec<String> {
-    let steps: serde_yaml::Value = serde_yaml::from_str(FINAL_YAML).unwrap();
+    let steps: serde_json::Value = horch_marketplace::yaml::from_str(FINAL_YAML).unwrap();
     let of_step = |step: &str| {
         let skills = steps[step]["skills"].clone();
-        serde_yaml::from_value::<Vec<String>>(skills).unwrap()
+        serde_json::from_value::<Vec<String>>(skills).unwrap()
     };
     listed_steps(workflows)
         .into_iter()

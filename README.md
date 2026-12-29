@@ -151,7 +151,7 @@ on your machine; layers 5 and 6 run on GitHub.
 |                     --locked for 5 targets; the complexity analyser in   |
 |                     each archive; SHA256SUMS; notes from CHANGELOG.md;   |
 |                     gh release create                                    |
-|   release-retry.yml re-runs a release job that no runner took            |
+|   release-retry.yml re-runs a CI or release job that no runner took      |
 +--------------------------------------------------------------------------+
 ```
 

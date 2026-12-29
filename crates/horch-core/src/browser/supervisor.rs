@@ -2,8 +2,8 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{bail, ensure, Context, Result};
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use super::endpoint::{lock, Browser};

@@ -2,8 +2,8 @@ use std::str::FromStr;
 use std::sync::{Arc, PoisonError};
 
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Duration, Months, NaiveDate, Utc};
 use horch_core::compaction::window::{self, WindowDecision, BASE_THRESHOLD};
 use horch_core::execution::legacy::Record;
 use horch_core::harness::HarnessKind;

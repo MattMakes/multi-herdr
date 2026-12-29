@@ -111,8 +111,8 @@ impl Socket {
     fn send(&mut self, body: &[u8]) -> Result<()> {
         let short = u8::try_from(body.len()).ok().filter(|len| *len <= 125);
         let len = short.ok_or_else(|| invalid("the command is too long"))?;
-        let random = uuid::Uuid::new_v4();
-        let mask = &random.as_bytes()[..4];
+        let random = crate::random::bytes();
+        let mask = &random[..4];
         let mut frame = vec![0x80 | TEXT, 0x80 | len];
         frame.extend(mask);
         frame.extend(body.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));

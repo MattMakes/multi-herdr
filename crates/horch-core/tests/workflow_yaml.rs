@@ -15,7 +15,7 @@ use horch_core::workflows::validate::{check, Surroundings};
 const EXAMPLE: &str = include_str!("../src/workflows/testdata/wf-new-feature/workflow.yaml");
 
 fn example() -> Workflow {
-    serde_yaml::from_str(EXAMPLE).unwrap()
+    horch_marketplace::yaml::from_str(EXAMPLE).unwrap()
 }
 
 fn final_steps() -> FinalSteps {

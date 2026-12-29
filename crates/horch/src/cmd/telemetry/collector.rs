@@ -5,8 +5,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::LedgerWatch;
 use horch_core::routing::snapshot::QuotaEnv;
@@ -425,6 +425,8 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
+    use horch_core::clock::civil::TimeDelta;
+
     #[test]
     fn a_subscription_sees_a_bump_and_a_close() {
         let wake = Arc::new(Wake::default());
@@ -494,7 +496,7 @@ mod tests {
         append(
             state,
             &SkillLoadRecord {
-                ts: clock::stamp(clock::now() + chrono::Duration::minutes(5)),
+                ts: clock::stamp(clock::now() + TimeDelta::minutes(5)),
                 skill: "horch:tdd".into(),
                 file: "SKILL.md".into(),
                 source: "skills_read".into(),

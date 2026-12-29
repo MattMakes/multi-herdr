@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -250,10 +250,20 @@ fn collect_files(dir: &Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) -
 }
 
 fn file_digest(path: &Path) -> std::io::Result<Digest> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = std::io::BufReader::with_capacity(64 * 1024, std::fs::File::open(path)?);
     let mut hash = Sha256::new();
-    std::io::copy(&mut file, &mut hash)?;
-    Ok(Digest(hash.finalize().into()))
+    loop {
+        let read = match file.fill_buf() {
+            Ok([]) => return Ok(Digest(hash.finalize().into())),
+            Ok(bytes) => {
+                hash.update(bytes);
+                bytes.len()
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => 0,
+            Err(e) => return Err(e),
+        };
+        file.consume(read);
+    }
 }
 
 #[cfg(all(test, unix))]

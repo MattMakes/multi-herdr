@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Duration, Utc};
+use horch_core::clock::civil::{DateTime, Duration, Utc};
 use horch_core::taskledger::runs::{self, NewRun};
 use horch_core::taskledger::Store;
 use horch_core::telemetry::query::run_board::types::BoardParams;

@@ -3,8 +3,8 @@ use crate::common::open_collector;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::telemetry::invocations::{
@@ -334,6 +334,6 @@ fn only_the_lock_holder_backfills_and_the_collector_shows_the_rows() {
         .collect();
     assert_eq!(got, ["backfill-r-1"]);
     assert_eq!(shown.invocations_complete_since, Some(clock::stamp(now)));
-    let old = invocations::read_between(&state, now - chrono::Duration::days(90), now);
+    let old = invocations::read_between(&state, now - TimeDelta::days(90), now);
     assert_eq!(old.len(), 1);
 }

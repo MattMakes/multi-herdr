@@ -394,7 +394,9 @@ fn gate_notes(conn: &Connection, task_id: &str) -> Result<Vec<String>> {
 
 fn seconds_after(at: &str, seconds: i64) -> Result<String> {
     let at = crate::clock::parse(at).with_context(|| format!("'{at}' is not a time"))?;
-    Ok(crate::clock::stamp(at + chrono::Duration::seconds(seconds)))
+    Ok(crate::clock::stamp(
+        at + crate::clock::civil::TimeDelta::seconds(seconds),
+    ))
 }
 
 fn with_default(conn: &Connection, task_id: &str) -> Result<Gate> {

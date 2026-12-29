@@ -139,7 +139,7 @@ fn limit_of(args: &[String]) -> Duration {
 #[cfg(unix)]
 fn unnamed_file(folder: &Path) -> Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let path = folder.join(format!("{}.output", uuid::Uuid::new_v4()));
+    let path = folder.join(format!("{}.output", crate::ids::Uuid::new_v4()));
     let making = || format!("making {}", path.display());
     let mut options = File::options();
     options.read(true).append(true).create_new(true);

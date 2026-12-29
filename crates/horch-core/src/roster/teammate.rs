@@ -582,8 +582,10 @@ pub(crate) mod testing {
             } else {
                 vec![Category::Godot]
             },
-            hooks: serde_yaml::from_str(&format!("pre_done: [{{id: {tag}-hook, run: [{tag}]}}]"))
-                .unwrap(),
+            hooks: horch_marketplace::yaml::from_str(&format!(
+                "pre_done: [{{id: {tag}-hook, run: [{tag}]}}]"
+            ))
+            .unwrap(),
             persona: format!("{tag} persona"),
         }
     }
@@ -630,9 +632,10 @@ mod tests {
 mod category_tests {
     use super::*;
     use crate::skill_graph::Category;
+    use horch_marketplace::yaml;
 
-    fn teammate_with(categories: &str) -> Result<Teammate, serde_yaml::Error> {
-        serde_yaml::from_str(&format!(
+    fn teammate_with(categories: &str) -> Result<Teammate, serde_saphyr::Error> {
+        yaml::from_str(&format!(
             "name: a\nbrief_description: b\nagent: claude\ncategories: {categories}\n"
         ))
     }
@@ -644,7 +647,7 @@ mod category_tests {
         assert_eq!(t.categories, Category::ALL.to_vec());
         assert!(teammate_with("[rust, cooking]").is_err());
         let none: Teammate =
-            serde_yaml::from_str("name: a\nbrief_description: b\nagent: claude\n").unwrap();
+            yaml::from_str("name: a\nbrief_description: b\nagent: claude\n").unwrap();
         assert!(none.categories.is_empty());
         assert!(!serde_json::to_string(&none).unwrap().contains("categories"));
     }

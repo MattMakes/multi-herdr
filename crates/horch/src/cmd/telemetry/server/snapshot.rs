@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLockReadGuard};
 
-use chrono::NaiveDate;
+use horch_core::clock::civil::NaiveDate;
 use horch_core::execution::legacy::Record;
 use horch_core::routing::policy::Policy;
 use horch_core::routing::quota::{pool_for, POOLS};

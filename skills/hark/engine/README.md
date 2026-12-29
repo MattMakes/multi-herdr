@@ -30,10 +30,10 @@ python (`~/.local/state/hark/venv`, or `HARK_PYTHON`).
   3. It installs nothing. ffmpeg and ffprobe must be on PATH.
 - Tests: the `dev` extra (`pytest`, `pytest-xdist`). The gate checks it the same way when hark files change.
 - ML extras (describe, match, rank, find, compare, ab, realness, timeline, sheet, critique, profile):
-  `<py> -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6" && <py> -m pip install "transformers>=4.40"`.
+  `<py> -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.13" && <py> -m pip install "transformers>=5.25"`.
   Then `hark doctor --fetch` downloads the pinned models to `<HARK_HOME>/hf/` (CLAP about 776 MB, AST about 346 MB).
   `hark doctor --load` times the model loads.
-- MCP server: `<py> -m pip install "mcp>=2"`.
+- MCP server: `<py> -m pip install "mcp>=2.2"`.
 
 ## Tests
 

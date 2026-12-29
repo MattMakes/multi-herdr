@@ -386,8 +386,9 @@ mod tests {
             .split("\n---\n")
             .next()
             .unwrap();
-        let documented: serde_yaml::Mapping = serde_yaml::from_str(front).unwrap();
-        let actual = serde_yaml::to_value(Teammate {
+        let documented: serde_json::Map<String, serde_json::Value> =
+            horch_marketplace::yaml::from_str(front).unwrap();
+        let actual = serde_json::to_value(Teammate {
             fallbacks: vec![String::new()],
             system_prompt: Some(String::new()),
             compact_window: Some(1),
@@ -397,20 +398,14 @@ mod tests {
             skill_links: [(String::new(), Default::default())].into(),
             requires: vec![horch_core::roster::Requirement::Xcode],
             categories: vec![horch_core::skill_graph::Category::General],
-            hooks: serde_yaml::from_str("turn_end: []").unwrap(),
+            hooks: horch_marketplace::yaml::from_str("turn_end: []").unwrap(),
             ..Teammate::default()
         })
         .unwrap();
-        let actual = actual.as_mapping().unwrap();
+        let actual = actual.as_object().unwrap();
 
-        let mut documented: Vec<String> = documented
-            .keys()
-            .map(|k| k.as_str().unwrap().to_string())
-            .collect();
-        let mut actual: Vec<String> = actual
-            .keys()
-            .map(|k| k.as_str().unwrap().to_string())
-            .collect();
+        let mut documented: Vec<String> = documented.keys().map(|k| k.to_string()).collect();
+        let mut actual: Vec<String> = actual.keys().map(|k| k.to_string()).collect();
         documented.sort();
         actual.sort();
         assert_eq!(

@@ -68,7 +68,7 @@ pub(super) fn answer(event: HookEvent, verdict: &Verdict) -> Option<String> {
 }
 
 fn new_name() -> String {
-    let random = uuid::Uuid::new_v4().simple().to_string();
+    let random = crate::ids::Uuid::new_v4().simple();
     format!("horch-{}", &random[..8])
 }
 

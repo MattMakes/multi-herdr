@@ -11,6 +11,7 @@ Skill sources, installs and the lockfile behind `horch skills install` and `horc
 - `git.rs`: the git runner and `REPO_ENV`, the list of `GIT_*` variables removed from every git child
 - `catalog.rs`: the bundled-skill catalog types
 - `fsx.rs`: this crate's own file helpers
+- `yaml.rs`: the 1 reader of YAML text for this crate, `horch-core` and `horch`. It holds the limits for aliases and depth, and the rules for booleans, numbers, empty values and equal keys
 - `tests/support/`: helpers that the tests of `horch-core`, `horch` and `horch-e2e` include by path. `fixture-git` is the git of a test: `fixture_git` links it into the folder of the test, and it reads only the `gitconfig` beside the link. `child.rs` runs 1 test of the same binary in a child process with an environment. `tests/git_environment.rs` proves the scrub of `GitRunner` with it
 
 ## Local Contracts

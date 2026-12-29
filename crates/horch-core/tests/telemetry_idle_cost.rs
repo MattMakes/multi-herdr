@@ -2,9 +2,9 @@ use crate::common;
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Duration, Utc};
 use common::*;
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::{read_all_projects, ExecutionStore, SessionCache, STATE_DB};
 use horch_core::taskledger::runs::{self, NewRun};
@@ -20,7 +20,7 @@ fn now() -> DateTime<Utc> {
 }
 
 fn at(seconds: i64) -> DateTime<Utc> {
-    now() + Duration::seconds(seconds)
+    now() + TimeDelta::seconds(seconds)
 }
 
 fn session(id: &str) -> Record {
@@ -422,7 +422,7 @@ fn append_message(world: &World, id: &str) {
 
 fn make_old(path: &Path) {
     let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-    file.set_modified((now() - Duration::hours(6)).into())
+    file.set_modified((now() - TimeDelta::hours(6)).into())
         .unwrap();
 }
 

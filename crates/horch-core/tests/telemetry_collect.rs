@@ -1,4 +1,5 @@
 use crate::common;
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use horch_core::telemetry::collect::{self, Collector, Snapshot, QUIET_RECENT_IDS
 use horch_core::telemetry::store;
 use horch_core::telemetry::Event;
 
-fn now() -> chrono::DateTime<chrono::Utc> {
+fn now() -> DateTime<Utc> {
     clock::parse("2026-09-28T18:00:00Z").unwrap()
 }
 
@@ -278,8 +279,8 @@ fn assistant_line(w: &World, id: &str) -> String {
     v.to_string() + "\n"
 }
 
-fn at(seconds: i64) -> chrono::DateTime<chrono::Utc> {
-    now() + chrono::Duration::seconds(seconds)
+fn at(seconds: i64) -> DateTime<Utc> {
+    now() + TimeDelta::seconds(seconds)
 }
 
 #[test]
@@ -581,7 +582,7 @@ fn session_ledger(w: &World, name: &str, sid: &str, status: &str, updated: &str)
     std::fs::write(w.state.join(format!("-{name}.json")), ledger.to_string()).unwrap();
 }
 
-fn age(path: &std::path::Path, when: chrono::DateTime<chrono::Utc>) {
+fn age(path: &std::path::Path, when: DateTime<Utc>) {
     std::fs::File::options()
         .write(true)
         .open(path)
@@ -634,7 +635,7 @@ fn nfr_02_a_quiet_done_cursor_forgets_its_older_ids() {
     };
     assert!(recent(&w).len() > QUIET_RECENT_IDS, "{:?}", recent(&w));
 
-    age(&path, now() - chrono::Duration::hours(25));
+    age(&path, now() - TimeDelta::hours(25));
     let later = at(60 * horch_core::telemetry::collect::TIDY_EVERY_MIN);
     c.tick(later).unwrap();
     let newest: Vec<String> = (2..6).map(|i| format!("msg_old_{i}")).collect();
@@ -656,7 +657,7 @@ fn nfr_02_a_quiet_done_cursor_forgets_its_older_ids() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, grown.as_bytes()).unwrap();
-    c.tick(later + chrono::Duration::seconds(collect::SEARCH_AGAIN_S))
+    c.tick(later + TimeDelta::seconds(collect::SEARCH_AGAIN_S))
         .unwrap();
     let ids: Vec<String> = session_events(&w, SID)
         .into_iter()
@@ -681,7 +682,7 @@ fn r2_a_correction_after_recent_ids_are_forgotten_is_not_lost() {
     };
     let before = total(&w);
 
-    age(&path, now() - chrono::Duration::hours(25));
+    age(&path, now() - TimeDelta::hours(25));
     let later = at(60 * horch_core::telemetry::collect::TIDY_EVERY_MIN);
     c.tick(later).unwrap();
 
@@ -701,7 +702,7 @@ fn r2_a_correction_after_recent_ids_are_forgotten_is_not_lost() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, format!("{corrected}\n").as_bytes()).unwrap();
-    c.tick(later + chrono::Duration::seconds(collect::SEARCH_AGAIN_S))
+    c.tick(later + TimeDelta::seconds(collect::SEARCH_AGAIN_S))
         .unwrap();
     assert_eq!(total(&w), before + 600 - output, "the correction is stored");
 }
@@ -720,7 +721,7 @@ fn nfr_02_a_pruned_cursor_reads_again_from_the_start_without_double_counting() {
     assert!(cursor_json(&w, SID).is_some() && cursor_json(&w, GONE).is_some());
 
     session_ledger(&w, "t2p", SID, "done", "2026-08-01T00:00:00Z");
-    age(&path, now() - chrono::Duration::days(2));
+    age(&path, now() - TimeDelta::days(2));
     std::fs::remove_file(&gone).unwrap();
     let later = at(60 * horch_core::telemetry::collect::TIDY_EVERY_MIN);
     c.tick(later).unwrap();
@@ -733,7 +734,7 @@ fn nfr_02_a_pruned_cursor_reads_again_from_the_start_without_double_counting() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, assistant_line(&w, "msg_nfr02_back").as_bytes()).unwrap();
-    c.tick(later + chrono::Duration::seconds(2)).unwrap();
+    c.tick(later + TimeDelta::seconds(2)).unwrap();
     let cursor = cursor_json(&w, SID).expect("read again");
     let len = std::fs::metadata(&path).unwrap().len();
     assert_eq!(cursor["offset"].as_u64(), Some(len), "read to the end");
@@ -756,8 +757,8 @@ fn r2_a_pruned_cursor_does_not_restore_events_outside_retention() {
     assert!(session_events(&w, SID).len() > 1);
     drop(first);
 
-    let far = now() + chrono::Duration::days(40);
-    age(&path, far - chrono::Duration::hours(25));
+    let far = now() + TimeDelta::days(40);
+    age(&path, far - TimeDelta::hours(25));
     let mut c = open_collector(&w.state, w.loc.clone(), far);
     c.tick(far).unwrap();
     assert!(cursor_json(&w, SID).is_none(), "the old cursor is pruned");
@@ -775,7 +776,7 @@ fn r2_a_pruned_cursor_does_not_restore_events_outside_retention() {
         .open(&path)
         .unwrap();
     std::io::Write::write_all(&mut f, format!("{fresh}\n").as_bytes()).unwrap();
-    c.tick(far + chrono::Duration::seconds(2)).unwrap();
+    c.tick(far + TimeDelta::seconds(2)).unwrap();
 
     let stored = session_events(&w, SID);
     let ids: Vec<&str> = stored.iter().map(|e| e.event_id.as_str()).collect();
@@ -793,7 +794,7 @@ fn a_live_record_with_an_old_update_keeps_its_cursor() {
     assert!(cursor_json(&w, SID).is_some());
 
     session_ledger(&w, "live-old", SID, "working", "2026-08-01T00:00:00Z");
-    age(&path, now() - chrono::Duration::hours(25));
+    age(&path, now() - TimeDelta::hours(25));
     c.tick(at(60 * horch_core::telemetry::collect::TIDY_EVERY_MIN))
         .unwrap();
     assert!(
@@ -822,7 +823,7 @@ fn r2_a_prime_cursor_survives_when_its_session_path_contains_a_pipe() {
         loc,
     };
     let prime = PathBuf::from(prime_sid(&w.state));
-    age(&prime, now() - chrono::Duration::hours(25));
+    age(&prime, now() - TimeDelta::hours(25));
 
     let mut c = open_collector(&w.state, w.loc.clone(), now());
     c.tick(now()).unwrap();

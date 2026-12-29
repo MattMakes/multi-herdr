@@ -32,6 +32,8 @@ that JSON can hold. `cell.current` is the value in the current state.
 - An extractor that reads another cell throws `an extractor cannot read another extractor's cell`. Compute
   from `state` only.
 - An extractor that throws ends the run with exit 1 and prints its JavaScript stack.
+- An extractor, property or generator that runs longer than 30 s ends the run with exit 1. The error names it.
+- `console.log` in a specification prints to stderr. There is no `process`, `require`, `fetch` or timer.
 - Terminal extractors run in the tool. Browser extractors run in the page: the function is sent as text, so
   it cannot use variables or imports from the module around it.
 - Export a cell to see it by name in traces, reports and the `cells` of custom actions. A cell that is not

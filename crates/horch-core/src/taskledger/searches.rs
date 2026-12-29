@@ -1,7 +1,7 @@
 use std::path::Path;
 
+use crate::clock::civil::Duration;
 use anyhow::{Context, Result};
-use chrono::Duration;
 use rusqlite::{params, Connection, Row, ToSql};
 use serde::Serialize;
 

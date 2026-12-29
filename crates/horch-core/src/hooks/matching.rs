@@ -51,7 +51,7 @@ mod tests {
     use crate::roster::hooks::HookTool;
 
     fn matcher(yaml: &str) -> HookMatch {
-        serde_yaml::from_str(yaml).unwrap()
+        horch_marketplace::yaml::from_str(yaml).unwrap()
     }
 
     fn shell(command: &str) -> HookInput {

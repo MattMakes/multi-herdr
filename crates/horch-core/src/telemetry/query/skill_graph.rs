@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::clock::civil::{DateTime, Duration, Utc};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
 use super::TimeWindow;

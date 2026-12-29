@@ -1,4 +1,5 @@
 use crate::common;
+use horch_core::clock::civil::{DateTime, Utc};
 
 use std::path::Path;
 
@@ -11,7 +12,7 @@ use horch_core::telemetry::{Event, TokenClasses};
 
 const NOW: &str = "2026-10-02T12:00:00Z";
 
-fn now() -> chrono::DateTime<chrono::Utc> {
+fn now() -> DateTime<Utc> {
     clock::parse(NOW).unwrap()
 }
 

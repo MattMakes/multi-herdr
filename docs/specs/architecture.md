@@ -48,13 +48,13 @@ phase 8 (training Laya).
 | OD3 | Dataset storage is `$HORCH_STATE_DIR/multi-herdr/<project-slug>/`. It must be a subdirectory, because `telemetry::collect::read_ledgers` parses every `state_root/*.json`. The marketplace store is `${XDG_DATA_HOME:-~/.local/share}/horch/` (Spec A §10). |
 | OD4 | Clef and Laya are **inert** in this branch. Both speak the System One API: `POST /v1/systemone` with typed `choice`/`score`/`noul` questions, returning a probability per option. Clef is Cloudflare's 27B/9B decision model; Laya is Convai's 421M local model, fine-tuned on `{state, questions, answers}`. We ship the seam, record eligible sets, planner propensities and `teacher: none`, export System-One/Laya-shaped rows, and add a **data-readiness report**. There is no HTTP client and no API keys. Clef is enabled only once readiness says the local data justifies it, and Laya later still. |
 | OD5 | **No promotion by default.** A round ends at DECIDED with a winner, NEEDS_INTERVENTION, or REJECTED. `--promote-to <branch>` or `multi-herdr-dataset promote <round>` runs the full deterministic PromotionEngine. |
-| OD6 | `sha2 0.10.9` is allowlisted for horch-core and horch-marketplace, and `thiserror 2` for horch-marketplace (NFR-06; operator decision for #239, 2026-10-30). It is already in Cargo.lock through herdr-install, so nothing new is downloaded. |
-| OD7 | UUIDv7 is minted by hand from v4 bytes (48-bit ms prefix, version nibble 7). The uuid feature set does not change. `ExecutionId` accepts legacy non-UUID ids (`rec-o1`, `perf-3`). |
+| OD6 | `sha2` is allowlisted for horch-core and horch-marketplace (NFR-06; operator decision for #239, 2026-10-30). |
+| OD7 | UUIDv7 is minted by hand from random bytes (48-bit ms prefix, version nibble 7). `ExecutionId` accepts legacy non-UUID ids (`rec-o1`, `perf-3`). |
 
 ### 1.3 Hard constraints
 
 - Never use `ANTHROPIC_API_KEY`. Every child process strips it (`FORBIDDEN_ENV`).
-- No new crates except `sha2` (OD6). No `thiserror`: hand-written error enums
+- No new crates except `sha2` (OD6). Error enums are written by hand,
   with `Display` and `std::error::Error`. No `proptest`: the in-repo
   SplitMix64. No tokio or other async runtime. No HTTP crate.
 - Golden prompts are never regenerated. Prose changes go in as named
@@ -373,11 +373,11 @@ pub enum IdError {
 impl std::fmt::Display for IdError { /* … */ }
 impl std::error::Error for IdError {}
 
-/// UUIDv7 from v4 bytes (OD7). Bytes 0..6 = big-endian Unix ms of `at`;
+/// UUIDv7 from random bytes (OD7). Bytes 0..6 = big-endian Unix ms of `at`;
 /// byte 6 high nibble = 0x7; RFC 4122 variant bits (10xx) kept.
-pub(crate) fn mint_v7(at: chrono::DateTime<chrono::Utc>) -> uuid::Uuid;
+fn mint_v7(at: clock::civil::DateTime<clock::civil::Utc>) -> Uuid;
 
-impl ExecutionId  { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
+impl ExecutionId  { pub fn mint(at: clock::civil::DateTime<clock::civil::Utc>) -> Self; }
 impl WorkerId     { pub(crate) fn new_for(workspace: &WorkspaceId, role: &RoleName) -> Self; } // "<ws>:<role>"
 ```
 
@@ -1439,7 +1439,7 @@ pub struct SkillManifest {
     pub description: String,                // non-empty, ≤ 1024 bytes
     #[serde(default)] pub license: Option<String>,
     #[serde(default)] pub metadata: BTreeMap<String, String>,
-    #[serde(default, rename = "allowed-tools")] pub allowed_tools: Option<serde_yaml::Value>,
+    #[serde(default, rename = "allowed-tools")] pub allowed_tools: Option<serde_json::Value>,
 }
 
 // lockfile.rs: marketplace.lock = {"version":1,"skills":[LockEntry…]} sorted by id

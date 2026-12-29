@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::compaction::job::{run, JobFailure, JobPlan, JobPorts, Step};
 use horch_core::compaction::jobfile::{
     self, claim_lost, create_job, start_locked, JobRecord, Started, JOB_FILE, LOG_FILE, LOST_FILE,

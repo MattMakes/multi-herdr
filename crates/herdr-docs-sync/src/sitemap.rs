@@ -1,7 +1,6 @@
-use anyhow::{anyhow, bail, Result};
-use quick_xml::escape::resolve_xml_entity;
-use quick_xml::events::{BytesRef, Event};
-use quick_xml::Reader;
+use anyhow::{anyhow, bail, Error, Result};
+
+use crate::html::{decode, Dialect, OpenTag, Scanner, Token, TokenKind};
 
 pub const DOCS_PREFIX: &str = "https://herdr.dev/tui/docs/";
 
@@ -12,64 +11,59 @@ pub enum Sitemap {
 }
 
 pub fn parse(xml: &str) -> Result<Sitemap> {
-    let mut reader = Reader::from_str(xml);
-
+    let mut scanner = Scanner::new(xml);
     let mut scan = SitemapScan::default();
-    let mut buf = Vec::new();
-
-    while scan.event(next_event(&mut reader, &mut buf)?)? {
-        buf.clear();
+    while let Some(token) = scanner.next_token().map_err(malformed)? {
+        scan.token(token).map_err(malformed)?;
     }
-
     scan.finish()
 }
 
-fn next_event<'b>(reader: &mut Reader<&[u8]>, buf: &'b mut Vec<u8>) -> Result<Event<'b>> {
-    reader.read_event_into(buf).map_err(|e| {
-        anyhow!(
-            "malformed sitemap XML at byte {}: {e}",
-            reader.buffer_position()
-        )
-    })
+fn malformed(cause: Error) -> Error {
+    anyhow!("malformed sitemap XML: {cause}")
 }
 
 #[derive(Default)]
-struct SitemapScan {
+struct SitemapScan<'a> {
     is_index: bool,
-    in_loc: bool,
+    open: Vec<&'a str>,
     location: String,
-    depth: i32,
     locations: Vec<String>,
 }
 
-impl SitemapScan {
-    fn event(&mut self, event: Event<'_>) -> Result<bool> {
-        if !matches!(event, Event::Text(_) | Event::GeneralRef(_)) {
+impl<'a> SitemapScan<'a> {
+    fn token(&mut self, token: Token<'a>) -> Result<()> {
+        match token.kind {
+            TokenKind::Text(text) => self.text(&decode(text, token.start, Dialect::Xml)?),
+            TokenKind::CData(text) => self.text(text),
+            TokenKind::Open(tag) => self.start(&tag),
+            TokenKind::Close(name) => self.end(name, token.start)?,
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str) {
+        if self.open.last().is_some_and(|name| is_location(name)) {
+            self.location.push_str(text);
+        }
+    }
+
+    fn start(&mut self, tag: &OpenTag<'a>) {
+        self.is_index |= local_name(tag.name) == "sitemapindex";
+        if !tag.self_closing {
+            self.open.push(tag.name);
+        }
+    }
+
+    fn end(&mut self, name: &str, start: usize) -> Result<()> {
+        let open = self.open.pop().unwrap_or_default();
+        if open != name {
+            bail!("unexpected </{name}> at byte {start}, the open element is <{open}>");
+        }
+        if is_location(name) {
             self.finish_location();
         }
-        match event {
-            Event::Eof => return Ok(false),
-            Event::Start(e) => self.start(e.name().as_ref()),
-            Event::End(e) => self.end(e.name().as_ref()),
-            Event::Text(text) if self.in_loc => self.location.push_str(&text),
-            Event::GeneralRef(reference) if self.in_loc => {
-                self.location.push_str(&resolve(&reference)?);
-            }
-            _ => {}
-        }
-        Ok(true)
-    }
-
-    fn start(&mut self, name: &str) {
-        self.depth += 1;
-        let name = local_name(name);
-        self.is_index |= name == "sitemapindex";
-        self.in_loc |= name == "loc";
-    }
-
-    fn end(&mut self, name: &str) {
-        self.depth -= 1;
-        self.in_loc &= local_name(name) != "loc";
+        Ok(())
     }
 
     fn finish_location(&mut self) {
@@ -81,11 +75,11 @@ impl SitemapScan {
     }
 
     fn finish(self) -> Result<Sitemap> {
-        if self.depth != 0 {
+        if !self.open.is_empty() {
             bail!(
                 "sitemap XML ended with {} element(s) still open; \
                  the download looks truncated",
-                self.depth
+                self.open.len()
             );
         }
         Ok(if self.is_index {
@@ -96,13 +90,8 @@ impl SitemapScan {
     }
 }
 
-fn resolve(reference: &BytesRef<'_>) -> Result<String> {
-    if let Some(character) = reference.resolve_char_ref()? {
-        return Ok(character.to_string());
-    }
-    resolve_xml_entity(reference)
-        .map(str::to_string)
-        .ok_or_else(|| anyhow!("unknown entity &{};", &**reference))
+fn is_location(name: &str) -> bool {
+    local_name(name) == "loc"
 }
 
 fn local_name(name: &str) -> &str {
@@ -222,6 +211,30 @@ mod tests {
     fn rejects_mismatched_tags_as_malformed() {
         let err = parse("<urlset><url></urlset>").unwrap_err().to_string();
         assert!(err.contains("malformed sitemap XML"), "{err}");
+    }
+
+    #[test]
+    fn rejects_an_unescaped_ampersand_and_an_unfinished_tag() {
+        let err = parse("<urlset><loc>https://herdr.dev/?a&b</loc></urlset>")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "malformed sitemap XML: unescaped & at byte 33");
+        assert!(parse("<urlset></urlset").is_err());
+        assert!(parse("<urlset").is_err());
+    }
+
+    #[test]
+    fn reads_namespaced_locations_comments_and_cdata() {
+        let xml = "<?xml version=\"1.0\"?><!-- <loc>no</loc> --><s:urlset xmlns:s=\"x\">\
+                   <s:url><s:loc>https://herdr.dev/<!-- c -->a/</s:loc></s:url>\
+                   <s:url><s:loc><![CDATA[https://herdr.dev/?a&b]]></s:loc><s:loc/></s:url></s:urlset>";
+        assert_eq!(
+            parse(xml).unwrap(),
+            Sitemap::Urls(vec![
+                "https://herdr.dev/a/".to_string(),
+                "https://herdr.dev/?a&b".to_string()
+            ])
+        );
     }
 
     #[test]

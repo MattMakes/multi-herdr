@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use chrono::{DateTime, Duration, Utc};
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 
 use crate::execution::legacy::{
     HistoryEntry, LedgerRecordV1, LedgerWindow, KIND_ORCHESTRATOR, KIND_WORKER, STATUS_WORKING,
@@ -74,7 +74,7 @@ pub fn read_all_ledgers(state_root: &Path) -> Vec<(PathBuf, Vec<LedgerRecordV1>)
 
 const JUDGE_LABEL: &str = "judge:";
 
-pub const ABANDONED_AFTER: chrono::Duration = chrono::Duration::minutes(5);
+pub const ABANDONED_AFTER: TimeDelta = TimeDelta::minutes(5);
 
 pub(crate) fn is_abandoned(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
     r.state == Some(ExecutionStatus::Planned) && r.pane_id.is_none() && spawner_gone(r, now)
@@ -833,8 +833,8 @@ impl<T: LedgerRow> RowCache<T> {
     }
 
     fn cold_rows_are_due(&self, now: DateTime<Utc>) -> bool {
-        let wait = Duration::milliseconds(self.stored * 1000 / COLD_ROWS_PER_SECOND)
-            .min(Duration::seconds(COLD_WAIT_MAX_S));
+        let wait = TimeDelta::milliseconds(self.stored * 1000 / COLD_ROWS_PER_SECOND)
+            .min(TimeDelta::seconds(COLD_WAIT_MAX_S));
         self.all_read_at.is_none_or(|at| (now - at).abs() >= wait)
     }
 
@@ -899,7 +899,7 @@ fn read_warm_rows<T: LedgerRow>(
     now: DateTime<Utc>,
 ) -> Result<Option<RowsRead<T>>> {
     let newest = known.keys().next_back().copied().unwrap_or(0);
-    let cold_before = crate::clock::stamp(now - Duration::hours(COLD_AFTER_H));
+    let cold_before = crate::clock::stamp(now - TimeDelta::hours(COLD_AFTER_H));
     let warm = known.iter().filter(|(number, row)| {
         **number == newest || row.as_ref().is_none_or(|row| row.may_change(&cold_before))
     });

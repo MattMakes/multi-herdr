@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Local, Utc};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, SecondsFormat, TimeDelta, Utc};
+use horch_core::clock::local::in_local_zone;
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::roster::{Phase, Roster};
@@ -166,8 +167,7 @@ pub fn run(
     let records = select_records(args, fleet.records)?;
     let prices = usage::load_prices(args.pricing.as_deref().map(Path::new))?;
     let reprice = checked_reprice(&prices, args.reprice.as_deref())?;
-    let local = now.with_timezone(&Local);
-    let prefix = local.format("%Y_%m_%d_%H%M%S").to_string();
+    let prefix = in_local_zone(now).format("%Y_%m_%d_%H%M%S").to_string();
     let mut read = read_all(&records, loc);
     add_cli_loads(&mut read, &records, fleet.cli_loads);
     let reports = Reports {
@@ -291,7 +291,7 @@ impl Reports<'_> {
         let mut windows = BTreeMap::new();
         let mut text = String::new();
         for (name, hours) in WINDOWS {
-            let start = clock::stamp(now - chrono::Duration::hours(hours));
+            let start = clock::stamp(now - TimeDelta::hours(hours));
             let window = Window {
                 name: name.to_string(),
                 start: Some(start),
@@ -311,9 +311,7 @@ impl Reports<'_> {
             Ok(text)
         } else {
             let summary = Summary {
-                generated_at: now
-                    .with_timezone(&Local)
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+                generated_at: in_local_zone(now).to_rfc3339_opts(SecondsFormat::Secs, false),
                 project: project.to_path_buf(),
                 prices_as_of: PRICES_AS_OF,
                 files,
@@ -613,6 +611,7 @@ fn add(roll: &mut Rollup, row: &Row) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use horch_core::clock::civil::TimeZone;
     use horch_core::execution::store::STATE_DB;
 
     fn record(
@@ -862,10 +861,7 @@ mod tests {
     }
 
     fn prefix() -> String {
-        now()
-            .with_timezone(&Local)
-            .format("%Y_%m_%d_%H%M%S")
-            .to_string()
+        in_local_zone(now()).format("%Y_%m_%d_%H%M%S").to_string()
     }
 
     fn read_json(path: &Path) -> serde_json::Value {
@@ -885,10 +881,13 @@ mod tests {
         assert_eq!(summary["project"], project.to_str().unwrap());
         let generated = summary["generated_at"].as_str().unwrap();
         assert!(
-            chrono::DateTime::parse_from_rfc3339(generated).is_ok(),
+            DateTime::parse_from_rfc3339(generated).is_ok(),
             "{generated}"
         );
-        assert!(!generated.ends_with('Z') || Local::now().offset().local_minus_utc() == 0);
+        assert!(
+            !generated.ends_with('Z')
+                || in_local_zone(clock::now()).offset().local_minus_utc() == 0
+        );
 
         assert_window_totals(&summary);
 
@@ -1186,7 +1185,7 @@ mod tests {
 
         let prices = usage::builtin_prices();
         for (name, hours) in WINDOWS {
-            let start = clock::stamp(now() - chrono::Duration::hours(hours));
+            let start = clock::stamp(now() - TimeDelta::hours(hours));
             let span = Span::new(Some(&start), Some(NOW));
             let window = Window {
                 name: name.into(),

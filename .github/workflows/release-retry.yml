@@ -2,7 +2,7 @@ name: release-retry
 
 on:
   workflow_run:
-    workflows: [auto-release, release]
+    workflows: [ci, auto-release, release]
     types: [completed]
 
 permissions:
@@ -22,6 +22,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ github.event.workflow_run.id }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Re-run an attempt whose job got no runner
         run: scripts/release-retry.sh "$RUN_ID"

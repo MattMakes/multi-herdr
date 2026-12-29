@@ -20,6 +20,11 @@ here reviewed, and it runs with the operator's access.
   and application recreation drives the Google Chrome that the operator
   installed
   ([ADR 0201](0201-application-recreation-drives-the-installed-google-chrome-with-its-own-cdp-client.md)).
+- The `node` of the operator
+  ([ADR 0295](0295-ui-prop-tester-runs-a-specification-in-the-node-js-of-the-operator.md))
+  and the `curl` of the operating system
+  ([ADR 0296](0296-horch-fetches-over-https-with-the-curl-of-the-operating-system.md))
+  are exceptions.
 - horch itself runs 3 npm packages with `npx`: `@puppeteer/browsers` for
   that install (`crates/horch-core/src/browser/install.rs`), and the
   Playwright MCP server and the Chrome DevTools MCP server of

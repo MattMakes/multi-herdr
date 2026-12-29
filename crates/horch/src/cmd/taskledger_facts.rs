@@ -2,9 +2,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
-use chrono::{DateTime, Utc};
 use clap::{Args, ValueEnum};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::{self, facts, status, tasks};
 use horch_core::telemetry::query::run_board::headline::{

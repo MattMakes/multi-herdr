@@ -98,7 +98,7 @@ pub fn worker_prompt(
 pub fn open_collector(
     state: &Path,
     loc: Locations,
-    now: chrono::DateTime<chrono::Utc>,
+    now: horch_core::clock::civil::DateTime<horch_core::clock::civil::Utc>,
 ) -> Collector {
     let env = MapEnv::new("/")
         .with("HOME", &loc.home.to_string_lossy())

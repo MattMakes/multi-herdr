@@ -618,7 +618,7 @@ mod tests {
         let mut teammate = pickle();
         teammate.inherit_plugins = false;
         let without_hooks = launch(&teammate);
-        teammate.hooks = serde_yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        teammate.hooks = horch_marketplace::yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
         let with_hooks = launch(&teammate);
         assert_eq!(with_hooks, without_hooks);
         assert!(with_hooks.0.iter().any(|a| a == "--pure"), "{with_hooks:?}");

@@ -25,6 +25,7 @@ violation text. If you did not run it, say so.
   chromium-browser microsoft-edge`. When neither prints a path, pass `--chrome <FILE>` or report that no
   browser is installed.
 - Terminal runs need macOS or Linux.
+- Every run needs Node.js 18 or newer as `node` on `PATH`. It evaluates the specification and the defaults.
 
 ## Which command
 

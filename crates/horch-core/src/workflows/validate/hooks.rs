@@ -239,7 +239,7 @@ mod tests {
     fn a_turn_end_hook_is_valid_when_each_teammate_has_one() {
         let mut gated = roster().clone();
         for teammate in gated.teammates.values_mut() {
-            teammate.hooks = serde_yaml::from_str(GATED).unwrap();
+            teammate.hooks = horch_marketplace::yaml::from_str(GATED).unwrap();
         }
         assert_ne!(gated_workflow_with(roster()), []);
         assert_eq!(gated_workflow_with(&gated), []);

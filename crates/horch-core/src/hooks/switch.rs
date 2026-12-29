@@ -33,7 +33,7 @@ impl Switch {
         let removed = switch.old_entries().map(str::to_string).collect();
         switch.tasks.retain(|task, _| !names_no_run(task));
         edit(&mut switch);
-        let text = comments(&old_text) + &serde_yaml::to_string(&switch)?;
+        let text = comments(&old_text) + &crate::yaml::to_string(&switch)?;
         fsx::write_atomic(&file(config_root), text.as_bytes(), fsx::PRIVATE_FILE)?;
         Ok(Changed { switch, removed })
     }
@@ -115,7 +115,7 @@ fn text_of(config_root: &Path) -> Result<String> {
 }
 
 fn parsed(config_root: &Path, text: &str) -> Result<Switch> {
-    let switch: Option<Switch> = serde_yaml::from_str(text)
+    let switch: Option<Switch> = horch_marketplace::yaml::from_str(text)
         .with_context(|| format!("{} is not valid", quoted(&file(config_root))))?;
     Ok(switch.unwrap_or_default())
 }

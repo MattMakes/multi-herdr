@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use super::model::{Actor, EventKind};
 
 pub fn new_id() -> String {
-    uuid::Uuid::new_v4().to_string()
+    crate::mint_uuid()
 }
 
 pub fn now() -> String {

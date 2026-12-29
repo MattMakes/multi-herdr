@@ -1,3 +1,4 @@
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
@@ -695,7 +696,7 @@ pub fn set_wait(
     seconds: i64,
 ) -> Result<()> {
     let now = crate::clock::now();
-    let deadline = crate::clock::stamp(now + chrono::Duration::seconds(seconds));
+    let deadline = crate::clock::stamp(now + TimeDelta::seconds(seconds));
     conn.execute("INSERT INTO worker_waits(worker_id,kind,reason,started_at,deadline,task_ids)
         VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(worker_id,kind) DO UPDATE SET
         reason=excluded.reason,started_at=excluded.started_at,deadline=excluded.deadline,task_ids=excluded.task_ids",
@@ -1025,8 +1026,8 @@ fn set_question_wait(
     worker_id: &str,
     question: &crate::messaging::mail::Message,
 ) -> Result<()> {
-    let asked: chrono::DateTime<chrono::Utc> = question.created_at.into();
-    let deadline = crate::clock::stamp(asked + chrono::Duration::days(7));
+    let asked: DateTime<Utc> = question.created_at.into();
+    let deadline = crate::clock::stamp(asked + TimeDelta::days(7));
     let reason = format!("#{} {}", question.id.short(), question.text);
     conn.execute("INSERT INTO worker_waits(worker_id,kind,reason,started_at,deadline) VALUES(?1,'question',?2,?3,?4)
         ON CONFLICT(worker_id,kind) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,deadline=excluded.deadline",
@@ -1498,7 +1499,7 @@ mod tests {
         spawned_s_ago: i64,
         checked_in_s_ago: Option<i64>,
     ) -> String {
-        let ago = |s: i64| crate::clock::stamp(crate::clock::now() - chrono::Duration::seconds(s));
+        let ago = |s: i64| crate::clock::stamp(crate::clock::now() - TimeDelta::seconds(s));
         let new = NewWorker {
             run_id: run.into(),
             persona: "opus".into(),

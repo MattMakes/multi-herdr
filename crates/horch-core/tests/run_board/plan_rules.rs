@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use horch_core::clock::civil::{DateTime, Duration, Utc};
 use horch_core::taskledger::contention::causes::ResourceCause;
 use horch_core::taskledger::contention::git_history::{FileGitChurn, RunGitStats};
 use horch_core::taskledger::contention::god_files::{GitSignal, GitSourceStatus};

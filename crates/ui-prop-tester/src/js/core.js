@@ -5,13 +5,21 @@ const GENERATOR = Symbol("ui-prop-tester.generator");
 const CELL = Symbol("ui-prop-tester.cell");
 const NONE = Symbol("ui-prop-tester.none");
 
+let activity = null;
+
 const registry = {
   cells: [],
   adapters: [],
   customActions: [],
   loading: true,
   extracting: false,
-  activity: null,
+  get activity() {
+    return activity;
+  },
+  set activity(name) {
+    activity = name;
+    native.nowRunning(name);
+  },
   reads: null,
   walkEnded: false,
   stateIndex: -1,

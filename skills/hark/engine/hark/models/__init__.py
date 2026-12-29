@@ -43,9 +43,9 @@ def install_command(extra: str = "ml") -> str:
     """The exact shell command that installs an extra into this Python."""
     py = shlex.quote(sys.executable)
     if extra == "mcp":
-        return f'{py} -m pip install "mcp>=2"'
-    return (f'{py} -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6"'
-            f' && {py} -m pip install "transformers>=4.40"')
+        return f'{py} -m pip install "mcp>=2.2"'
+    return (f'{py} -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.13"'
+            f' && {py} -m pip install "transformers>=5.25"')
 
 
 def _modules_of(extra: str) -> tuple[str, ...]:

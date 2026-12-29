@@ -1,8 +1,8 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
 use rusqlite::types::Type;
 use rusqlite::{params_from_iter, Connection, Row};
 

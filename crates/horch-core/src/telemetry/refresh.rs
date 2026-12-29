@@ -135,13 +135,13 @@ impl AccountWatch {
 mod tests {
     use super::*;
     use crate::clock;
+    use crate::clock::civil::{DateTime, Duration, Utc};
     use crate::routing::policy::Policy;
     use crate::routing::quota::QuotaFile;
     use crate::routing::quota_probe::ProbeBins;
     use crate::routing::snapshot;
     use crate::telemetry::collect::{Collector, Probing};
     use crate::usage::Locations;
-    use chrono::{DateTime, Duration, Utc};
     use std::time::Duration as StdDuration;
 
     const ACCOUNT: &str = "acct-5f1e-private-id";

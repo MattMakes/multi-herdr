@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::clock::civil::Utc;
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -332,7 +333,7 @@ pub fn recheck_dead(
 fn just_before(stamp: &str) -> String {
     crate::clock::parse(stamp).map_or_else(
         || stamp.to_string(),
-        |at| crate::clock::stamp(at - chrono::Duration::seconds(1)),
+        |at| crate::clock::stamp(at - crate::clock::civil::TimeDelta::seconds(1)),
     )
 }
 
@@ -1000,7 +1001,7 @@ pub fn holder(dir: &std::path::Path, run_id: &str) -> Option<LockHolder> {
     let recent = v["acquired_at"]
         .as_str()
         .and_then(crate::clock::parse)
-        .is_some_and(|t| (chrono::Utc::now() - t).num_seconds() < EXE_RECORD_GRACE_S);
+        .is_some_and(|t| (Utc::now() - t).num_seconds() < EXE_RECORD_GRACE_S);
     Some(LockHolder {
         pid,
         started,
@@ -1578,6 +1579,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
@@ -1971,8 +1973,7 @@ mod tests {
         let owner = guard.path().join("owner");
         let mut v: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&owner).unwrap()).unwrap();
-        v["acquired_at"] =
-            crate::clock::stamp(chrono::Utc::now() - chrono::Duration::seconds(60)).into();
+        v["acquired_at"] = crate::clock::stamp(Utc::now() - TimeDelta::seconds(60)).into();
         std::fs::write(&owner, serde_json::to_vec(&v).unwrap()).unwrap();
         let old = holder(dir.path(), "r1").unwrap();
         assert!(!old.recent);
@@ -2307,7 +2308,7 @@ Would you like to run the following command?
         steps
             .into_iter()
             .map(|(gap, o)| {
-                now += chrono::Duration::seconds(gap);
+                now += TimeDelta::seconds(gap);
                 let obs = Script(RefCell::new(vec![o]));
                 check_run_at(s, run, &obs, true, crate::clock::stamp(now)).unwrap()[0].nudge
             })
@@ -2455,7 +2456,7 @@ Would you like to run the following command?
         looks
             .into_iter()
             .map(|o| {
-                now += chrono::Duration::seconds(600);
+                now += TimeDelta::seconds(600);
                 let obs = Script(RefCell::new(vec![o]));
                 check_run_at(s, run, &obs, true, crate::clock::stamp(now))
                     .unwrap()
@@ -2497,7 +2498,7 @@ Would you like to run the following command?
                 [&w],
             )
             .unwrap();
-        let now = crate::clock::stamp(crate::clock::now() + chrono::Duration::seconds(1800));
+        let now = crate::clock::stamp(crate::clock::now() + TimeDelta::seconds(1800));
         let obs = Script(RefCell::new(vec![idle(2)]));
         let c = check_run_at(&mut s, &run, &obs, true, now)
             .unwrap()
@@ -2527,7 +2528,7 @@ Would you like to run the following command?
 
     fn write_step_log(run: &Path, minutes_from_now: i64) {
         let log = std::fs::File::create(run.with_file_name("1-check.log")).unwrap();
-        let at = crate::clock::now() + chrono::Duration::minutes(minutes_from_now);
+        let at = crate::clock::now() + TimeDelta::minutes(minutes_from_now);
         log.set_modified(at.into()).unwrap();
     }
 
@@ -2625,6 +2626,7 @@ mod reconcile_tests {
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::{DateTime, TimeDelta};
     use crate::taskledger::auto_spawn;
     use crate::taskledger::model::{Actor, TaskKind};
     use crate::taskledger::outbox;
@@ -2857,8 +2859,8 @@ mod reconcile_tests {
         );
     }
 
-    fn at(t0: &chrono::DateTime<chrono::Utc>, secs: i64) -> String {
-        crate::clock::stamp(*t0 + chrono::Duration::seconds(secs))
+    fn at(t0: &DateTime<Utc>, secs: i64) -> String {
+        crate::clock::stamp(*t0 + TimeDelta::seconds(secs))
     }
 
     fn write(s: &mut Store, run: &Run, wake: &Wake) -> Option<String> {
@@ -3105,12 +3107,7 @@ mod reconcile_tests {
         assert_eq!(attempt_held(s.conn(), &run).unwrap().len(), 1);
     }
 
-    fn spawned(
-        s: &mut Store,
-        run: &Run,
-        t0: &chrono::DateTime<chrono::Utc>,
-        checkin: i64,
-    ) -> String {
+    fn spawned(s: &mut Store, run: &Run, t0: &DateTime<Utc>, checkin: i64) -> String {
         let id = worker(s, run, "claiming");
         s.conn()
             .execute(
@@ -3124,7 +3121,7 @@ mod reconcile_tests {
     #[test]
     fn trf_23_a_spawned_worker_with_no_claim_after_3_min_is_flagged_once() {
         let (_dir, mut s, run) = world();
-        let t0 = crate::clock::now() - chrono::Duration::seconds(1_000);
+        let t0 = crate::clock::now() - TimeDelta::seconds(1_000);
         let id = spawned(&mut s, &run, &t0, 170);
 
         assert!(unclaimed_spawns(s.conn(), &run, &at(&t0, 175))

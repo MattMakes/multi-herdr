@@ -5,9 +5,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::Duration;
 
 use horch_core::clock;
+use horch_core::clock::civil::TimeDelta;
 use horch_core::taskledger::Store;
 use horch_e2e::harness::Harness;
 use serde_json::Value;
@@ -203,7 +203,7 @@ impl Task {
 
     fn watchdog_passes_after_the_wait_for_the_finish(&self) {
         let store = Store::open(&self.h.root.join("ledger.sqlite3")).unwrap();
-        let queued_at = clock::stamp(clock::now() - Duration::from_secs(120));
+        let queued_at = clock::stamp(clock::now() - TimeDelta::seconds(120));
         let sql = "UPDATE tasks SET created_at = ?1 WHERE kind = 'review'";
         assert_eq!(store.conn().execute(sql, [queued_at]).unwrap(), 1);
         passes(&self.h.run(&["ledger", "watch", "--once", "--force"]));

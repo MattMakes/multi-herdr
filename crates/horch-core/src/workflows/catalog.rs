@@ -3,6 +3,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use horch_marketplace::yaml;
 
 use super::schema::{FinalSteps, Workflow};
 
@@ -27,7 +28,7 @@ pub enum LoadError {
     },
     Unreadable {
         file: String,
-        source: serde_yaml::Error,
+        source: Box<serde_saphyr::Error>,
     },
 }
 
@@ -123,17 +124,17 @@ impl WorkflowCatalog {
     }
 
     pub fn load(&self, id: &str) -> Result<Workflow, LoadError> {
-        serde_yaml::from_str(self.yaml(id)?).map_err(|source| LoadError::Unreadable {
+        yaml::from_str(self.yaml(id)?).map_err(|source| LoadError::Unreadable {
             file: spec_path(id),
-            source,
+            source: Box::new(source),
         })
     }
 
     pub fn final_steps(&self) -> Result<FinalSteps, LoadError> {
         let text = self.files.get(FINAL_FILE).map_or("", String::as_str);
-        serde_yaml::from_str(text).map_err(|source| LoadError::Unreadable {
+        yaml::from_str(text).map_err(|source| LoadError::Unreadable {
             file: final_path(),
-            source,
+            source: Box::new(source),
         })
     }
 

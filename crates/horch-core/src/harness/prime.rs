@@ -1627,7 +1627,7 @@ mod tests {
         let roster = crate::roster::Roster::builtin().unwrap();
         let mut teammate = roster.require("prime").unwrap().clone();
         let without_hooks = launch(&teammate);
-        teammate.hooks = serde_yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        teammate.hooks = horch_marketplace::yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
         assert_eq!(launch(&teammate), without_hooks);
     }
 }

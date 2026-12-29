@@ -1,7 +1,7 @@
 use super::*;
 
 fn logic_of(text: &str) -> horch_core::skill_graph::schema::LogicGraph {
-    serde_yaml::from_str(text).unwrap()
+    horch_marketplace::yaml::from_str(text).unwrap()
 }
 
 #[test]

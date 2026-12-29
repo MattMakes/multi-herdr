@@ -11,6 +11,7 @@ use crate::driver::{
     DriverFactory, DriverKind, ExtractOutcome, Observation, RemoteExtractor, SpecSetup,
     TerminalConfig,
 };
+use crate::spec::host::{Host, Refusal, CALL_LIMIT};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -128,7 +129,7 @@ pub struct FakeDriver {
     last_action: Value,
     clock_ms: u64,
     actions: u64,
-    evaluator: Option<boa_engine::Context>,
+    evaluator: Option<Host>,
 }
 
 impl FakeDriver {
@@ -176,32 +177,42 @@ impl FakeDriver {
         self.clock_ms += elapsed;
     }
 
-    fn evaluate_remote(&mut self, source: &str, state: &Value) -> ExtractOutcome {
-        use boa_engine::{Context, Source};
-        let context = self.evaluator.get_or_insert_with(Context::default);
-        let program = format!(
-            "JSON.stringify(({source})(JSON.parse({})) ?? null)",
-            serde_json::to_string(&state.to_string()).unwrap_or_default()
-        );
-        match context.eval(Source::from_bytes(program.as_bytes())) {
-            Ok(value) => {
-                let text = value
-                    .to_string(context)
-                    .map(|t| t.to_std_string_escaped())
-                    .unwrap_or_else(|_| "null".into());
-                ExtractOutcome::Value(serde_json::from_str(&text).unwrap_or(Value::Null))
-            }
-            Err(error) => {
-                let full = error.to_string();
-                let message = full.lines().next().unwrap_or("").to_string();
-                let stack = full
-                    .find("\n    at ")
-                    .map(|start| full[start + 1..].to_string())
-                    .unwrap_or_else(|| format!("    at {source}"));
-                ExtractOutcome::Thrown { message, stack }
-            }
+    fn evaluate_remote(
+        &mut self,
+        source: &str,
+        state: &Value,
+    ) -> Result<ExtractOutcome, DriverError> {
+        let mut host = match self.evaluator.take() {
+            Some(host) => host,
+            None => open_evaluator().map_err(DriverError::Setup)?,
+        };
+        let request = json!({ "op": "evaluate", "source": source, "state": state.to_string() });
+        let answer = host
+            .request(request, &mut refuse)
+            .map_err(DriverError::Failed)?;
+        self.evaluator = Some(host);
+        let field = |name: &str| answer[name].as_str().unwrap_or_default().to_string();
+        if answer["value"].is_string() {
+            let value = serde_json::from_str(&field("value")).unwrap_or(Value::Null);
+            return Ok(ExtractOutcome::Value(value));
         }
+        Ok(ExtractOutcome::Thrown {
+            message: field("message"),
+            stack: field("stack"),
+        })
     }
+}
+
+fn open_evaluator() -> Result<Host, String> {
+    let mut host = Host::lease(CALL_LIMIT)?;
+    host.request(json!({ "op": "open" }), &mut refuse)?;
+    Ok(host)
+}
+
+fn refuse(name: &str, _: &[Value]) -> Result<Value, Refusal> {
+    Err(Refusal::type_error(format!(
+        "an extractor cannot call {name}"
+    )))
 }
 
 impl Driver for FakeDriver {
@@ -283,10 +294,10 @@ impl Driver for FakeDriver {
         extractors: &[RemoteExtractor],
     ) -> Result<Vec<ExtractOutcome>, DriverError> {
         let state = self.observe().state;
-        Ok(extractors
+        extractors
             .iter()
             .map(|extractor| self.evaluate_remote(&extractor.source, &state))
-            .collect())
+            .collect()
     }
 
     fn match_recorded(&self, recorded: &Action, offered: &[Action]) -> Option<Action> {

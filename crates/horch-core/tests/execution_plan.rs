@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{bail, Result};
+use horch_core::clock::civil::TimeDelta;
 use horch_core::execution::legacy::{LedgerRecordV1, KIND_ORCHESTRATOR};
 use horch_core::execution::lifecycle::{record_early_exit, run_worker, WorkerSteps, EVENT_EXITED};
 use horch_core::execution::plan::{
@@ -1218,7 +1219,7 @@ fn arc_16_planned_record_recovery() {
     assert!(w.mailbox.role_taken("sonnet-7"));
 
     let created = horch_core::clock::parse(NOW).unwrap();
-    let early = created + ABANDONED_AFTER - chrono::Duration::seconds(1);
+    let early = created + ABANDONED_AFTER - TimeDelta::seconds(1);
     assert!(w.store.recover_abandoned(early).unwrap().is_empty());
     assert_eq!(w.only_record().state, Some(ExecutionStatus::Planned));
 

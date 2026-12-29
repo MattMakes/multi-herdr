@@ -2,8 +2,8 @@
 
 `crates/horch-core/src/ids.rs` defines each identifier as its own type with
 a fixed format. New ids are UUIDv7: they start with the Unix millisecond
-timestamp, so ids sort by time. horch mints them by hand from v4
-randomness, so the enabled feature set of the `uuid` crate stays as it is.
+timestamp, so ids sort by time. horch mints them from the random bytes of the
+operating system.
 
 ## Consequences
 
