@@ -63,15 +63,18 @@ def asks_before_approved_changes(rule: str) -> bool:
     return any("lowers security" in sentence and "send a QUESTION" in sentence for sentence in sentences)
 
 
+def skip_reason(phase: dict) -> str:
+    when = phase.get("when")
+    return f"skip: the condition '{when}' is false" if when else "skip: not included"
+
+
 def phase_row(phase: dict, active: dict) -> dict:
     found = active.get(phase["id"])
-    when = phase.get("when")
-    skipped = f"skip: the condition '{when}' is false" if when else "skip: not included"
     return {
         "id": phase["id"],
         "title": phase.get("title", ""),
         "active": bool(found),
-        "reason": "active" if found else skipped,
+        "reason": "active" if found else skip_reason(phase),
         "approval_rule": asks_before_approved_changes(phase.get("rule", "")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }

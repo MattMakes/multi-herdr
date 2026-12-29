@@ -193,12 +193,16 @@ def prompt_rows(facts: Facts) -> list:
     return [("permission prompts", len(entries)), *listed]
 
 
+def outside_the_workflow(facts: Facts, waits: list) -> list:
+    held = [wait["cause_ref"] or "" for wait in waits if wait["reason"] == "held"]
+    asked = (entry for entry in facts.operator if entry["kind"] == "unnamed-question")
+    return [entry for entry in asked if not names_question(entry["text"], facts.spec, held)]
+
+
 def unnamed_questions(facts: Facts) -> list:
     waits = facts.ledger.rows("SELECT * FROM task_waits")
-    held = [wait["cause_ref"] or "" for wait in waits if wait["reason"] == "held"]
-    asked = [entry for entry in facts.operator if entry["kind"] == "unnamed-question"]
-    unnamed = [entry for entry in asked if not names_question(entry["text"], facts.spec, held)]
     board = Board(facts.tasks, waits, facts.events)
+    unnamed = outside_the_workflow(facts, waits)
     return [(entry, permission(entry) or board.excuse(entry["time"])) for entry in unnamed]
 
 
@@ -531,11 +535,9 @@ def is_changed_check(event: dict) -> bool:
 
 
 def severities(report: str, finding: str) -> list:
-    heading, found = "", []
-    for line in report.splitlines():
-        heading = line.removeprefix("## ") if line.startswith("## ") else heading
-        found += [heading] if line.startswith(f"- {finding} ") else []
-    return found
+    sections = re.split(r"(?m)^## ", report)[1:]
+    held = re.compile(rf"(?m)^- {finding} ")
+    return [section.partition("\n")[0] for section in sections if held.search(section)]
 
 
 def severity_of(facts: Facts, task_id: str, finding: str) -> str:

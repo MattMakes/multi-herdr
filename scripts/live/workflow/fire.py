@@ -252,11 +252,15 @@ def verdict_of(text: str) -> str:
     return text.rstrip().rpartition("Verdict: ")[2]
 
 
-def announce(job: Job, base: Path, fire: dict, text: str) -> int:
-    word, code = VERDICTS[verdict_of(text)]
+def how_it_ran(job: Job, fire: dict) -> str:
     ended = "" if fire["outcome"] == SETTLED else f"{fire['outcome']}; "
     limit = f"; limit {fire['limit']:g} minutes" if "limit" in fire else ""
-    print(f"{word} {job.args.workflow}: {ended}{evidence_file(job)}{limit}; raw logs in {base}")
+    return f"{ended}{evidence_file(job)}{limit}"
+
+
+def announce(job: Job, base: Path, fire: dict, text: str) -> int:
+    word, code = VERDICTS[verdict_of(text)]
+    print(f"{word} {job.args.workflow}: {how_it_ran(job, fire)}; raw logs in {base}")
     return code
 
 

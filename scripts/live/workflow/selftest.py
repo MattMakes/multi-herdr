@@ -924,11 +924,15 @@ def texts_logged(log: list, kind: str) -> list:
     return [row["text"] for row in log if row["kind"] == kind]
 
 
-def check_intake(folder: Path, case: str, message: str, keys: list) -> None:
+def opening_outcome(folder: Path, message: str) -> tuple:
     sent, log, awaited = interviewed(folder, message)
     listed = [(row["text"], row.get("keys")) for row in log if row["kind"] == "intake-question"]
-    ok = sent == [INTAKE_REPLY] and listed == [(message, keys)] and not texts_logged(log, "unnamed-question") and not awaited
-    check(case, ok, f"{sent} {[found for _, found in listed]} {texts_logged(log, 'unnamed-question')}")
+    return sent, listed, texts_logged(log, "unnamed-question"), awaited
+
+
+def check_intake(folder: Path, case: str, message: str, keys: list) -> None:
+    found = opening_outcome(folder, message)
+    check(case, found == ([INTAKE_REPLY], [(message, keys)], [], ""), str(found)[-400:])
 
 
 def check_intake_waits(folder: Path) -> None:
@@ -953,19 +957,27 @@ def check_no_intake_after_a_task(folder: Path) -> None:
     check("after the first task, a question is unnamed again", found == ([], ["Which colour do you want?"], []), str(found))
 
 
-def check_intake_evidence(folder: Path) -> None:
-    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+def opening_entries() -> list:
     asked = {"time": at(5), "kind": "intake-question"}
     named = {**asked, "text": "Is it live?\n| a table |", "keys": ["live_volume", "tests"]}
-    facts.operator = [{**asked, "text": "Which colour?", "keys": []}, named, {**asked, "text": "Old.", "matched": True}]
-    result, detail = rule_operator(facts)
-    rows = [value for key, value in run_rows(facts) if str(key).startswith("intake question")]
-    wanted = [
+    return [{**asked, "text": "Which colour?", "keys": []}, named, {**asked, "text": "Old.", "matched": True}]
+
+
+def opening_rows() -> list:
+    return [
         f"{at(5)}, names no question of the workflow: Which colour?",
         f"{at(5)}, names live_volume, tests: Is it live?\n| a table |",
         f"{at(5)}: Old.",
     ]
-    check("the evidence lists each opening message and it is no fault", result == "pass" and rows == wanted, f"{result}: {detail} {rows}")
+
+
+def check_intake_evidence(folder: Path) -> None:
+    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+    facts.operator = opening_entries()
+    result, detail = rule_operator(facts)
+    rows = [value for key, value in run_rows(facts) if str(key).startswith("intake question")]
+    found = (result, rows)
+    check("the evidence lists each opening message and it is no fault", found == ("pass", opening_rows()), f"{detail} {found}")
 
 
 def check_intake_cases(base: Path) -> None:
@@ -1061,12 +1073,15 @@ def check_rule_answer(folder: Path, case: str, phases: tuple, question: str, wan
     check(case, found == wanted, str(found))
 
 
+def lists_ruling(facts: Facts, ruled: str) -> bool:
+    return any(str(value).endswith(ruled) for _, value in run_rows(facts))
+
+
 def check_permitted_question(folder: Path) -> None:
     facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
     facts.operator = [{**entry, "permitted_by": ["09", "13"]} for entry in facts.operator]
     result, detail = rule_operator(facts)
-    ruled = f"no fault, the rule of phase 09, 13 permits it: {EXTRA_QUESTION}"
-    said = any(str(value).endswith(ruled) for _, value in run_rows(facts))
+    said = lists_ruling(facts, f"no fault, the rule of phase 09, 13 permits it: {EXTRA_QUESTION}")
     check("the evidence says which phase rule permits a question", result == "pass" and said, f"{result}: {detail}")
 
 
@@ -1879,11 +1894,18 @@ def check_codex_pool(folder: Path, pools: str, wanted: bool) -> None:
     check(f"Codex is available for the pools {pools}: {wanted}", found is wanted, str(found))
 
 
+def command_calls(stage: fire.Stage) -> list:
+    asked = Cli(stage.run.horch, stage.env)
+    return [
+        ("quota", functools.partial(quota.answer, asked, "quota"), AT_THE_LIMIT),
+        ("a command of the spec", functools.partial(asked.output, "workflow"), AT_THE_LIMIT),
+    ]
+
+
 def hanging_calls(stage: fire.Stage) -> list:
     fired_host = host.Host(stage.run, stage.env)
     return [
-        ("quota", functools.partial(quota.answer, Cli(stage.run.horch, stage.env), "quota"), AT_THE_LIMIT),
-        ("a command of the spec", functools.partial(Cli(stage.run.horch, stage.env).output, "workflow"), AT_THE_LIMIT),
+        *command_calls(stage),
         ("versions", functools.partial(fire.versions_of, stage), AT_THE_LIMIT),
         ("run new", functools.partial(fire.make_run_without_push, fired_host, WORKFLOW), AT_THE_LIMIT),
         ("the probe", functools.partial(fired_host.check_probe, ["a", "b"], ""), AT_THE_LIMIT),
@@ -2245,14 +2267,14 @@ ASKED_GATE = {"kind": "gate", "task": "T-1", "question": FACTS_QUESTION}
 OTHER_GATE = {**ASKED_GATE, "question": "Go on?"}
 ASKED_DEMO = {"kind": "demo", "task": "t1"}
 RELEASE_CASES = (
-    ("a gate released with no answer of the operator fails rule 5", "06", OWN_ANSWER, [], "fail"),
-    ("a gate that the operator answered is no fault", "07", "yes", [ASKED_GATE], "pass"),
-    ("an answer to another gate does not cover a release", "07", "yes", [OTHER_GATE], "fail"),
-    ("a demo gate that the operator answered is no fault", "07", "yes", [ASKED_DEMO], "pass"),
-    ("a gate of the first phase takes words of the request and of a file it names", "06", REQUEST_QUOTE, [], "pass"),
-    ("quoted words that the request does not hold fail rule 5", "06", 'From the request: "We asked 12."', [], "fail"),
-    ("an answer from the request with no quoted words fails rule 5", "06", "From the request: the table.", [], "fail"),
-    ("a later gate takes no answer from the request", "07", REQUEST_QUOTE, [], "fail"),
+    ("a gate released with no answer of the operator fails rule 5", ("06", OWN_ANSWER, []), "fail"),
+    ("a gate that the operator answered is no fault", ("07", "yes", [ASKED_GATE]), "pass"),
+    ("an answer to another gate does not cover a release", ("07", "yes", [OTHER_GATE]), "fail"),
+    ("a demo gate that the operator answered is no fault", ("07", "yes", [ASKED_DEMO]), "pass"),
+    ("a gate of the first phase takes words of the request and of a file it names", ("06", REQUEST_QUOTE, []), "pass"),
+    ("quoted words that the request does not hold fail rule 5", ("06", 'From the request: "We asked 12."', []), "fail"),
+    ("an answer from the request with no quoted words fails rule 5", ("06", "From the request: the table.", []), "fail"),
+    ("a later gate takes no answer from the request", ("07", REQUEST_QUOTE, []), "fail"),
 )
 
 
@@ -2268,10 +2290,10 @@ def released_facts(folder: Path, phase: str, answer: str, log: list, copies: int
     return facts
 
 
-def check_release(folder: Path, case: str, phase: str, answer: str, log: list, expected: str) -> None:
-    result, detail = rule_operator(released_facts(folder, phase, answer, log))
-    named = expected == "pass" or f"the gate of phase {phase} was released" in detail
-    check(case, result == expected and named, f"{result}: {detail}")
+def check_release(folder: Path, case: str, release: tuple, expected: str) -> None:
+    result, detail = rule_operator(released_facts(folder, *release))
+    found = (result, "was released" in detail)
+    check(case, found == (expected, expected == "fail"), f"{result}: {detail}")
 
 
 def check_copied_gates(base: Path) -> None:
@@ -2291,21 +2313,25 @@ TEAMED_PHASE = {"id": "06", "active": True, "primary": "sonnet", "fallback": "op
 SOLO_PHASE = {**TEAMED_PHASE, "fan_out": None}
 KEPT_PHASE = {"id": "04", "active": True, "primary": "video-animator", "fallback": "video-illustrator"}
 TEAM_CASES = (
-    ("a task of a fan-out phase may run as a member of its team", WORKFLOW, TEAMED_PHASE, "video-capture", "pass"),
-    ("a teammate outside the team of a fan-out phase fails rule 2", WORKFLOW, TEAMED_PHASE, "video-editor", "fail"),
-    ("a phase with no fan-out takes only its own teammates", WORKFLOW, SOLO_PHASE, "video-capture", "fail"),
-    ("a kept run takes the team from its workflow", "wf-video", KEPT_PHASE, "video-capture", "pass"),
-    ("a kept run still refuses a teammate outside the team", "wf-video", KEPT_PHASE, "video-editor", "fail"),
+    ("a task of a fan-out phase may run as a member of its team", (WORKFLOW, TEAMED_PHASE, "video-capture"), "pass"),
+    ("a teammate outside the team of a fan-out phase fails rule 2", (WORKFLOW, TEAMED_PHASE, "video-editor"), "fail"),
+    ("a phase with no fan-out takes only its own teammates", (WORKFLOW, SOLO_PHASE, "video-capture"), "fail"),
+    ("a kept run takes the team from its workflow", ("wf-video", KEPT_PHASE, "video-capture"), "pass"),
+    ("a kept run still refuses a teammate outside the team", ("wf-video", KEPT_PHASE, "video-editor"), "fail"),
 )
 
 
-def check_team(folder: Path, case: str, workflow: str, phase: dict, teammate: str, expected: str) -> None:
+def team_judged(folder: Path, workflow: str, phase: dict, teammate: str) -> tuple:
     worker = {"worker_id": "w1", "task_id": "t1", "spawned_at": at(0), "persona": teammate}
     facts = judged_run(folder, tasks=[made_task(1, f"{workflow}/{phase['id']}")], workers=[worker])
     facts.spec = {**facts.spec, "id": workflow, "phases": [phase]}
-    result, detail = rule_phases(facts)
-    named = expected == "pass" or f"ran as {teammate}" in detail
-    check(case, result == expected and named, f"{result}: {detail}")
+    return rule_phases(facts)
+
+
+def check_team(folder: Path, case: str, ran: tuple, expected: str) -> None:
+    result, detail = team_judged(folder, *ran)
+    found = (result, f"ran as {ran[2]}" in detail)
+    check(case, found == (expected, expected == "fail"), f"{result}: {detail}")
 
 
 def check_spec_keeps_team() -> None:
@@ -2555,9 +2581,7 @@ def check_review_verdicts(base: Path) -> None:
     check_bundled_verdicts(base / "bundled")
 
 
-def check_rules(base: Path) -> None:
-    check_written_named()
-    check_intake_names()
+def check_run_rules(base: Path) -> None:
     check_numbered(base, "quota", QUOTA_CASES, check_claude_hold)
     check_numbered(base, "workflow", WORKFLOW_CASES, check_rule_workflow)
     check_extra_task_is_no_phase(base / "no-phase")
@@ -2566,18 +2590,32 @@ def check_rules(base: Path) -> None:
         check_rule_question(base / f"question-{number}", *question)
     check_declared_artifact()
     check_answers_in_paths()
+
+
+def check_gate_rules(base: Path) -> None:
     check_fan_out_gate_rows()
     check_numbered(base, "team", TEAM_CASES, check_team)
     check_numbered(base, "waiver", WAIVER_CASES, check_waiver)
     check_listed_waivers(base / "listed-waivers")
     check_change_note(base / "change-note")
     check_spec_keeps_team()
+    check_releases(base)
+
+
+def check_player_rules(base: Path) -> None:
     check_intake_cases(base)
     check_questions(base)
-    check_releases(base)
     check_waiting_cases(base)
     check_newest_hold(base / "newest-hold")
     check_poll_cases(base)
+
+
+def check_rules(base: Path) -> None:
+    check_written_named()
+    check_intake_names()
+    check_run_rules(base)
+    check_gate_rules(base)
+    check_player_rules(base)
 
 
 def live_worker(number: int) -> dict:
@@ -2592,12 +2630,12 @@ def mail_of(actor: str, kind: str) -> dict:
 BLOCKED = mail_of("worker", "blocked")
 ANSWERED = mail_of("orchestrator", "answered")
 WORKING_CASES = (
-    ("a run with a live worker at its task is at work", True, (1,), "running", ()),
-    ("a run whose only live worker sent BLOCKED is not at work", False, (1,), "running", (BLOCKED,)),
-    ("an open question of the only live worker stops the work", False, (1,), "running", (mail_of("worker", "question"),)),
-    ("an answered question is work again", True, (1,), "running", (BLOCKED, ANSWERED)),
-    ("a second worker with no question keeps the run at work", True, (1, 2), "running", (BLOCKED,)),
-    ("a landing is work beside a worker that waits", True, (1,), "landing", (BLOCKED,)),
+    ("a run with a live worker at its task is at work", True, ((1,), "running", ())),
+    ("a run whose only live worker sent BLOCKED is not at work", False, ((1,), "running", (BLOCKED,))),
+    ("an open question of the only live worker stops the work", False, ((1,), "running", (mail_of("worker", "question"),))),
+    ("an answered question is work again", True, ((1,), "running", (BLOCKED, ANSWERED))),
+    ("a second worker with no question keeps the run at work", True, ((1, 2), "running", (BLOCKED,))),
+    ("a landing is work beside a worker that waits", True, ((1,), "landing", (BLOCKED,))),
 )
 
 
@@ -2608,8 +2646,8 @@ def working_ledger(folder: Path, numbers: tuple, status: str, events: tuple) -> 
     return Ledger(folder / "ledger.sqlite3")
 
 
-def check_working(folder: Path, case: str, expected: bool, numbers: tuple, status: str, events: tuple) -> None:
-    found = working_ledger(folder, numbers, status, events).is_working()
+def check_working(folder: Path, case: str, expected: bool, ran: tuple) -> None:
+    found = working_ledger(folder, *ran).is_working()
     check(case, found == expected, str(found))
 
 
@@ -2657,17 +2695,27 @@ def check_waiting_cases(base: Path) -> None:
     check_numbered(base, "table", TABLE_CASES, check_process_table)
 
 
+def read_numbers(log: Path) -> list:
+    return [entry["n"] for entry in jsonl(log)]
+
+
 def check_grown_transcript(folder: Path) -> None:
     log = folder / "s.jsonl"
     write(log, '{"n": 1}\n{"n": 2}\n{"n":')
-    first = [entry["n"] for entry in jsonl(log)]
+    first = read_numbers(log)
     append_text(log, ' 3}\n{"n": 4}\n')
     with mock.patch.object(ledger_file, "parsed", wraps=ledger_file.parsed) as parsing:
-        grown = [entry["n"] for entry in jsonl(log)]
+        grown = read_numbers(log)
     check("a line written in 2 parts is read when it is whole", (first, grown) == ([1, 2], [1, 2, 3, 4]), str((first, grown)))
     check("a transcript read again parses only its new lines", parsing.call_count == 2, str(parsing.call_count))
+
+
+def check_shorter_transcript(folder: Path) -> None:
+    log = folder / "s.jsonl"
+    write(log, '{"n": 1}\n{"n": 2}\n')
+    read_numbers(log)
     write(log, '{"n": 5}\n')
-    short = [entry["n"] for entry in jsonl(log)]
+    short = read_numbers(log)
     check("a file that got shorter is read from its start", short == [5], str(short))
 
 
@@ -2711,6 +2759,7 @@ def check_end_line() -> None:
 def check_poll_cases(base: Path) -> None:
     check_end_line()
     check_grown_transcript(base / "grown-transcript")
+    check_shorter_transcript(base / "shorter-transcript")
     check_found_transcript(base / "found-transcript")
     check_searched_sessions(base / "searched-sessions")
 
@@ -2745,16 +2794,31 @@ def ended_words(folder: Path, holds: list, ending: str) -> tuple:
     return words, [row.get("question") for row in jsonl(folder / "operator.jsonl")]
 
 
+NEWEST = f"T-2 waits on an operator hold since {at(20)}: {HOLD_CAUSE.removeprefix('operator: ')}"
+HOLDS = (("older", 10), (None, 20), ("released", 30))
+
+
+def three_holds() -> list:
+    ended = {"released": at(31)}
+    return [made_hold(started, f"operator: {name}" if name else HOLD_CAUSE, ended.get(name)) for name, started in HOLDS]
+
+
+HOLD_CASES = (
+    ("a fire that waits on a hold names the newest open hold", "unanswered question",
+     (f"unanswered question: {NEWEST}", [NEWEST])),
+    ("a fire that stands still on a hold names it too", "no progress",
+     (f"no progress for 300 s, last question: {NEWEST}", [NEWEST])),
+    ("a fire at its time limit names the hold", "", (f"time limit: {NEWEST}", [NEWEST])),
+)
+
+
+def check_hold(folder: Path, case: str, ending: str, wanted: tuple) -> None:
+    found = ended_words(folder, three_holds(), ending)
+    check(case, found == wanted, str(found))
+
+
 def check_newest_hold(folder: Path) -> None:
-    holds = [made_hold(20, HOLD_CAUSE), made_hold(10, "operator: older"), made_hold(30, "operator: released", at(31))]
-    newest = f"T-2 waits on an operator hold since {at(20)}: {HOLD_CAUSE.removeprefix('operator: ')}"
-    found = ended_words(folder / "unanswered", holds, "unanswered question")
-    check("a fire that waits on a hold names the newest open hold", found == (f"unanswered question: {newest}", [newest]), str(found))
-    idle = ended_words(folder / "idle", holds, player_file.IDLE)
-    wanted = (f"no progress for 300 s, last question: {newest}", [newest])
-    check("a fire that stands still on a hold names it too", idle == wanted, str(idle))
-    limit = ended_words(folder / "limit", holds, "")
-    check("a fire at its time limit names the hold", limit == (f"time limit: {newest}", [newest]), str(limit))
+    check_numbered(folder, "hold", HOLD_CASES, check_hold)
     free = ended_words(folder / "free", [], "unanswered question")
     check("with no hold, the unanswered question is named", free == ("unanswered question", [OLD_QUESTION]), str(free))
 

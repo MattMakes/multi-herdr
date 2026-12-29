@@ -126,15 +126,23 @@ def entries_in(written: bytes) -> list:
     return [entry for line in lines for entry in parsed(line)]
 
 
+def kept_of(path: Path) -> tuple:
+    read, entries = READ.get(path, (0, []))
+    return (read, entries) if path.stat().st_size >= read else (0, [])
+
+
+def written_after(path: Path, offset: int) -> bytes:
+    log = path.open("rb")
+    log.seek(offset)
+    with contextlib.closing(log):
+        return log.read()
+
+
 def jsonl(path: Path) -> list:
     if not path or not path.is_file():
         return []
-    read, entries = READ.get(path, (0, []))
-    if path.stat().st_size < read:
-        read, entries = 0, []
-    with path.open("rb") as log:
-        log.seek(read)
-        fresh = log.read()
+    read, entries = kept_of(path)
+    fresh = written_after(path, read)
     whole = fresh.rfind(b"\n") + 1
     entries += entries_in(fresh[:whole])
     READ[path] = (read + whole, entries)
