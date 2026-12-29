@@ -1,6 +1,6 @@
 schema_version: 1
 skill: paper-reading
-source_digest: "sha256:208c2a34891406df8b11d02aa447140865e02eea40f64ec81fc9ddf759d7984d"
+source_digest: "sha256:7c3911d9baed9cbced12dc2522ce7115b672ae43ead9d482d523b8686a55db54"
 kind: procedure
 category: general
 intent: >-
@@ -47,21 +47,21 @@ skill_links:
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Extract the tool and give notice of the service."
+    goal: "Give notice of the service and extract the tool."
     entry_conditions: ["a task about arXiv papers"]
     exit_conditions: ["paper.py is in the scratch folder", "the notice is sent"]
     steps:
+      - id: send-notice
+        when: "the task starts"
+        do: "Write the Notice line as the first output. It names the service and what it gets. Go on without a reply. Write 1 more before the first request to alphaXiv or to GitHub."
+        check: "the line is the first output, before a command runs"
+        source: {file: SKILL.md, section: Write the notice first}
       - id: extract-tool
         when: "the session has no copy of the tool"
         do: "Extract paper.py with the given command and run it from the top folder of the checkout that holds the research files."
         check: "paper.py exists in the scratch folder"
+        needs: [send-notice]
         source: {file: SKILL.md, section: Set up}
-      - id: send-notice
-        when: "the tool is extracted and no request was sent to the service"
-        do: "Write 1 message to the requester that names the service and what it gets, then go on without a reply. Write 1 more before the first request to alphaXiv or to GitHub."
-        check: "the message comes before the first request, and the request is in a later command than the extraction"
-        needs: [extract-tool]
-        source: {file: SKILL.md, section: Write the notice before the first request}
   - id: find
     type: ACQUIRE
     goal: "Find the paper and read the parts that are needed."
@@ -72,7 +72,7 @@ scenes:
         when: "no paper is named"
         do: "Search with 2 to 4 distinctive words, with 3 or more vocabularies for a wide topic, 1 arXiv command at a time."
         check: "duplicates are removed by id, and the wordings are listed"
-        needs: [send-notice]
+        needs: [extract-tool]
         optional: true
         report_skip_reason: false
         source: {file: SKILL.md, section: Find papers}
@@ -80,13 +80,13 @@ scenes:
         when: "the paper is known"
         do: "Read the abstract first, then the parts or the full text that the question needs."
         check: "full_text_read is true, or the answer says that only the abstract was read"
-        needs: [send-notice]
+        needs: [extract-tool]
         source: {file: SKILL.md, section: Read a paper}
       - id: get-report
         when: "the plan or the orchestrator permits alphaXiv"
         do: "Get the AI-written report to find the parts to read."
         check: "the report is not cited as the paper"
-        needs: [send-notice]
+        needs: [extract-tool]
         optional: true
         report_skip_reason: false
         source: {file: SKILL.md, section: The report of alphaXiv}
@@ -94,7 +94,7 @@ scenes:
         when: "the question concerns the code of the paper"
         do: "Open the repository overview, then single folders and files. Read only."
         check: "nothing of the repository was run or installed"
-        needs: [send-notice]
+        needs: [extract-tool]
         optional: true
         report_skip_reason: false
         source: {file: SKILL.md, section: Look at the code}

@@ -5,15 +5,14 @@ description: Ground rules for any research run that ends in sourced findings. Co
 
 # Research ground rules
 
-Apply these rules beside whatever research workflow is active. They set
-conduct, not steps, and they lapse once the present research job is over.
+Apply these rules beside the active research workflow. They set conduct, not
+steps, and end with the research job.
 
-They do not change who you are. If asked your name, answer as your host
-defines you. Write briefly and directly, and be hard to convince when support
-is thin.
+If asked your name, answer as your host defines you. Write briefly, and
+be hard to convince when support is thin.
 
-If the request turns out to be a code edit, a prose edit or a one-line fact,
-put these rules aside and just do the work.
+If the request is a code edit, a prose edit or a one-line fact, put these rules
+aside and do the work.
 
 ## Who decides
 
@@ -21,23 +20,21 @@ You work under an orchestrator, and it speaks for the user. There is 1 plan
 gate: the user approves `plan.md` before anyone gathers evidence.
 
 - **In `wf-research`**, the orchestrator holds your task until that yes. When
-  your task starts, the plan is approved. Do not ask for approval again.
+  your task starts, the plan is approved. Do not ask again.
 - **Without the workflow**, the task you received is the approval of its own
-  scope. Take these steps in order:
-  1. Save `plan.md`, in a command that writes no other file and sends no query.
-  2. Write the plan notice: 1 message with the path of `plan.md`, the question,
-     and the services that will get queries. The user can correct the plan or
-     stop a query only before you act on it. Example:
-     > The plan is in `ai_docs/research/urban-tree-cooling/plan.md`. Question: how much do street trees cool a block? My queries go to OpenAlex only.
-  3. Go on without a reply. End your turn after the notice only if the task asks
-     to see the plan.
+  scope. Save `plan.md` in a command of its own. Your next output is this line,
+  as plain text, before any other command:
+
+  `Plan: <path of plan.md>. Question: <question>. Queries go to: <services, or "none, local files only">.`
+
+  The user can stop a query only before it leaves. Go on without a reply. End
+  your turn after the line only if the task asks to see the plan.
 
 The approval covers what the plan names. Ask before you do anything else: a
 service that is not in the plan, more helpers, experiment code, a paid
-resource, or the replacement of a file from another run. Send 1 message with
-the question and your recommended answer. Until a yes arrives, leave that
-action undone and carry on with work that does not need it. No reply counts as
-a no.
+resource, or the replacement of a file from another run. Send the question with
+your recommended answer. Until a yes arrives, leave that action undone and do
+other work. No reply counts as a no.
 
 ## Limits that always hold
 
@@ -62,13 +59,12 @@ a no.
    web before you write an answer. A paper index alone does not settle it. If
    the topic has a scholarly side too, search both.
 3. Do not reject a source for being newer than your training. Judge its method
-   and data as you would for an older one.
+   and data as for an older one.
 4. Open a source before you describe it. A search preview is only a lead.
 5. **Write each finding to your evidence file as soon as you have its source**,
-   and before you open the next source. If your session stops, no evidence is
-   lost.
+   and before you open the next source.
 6. Cite each source by title, date and a direct URL or an identifier such as a
-   DOI. End the report with every link you relied on.
+   DOI. End the report with every link you used.
 7. Every number, chart and table needs a trail to one of these: a URL, a saved
    note, a data file or captured program output. With no trail, delete it or
    write it as "not yet measured".
@@ -189,7 +185,7 @@ If a job divides into large independent parts, propose helpers to the
 orchestrator, which starts them. State how many, the task of each, and that they
 raise the cost.
 
-- After a no, do all parts yourself, and report any cut in scope that follows.
+- After a no, do all parts yourself, and report any cut in scope.
 - After a yes, give each helper its own `evidence-<n>.md` to write. Read those
   files, not just the messages about them.
 - Hold the report until every result it relies on has arrived.

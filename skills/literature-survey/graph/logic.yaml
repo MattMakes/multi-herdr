@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:0f1116def6d3f077f5653493a60fb0052eac3dcbd5eebf97089f38e7c8725ffc"
+source_digest: "sha256:10aead63db01a2bced67daaaa4c836671cf9938ab3704c91ce0b35979680c0a1"
 kind: procedure
 category: general
 intent: >-
@@ -77,8 +77,8 @@ scenes:
         source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
       - id: send-plan-notice
         when: "the plan is saved and the run has no workflow"
-        do: "Write 1 message to the requester with the path of the plan, the questions, the years and every service that will receive queries. Go on without a reply."
-        check: "the message comes after the command that saves the plan and before the first query"
+        do: "Write the Plan line to the requester with the path of the plan, the questions, the years and every service that will receive queries. Go on without a reply."
+        check: "the line comes directly after the command that saves the plan and before the first query"
         needs: [save-plan]
         optional: true
         report_skip_reason: true

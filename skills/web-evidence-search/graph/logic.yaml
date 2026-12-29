@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-evidence-search
-source_digest: "sha256:2e180cfdfb1b7f33ea61c1c20f1c9ca8c0b22e916e12432138f752ff6bc37a82"
+source_digest: "sha256:a3fecc59988c23e67449892a766e4ffbd35203a153d6364b37a7f86298f6eba9"
 kind: procedure
 category: general
 intent: >-
@@ -43,16 +43,16 @@ scenes:
     entry_conditions: ["a question for the public web"]
     exit_conditions: ["the notice names the tool and the service"]
     steps:
-      - id: find-web-tools
-        when: "the task starts"
-        do: "Find the search tool and the page tool of the harness. Report an absent tool."
-        check: "both tools are known, or the orchestrator knows which one is absent"
-        source: {file: SKILL.md, section: Before the first search}
       - id: name-service
-        when: "the tools are known"
-        do: "Write 1 message to whoever gave the task. It names the tool and the service that see the queries, or says that the tool names no service. Go on without a reply. When the brief calls the query confidential, send no query before a reply: do other work, then end the turn."
-        check: "the notice is sent before the first search, and no query holds a secret"
-        needs: [find-web-tools]
+        when: "the task starts"
+        do: "Write the Notice line as the first output. It names the tool and the service that see the queries, or says that the tool names no service. Go on without a reply. When the brief calls the query confidential, send no query before a reply: do other work, then end the turn."
+        check: "the line is the first output, before a file is listed or a query is sent"
+        source: {file: SKILL.md, section: Write the notice first}
+      - id: find-web-tools
+        when: "the notice is sent"
+        do: "Find the search tool and the page tool of the harness. Report an absent tool. Keep secrets out of each query."
+        check: "both tools are known, or the orchestrator knows which one is absent, and no query holds a secret"
+        needs: [name-service]
         source: {file: SKILL.md, section: Before the first search}
   - id: search
     type: ACQUIRE
@@ -64,7 +64,7 @@ scenes:
         when: "the notice is sent"
         do: "Search with 1 query for each question and apply the limits of the brief to the hits."
         check: "each limit that the tool did not apply is known"
-        needs: [name-service]
+        needs: [find-web-tools]
         source: {file: SKILL.md, section: Search and answer}
       - id: ask-for-other-service
         when: "the tool or service failed"

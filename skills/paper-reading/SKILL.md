@@ -8,6 +8,17 @@ description: Find arXiv papers on a topic, read one in full or by section, answe
 One small Python tool, `paper.py`, does the lookups. You do the reading and
 the reasoning.
 
+## Write the notice first
+
+Your first output is this line, as plain text, before you run a command:
+
+`Notice: arXiv gets my search words and the numbers of the papers that I open.`
+
+Whoever gave you the task can stop a request only before it leaves, so the same
+line in your last message comes too late. In a fleet, send it with
+`horch tell orchestrator`. Then go on without a reply. Write 1 more notice before
+the first request to alphaXiv or to GitHub (`api.github.com`).
+
 ## Set up
 
 The tool is the only Python block of `references/script-paper.md`.
@@ -18,19 +29,6 @@ python3 -c 'import pathlib, sys
 block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n")[1]
 pathlib.Path(sys.argv[2]).write_text(block.split("\n```")[0] + "\n", encoding="utf-8")' SKILL_FOLDER/references/script-paper.md SCRATCH_FOLDER/paper.py
 ```
-
-This command only extracts the tool. Send the first request in a later command.
-
-## Write the notice before the first request
-
-Write 1 message to the requester that names the service and what it gets. The
-requester can stop a request only before it leaves. Then go on without a reply. Example:
-
-> I now search arXiv. It gets the words "sea urchin grazing" and the numbers of the papers that I open.
-
-Write 1 more notice before the first request to alphaXiv or to GitHub (`api.github.com`).
-
-## Run the tool
 
 Run it with `python3 -I SCRATCH_FOLDER/paper.py`, from the top folder of the
 checkout that holds the research files. When git ignores `ai_docs/research/`, that
