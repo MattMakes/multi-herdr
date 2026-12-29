@@ -201,10 +201,20 @@ def question_row(number: int, entry: dict, excuse: str) -> tuple:
     return (f"unnamed question {number}", f"{entry['time']} {ruled}: {entry['text']}")
 
 
+def intake_row(number: int, entry: dict) -> tuple:
+    unmatched = "" if entry["matched"] else ", no question of the workflow"
+    return (f"intake question {number}", f"{entry['time']}{unmatched}: {entry['text']}")
+
+
+def intake_rows(facts: Facts) -> list:
+    asked = [entry for entry in facts.operator if entry["kind"] == "intake-question"]
+    return [intake_row(number, entry) for number, entry in enumerate(asked, 1)]
+
+
 def question_rows(facts: Facts) -> list:
     found = unnamed_questions(facts)
     listed = [question_row(number, *question) for number, question in enumerate(found, 1)]
-    return [("questions that the workflow does not name", len(found)), *listed]
+    return [*intake_rows(facts), ("questions that the workflow does not name", len(found)), *listed]
 
 
 def events_of(facts: Facts, task: dict, kind: str) -> list:
