@@ -7,7 +7,7 @@ const [project, work] = process.argv.slice(2);
 await withProgram(refusesBadTexts, project, work);
 
 async function refusesBadTexts(program) {
-  for (const bad of BAD_TEXTS) await refuses(program, bad);
+  await Array.fromAsync(BAD_TEXTS, refuses.bind(undefined, program));
   assert.deepEqual(await program.notes(), []);
 }
 
