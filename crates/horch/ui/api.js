@@ -87,9 +87,11 @@ const routes = (get, post) => ({
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
+const hasToken = auth => auth.token !== '';
+
 export function createApi({ fetch, token = '' }) {
   const auth = { token };
-  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth), canWrite: () => auth.token !== '' };
+  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth), canWrite: hasToken.bind(null, auth) };
 }
 
 const delayFor = attempts => RECONNECT_DELAYS[Math.min(attempts, RECONNECT_DELAYS.length) - 1];
