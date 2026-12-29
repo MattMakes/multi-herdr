@@ -479,8 +479,10 @@ Both writers talk only in file paths: read the file, not the message.
   add-map.
 - Give each question of the workflow its --answer <key>=<value> from the
   request or from a file that it names. When the answer is not there, ask
-  the operator before you plan. Never write an answer for the operator, also
-  not "not known".
+  the operator before you plan. Ask each missing answer with the key and the
+  ask text of the workflow, in 1 message, with your recommended answer. Put
+  no other question in that message. Never write an answer for the operator,
+  also not "not known".
 - Use --skip only when the operator asks for it. In a new plan of the same
   workflow, leave out each phase that is complete. When a guide of a workflow
   or a message of horch names --skip for another phase, that is a choice of

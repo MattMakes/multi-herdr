@@ -186,6 +186,11 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   the operator, skip only on request, and read such a text as a choice of the
   operator. A complete phase is still left out of a new plan of the same
   workflow.
+- How to ask for a missing answer (orchestrator briefing): in the second
+  live run of `wf-remove-technical-debt` (2026-12-28), the orchestrator asked
+  with its own labels and added a question of its own. Its message named no
+  question of the workflow, so the run got no answer. It now asks with the key
+  and the ask text of each question, and puts nothing else in that message.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
