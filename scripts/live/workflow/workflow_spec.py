@@ -1,10 +1,12 @@
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 UI_PROP_TESTER = "ui-prop-tester"
 PLANNED_KEYS = ("primary", "fallback", "skills", "artifacts", "gate", "step")
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
 @dataclass(frozen=True)
@@ -93,15 +95,20 @@ def fire_fields(found: dict, phases: list) -> dict:
     }
 
 
+def filled(paths: list, answers: dict) -> list:
+    return [PLACEHOLDER.sub(lambda name: answers.get(name[1], name[0]), path) for path in paths]
+
+
 def spec_of(workflow: str, found: dict, plan: dict) -> dict:
-    phases = phase_rows(found["phases"], plan["phases"])
+    listed = phase_rows(found["phases"], plan["phases"])
+    phases = [{**row, "declared": filled(row["declared"], plan["answers"])} for row in listed]
     return {
         "id": workflow,
         **fire_fields(found, phases),
         "toolchain": plan.get("toolchain") or [],
         "phases": phases,
         "final_review": found.get("final_review", ""),
-        "deliverables": found.get("deliverables", []),
+        "deliverables": filled(found.get("deliverables", []), plan["answers"]),
     }
 
 
