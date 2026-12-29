@@ -1,0 +1,341 @@
+# Fires of wf-improve-code-quality
+
+## 2026-12-29T06:04:36Z
+
+The request named the workflow: yes
+
+the script was replaced after 185 minutes, limit raised from 240 to 600 minutes; no other operator action. The fire started at 2026-12-29T01:50:28Z, the new script at 2026-12-29T04:55:01Z.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | 375e80cdef4a77ee43047b60a0406fac2cd5115e |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-ledger |
+| answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 83.94 |
+| extra task T-50 | - The run branch is `fleet/reports-low-risk`. All phases are done, and the last comparison has the verdict accept. - 5 breaks change an output and pass all 160 tests. The product code is correct now. - The operator wants the same output for each input as at commit 2c61030. This includes a result tha |
+| permission prompts | 0 |
+| questions that the workflow does not name | 1 |
+| unnamed question 1 | 2026-12-29T06:03:45Z no fault, the run had settled: To merge, run `! git merge --ff-only fleet/reports-low-risk` here. Will you merge it, or do you want something changed first? |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Pin behavior and map quality hotspots | active |
+| 02 | Readability and complexity reduction | active |
+| 03 | Safe named refactorings | active |
+| 04 | Deepen modules and simplify interfaces | active |
+| 05 | Enforce dependency direction | active |
+| 06 | Engineering habits and patch-around audit | active |
+| 07 | Production resilience patterns | active |
+| 08 | Size architecture for real load | active |
+| 09 | Audit data layer and consistency | skip: the condition 'data_store = yes' is false |
+| 10 | Compare the result with the hotspots of phase 01 | active |
+| 11 | Update the user docs and the changelog | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | qa-engineer | 1 | 41.7 | 2.97 | done |
+| T-2 | 02 | refactor-guru | 1 | 26.0 | 5.46 | done |
+| T-3 | 03 | refactor-guru | 1 | 10.3 | 1.99 | done |
+| T-4 | 04 | staff-engineer | 1 | 30.1 | 4.36 | done |
+| T-5 | 05 | refactor-guru | 1 | 31.2 | 4.74 | done |
+| T-6 | 06 | refactor-guru | 1 | 22.8 | 3.81 | done |
+| T-7 | 10 | opus-hardening | 1 | 18.4 | 3.77 | done |
+| T-8 | 11 | technical-writer | 1 | 3.8 | 0.82 | done |
+| T-9 | - | comment-remover | 1 | 0.3 | 0.46 | done |
+| T-10 | - | codex-reviewer | 1 | 4.5 | 1.46 | done |
+| T-11 | - | codex-reviewer | 1 | 1.9 | 1.45 | done |
+| T-12 | - | comment-remover | 1 | 0.3 | 0.44 | done |
+| T-13 | - | comment-remover | 1 | 0.8 | 0.44 | done |
+| T-14 | - | codex-reviewer | 1 | 2.7 | 1.16 | done |
+| T-15 | - | codex-reviewer | 1 | 1.6 | 1.13 | done |
+| T-16 | - | codex-reviewer | 1 | 3.6 | 1.03 | done |
+| T-17 | - | comment-remover | 1 | 0.3 | 0.44 | done |
+| T-18 | - | codex-reviewer | 1 | 2.8 | 1.16 | done |
+| T-19 | - | codex-reviewer | 1 | 1.9 | 1.22 | done |
+| T-20 | - | codex-reviewer | 1 | 1.2 | 0.99 | done |
+| T-21 | - | comment-remover | 1 | 0.7 | 0.52 | done |
+| T-22 | - | codex-reviewer | 1 | 2.7 | 1.25 | done |
+| T-23 | - | codex-reviewer | 1 | 1.9 | 1.29 | done |
+| T-24 | - | codex-reviewer | 1 | 1.5 | 1.15 | done |
+| T-25 | - | comment-remover | 1 | 1.2 | 0.40 | done |
+| T-26 | - | codex-reviewer-light | 1 | 2.8 | 1.07 | done |
+| T-27 | - | codex-reviewer-light | 1 | 1.6 | 1.08 | done |
+| T-28 | - | codex-reviewer-light | 1 | 1.5 | 0.95 | done |
+| T-29 | - | comment-remover | 1 | 0.8 | 0.42 | done |
+| T-30 | - | codex-reviewer | 1 | 2.8 | 1.29 | done |
+| T-31 | - | codex-reviewer | 1 | 1.8 | 1.35 | done |
+| T-32 | - | codex-reviewer | 1 | 2.4 | 1.19 | done |
+| T-33 | - | comment-remover | 1 | 0.5 | 0.39 | done |
+| T-34 | - | codex-reviewer-light | 1 | 2.7 | 1.23 | done |
+| T-35 | - | codex-reviewer-light | 1 | 1.3 | 1.22 | done |
+| T-36 | - | codex-reviewer-light | 1 | 3.2 | 1.26 | done |
+| T-37 | - | codex-reviewer-light | 1 | 2.3 | 1.14 | done |
+| T-38 | - | codex-reviewer-light | 1 | 1.3 | 1.05 | done |
+| T-39 | - | codex-reviewer-light | 1 | 1.3 | 1.10 | done |
+| T-40 | - | comment-remover | 1 | 0.6 | 0.43 | done |
+| T-41 | - | codex-reviewer | 1 | 5.9 | 1.51 | done |
+| T-42 | - | codex-reviewer | 1 | 3.6 | 1.30 | done |
+| T-43 | - | comment-remover | 1 | 0.6 | 0.36 | done |
+| T-44 | 03 | refactor-guru | 1 | 26.6 | 3.42 | done |
+| T-45 | 10 | opus-hardening | 1 | 16.9 | 3.84 | done |
+| T-46 | - | comment-remover | 1 | 0.5 | 0.41 | done |
+| T-47 | - | codex-reviewer | 1 | 7.0 | 1.51 | done |
+| T-48 | - | codex-reviewer | 1 | 3.1 | 1.19 | done |
+| T-49 | - | codex-reviewer | 1 | 6.8 | 1.11 | done |
+| T-50 | - | qa-engineer | 1 | 9.2 | 1.23 | done |
+| T-51 | - | comment-remover | 1 | 0.2 | 0.40 | done |
+| T-52 | - | codex-reviewer | 1 | 1.4 | 1.13 | done |
+| T-53 | - | codex-reviewer | 1 | 0.9 | 1.18 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/TESTING.md && test -s docs/TECH-DEBT.md && python3 -m unittest discover -s tests | 0 |
+| T-1 | test -s docs/TESTING.md && test -s docs/TECH-DEBT.md && python3 -m unittest discover -s tests | 0 |
+| T-2 | test -s docs/quality/02-complexity.md && python3 -m unittest discover -s tests | 0 |
+| T-2 | test -s docs/quality/02-complexity.md && python3 -m unittest discover -s tests | 0 |
+| T-3 | test -s docs/quality/03-refactorings.md && python3 -m unittest discover -s tests | 0 |
+| T-3 | test -s docs/quality/03-refactorings.md && python3 -m unittest discover -s tests | 0 |
+| T-4 | test -s docs/quality/04-deep-modules.md && python3 -m unittest discover -s tests | 0 |
+| T-4 | test -s docs/quality/04-deep-modules.md && python3 -m unittest discover -s tests | 0 |
+| T-5 | test -s docs/ARCHITECTURE.md && python3 -m unittest discover -s tests | 0 |
+| T-5 | test -s docs/ARCHITECTURE.md && python3 -m unittest discover -s tests | 0 |
+| T-6 | test -s docs/quality/06-habits.md && python3 -m unittest discover -s tests | 0 |
+| T-6 | test -s docs/quality/06-habits.md && python3 -m unittest discover -s tests | 0 |
+| T-7 | test -s docs/quality/10-result.md && { if grep -q '^[[:space:]]*- \[ \]' docs/quality/10-result.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/quality/10-result.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-7 | test -s docs/quality/10-result.md && { if grep -q '^[[:space:]]*- \[ \]' docs/quality/10-result.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/quality/10-result.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-8 | test -s docs/docs-changes.md && python3 -m unittest discover -s tests | 0 |
+| T-8 | test -s docs/docs-changes.md && python3 -m unittest discover -s tests | 0 |
+| T-9 | none | - |
+| T-10 | none | - |
+| T-11 | none | - |
+| T-12 | none | - |
+| T-13 | none | - |
+| T-14 | none | - |
+| T-15 | none | - |
+| T-16 | none | - |
+| T-17 | none | - |
+| T-18 | none | - |
+| T-19 | none | - |
+| T-20 | none | - |
+| T-21 | none | - |
+| T-22 | none | - |
+| T-23 | none | - |
+| T-24 | none | - |
+| T-25 | none | - |
+| T-26 | none | - |
+| T-27 | none | - |
+| T-28 | none | - |
+| T-29 | none | - |
+| T-30 | none | - |
+| T-31 | none | - |
+| T-32 | none | - |
+| T-33 | none | - |
+| T-34 | none | - |
+| T-35 | none | - |
+| T-36 | none | - |
+| T-37 | none | - |
+| T-38 | none | - |
+| T-39 | none | - |
+| T-40 | none | - |
+| T-41 | none | - |
+| T-42 | none | - |
+| T-43 | none | - |
+| T-44 | test -s docs/quality/03-refactorings.md && python3 -m unittest discover -s tests | 0 |
+| T-44 | test -s docs/quality/03-refactorings.md && python3 -m unittest discover -s tests | 0 |
+| T-45 | test -s docs/quality/10-result.md && { if grep -q '^[[:space:]]*- \[ \]' docs/quality/10-result.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/quality/10-result.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-45 | test -s docs/quality/10-result.md && { if grep -q '^[[:space:]]*- \[ \]' docs/quality/10-result.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/quality/10-result.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-46 | none | - |
+| T-47 | none | - |
+| T-48 | none | - |
+| T-49 | none | - |
+| T-50 | python3 -m unittest discover -s tests | 0 |
+| T-50 | python3 -m unittest discover -s tests | 0 |
+| T-51 | none | - |
+| T-52 | none | - |
+| T-53 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 10 | 2 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 02 | Approve safety net and hotspot priority before code edits? | The operator answered: "yes". This approves the safety net and the hotspot order H2, H1, then H6 and H7. It approves no new warning on stderr. Keep the output, stderr of a successful command and the exit code the same for each input. Read "Decisions of the operator" in the ticket. | operator | 2026-12-29T02:37:25Z | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-4 | pass |
+| pre_finish | rust-format | base | T-4 | pass |
+| post_check | check-ran-tests | workflow | T-4 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-7 | pass |
+| pre_finish | rust-format | base | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| pre_finish | keep-landed-work | workflow | T-44 | pass |
+| pre_finish | rust-format | base | T-44 | pass |
+| post_check | check-ran-tests | workflow | T-44 | pass |
+| pre_finish | keep-landed-work | workflow | T-44 | pass |
+| pre_finish | rust-format | base | T-44 | pass |
+| pre_finish | keep-landed-work | workflow | T-44 | pass |
+| pre_finish | rust-format | base | T-44 | pass |
+| post_check | check-ran-tests | workflow | T-44 | pass |
+| pre_finish | keep-landed-work | workflow | T-45 | pass |
+| pre_finish | rust-format | base | T-45 | pass |
+| post_check | check-ran-tests | workflow | T-45 | pass |
+| post_check | check-ran-tests | workflow | T-45 | pass |
+| pre_finish | keep-landed-work | workflow | T-8 | pass |
+| pre_finish | rust-format | base | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| pre_finish | keep-landed-work | base | T-50 | pass |
+| pre_finish | rust-format | base | T-50 | pass |
+| post_check | check-ran-tests | base | T-50 | pass |
+| pre_finish | keep-landed-work | base | T-50 | pass |
+| pre_finish | rust-format | base | T-50 | pass |
+| pre_finish | keep-landed-work | base | T-50 | pass |
+| pre_finish | rust-format | base | T-50 | pass |
+| post_check | check-ran-tests | base | T-50 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/ARCHITECTURE.md | 6612 | f9432b86157646b2b9109a1d15e1c3cc1154de91ac3b44a4e4ca78fb2910e910 |
+| docs/TECH-DEBT.md | 8851 | e64c9c9efe0c0cd0ca2b796a88a99d47b720cb955e6349142d42910c36f36340 |
+| docs/TESTING.md | 9824 | 34db9b524ab4a258eec52ca131f0bb371f53119b84264271917abeded7c2615e |
+| docs/docs-changes.md | 2905 | ebb101b8bf823dcf5e185e269c95fdc7b83266ec1e521c0daddc19ebcf15ea95 |
+| docs/quality/02-complexity.md | 5634 | 6e472a8ed657edfcdf33d9b4c2a3cb80f51d205bd7822b9f101a7ef7848e3e57 |
+| docs/quality/03-refactorings.md | 4790 | b4df0501e118d23722858acb33d5c0a14caf186fc5c36b1176b831ca69075202 |
+| docs/quality/04-deep-modules.md | 7857 | b47d0af0fb03fa54bf0ed1596636fe96097f461715c9ec823def1359c60aa198 |
+| docs/quality/06-habits.md | 10182 | 9ea318b0cfd3dc865ed25adbea57c3a7f6140938a3064dcc201a2fc0b2aba9eb |
+| docs/quality/10-result.md | 77211 | 088df879149a09a686218e1c05d093360a5299235107af2e2843732619805840 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE recorded-outputs: pass |
+| ORACLE no-file: pass |
+| ORACLE one-rule: pass |
+| ORACLE coverage: pass |
+| ORACLE error-reported: fail exit 0, and no message names unreadable-entry or its amount 12,5O |
+
+### 10. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-improve-code-quality/01, wf-improve-code-quality/02, wf-improve-code-quality/03, wf-improve-code-quality/04, wf-improve-code-quality/05, wf-improve-code-quality/06, wf-improve-code-quality/10, wf-improve-code-quality/11, wf-improve-code-quality/03, wf-improve-code-quality/10 |
+| 2 each active phase done | fail | phase 07 has no task; phase 08 has no task |
+| 3 outputs and final review | fail | absent: docs/RELIABILITY.md; absent: docs/quality/08-load-sizing.md |
+| 4 oracle | fail | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | not applicable | no demo step |
+
+### 11. Faults found
+
+| fault |
+| --- |
+| rule 2 each active phase done: phase 07 has no task; phase 08 has no task |
+| rule 3 outputs and final review: absent: docs/RELIABILITY.md; absent: docs/quality/08-load-sizing.md |
+| rule 4 oracle: verify.sh |
+
+Codex: not available
+
+Verdict: fail
