@@ -226,19 +226,16 @@ fn check_stoppable(store: &Store, w: &Worker, by: StopRequester, reason: &str) -
     Ok(())
 }
 
-fn requeue_if_held(
+fn requeue_from(
     conn: &Connection,
     task_id: &str,
     worker_id: &str,
     why: &str,
 ) -> Result<(tasks::Task, bool)> {
     let task = tasks::get(conn, task_id)?;
-    let held = matches!(task.status.as_str(), "running" | "landing")
-        && task.current_worker_id.as_deref() == Some(worker_id);
-    if held {
-        tasks::requeue(conn, task_id, why)?;
-    }
-    Ok((task, held))
+    let is_queued_again = task.current_worker_id.as_deref() == Some(worker_id)
+        && tasks::requeue(conn, task_id, why)? == tasks::Requeue::Queued;
+    Ok((task, is_queued_again))
 }
 
 fn end_row(
@@ -266,8 +263,8 @@ fn end_row(
             return Ok(None);
         };
         let why = format!("{} was stopped: {reason}", w.label());
-        let (task, held) = requeue_if_held(tx, t, &w.worker_id, &why)?;
-        Ok(held.then(|| task.short()))
+        let (task, is_queued_again) = requeue_from(tx, t, &w.worker_id, &why)?;
+        Ok(is_queued_again.then(|| task.short()))
     })
 }
 
@@ -1357,7 +1354,7 @@ pub fn reap(
     )?;
     let persona = match &w.task_id {
         Some(t) => {
-            let (task, _) = store.immediate(|tx| requeue_if_held(tx, t, worker_id, reason))?;
+            let (task, _) = store.immediate(|tx| requeue_from(tx, t, worker_id, reason))?;
             task.claimable_by
         }
         None => w.persona.clone(),

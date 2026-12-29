@@ -6,6 +6,7 @@ use super::gates::{self, Gate};
 use super::model::{EventKind, OutboxEvent, TaskStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
+use super::safeguard;
 use super::sql_words;
 use super::status;
 use super::stop::ReapReport;
@@ -325,7 +326,8 @@ fn reaped(conn: &Connection, run: &Run, report: &ReapReport) -> Wake {
 
 fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
     let w = workers::get(conn, worker_id).ok()?;
-    held_after_attempts(conn, &tasks::get(conn, w.task_id.as_deref()?).ok()?)
+    let task = tasks::get(conn, w.task_id.as_deref()?).ok()?;
+    safeguard::held_question(&task).or_else(|| held_after_attempts(conn, &task))
 }
 
 fn no_progress(c: &Checked) -> Wake {

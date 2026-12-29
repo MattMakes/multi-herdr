@@ -120,6 +120,8 @@ mod status_parked_disk;
 mod taskledger_debug;
 #[path = "taskledger_queue.rs"]
 mod taskledger_queue;
+#[path = "taskledger_safeguard.rs"]
+mod taskledger_safeguard;
 #[path = "telemetry_collect.rs"]
 mod telemetry_collect;
 #[path = "telemetry_executions.rs"]

@@ -240,6 +240,7 @@ pub enum Ended {
     Finished,
     Requeued { task: String, persona: String },
     Held { task: String },
+    SafeguardStop { task: String },
 }
 
 pub fn agent_exited(db: &Path, worker_id: &str, code: Option<i32>) -> Result<Ended> {
@@ -306,6 +307,7 @@ fn requeue_after_exit(
     let t = tasks::get(tx, &task)?;
     Ok(match how {
         tasks::Requeue::Held => Ended::Held { task: t.short() },
+        tasks::Requeue::SafeguardStop => Ended::SafeguardStop { task: t.short() },
         _ => Ended::Requeued {
             task: t.short(),
             persona: t.claimable_by.unwrap_or_default(),
