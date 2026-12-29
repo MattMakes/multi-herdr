@@ -1104,6 +1104,16 @@ def check_stalled_on_a_question(world: World, case: str, wanted: bool) -> None:
         check(case, stalled_for(player, 301) == wanted)
 
 
+def check_resumed_work(world: World) -> None:
+    player = asking_player(world)
+    held = contextlib.ExitStack()
+    held.enter_context(no_worker_at_work(world))
+    with held:
+        player.waited_too_long()
+    player.waited_too_long()
+    check("a worker that works again ends the wait for the question", not player.memory.awaited, player.memory.awaited)
+
+
 def check_long_wait_row(folder: Path, entries: list) -> None:
     facts = judged_run(folder)
     facts.operator.extend(entries)
@@ -1133,6 +1143,7 @@ def check_world(world: World, quiet: subprocess.Popen) -> None:
     check_working_text_is_no_wait(world, worker)
     check_orchestrator_command(world, orchestrator)
     check_transcript_growth(world, worker)
+    check_resumed_work(world)
 
 
 def check_stuck_rule(folder: Path) -> None:

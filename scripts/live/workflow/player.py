@@ -458,6 +458,9 @@ class Player:
         return calm and quiet and self.board_is_clean()
 
     def waited_too_long(self) -> bool:
-        stalled = bool(self.memory.awaited) and not self.ledger.is_working()
+        working = self.ledger.is_working()
+        resumed = working and bool(self.memory.since.get("stalled"))
+        self.memory.awaited = "" if resumed else self.memory.awaited
+        stalled = bool(self.memory.awaited) and not working
         quiet = min(self.lasted("stalled", stalled), self.quiet_secs())
         return stalled and self.is_over(quiet, self.script.pace.waiting) and bool(self.idle())
