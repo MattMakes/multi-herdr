@@ -940,3 +940,140 @@ fn g60_optional_question_projection_error_does_not_abort_courier_startup() {
     }
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
 }
+
+const REFUSED_HERDR: &str = "#!/bin/sh\n\
+     [ \"$1\" = warm ] && exit 0\n\
+     echo 'Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }' >&2\n\
+     exit 1\n";
+
+const GATE_QUESTION: &str = "QUESTION: which gate answer do you want?";
+
+fn idle_orchestrator(name: &str) -> Harness {
+    let mut h = world(name);
+    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "100");
+    let quota = horch_e2e::harness::fixtures().join("quota/all-ok.json");
+    h.set("HORCH_QUOTA_FILE", quota.to_string_lossy());
+    fake(&h, &["workspace", "create", "--label", name]);
+    fake(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            "w1:p1",
+            "--text",
+            "Ready",
+            "--status",
+            "idle",
+            "--agent",
+            "claude",
+        ],
+    );
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+    h
+}
+
+fn worker_whose_push_is_refused(h: &Harness, then: &str) -> Agent {
+    let refused = h.write_warmed("herdr-refused", REFUSED_HERDR.as_bytes());
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" --settings \"*) ;; *) exec '{}' \"$@\";; esac\n\
+         HORCH_HERDR_BIN='{}' '{}' tell orchestrator '{GATE_QUESTION}' 2> '{}'\n{then}\n",
+        horch_e2e::bin_dir().join("fake-claude").display(),
+        refused.display(),
+        Harness::horch_bin().display(),
+        h.root.join("tell.err").display(),
+    );
+    h.write_bin("claude", script.as_bytes());
+    let spawned = h.run(&["spawn", "sonnet", "--from-pane", "w1:p1", "--no-tile"]);
+    let stderr = String::from_utf8_lossy(&spawned.stderr);
+    assert!(spawned.status.success(), "{stderr}");
+    let pane = String::from_utf8_lossy(&spawned.stdout);
+    let mut worker = h.spawned_worker("sonnet-1");
+    worker.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
+    worker.stdout(std::process::Stdio::null());
+    worker.stderr(std::process::Stdio::null());
+    Agent(worker.spawn().unwrap())
+}
+
+fn assert_the_push_was_refused(h: &Harness) {
+    let stderr = std::fs::read_to_string(h.root.join("tell.err")).unwrap();
+    assert!(stderr.contains("PermissionDenied"), "{stderr}");
+}
+
+fn typed_lines(h: &Harness, part: &str) -> usize {
+    let calls = h.calls_of("herdr");
+    let typed = calls
+        .iter()
+        .filter(|c| c["argv"][0] == "agent" && c["argv"][1] == "prompt")
+        .filter(|c| c["argv"][3].as_str().is_some_and(|s| s.contains(part)));
+    typed.count()
+}
+
+fn assert_the_question_arrives_1_time(h: &Harness) {
+    use horch_e2e::harness::wait_for;
+    wait_for("the question in the orchestrator pane", || {
+        (typed_lines(h, GATE_QUESTION) > 0).then_some(())
+    });
+    wait_for("the digest after the question", || {
+        (typed_lines(h, "1 unread message") > 0).then_some(())
+    });
+    assert_eq!(typed_lines(h, GATE_QUESTION), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_question_that_a_live_worker_could_not_push_still_arrives() {
+    let h = idle_orchestrator("refused-live");
+    let release = h.root.join("release");
+    let wait = format!(
+        "i=0; while [ ! -e '{}' ] && [ $i -lt 1200 ]; do /bin/sleep 0.1; i=$((i+1)); done",
+        release.display()
+    );
+    let mut worker = worker_whose_push_is_refused(&h, &wait);
+    assert_the_question_arrives_1_time(&h);
+    assert_the_push_was_refused(&h);
+    assert!(worker.0.try_wait().unwrap().is_none(), "the worker ended");
+    std::fs::write(&release, "").unwrap();
+    let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_question_that_the_last_worker_could_not_push_still_arrives() {
+    let h = idle_orchestrator("refused-last");
+    let mut worker = worker_whose_push_is_refused(&h, "exit 0");
+    let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+    assert_the_push_was_refused(&h);
+    assert_the_question_arrives_1_time(&h);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_courier_that_cannot_reach_the_pane_leaves_the_mail_to_one_that_can() {
+    use horch_e2e::harness::wait_for;
+    let h = idle_orchestrator("refused-lock");
+    let refused = h.write_warmed("herdr-refused", REFUSED_HERDR.as_bytes());
+    let mail = Mail::under(&h.state, "w1");
+    mail.enqueue("worker-1", &format!("[worker-1] {GATE_QUESTION}"))
+        .unwrap();
+    let courier = |herdr: Option<&std::path::Path>| {
+        let mut courier = h.horch(&["mail", "courier", "--workspace", "w1"]);
+        herdr.map(|bin| courier.env("HORCH_HERDR_BIN", bin));
+        courier.stdout(std::process::Stdio::null());
+        courier.stderr(std::process::Stdio::null());
+        Agent(courier.spawn().unwrap())
+    };
+    let mut unable = courier(Some(&refused));
+    wait_for("the first courier to take the lock", || {
+        mail.courier_lock_path().exists().then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let _able = courier(None);
+    assert_the_question_arrives_1_time(&h);
+    wait_for("the courier that cannot deliver to end", || {
+        unable.0.try_wait().unwrap()
+    });
+}
