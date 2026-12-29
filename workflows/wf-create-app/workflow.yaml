@@ -209,6 +209,7 @@ phases:
     rule: >-
       Every habit rule is backed by a lint, a test or a CI check that runs. Add an absent one to the check of the repository, with no package that `docs/ARCHITECTURE.md` does not name.
       Plant each fault in a `git clone` in a temporary folder, and never commit one. Correct a test that stays green on its fault.
+      A second fault audit plants only the faults of the code and the tests that changed since the first.
     done_when: "`docs/app/07-habits.md` holds the merge checks, the hack policy and the audit result, and `{repo_check}` passes."
   - id: "08"
     title: Scale and data-layer design
