@@ -832,17 +832,16 @@ def _validate_cli(parser, args):
 
 def _require_mix_argument(parser, args):
     """Require the mix path in gate mode."""
-    missing = not args.mix
-    if missing:
+    if not args.mix:
         parser.error("give a mix path, --measure-sfx or --self-test")
-    return args.mix
 
 
 def _require_timeline(parser, args):
     """Require a timeline for the options that read it."""
-    for flag, value in (("--sync-sheet", args.sync_sheet), ("--bed-beats", args.bed_beats)):
-        if value and not args.timeline:
-            parser.error(f"{flag} needs --timeline")
+    readers = {"--sync-sheet": args.sync_sheet, "--bed-beats": args.bed_beats}
+    flags = [flag for flag, value in readers.items() if value]
+    if flags and not args.timeline:
+        parser.error(f"{flags[0]} needs --timeline")
 
 
 def _print_sfx(folder):

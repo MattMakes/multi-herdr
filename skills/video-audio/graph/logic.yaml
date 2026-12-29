@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-audio
-source_digest: "sha256:84bf6a24b4c24abaa148ef0b9876d1cd6b5bb1cbbe3ea22363193db7f618cc7a"
+source_digest: "sha256:d2d90f2ff5f58d8fa2e4f3e69a55772f1c6041429591fc36624b8a1a7d0d7de3"
 kind: workflow
 category: video
 intent: >-

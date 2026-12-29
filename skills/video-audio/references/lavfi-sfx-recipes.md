@@ -212,8 +212,8 @@ This makes a hard step. Prefer `sidechaincompress` when the step is audible.
 ## 6. Two-pass loudness master
 
 Single-pass `loudnorm` misses the target on clips shorter than about `30 s`.
-A measured `6 s` premix landed at `-15.5 LUFS`. Always run 2 passes.
-This is a `short` clip note. A `long` film (`meta.format: long`) also requires 2 passes, at any length.
+A measured `6 s` premix landed at `-15.5 LUFS`.
+A `long` film (`meta.format: long`) also requires 2 passes, at any length.
 
 Pass 1, measure:
 
@@ -251,8 +251,7 @@ about `+1 dB`; video-render checks the encoded MP4 at `-1.0 dBTP` or lower.
 
 ## 7. Beat grid from a music bed
 
-`scripts/beat_grid.py` finds the tempo between `60` and `180 bpm` and the beat
-phase from the energy steps of the bed. This writes `audio/beats.json`:
+`scripts/beat_grid.py` finds the tempo (`60` to `180 bpm`) and the beat phase:
 
 ```bash
 python3 - "<skill-dir>/scripts" audio/music.wav > audio/beats.json <<'PY'
