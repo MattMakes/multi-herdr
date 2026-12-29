@@ -12,7 +12,7 @@ write one report whose statements all carry a link.
 
 Your first output is this line, as plain text, before you list a file or search:
 
-`Notice: I read <only the sources you list, or sources that I find with the search tool>. The plan comes first, in ai_docs/research/.`
+`Notice: I read <"only the listed sources" or "what the search tool finds">. The plan comes first, in ai_docs/research/.`
 
 Whoever gave you the task can stop a query only before it leaves. In a fleet, send
 the line with `horch tell orchestrator`. Then go on without a reply.
@@ -124,8 +124,8 @@ Keep these 3 parts separate even when one is short. If a part is empty, write
 
 **A short report.** When the requester wants half a page, keep the headings of
 parts 2, 3 and 4 with 1 or 2 lines below each, and give the likely cause of each
-conflict. The matrix and the table of measured values can move whole, with all
-their columns, to `evidence-1.md`. Link them from the report.
+conflict. Write the matrix and the table of measured values, with its unit and
+conditions columns and the line on ranking, into `evidence-1.md`, and link them.
 
 **Numbers.** Put measured values in a Markdown table with a unit column and a
 conditions column. If two values were measured in different ways, say under the
