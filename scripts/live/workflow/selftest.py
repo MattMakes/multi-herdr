@@ -16,6 +16,7 @@ from concurrent.futures import wait as awaited_futures
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import evidence
 import fire
@@ -45,10 +46,10 @@ SHORT_WAIT_SECS = "8"
 WAITING_FIRE_LIMIT = "4"
 JUDGED_SCHEMA = """
 CREATE TABLE runs (run_branch TEXT, started_at TEXT);
-CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT);
+CREATE TABLE workers (worker_id TEXT, task_id TEXT, spawned_at TEXT, persona TEXT, kind TEXT, status TEXT, agent_pid INTEGER);
 CREATE TABLE tasks (task_id TEXT, status TEXT, created_at TEXT, finished_at TEXT, seq INTEGER DEFAULT 1, phase TEXT, ticket_snapshot TEXT);
 CREATE TABLE task_waits (task_id TEXT, reason TEXT, sub_reason TEXT, cause_ref TEXT, ended_at TEXT);
-CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '');
+CREATE TABLE events (actor TEXT, kind TEXT, mail_id TEXT, at TEXT, event_id INTEGER PRIMARY KEY, task_id TEXT DEFAULT 't1', text TEXT DEFAULT '', worker_id TEXT);
 """
 JUDGED_COLUMNS = {
     "tasks": "task_id, status, created_at, finished_at",
@@ -2447,6 +2448,72 @@ def check_rules(base: Path) -> None:
     check_intake_cases(base)
     check_questions(base)
     check_releases(base)
+    check_waiting_cases(base)
+
+
+def live_worker(number: int) -> dict:
+    ran = {"kind": "worker", "status": "working", "agent_pid": number}
+    return {"worker_id": f"w{number}", "task_id": f"t{number}", **ran}
+
+
+def mail_of(actor: str, kind: str) -> dict:
+    return {"actor": actor, "kind": kind, "mail_id": "m1", "at": at(1), "worker_id": "w1"}
+
+
+BLOCKED = mail_of("worker", "blocked")
+ANSWERED = mail_of("orchestrator", "answered")
+WORKING_CASES = (
+    ("a run with a live worker at its task is at work", True, (1,), "running", ()),
+    ("a run whose only live worker sent BLOCKED is not at work", False, (1,), "running", (BLOCKED,)),
+    ("an open question of the only live worker stops the work", False, (1,), "running", (mail_of("worker", "question"),)),
+    ("an answered question is work again", True, (1,), "running", (BLOCKED, ANSWERED)),
+    ("a second worker with no question keeps the run at work", True, (1, 2), "running", (BLOCKED,)),
+    ("a landing is work beside a worker that waits", True, (1,), "landing", (BLOCKED,)),
+)
+
+
+def working_ledger(folder: Path, numbers: tuple, status: str, events: tuple) -> Ledger:
+    tasks = [made_task(number, status=status) for number in numbers]
+    tables = {"tasks": tasks, "workers": [live_worker(number) for number in numbers], "events": list(events)}
+    ledger_of(folder / "ledger.sqlite3", tables)
+    return Ledger(folder / "ledger.sqlite3")
+
+
+def check_working(folder: Path, case: str, expected: bool, numbers: tuple, status: str, events: tuple) -> None:
+    found = working_ledger(folder, numbers, status, events).is_working()
+    check(case, found == expected, str(found))
+
+
+def check_blocked_program(folder: Path) -> None:
+    said = {"actor": "worker", "kind": "progress", "at": at(2), "text": "waiting: the build"}
+    events = (BLOCKED, *({**said, "worker_id": f"w{number}"} for number in (1, 2)))
+    ledger = working_ledger(folder, (1, 2), "running", events)
+    found = Player.waiting_workers(SimpleNamespace(ledger=ledger))
+    check("the program of a worker that waits for the operator is not awaited", found == [2], str(found))
+
+
+CLAUDE_TABLE = """
+1451 1 1451 Ss+ /run/bin/horch worker qa-engineer-2
+4175 1451 1451 R+ claude --mcp-config {}
+4534 4175 1451 S+ /run/bin/horch browser mcp playwright
+5352 4534 5352 Ss npm exec
+6034 5352 5352 S node /npx/playwright-mcp
+7001 4175 7001 Ss /bin/zsh -c source /run/snap.sh && eval 'sleep 600' < /dev/null && pwd -P >| /run/cwd
+"""
+TABLE_CASES = (("npm exec of an MCP helper is no running command", CLAUDE_TABLE, 4175, ["sleep 600"]),)
+
+
+def check_process_table(folder: Path, case: str, table: str, agent: int, expected: list) -> None:
+    rows = [line.split(None, 4) for line in table.strip().splitlines()]
+    with mock.patch.object(host, "process_table", return_value=rows):
+        found = host.running_commands(agent)
+    check(case, found == expected, str(found))
+
+
+def check_waiting_cases(base: Path) -> None:
+    check_numbered(base, "working", WORKING_CASES, check_working)
+    check_blocked_program(base / "blocked-program")
+    check_numbered(base, "table", TABLE_CASES, check_process_table)
 
 
 def check_short_cases(base: Path) -> None:
