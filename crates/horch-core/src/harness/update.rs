@@ -1,8 +1,8 @@
-use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use anyhow::{Context, Result};
 
 use super::cooldown::{self, Packument, Verdict};

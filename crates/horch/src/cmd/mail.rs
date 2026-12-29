@@ -460,9 +460,9 @@ pub(super) mod testkit {
 
 #[cfg(test)]
 mod tests {
-    use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
     use std::time::{Duration, SystemTime};
 
+    use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
     use horch_core::messaging::mail::{start_courier, Mail};
 
     use super::first_attempt_after;

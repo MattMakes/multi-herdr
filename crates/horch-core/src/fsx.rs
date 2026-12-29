@@ -1,9 +1,9 @@
-use crate::clock::civil::Utc;
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::clock::civil::Utc;
 use serde::{Deserialize, Serialize};
 
 pub const PRIVATE_FILE: u32 = 0o600;

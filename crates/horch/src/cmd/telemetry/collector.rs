@@ -362,8 +362,9 @@ fn reply_to_refreshes(refreshes: Vec<Sender<RefreshResult>>, tick: &Result<Snaps
 #[cfg(test)]
 mod tests {
     use super::*;
-    use horch_core::clock::civil::TimeDelta;
     use std::sync::mpsc;
+
+    use horch_core::clock::civil::TimeDelta;
 
     #[test]
     fn a_subscription_sees_a_bump_and_a_close() {

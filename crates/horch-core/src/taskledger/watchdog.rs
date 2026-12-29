@@ -1,6 +1,6 @@
-use crate::clock::civil::Utc;
 use std::collections::BTreeMap;
 
+use crate::clock::civil::Utc;
 use anyhow::Result;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::Serialize;
@@ -1275,11 +1275,11 @@ pub fn browser_pass(
 
 #[cfg(test)]
 mod tests {
-    use crate::clock::civil::TimeDelta;
     use std::cell::RefCell;
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::Actor;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::{self, NewTask};
@@ -2099,10 +2099,10 @@ Would you like to run the following command?
 
 #[cfg(test)]
 mod reconcile_tests {
-    use crate::clock::civil::{DateTime, TimeDelta};
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::{DateTime, TimeDelta};
     use crate::taskledger::auto_spawn;
     use crate::taskledger::model::{Actor, TaskKind};
     use crate::taskledger::outbox;

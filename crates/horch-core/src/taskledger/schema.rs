@@ -1,6 +1,6 @@
-use crate::clock::civil::{NaiveDateTime, Utc};
 use std::path::{Path, PathBuf};
 
+use crate::clock::civil::{NaiveDateTime, Utc};
 use anyhow::{bail, Context, Result};
 use rusqlite::Connection;
 

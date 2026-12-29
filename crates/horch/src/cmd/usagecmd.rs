@@ -1,8 +1,8 @@
-use horch_core::clock::civil::{DateTime, Utc};
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};
 use horch_core::clock;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::runtime::RuntimeContext;
 use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot};
 use horch_core::telemetry::store::{self, RollupRow, UnpricedRow, GROUPS};

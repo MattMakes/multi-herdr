@@ -1,7 +1,7 @@
-use crate::clock::civil::SecondsFormat;
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::clock::civil::SecondsFormat;
 use anyhow::Result;
 use rusqlite::{Connection, Transaction};
 

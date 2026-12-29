@@ -1,6 +1,6 @@
-use crate::clock::civil::{DateTime, Utc};
 use std::collections::BTreeSet;
 
+use crate::clock::civil::{DateTime, Utc};
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
@@ -344,10 +344,10 @@ pub fn transcript_written_at(w: &Worker) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::clock::civil::TimeDelta;
     use std::path::Path;
 
     use super::*;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::{Actor, ProgressSource};
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::store::Store;

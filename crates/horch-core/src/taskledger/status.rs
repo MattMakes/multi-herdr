@@ -950,11 +950,11 @@ mod trf_39_tests {
 
 #[cfg(test)]
 mod board_tests {
-    use crate::clock::civil::TimeDelta;
     use std::path::Path;
 
     use super::*;
     use crate::clock;
+    use crate::clock::civil::TimeDelta;
     use crate::taskledger::model::{Actor, WorkerStatus};
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::tasks::NewTask;

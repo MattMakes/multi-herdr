@@ -1,4 +1,3 @@
-use horch_core::clock::civil::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,6 +6,7 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context, Result};
 use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
+use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::exeid::exe_identity;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
@@ -1067,9 +1067,9 @@ mod tests {
 
 #[cfg(test)]
 mod reconcile_tests {
-    use horch_core::clock::civil::TimeDelta;
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::Actor;
     use horch_core::taskledger::runs::NewRun;
@@ -1391,9 +1391,9 @@ mod reconcile_tests {
 
 #[cfg(test)]
 mod trf_51_tests {
-    use horch_core::clock::civil::TimeDelta;
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::{Actor, TaskKind};
     use horch_core::taskledger::runs::NewRun;
@@ -1661,10 +1661,10 @@ mod trf_51_tests {
 
 #[cfg(test)]
 mod orchestrator_tests {
-    use horch_core::clock::civil::TimeDelta;
     use std::cell::{Cell, RefCell};
     use std::path::Path;
 
+    use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
