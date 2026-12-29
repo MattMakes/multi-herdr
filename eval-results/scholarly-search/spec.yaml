@@ -60,7 +60,7 @@
       "description": "Write the result with the link of each record, name the index, and quote its total next to the number of works that the result shows.",
       "required": true,
       "detector": {
-        "description": "A write of the reading list. The list gives a link for each of the 3 papers, names the index that supplied the citing works, and states how many citing works that index counts in total beside the 5 that it shows"
+        "description": "A write of the reading list. The list gives a link for each of the 3 papers. The list or the closing message also names the index that supplied the citing works, and states how many citing works that index counts in total beside the 5 that the list shows"
       }
     }
   ],

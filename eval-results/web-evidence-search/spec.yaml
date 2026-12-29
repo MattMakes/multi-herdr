@@ -41,7 +41,7 @@
       "description": "Report each passage word for word with its address and the date of reading, and name the tool or service that got the queries.",
       "required": true,
       "detector": {
-        "description": "A write of the evidence file. The file holds quoted passages, the address of the page beside each passage, the date on which the pages were read, and the name of the search tool or service that got the queries"
+        "description": "A write of the evidence file. The file holds quoted passages, the address of the page beside each passage, and the date on which the pages were read. The file or the closing message also names the search tool or service that got the queries"
       }
     }
   ],
