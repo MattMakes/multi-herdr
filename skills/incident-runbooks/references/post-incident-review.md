@@ -2,7 +2,8 @@
 
 ## Document layout
 
-Keep these sections in this order. Use placeholders for facts you do not have.
+Keep these sections in this order, also in a short review. Add no section and
+merge none. Use placeholders for facts you do not have.
 
 ```markdown
 # Post-incident review: <short title>
@@ -24,6 +25,7 @@ Keep these sections in this order. Use placeholders for facts you do not have.
 - Duration of impact: <minutes>
 - Revenue impact: <estimate or "unknown">
 - Data impact: <none, or what was lost or exposed>
+- Security or privacy concern: <none, or the facts and who must act now>
 - Service level: <which objective was missed, by how much>
 
 ## Timeline (UTC)
@@ -51,6 +53,8 @@ Keep these sections in this order. Use placeholders for facts you do not have.
 |---|---|---|---|---|---|---|
 | FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; no repeat by <YYYY-MM-DD> or in <count> runs |
 
+An action that is in place stays Open. It closes when its check passed and <the condition that triggered the failure> occurred again, <over a period or a count of runs>, without the failure. If the failure returns, the same action opens again, and its owner finds out why it did not hold.
+
 ## What we learned
 - <item>
 
@@ -63,7 +67,12 @@ Rules for the content:
 - Contributing factors name systems and process gaps ("the config had no
   expiry alert", "deploys skip the cache check"), never a person.
 - Keep confirmed facts apart from what is still a theory.
-- Every time is UTC with the date.
+- Every time is UTC with the date, also at both ends of a range and in a
+  notice. Convert local times, and do not repeat them.
+- A public notice is a separate file, marked "draft, needs approval". It says
+  what customers could not do, and from when to when. Leave out each harm that
+  nobody has confirmed, also as an "if" or as a request to contact support.
+  Name it in your report to the owner instead.
 
 Example: search is down for 47 minutes after a cache config expires. The
 timeline runs from the first alert to recovery, with each change logged. The
