@@ -118,8 +118,10 @@ Follow the report layout in `references/templates.md`.
 Keep these 3 parts separate even when one is short. If a part is empty, write
 "None found in these sources."
 
-**A short report.** When the requester wants half a page, shorten the prose and
-not the tables. Tables that do not fit go into `evidence-1.md`, with a link.
+**A short report.** When the requester wants half a page, keep the headings of
+parts 2, 3 and 4 with 1 or 2 lines below each, and give the likely cause of each
+conflict. The matrix and the table of measured values can move whole, with all
+their columns, to `evidence-1.md`. Link them from the report.
 
 **Numbers.** Put measured values in a Markdown table with a unit column and a
 conditions column. If two values were measured in different ways, say under the
@@ -148,8 +150,9 @@ statement cannot support the main finding.
 ## Step 7: Save and close
 
 Save 1 report, `report.md`, and its record, `provenance.md`, with the layout in
-`research-ground-rules`. Do not leave drafts or a second version. Its final section is
-`## Sources`: 1 entry for each source the report relies on, each with a direct
+`research-ground-rules`. The record names each source, what happened when you
+opened it, and each check of step 6 with its result. Do not leave drafts or a
+second version. The final section of the report is `## Sources`: 1 entry for each source the report relies on, each with a direct
 link to the document itself, or the file path for a local document. List
 unreachable sources earlier, under "Sources not read", and not here.
 
