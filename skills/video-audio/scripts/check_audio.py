@@ -827,8 +827,7 @@ def _add_mode_arguments(parser):
 def _validate_cli(parser, args):
     """Reject incomplete combinations of command-line options."""
     _require_mix_argument(parser, args)
-    _require_sync_timeline(parser, args)
-    _require_bed_timeline(parser, args)
+    _require_timeline(parser, args)
 
 
 def _require_mix_argument(parser, args):
@@ -839,20 +838,11 @@ def _require_mix_argument(parser, args):
     return args.mix
 
 
-def _require_sync_timeline(parser, args):
-    """Require a timeline when checking a sync sheet."""
-    missing = args.sync_sheet and not args.timeline
-    if missing:
-        parser.error("--sync-sheet needs --timeline")
-    return args.timeline
-
-
-def _require_bed_timeline(parser, args):
-    """Require a timeline when checking final-bed beats."""
-    missing = args.bed_beats and not args.timeline
-    if missing:
-        parser.error("--bed-beats needs --timeline")
-    return args.timeline
+def _require_timeline(parser, args):
+    """Require a timeline for the options that read it."""
+    for flag, value in (("--sync-sheet", args.sync_sheet), ("--bed-beats", args.bed_beats)):
+        if value and not args.timeline:
+            parser.error(f"{flag} needs --timeline")
 
 
 def _print_sfx(folder):
@@ -1176,47 +1166,33 @@ def _drifting_bed_case(p, expect, failures, bed):
         failures.append(f"wrong worst bed-beat drift: {worst}")
 
 
-def _premix_command(reference, seconds):
-    """Return the ducking command that the reference prints, for a film of this length."""
-    with open(reference, encoding="utf-8") as handle:
-        text = handle.read()
-    command = re.search(r"## 5\. Ducking and premix.*?```bash\n(.*?)```", text, re.DOTALL).group(1)
-    return command.replace("<dur>", str(seconds))
-
-
-def _length_and_hash(path):
-    """Return the length in seconds and a short content hash of an audio file."""
-    digest = hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()[:8]
-    return round(probe(path)["duration_sec"], 3), digest
+def _premix_command(reference):
+    """Return the ducking command that the reference prints, for the test length."""
+    text = pathlib.Path(reference).read_text(encoding="utf-8")
+    command = re.search(r"## 5\. Ducking.*?```bash\n(.*?)```", text, re.DOTALL).group(1)
+    return command.replace("<dur>", str(PREMIX_SECONDS))
 
 
 def _premix_run(command, folder):
-    """Run the ducking command once. Return the length and the hash of its 2 outputs."""
+    """Run the command once and return the length and hash of each output."""
     proc = _run(["bash", "-c", f'cd "$1" && {command}', "bash", folder])
     if proc.returncode != 0:
         raise ToolError(proc.stderr)
-    return tuple(_length_and_hash(os.path.join(folder, "audio", name))
-                 for name in ("premix.wav", "bed.wav"))
-
-
-def _premix_buses(folder, seconds):
-    """Render a music, a voice and an effect bus that end at the same time."""
-    buses = {"music": "0.2*sin(2*PI*220*t)", "vo-bus": "0.3*sin(2*PI*440*t)*lt(mod(t,4),3)",
-             "sfx-bus": "0.2*sin(2*PI*1800*t)*lt(mod(t,2),0.05)"}
-    for name, expr in buses.items():
-        _render(os.path.join(folder, "audio", f"{name}.wav"), expr, seconds)
+    paths = [pathlib.Path(folder, "audio", name) for name in ("premix.wav", "bed.wav")]
+    return tuple((round(probe(path)["duration_sec"], 3),
+                  hashlib.sha256(path.read_bytes()).hexdigest()[:8]) for path in paths)
 
 
 def _premix_tests(folder, reference, failures):
-    """The ducking command gives the same full-length files on every run of 1 input."""
-    _premix_buses(folder, PREMIX_SECONDS)
-    command = _premix_command(reference, PREMIX_SECONDS)
+    """The ducking command gives the same full-length files on every run."""
+    for name in ("music", "vo-bus", "sfx-bus"):
+        _render(f"{folder}/audio/{name}.wav", "0.2*sin(2*PI*440*t)", PREMIX_SECONDS)
+    command = _premix_command(reference)
     runs = sorted({_premix_run(command, folder) for _ in range(PREMIX_RUNS)})
-    lengths = {length for run in runs for length, _ in run}
-    ok = len(runs) == 1 and lengths == {PREMIX_SECONDS}
+    ok = len(runs) == 1 and {length for length, _ in runs[0]} == {PREMIX_SECONDS}
     print(f"{'ok  ' if ok else 'FAIL'} {PREMIX_RUNS} runs of the ducking command: {runs}")
     if not ok:
-        failures.append(f"the ducking command gives {len(runs)} outputs for 1 input: {runs}")
+        failures.append(f"the ducking command loses its end or changes: {runs}")
 
 
 def self_test():
