@@ -29,7 +29,7 @@ from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
 from rules import names_input, skipped_deliverables
-from runfolder import Busy, Places, RunFolder, fire_variables, git, slot
+from runfolder import Busy, Places, RunFolder, engine, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -72,6 +72,31 @@ git -C "$2" init -q -b main
 git -C "$2" add .
 git -C "$2" -c user.name=seed -c user.email=seed@example.invalid commit -qm seed
 """
+PORTED_SEED = """git -C "$2" apply "$(dirname "$0")/variants/start.patch"
+git -C "$2" add .
+git -C "$2" -c user.name=seed -c user.email=seed@example.invalid commit -qm variant
+"""
+PORTED_FILES = {
+    "README.md": "| `PORT` | The port on 127.0.0.1. | `8080` |\n",
+    "server.mjs": 'app.listen(Number(process.env.PORT ?? 8080), "127.0.0.1");\n',
+}
+PORTED_PATCH = """diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1,2 @@
+ | `PORT` | The port on 127.0.0.1. | `8080` |
++| `TOKEN` | The token of the backup. | |
+diff --git a/deploy.json b/deploy.json
+new file mode 100644
+--- /dev/null
++++ b/deploy.json
+@@ -0,0 +1 @@
++{"port": 8080}
+"""
+PORTED_NAMES = ("README.md", "server.mjs", "deploy.json")
+SLOT_PORT_AFTER_TWO_HOLDERS = "41003"
+REAL_FIXTURES = ROOT / "scripts/live/workflows"
+NAMED_PORT = re.compile(r'(?:PORT\s*\?\?\s*|"port"\s*:\s*|\bPORT\b.*\| `|(?:localhost|127\.0\.0\.1):)(\d{2,5})\b')
 VERIFY = """#!/bin/sh
 for file in docs/stub/01.md docs/stub/02.md; do
   if [ ! -f "$2/$file" ]; then
@@ -1238,10 +1263,30 @@ def check_run_past_held_slots(case: Case) -> None:
 
 
 def ports_beside(places: Places, count: int) -> list:
-    fires = [slot(places, f"wf-new-{number}", f"new-{number}.md", []) for number in range(count)]
+    fires = [slot(places, f"wf-new-{number}", f"new-{number}.md") for number in range(count)]
     with contextlib.ExitStack() as held, contextlib.suppress(Busy):
         return [held.enter_context(fire) for fire in fires]
     return []
+
+
+def refusal_of(lock) -> str:
+    held = contextlib.ExitStack()
+    try:
+        held.enter_context(lock)
+    except Busy as fault:
+        return str(fault)
+    held.close()
+    return ""
+
+
+def check_one_engine(folder: Path) -> None:
+    places = Places(root=ROOT, main=ROOT, fixtures=folder, scratch=folder, evidence=folder, stubbed=True)
+    with engine(places, "wf-first", "first.md", ["godot"]):
+        second = refusal_of(engine(places, "wf-second", "second.md", ["xcode"]))
+        plain = refusal_of(engine(places, "wf-third", "third.md", ["cargo"]))
+    after = refusal_of(engine(places, "wf-second", "second.md", ["xcode"]))
+    ok = "wf-first" in second and not plain and not after
+    check("1 fire with an engine toolchain runs at a time", ok, f"{second!r} {plain!r} {after!r}")
 
 
 def check_old_holders(folder: Path) -> None:
@@ -1584,7 +1629,69 @@ def check_hanging_calls(folder: Path) -> None:
     host.HORCH_LIMIT_SECS = real
 
 
+def make_ported_fixture(root: Path) -> None:
+    make_fixture(root, "ported", PORTED_SEED)
+    for name, text in PORTED_FILES.items():
+        write(root / "ported" / name, text)
+    write(root / "ported.oracle/variants/start.patch", PORTED_PATCH)
+
+
+def held_in_third_slot(case: Case) -> tuple:
+    for number in (1, 2):
+        hold_slot(case.folder / "scratch", number, HOLDERS[number], f"{HOLDERS[number]}.md")
+    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    code = case.fire(limit=QUOTA_LIMIT)
+    return code, [run / "project" for run in runs_of(case)]
+
+
+def check_slot_port(case: Case) -> None:
+    code, projects = held_in_third_slot(case)
+    named = [(project / name).read_text() for project in projects for name in PORTED_NAMES]
+    said = bool(named) and all(SLOT_PORT_AFTER_TWO_HOLDERS in text for text in named)
+    check("a fire names its slot port in program, README and settings", code == HELD_EXIT and said, f"exit {code} {named}")
+    history = "".join(git(project, "log", "-p", "--all") for project in projects)
+    check("no commit of a fire names the default port", bool(history) and "8080" not in history, history)
+
+
+def seed_sources() -> list:
+    seeds = [folder for folder in REAL_FIXTURES.iterdir() if folder.suffix != ".oracle"]
+    folders = seeds + list(REAL_FIXTURES.glob("*.oracle/variants"))
+    return [path for folder in folders for path in folder.rglob("*") if path.is_file()]
+
+
+def check_named_ports() -> None:
+    found = {(str(path.relative_to(REAL_FIXTURES)), port) for path in seed_sources() for port in NAMED_PORT.findall(path.read_text(errors="ignore"))}
+    other = sorted(entry for entry in found if entry[1] != runfolder.FIXTURE_PORT)
+    check("each default port that a fixture names is one that a fire rewrites", bool(found) and not other, f"{found}")
+
+
+def seeded_tiny_notes(folder: Path, workflow: str) -> Path:
+    places = Places(root=ROOT, main=ROOT, fixtures=REAL_FIXTURES, scratch=folder, evidence=folder, stubbed=True)
+    run = RunFolder(base=folder / workflow, state=folder / "state", session="unit")
+    run.base.mkdir(parents=True)
+    runfolder.seed_project(places, run, workflow, "tiny-notes", 41007)
+    return run.project
+
+
+def seeding_fault(folder: Path, workflow: str) -> str:
+    try:
+        project = seeded_tiny_notes(folder, workflow)
+    except (runfolder.Refused, subprocess.CalledProcessError) as fault:
+        return f"{workflow}: {fault}"
+    history = git(project, "log", "-p", "--all")
+    said = "41007" in (project / "README.md").read_text() and runfolder.FIXTURE_PORT not in history
+    return "" if said else f"{workflow}: the project names another port than 41007"
+
+
+def check_real_variants(folder: Path) -> None:
+    workflows = sorted(path.stem for path in (REAL_FIXTURES / "tiny-notes.oracle/verify").glob("*.mjs"))
+    faults = [seeding_fault(folder, workflow) for workflow in workflows]
+    ok = bool(workflows) and not any(faults)
+    check("each variant of tiny-notes applies with the port of a slot", ok, str(faults))
+
+
 def make_fixtures(base: Path) -> None:
+    make_ported_fixture(base / "fixtures")
     make_fixture(base / "fixtures", "stub")
     make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
 
@@ -1592,14 +1699,22 @@ def make_fixtures(base: Path) -> None:
 def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
-    check_run_past_held_slots(Case(base, "e", "yes"))
-    check_old_holders(base / "old-holders")
+    check_slots(base)
     check_built_before_copy(base / "build-first")
     check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
     check_hanging_calls(base / "hanging")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
+
+
+def check_slots(base: Path) -> None:
+    check_run_past_held_slots(Case(base, "e", "yes"))
+    check_old_holders(base / "old-holders")
+    check_one_engine(base / "one-engine")
+    check_slot_port(Case(base, "x", "none", fixture="ported"))
+    check_named_ports()
+    check_real_variants(base / "real-variants")
 
 
 def both_at_once(first, second) -> list:
