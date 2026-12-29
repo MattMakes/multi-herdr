@@ -569,7 +569,7 @@ fn two_finishes_that_wait_for_a_third_run_their_steps_1_at_a_time() {
     let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
     let run = detach::run_path(&h.root.join("evidence"), task.as_str().unwrap(), &w);
     let mut third = std::process::Command::new("/bin/sleep")
-        .arg("60")
+        .arg((3 * horch_e2e::harness::DEADLINE).as_secs().to_string())
         .spawn()
         .unwrap();
     detach::record(&run, third.id()).unwrap();
