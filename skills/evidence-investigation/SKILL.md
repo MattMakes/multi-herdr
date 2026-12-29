@@ -78,11 +78,11 @@ Create each file when its stage has content, never as a blank placeholder.
    choose the number of researchers, and save `plan.md` before the first search: each
    subquestion, the kind of evidence that would settle it, and each service to query.
 4. In `wf-research`, stop here. The orchestrator asks for the plan's approval.
-   Else write `Plan: <path>. Questions: <each one>. Helpers: <number>.` and go on.
 
-If a run without the workflow would be better with helpers, send the staffing
-message, and go on with your own part. Helpers start only after a yes. After a
-no, or with no reply, do all parts yourself, and write in the plan what a
+Write `Plan: <path>. Questions: <each one>. Helpers: <number, usually 0>.` to the
+requester, and go on at once. If helpers would make the run better, send the
+staffing message too, and go on with your own part. Helpers start only after a yes.
+After a no, or with no reply, do all parts yourself, and write in the plan what a
 smaller scope leaves out.
 
 ### 2. Gather evidence
