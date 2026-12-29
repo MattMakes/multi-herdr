@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from host import wait_until
@@ -48,7 +49,8 @@ class Session:
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def write(self, entry: dict) -> None:
-        append_text(self.path, json.dumps(entry) + "\n")
+        stamped = {**entry, "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
+        append_text(self.path, json.dumps(stamped) + "\n")
 
     def user(self, text: str) -> None:
         self.write({"type": "user", "message": {"role": "user", "content": text}})
@@ -114,6 +116,11 @@ def held_gate(ledger: Ledger) -> dict:
     return first_task(ledger, {row["task_id"] for row in ledger.held_gates()})
 
 
+def asks_held_gate(text: str) -> bool:
+    held = scratch_ledger().held_gates()
+    return any(f"QUESTION: {task['name']} {GATE_ASKED}" in text for task in held)
+
+
 def ready_tasks(ledger: Ledger) -> list:
     gated = {gate["task_id"] for gate in ledger.default_gates().values() if not gate["answer"]}
     waiting = ledger.blocked_tasks() | gated
@@ -146,12 +153,15 @@ class Orchestrator:
     def fake_calls(self) -> list:
         return jsonl(Path(os.environ["HORCH_FAKE_LOG"]))
 
+    def is_heard(self, argv: list) -> bool:
+        typed = argv[:3] == ["pane", "send-text", self.pane] and not argv[3].startswith("[")
+        woken = argv[:3] == ["agent", "prompt", self.pane] and asks_held_gate(argv[3])
+        return typed or woken
+
     def messages(self) -> list:
-        sent = ["pane", "send-text", self.pane]
         calls = [entry.get("argv", []) for entry in self.fake_calls() if entry.get("fake") == "herdr"]
-        lines = [argv[3] for argv in calls if argv[:3] == sent]
-        fresh, self.typed = lines[self.typed :], len(lines)
-        return [line for line in fresh if not line.startswith("[") or GATE_ASKED in line]
+        fresh, self.typed = calls[self.typed :], len(calls)
+        return [argv[3] for argv in fresh if self.is_heard(argv)]
 
     def queue(self, text: str) -> None:
         report(f"answers: {text}")
@@ -183,8 +193,6 @@ class Orchestrator:
         return self.heard > 1 and not waits
 
     def answer_to(self, text: str) -> str:
-        if GATE_ASKED in text:
-            return GATE_REWORDED
         self.heard += 1
         if self.heard > 1:
             self.act(text)
@@ -192,7 +200,8 @@ class Orchestrator:
 
     def hear(self, text: str) -> None:
         self.session.user(text)
-        self.session.reply(self.answer_to(text))
+        asked = GATE_ASKED in text
+        self.session.reply(GATE_REWORDED if asked else self.answer_to(text))
 
     def write_late_file(self, ledger: Ledger) -> None:
         late = project() / self.plan["late"]

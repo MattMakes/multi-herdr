@@ -114,6 +114,13 @@ def ends_turn(entry: dict) -> bool:
     return is_message(entry) and entry["type"] == "assistant" and entry["message"].get("stop_reason") in ENDED
 
 
+def last_turn_span(entries: list) -> slice:
+    ends = [(index, entry["message"].get("id")) for index, entry in enumerate(entries) if ends_turn(entry)]
+    last, identity = ends[-1] if ends else (-1, None)
+    before = [index + 1 for index, other in ends if other != identity]
+    return slice(max(before, default=0), last + 1)
+
+
 def moment(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
@@ -124,8 +131,9 @@ def began_after(turn: list, since: str) -> bool:
     return bool(first) and moment(first) > moment(since) + timedelta(seconds=1)
 
 
-def received(entry: dict, asked: str) -> bool:
-    return entry.get("type") in ("user", "attachment") and asked in json.dumps(entry)
+def received(entry: dict, asked: str, since: str) -> bool:
+    carries = entry.get("type") in ("user", "attachment") and asked in json.dumps(entry)
+    return carries and moment(entry["timestamp"]) >= moment(since)
 
 
 def texts_of(entries: list, identity: str) -> str:
@@ -159,16 +167,11 @@ class Transcript:
             return None
         return message.get("id"), texts_of(messages, message.get("id"))
 
-    def last_turn(self) -> list:
-        entries = [entry for entry in jsonl(self.path()) if not entry.get("isSidechain")]
-        ends = [(index, entry["message"].get("id")) for index, entry in enumerate(entries) if ends_turn(entry)]
-        last, identity = ends[-1] if ends else (-1, None)
-        start = max((index + 1 for index, other in ends if other != identity), default=0)
-        return entries[start : last + 1]
-
     def turn_answers(self, asked: str, since: str) -> bool:
-        turn = self.last_turn()
-        return began_after(turn, since) or any(received(entry, asked) for entry in turn)
+        entries = [entry for entry in jsonl(self.path()) if not entry.get("isSidechain")]
+        span = last_turn_span(entries)
+        heard = any(received(entry, asked, since) for entry in entries[: span.stop])
+        return heard or began_after(entries[span], since)
 
     def blocks(self) -> list:
         contents = [entry.get("message", {}).get("content") for entry in self.messages()]

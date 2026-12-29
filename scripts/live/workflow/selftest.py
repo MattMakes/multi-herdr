@@ -327,8 +327,7 @@ def check_answers(case: Case) -> None:
 def check_gate(case: Case) -> None:
     log = case.log("stub.log")
     reply = re.search(r"gate answer: (.*) files: (\{.*\})", log)
-    named = bool(reply) and reply[1].startswith("Answer to the gate of T-") and reply[1].endswith(": yes, build it")
-    check("a gate with no default gets the line of replies.txt", named, log)
+    check("a gate with no default gets the line of replies.txt", bool(reply) and reply[1].endswith("yes, build it"), log)
     present = json.loads(reply[2]) if reply else {}
     check("the gate is answered only after its file exists", present.get("docs/stub/late.md") is True, log)
     check("a supplied file in a sub-folder is copied first", present.get("docs/stub/interviews/one.md") is True, log)
@@ -737,6 +736,8 @@ EARLY_QUESTION = [said(1, "user", "Make the page."), said(2, "assistant", REWORD
 ASKS_THE_GATE = ANSWERING_TURN[:1] + [said(21, "assistant", f"The page waits. {HELD_QUESTION}")]
 ASKS_MORE = ANSWERING_TURN[:1] + [said(21, "assistant", f"{HELD_QUESTION}\nWhich colour do you want?")]
 NAMED_REPLY = f"Answer to the gate of T-2 ({HELD_QUESTION}): yes"
+AT_ONCE = [said(10, "user", QUESTION_LINE, isMeta=True), said(11, "assistant", REWORDED)]
+LATER_TURN = AT_ONCE + [said(11, "user", "Yes. Create the demo video."), said(12, "assistant", "The workers run.")]
 GATE_CASES = (
     ("a gate held before its QUESTION reaches the orchestrator is not answered", EARLIER_TURN, []),
     ("a gate is answered after a turn that started after its question event", EARLIER_TURN + ANSWERING_TURN, [NAMED_REPLY]),
@@ -745,6 +746,14 @@ GATE_CASES = (
     ("a turn that also asks another question gets a reply that names the gate", EARLIER_TURN + ASKS_MORE, [NAMED_REPLY]),
     ("a turn that began before the QUESTION and did not get it answers no gate", EARLIER_TURN + DEAF_TURN, []),
     ("a gate with no question event is not answered", EARLIER_TURN + ANSWERING_TURN, [], False),
+    ("a gate is answered after a later turn when an earlier one got the QUESTION", EARLIER_TURN + LATER_TURN, ["yes"]),
+)
+BOOKED = ([("gate-question", "T-2", REWORDED)], "")
+UNNAMED = ([("unnamed-question", None, REWORDED)], REWORDED)
+HEARD_GATE_CASES = (
+    ("a reworded question after the QUESTION belongs to the 1 held gate", EARLIER_TURN + ANSWERING_TURN, 1, BOOKED),
+    ("a reworded question beside 2 held gates is unnamed", EARLIER_TURN + ANSWERING_TURN, 2, UNNAMED),
+    ("a question before the QUESTION is unnamed", EARLY_QUESTION, 1, UNNAMED),
 )
 
 
@@ -763,9 +772,8 @@ def held_ledger(path: Path, held: int, asked: bool) -> None:
     ledger.executescript(GATE_SCHEMA)
     tasks = [(f"t{seq}", seq, "queued", f"gate: {HELD_QUESTION}", f"{WORKFLOW}/0{seq}") for seq in range(2, 2 + held)]
     ledger.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)", tasks)
-    if asked:
-        row = (at(QUESTION_AT), "horch", "question", QUESTION_LINE)
-        ledger.execute("INSERT INTO events (at, actor, kind, text) VALUES (?, ?, ?, ?)", row)
+    event = {"at": at(QUESTION_AT), "actor": "horch", "kind": "question", "text": QUESTION_LINE}
+    insert_rows(ledger, "events", [event] if asked else [])
     ledger.commit()
     ledger.close()
 
@@ -784,11 +792,6 @@ def check_gate_reply(folder: Path, case: str, entries: list, wanted: list, asked
     check(case, player.host.sent == wanted, str(player.host.sent))
 
 
-def check_gate_replies(folder: Path) -> None:
-    for number, case in enumerate(GATE_CASES):
-        check_gate_reply(folder / f"reply-{number}", *case)
-
-
 def questions_logged(folder: Path, entries: list, held: int) -> tuple:
     player = gate_player(folder, entries, held)
     player.hear_orchestrator()
@@ -797,15 +800,9 @@ def questions_logged(folder: Path, entries: list, held: int) -> tuple:
     return logged, player.memory.awaited
 
 
-def check_gate_questions(folder: Path) -> None:
-    found = questions_logged(folder / "held", EARLIER_TURN + ANSWERING_TURN, 1)
-    wanted = ([("gate-question", "T-2", REWORDED)], "")
-    check("a reworded question after the QUESTION belongs to the 1 held gate", found == wanted, str(found))
-    unnamed = ([("unnamed-question", None, REWORDED)], REWORDED)
-    found = questions_logged(folder / "two", EARLIER_TURN + ANSWERING_TURN, 2)
-    check("a reworded question beside 2 held gates is unnamed", found == unnamed, str(found))
-    found = questions_logged(folder / "early", EARLY_QUESTION, 1)
-    check("a question before the QUESTION is unnamed", found == unnamed, str(found))
+def check_gate_question(folder: Path, case: str, entries: list, held: int, wanted: tuple) -> None:
+    found = questions_logged(folder, entries, held)
+    check(case, found == wanted, str(found))
 
 
 def check_ended_worker(folder: Path) -> None:
@@ -820,13 +817,17 @@ def check_ended_worker(folder: Path) -> None:
     check("a worker that ended before the script read it gets no value", not logged, str(logged))
 
 
+def check_gate_cases(base: Path) -> None:
+    check_numbered(base, "gate", GATE_CASES, check_gate_reply)
+    check_numbered(base, "gate-question", HEARD_GATE_CASES, check_gate_question)
+
+
 def check_no_long_waits(base: Path) -> None:
     check_codex_wordings(base / "unit")
     check_blocked_pane(base / "unit")
-    check_gate_replies(base / "gates")
-    check_gate_questions(base / "gate-questions")
-    check_unknown_screen(base / "screen")
+    check_gate_cases(base)
     check_ended_worker(base / "ended-worker")
+    check_unknown_screen(base / "screen")
     silent = functools.partial(check_not_started, silent_start_case(base), "a start with no transcript")
     blocked = functools.partial(check_not_started, blocked_start_case(base), "a start in a blocked pane")
     both_at_once(silent, blocked)

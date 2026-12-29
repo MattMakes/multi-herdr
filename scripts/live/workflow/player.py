@@ -261,13 +261,15 @@ class Player:
             return True
         return bool(branch) and is_on_branch(self.run.project, branch, path)
 
-    def give_reply(self, task: dict, question: str, named: list, heard: str) -> None:
-        phase = phase_of(task)
-        self.memory.once("gate", task["task_id"], task["held_reason"])
-        reply = reply_for(self.script.operator, phase)
+    def gate_reply(self, task: dict, question: str, heard: str) -> str:
+        reply = reply_for(self.script.operator, phase_of(task))
         others = any(unnamed_question(asked, [question]) for asked in questions_in(heard))
-        text = f"Answer to the gate of {task['name']} ({question}): {reply}" if others else reply
-        self.say("gate", text, task=task["name"], phase=phase, question=question, files=named)
+        return f"Answer to the gate of {task['name']} ({question}): {reply}" if others else reply
+
+    def give_reply(self, task: dict, question: str, named: list, heard: str) -> None:
+        self.memory.once("gate", task["task_id"], task["held_reason"])
+        text = self.gate_reply(task, question, heard)
+        self.say("gate", text, task=task["name"], phase=phase_of(task), question=question, files=named)
 
     def answering_turn(self, task: dict):
         asked = f"QUESTION: {task['name']} waits at an operator gate:"
@@ -293,13 +295,17 @@ class Player:
         turn = self.idle()
         return turn if turn and turn[0] != self.memory.seen_turn else None
 
+    def book_questions(self, unnamed: list) -> None:
+        gate = self.sole_gate_asked()
+        of_gate = {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else {}
+        self.write_log({**(of_gate or {"kind": "unnamed-question"}), "text": asked} for asked in unnamed)
+        self.memory.awaited = self.memory.awaited if gate else unnamed[-1]
+
     def log_unnamed(self, message: str) -> None:
         held = [task["held_reason"] or "" for task in self.ledger.tasks()]
         unnamed = [asked for asked in questions_in(message) if not names_question(asked, self.script.spec, held)]
-        gate = self.sole_gate_asked() if unnamed else None
-        of_gate = {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else {}
-        self.write_log({**(of_gate or {"kind": "unnamed-question"}), "text": asked} for asked in unnamed)
-        self.memory.awaited = unnamed[-1] if unnamed and not gate else self.memory.awaited
+        if unnamed:
+            self.book_questions(unnamed)
 
     def reply(self, kind: str, text: str, question: str) -> None:
         within_limit = self.memory.replies < MAX_REPLIES

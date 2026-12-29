@@ -101,9 +101,10 @@ scripts/live/workflow.sh --self-test
   question that names an intake input: it quotes the question of that input, or
   writes its id. An id without `_` counts only as `` `id` ``, `(id)` or `id=`.
   After the tasks are queued it answers only the gates.
-- The script answers a gate only after a turn of the orchestrator that got the
-  QUESTION of that gate, or that started after it. When the last message of the
-  turn asks something that is not the text of the gate, the reply names the gate.
+- The script answers a gate only after a turn of the orchestrator that ended
+  after it got the QUESTION of that gate, or that started after the QUESTION.
+  When the last message of the turn asks something that is not the text of the
+  gate, the reply names the gate.
 - A question that no gate of the workflow names and that gets no answers gets no
   reply, and the Run table lists it. It is no fault when the run had already
   settled, or when no task waited for it and the run settled without an answer.
