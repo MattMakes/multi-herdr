@@ -279,7 +279,7 @@ fn parse_teammate(source: &TeammateSource) -> Result<Teammate, ValidationProblem
     crate::roster::parser::parse_teammate(&source.name, &source.text).map_err(|e| {
         let line = e
             .chain()
-            .find_map(|cause| cause.downcast_ref::<yaml::Error>())
+            .find_map(|cause| cause.downcast_ref::<serde_saphyr::Error>())
             .map_or(1, |cause| yaml::line_of(cause) + 1);
         ValidationProblem::new(&source.path, line, format!("{e:#}"))
     })

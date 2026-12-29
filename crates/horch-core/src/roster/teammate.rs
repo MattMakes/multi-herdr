@@ -621,7 +621,7 @@ mod category_tests {
     use crate::skill_graph::Category;
     use horch_marketplace::yaml;
 
-    fn teammate_with(categories: &str) -> Result<Teammate, yaml::Error> {
+    fn teammate_with(categories: &str) -> Result<Teammate, serde_saphyr::Error> {
         yaml::from_str(&format!(
             "name: a\nbrief_description: b\nagent: claude\ncategories: {categories}\n"
         ))

@@ -3,9 +3,9 @@ use std::ops::Range;
 
 use serde::de::DeserializeOwned;
 use serde_saphyr::granit_parser::{self, Event, Parser, ScalarStyle};
-use serde_saphyr::{alias_limits, budget, options, DuplicateKeyPolicy, MergeKeyPolicy, Options};
-
-pub use serde_saphyr::Error;
+use serde_saphyr::{
+    alias_limits, budget, options, DuplicateKeyPolicy, Error, MergeKeyPolicy, Options,
+};
 
 const MAX_DEPTH: usize = 64;
 const MAX_ALIASES: usize = 1_000;
