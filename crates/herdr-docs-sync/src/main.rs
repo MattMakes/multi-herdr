@@ -1,4 +1,5 @@
 mod clean;
+mod html;
 mod page;
 mod repo;
 mod sitemap;

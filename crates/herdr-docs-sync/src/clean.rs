@@ -1,10 +1,10 @@
 use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
-use ego_tree::NodeRef;
-use scraper::{Html, Node, Selector};
 
-const CONTENT_SELECTOR: &str = ".sl-markdown-content";
+use crate::html::{self, Element, Node};
+
+const CONTENT_CLASS: &str = "sl-markdown-content";
 
 const DROPPED_TAGS: &[&str] = &[
     "script",
@@ -19,89 +19,128 @@ const DROPPED_TAGS: &[&str] = &[
 
 const DROPPED_CLASSES: &[&str] = &["sr-only", "sl-anchor-link", "copy"];
 
-const TABLE_TOKEN: &str = "HERDRDOCSYNCTABLE";
-
-pub fn table_placeholder(index: usize) -> String {
-    format!("{TABLE_TOKEN}{index}X")
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanPage {
     pub title: Option<String>,
-    pub content_html: String,
-    pub tables: Vec<String>,
+    pub content: Vec<Content>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    Text(String),
+    Element {
+        name: String,
+        attributes: Vec<(String, String)>,
+        children: Vec<Content>,
+    },
+    CodeBlock {
+        language: Option<String>,
+        code: String,
+    },
+    Table(String),
 }
 
 pub fn clean(html: &str) -> Result<CleanPage> {
-    let document = Html::parse_document(html);
-
-    let content_selector = Selector::parse(CONTENT_SELECTOR)
-        .map_err(|e| anyhow::anyhow!("invalid selector {CONTENT_SELECTOR}: {e}"))?;
-    let Some(content) = document.select(&content_selector).next() else {
+    let document = html::parse(html)?;
+    let Some(content) = document.find(&|e| e.has_class(CONTENT_CLASS)) else {
         bail!(
-            "no {CONTENT_SELECTOR} element in the page. The docs site layout may have \
+            "no .{CONTENT_CLASS} element in the page. The docs site layout may have \
              changed; the extraction selectors in clean.rs need updating."
         );
     };
-
-    let mut content_html = String::new();
-    let mut tables = Vec::new();
-    for child in content.children() {
-        write_node(child, &mut content_html, &mut tables);
-    }
-
     Ok(CleanPage {
         title: page_title(&document),
-        content_html,
-        tables,
+        content: simplify(&content.children),
     })
 }
 
-fn page_title(document: &Html) -> Option<String> {
-    let selector = Selector::parse("h1").ok()?;
-    let heading = document.select(&selector).next()?;
-    let text: String = heading.text().collect::<String>().trim().to_string();
+fn page_title(document: &Element) -> Option<String> {
+    let heading = document.find(&|e| e.name == "h1")?;
+    let text = heading.text().trim().to_string();
     (!text.is_empty()).then_some(text)
 }
 
-fn is_dropped(element: &scraper::node::Element) -> bool {
-    if DROPPED_TAGS.contains(&element.name()) {
-        return true;
-    }
-    element.attr("class").is_some_and(|classes| {
-        classes
-            .split_whitespace()
-            .any(|c| DROPPED_CLASSES.contains(&c))
-    })
-}
-
-fn has_class(element: &scraper::node::Element, class: &str) -> bool {
-    element
-        .attr("class")
-        .is_some_and(|classes| classes.split_whitespace().any(|c| c == class))
-}
-
-fn write_node(node: NodeRef<'_, Node>, out: &mut String, tables: &mut Vec<String>) {
-    match node.value() {
-        Node::Text(text) => escape_into(text, out),
-        Node::Element(element) => {
-            if is_dropped(element) {
-            } else if has_class(element, "expressive-code") {
-                write_code_block(node, out);
-            } else if element.name() == "table" {
-                let _ = write!(out, "<p>{}</p>", table_placeholder(tables.len()));
-                tables.push(render_table(node));
-            } else {
-                write_element(node, element, out, tables);
+fn simplify(nodes: &[Node]) -> Vec<Content> {
+    let mut content = Vec::new();
+    let mut follows_code = false;
+    for node in nodes {
+        match node {
+            Node::Text(text) => push_text(text, &mut content),
+            Node::Element(element) => {
+                if follows_code && element.name == "code" {
+                    push_text(" ", &mut content);
+                }
+                content.extend(simplify_element(element));
             }
         }
-        _ => {}
+        follows_code = matches!(node, Node::Element(element) if element.name == "code");
+    }
+    content
+}
+
+fn push_text(text: &str, content: &mut Vec<Content>) {
+    if let Some(Content::Text(previous)) = content.last_mut() {
+        previous.push_str(text);
+    } else {
+        content.push(Content::Text(text.to_string()));
     }
 }
 
-fn render_table(node: NodeRef<'_, Node>) -> String {
+fn simplify_element(element: &Element) -> Option<Content> {
+    if is_dropped(element) {
+        None
+    } else if element.has_class("expressive-code") {
+        element.find(&|e| e.name == "pre").map(code_block)
+    } else if element.name == "pre" {
+        Some(code_block(element))
+    } else if element.name == "table" {
+        Some(Content::Table(render_table(element)))
+    } else {
+        Some(Content::Element {
+            name: element.name.clone(),
+            attributes: element.attributes.clone(),
+            children: simplify(&element.children),
+        })
+    }
+}
+
+fn is_dropped(element: &Element) -> bool {
+    DROPPED_TAGS.contains(&element.name.as_str())
+        || DROPPED_CLASSES.iter().any(|class| element.has_class(class))
+}
+
+fn code_block(pre: &Element) -> Content {
+    let language = pre
+        .attribute("data-language")
+        .filter(|l| !l.is_empty() && *l != "plaintext")
+        .map(str::to_string);
+
+    let mut lines: Vec<String> = Vec::new();
+    collect_code_lines(pre, &mut lines);
+    let code = if lines.is_empty() {
+        pre.text()
+    } else {
+        lines.join("\n")
+    };
+    Content::CodeBlock {
+        language,
+        code: code.trim_end_matches('\n').to_string(),
+    }
+}
+
+fn collect_code_lines(element: &Element, lines: &mut Vec<String>) {
+    for child in element.child_elements() {
+        if child.has_class("ec-line") {
+            lines.push(child.text());
+        } else {
+            collect_code_lines(child, lines);
+        }
+    }
+}
+
+fn render_table(table: &Element) -> String {
     let mut rows: Vec<Vec<String>> = Vec::new();
-    collect_rows(node, &mut rows);
+    collect_rows(table, &mut rows);
     rows.retain(|row| !row.is_empty());
     if rows.is_empty() {
         return String::new();
@@ -125,25 +164,18 @@ fn render_table(node: NodeRef<'_, Node>) -> String {
     out
 }
 
-fn collect_rows(node: NodeRef<'_, Node>, rows: &mut Vec<Vec<String>>) {
-    for child in node.children() {
-        let Some(element) = child.value().as_element() else {
-            continue;
-        };
-        match element.name() {
-            "tr" => {
-                let cells: Vec<String> = child
-                    .children()
-                    .filter(|c| {
-                        c.value()
-                            .as_element()
-                            .is_some_and(|e| matches!(e.name(), "td" | "th"))
-                    })
-                    .map(|c| escape_cell(&inline_markdown(c)))
-                    .collect();
-                rows.push(cells);
-            }
-            _ => collect_rows(child, rows),
+fn collect_rows(element: &Element, rows: &mut Vec<Vec<String>>) {
+    for child in element.child_elements() {
+        if child.name == "tr" {
+            rows.push(
+                child
+                    .child_elements()
+                    .filter(|cell| matches!(cell.name.as_str(), "td" | "th"))
+                    .map(|cell| escape_cell(&inline_markdown(cell)))
+                    .collect(),
+            );
+        } else {
+            collect_rows(child, rows);
         }
     }
 }
@@ -155,161 +187,52 @@ fn escape_cell(text: &str) -> String {
         .join(" ")
 }
 
-fn inline_markdown(node: NodeRef<'_, Node>) -> String {
-    let mut out = String::new();
-    for child in node.children() {
-        match child.value() {
-            Node::Text(text) => out.push_str(text),
-            Node::Element(element) => inline_element(child, element, &mut out),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn inline_element(child: NodeRef<'_, Node>, element: &scraper::node::Element, out: &mut String) {
-    match element.name() {
-        "code" | "kbd" | "samp" => {
-            let _ = write!(out, "`{}`", text_of(child));
-        }
-        "strong" | "b" => {
-            let _ = write!(out, "**{}**", inline_markdown(child));
-        }
-        "em" | "i" => {
-            let _ = write!(out, "*{}*", inline_markdown(child));
-        }
-        "a" => out.push_str(&link_markdown(child, element)),
-        "br" => out.push(' '),
-        _ if is_dropped(element) => {}
-        _ => out.push_str(&inline_markdown(child)),
-    }
-}
-
-fn link_markdown(child: NodeRef<'_, Node>, element: &scraper::node::Element) -> String {
-    let label = inline_markdown(child);
+fn inline_markdown(element: &Element) -> String {
     element
-        .attr("href")
-        .map_or(label.clone(), |href| format!("[{label}]({href})"))
+        .children
+        .iter()
+        .map(|child| match child {
+            Node::Text(text) => text.clone(),
+            Node::Element(element) => inline_element(element),
+        })
+        .collect()
 }
 
-const KEPT_ATTRS: &[&str] = &[
-    "href", "src", "alt", "title", "colspan", "rowspan", "start", "align", "id",
-];
-
-fn write_element(
-    node: NodeRef<'_, Node>,
-    element: &scraper::node::Element,
-    out: &mut String,
-    tables: &mut Vec<String>,
-) {
-    let tag = element.name();
-    if tag == "code" && follows_code(node) {
-        out.push(' ');
-    }
-    let _ = write!(out, "<{tag}");
-    for (name, value) in element.attrs() {
-        if KEPT_ATTRS.contains(&name) {
-            let mut escaped = String::new();
-            escape_into(value, &mut escaped);
-            let _ = write!(out, " {name}=\"{escaped}\"");
-        }
-    }
-    out.push('>');
-    for child in node.children() {
-        write_node(child, out, tables);
-    }
-    let _ = write!(out, "</{tag}>");
-}
-
-fn follows_code(node: NodeRef<'_, Node>) -> bool {
-    node.prev_sibling()
-        .and_then(|sibling| sibling.value().as_element())
-        .is_some_and(|element| element.name() == "code")
-}
-
-fn write_code_block(node: NodeRef<'_, Node>, out: &mut String) {
-    let Some(pre) = find_descendant(node, |e| e.name() == "pre") else {
-        return;
-    };
-    let language = pre
-        .value()
-        .as_element()
-        .and_then(|e| e.attr("data-language"))
-        .filter(|l| !l.is_empty() && *l != "plaintext");
-
-    let mut lines: Vec<String> = Vec::new();
-    collect_code_lines(pre, &mut lines);
-    let code = if lines.is_empty() {
-        text_of(pre)
-    } else {
-        lines.join("\n")
-    };
-    let code = code.trim_end_matches('\n');
-
-    out.push_str("<pre><code");
-    if let Some(language) = language {
-        let mut escaped = String::new();
-        escape_into(language, &mut escaped);
-        let _ = write!(out, " class=\"language-{escaped}\"");
-    }
-    out.push('>');
-    escape_into(code, out);
-    out.push_str("</code></pre>");
-}
-
-fn collect_code_lines(node: NodeRef<'_, Node>, lines: &mut Vec<String>) {
-    for child in node.children() {
-        if let Some(element) = child.value().as_element() {
-            if has_class(element, "ec-line") {
-                lines.push(text_of(child));
-                continue;
-            }
-        }
-        collect_code_lines(child, lines);
+fn inline_element(element: &Element) -> String {
+    match element.name.as_str() {
+        "code" | "kbd" | "samp" => format!("`{}`", element.text()),
+        "strong" | "b" => format!("**{}**", inline_markdown(element)),
+        "em" | "i" => format!("*{}*", inline_markdown(element)),
+        "a" => link_markdown(element),
+        "br" => " ".to_string(),
+        _ if is_dropped(element) => String::new(),
+        _ => inline_markdown(element),
     }
 }
 
-fn find_descendant<'a>(
-    node: NodeRef<'a, Node>,
-    predicate: impl Fn(&scraper::node::Element) -> bool + Copy,
-) -> Option<NodeRef<'a, Node>> {
-    node.descendants()
-        .skip(1)
-        .find(|n| n.value().as_element().is_some_and(predicate))
+fn link_markdown(link: &Element) -> String {
+    let label = inline_markdown(link);
+    match link.attribute("href") {
+        Some(href) => format!("[{label}]({href})"),
+        None => label,
+    }
 }
 
-fn text_of(node: NodeRef<'_, Node>) -> String {
-    let mut out = String::new();
-    fn walk(node: NodeRef<'_, Node>, out: &mut String) {
-        match node.value() {
-            Node::Text(text) => out.push_str(text),
-            Node::Element(_) => {
-                for child in node.children() {
-                    walk(child, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    walk(node, &mut out);
-    out
-}
-
-fn escape_into(text: &str, out: &mut String) {
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(ch),
-        }
-    }
+#[cfg(test)]
+fn tables(page: &CleanPage) -> Vec<&str> {
+    page.content
+        .iter()
+        .filter_map(|content| match content {
+            Content::Table(table) => Some(table.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page::render;
 
     fn starlight_page(body: &str) -> String {
         format!(
@@ -329,40 +252,35 @@ mod tests {
         )
     }
 
+    fn rendered(body: &str) -> String {
+        render(&clean(&starlight_page(body)).unwrap().content)
+    }
+
     #[test]
     fn recovers_the_page_title_from_outside_the_content_element() {
         let page = clean(&starlight_page("<p>prose</p>")).unwrap();
         assert_eq!(page.title.as_deref(), Some("Install Herdr"));
-        assert!(page.content_html.contains("prose"));
+        assert!(render(&page.content).contains("prose"));
     }
 
     #[test]
     fn strips_heading_anchor_links() {
-        let page = clean(&starlight_page(
+        let content = rendered(
             r##"<div class="heading-wrapper"><h2 id="install">Install</h2>
                <a class="sl-anchor-link" href="#install">
                  <span class="sl-anchor-icon"><svg><path d="M0 0"></path></svg></span>
                  <span class="sr-only">Section titled &#8220;Install&#8221;</span>
                </a></div>"##,
-        ))
-        .unwrap();
-        assert!(page.content_html.contains("Install"));
-        assert!(
-            !page.content_html.contains("Section titled"),
-            "{}",
-            page.content_html
         );
-        assert!(!page.content_html.contains("svg"), "{}", page.content_html);
-        assert!(
-            !page.content_html.contains("sl-anchor"),
-            "{}",
-            page.content_html
-        );
+        assert!(content.contains("Install"));
+        assert!(!content.contains("Section titled"), "{content}");
+        assert!(!content.contains("svg"), "{content}");
+        assert!(!content.contains("sl-anchor"), "{content}");
     }
 
     #[test]
     fn rebuilds_expressive_code_blocks() {
-        let page = clean(&starlight_page(
+        let content = rendered(
             r#"<div class="expressive-code">
                  <link rel="stylesheet" href="/_astro/ec.css">
                  <script type="module" src="/_astro/ec.js"></script>
@@ -373,83 +291,60 @@ mod tests {
                    <div class="copy"><button data-code="curl">x</button></div>
                  </figure>
                </div>"#,
-        ))
-        .unwrap();
+        );
 
-        let html = &page.content_html;
+        assert!(content.contains("```bash\n"), "{content}");
         assert!(
-            html.contains(r#"<pre><code class="language-bash">"#),
-            "{html}"
+            content.contains("curl -fsSL https://herdr.dev/install.sh"),
+            "{content}"
         );
-        assert!(
-            html.contains("curl -fsSL https://herdr.dev/install.sh"),
-            "{html}"
-        );
-        assert!(html.contains("echo done"), "{html}");
-        assert!(!html.contains("Terminal window"), "{html}");
-        assert!(!html.contains("button"), "{html}");
-        assert!(!html.contains("stylesheet"), "{html}");
-        assert!(!html.contains("span"), "{html}");
+        assert!(content.contains("echo done"), "{content}");
+        assert!(!content.contains("Terminal window"), "{content}");
+        assert!(!content.contains("button"), "{content}");
+        assert!(!content.contains("stylesheet"), "{content}");
+        assert!(!content.contains("span"), "{content}");
     }
 
     #[test]
     fn code_lines_are_preserved_exactly() {
-        let page = clean(&starlight_page(
+        let content = rendered(
             r#"<div class="expressive-code"><figure><pre data-language="toml"><code><div class="ec-line"><div class="code"><span>  [ui]</span></div></div><div class="ec-line"><div class="code"></div></div><div class="ec-line"><div class="code"><span>tab_bar_position = </span><span>"bottom"</span></div></div></code></pre></figure></div>"#,
-        ))
-        .unwrap();
-        let code = &page.content_html;
+        );
         assert!(
-            code.contains("  [ui]\n\ntab_bar_position = &quot;bottom&quot;"),
-            "{code}"
+            content.contains("  [ui]\n\ntab_bar_position = \"bottom\""),
+            "{content}"
         );
     }
 
     #[test]
     fn plain_pre_blocks_pass_through() {
-        let page = clean(&starlight_page(
-            "<pre><code>plain text\nsecond</code></pre>",
-        ))
-        .unwrap();
-        assert!(
-            page.content_html.contains("plain text\nsecond"),
-            "{}",
-            page.content_html
-        );
+        let content = rendered("<pre><code>plain text\nsecond</code></pre>");
+        assert!(content.contains("plain text\nsecond"), "{content}");
     }
 
     #[test]
     fn drops_page_chrome_outside_the_content_element() {
-        let page = clean(&starlight_page("<p>only this</p>")).unwrap();
+        let content = rendered("<p>only this</p>");
         for noise in ["Docs nav", "Footer", "console.log", "color:red"] {
-            assert!(
-                !page.content_html.contains(noise),
-                "{noise} in {}",
-                page.content_html
-            );
+            assert!(!content.contains(noise), "{noise} in {content}");
         }
     }
 
     #[test]
     fn keeps_link_and_image_targets() {
-        let page = clean(&starlight_page(
+        let content = rendered(
             r#"<p><a href="/docs/quick-start/">Quick start</a>
                <img src="/_astro/logo.svg" alt="Herdr"></p>"#,
-        ))
-        .unwrap();
-        assert!(page.content_html.contains(r#"href="/docs/quick-start/""#));
-        assert!(page.content_html.contains(r#"src="/_astro/logo.svg""#));
-        assert!(page.content_html.contains(r#"alt="Herdr""#));
+        );
+        assert!(content.contains("](/docs/quick-start/)"), "{content}");
+        assert!(content.contains("](/_astro/logo.svg)"), "{content}");
+        assert!(content.contains("![Herdr]"), "{content}");
     }
 
     #[test]
     fn escapes_text_that_would_otherwise_be_markup() {
-        let page = clean(&starlight_page("<p>use &lt;pane-id&gt; &amp; go</p>")).unwrap();
-        assert!(
-            page.content_html.contains("&lt;pane-id&gt; &amp; go"),
-            "{}",
-            page.content_html
-        );
+        let content = rendered("<p>use &lt;pane-id&gt; &amp; go</p>");
+        assert!(content.contains(r"\<pane-id> \& go"), "{content}");
     }
 
     #[test]
@@ -466,13 +361,14 @@ mod tests {
         let html = r#"<html><body><div class="sl-markdown-content"><p>x</p></div></body></html>"#;
         let page = clean(html).unwrap();
         assert_eq!(page.title, None);
-        assert!(page.content_html.contains('x'));
+        assert!(render(&page.content).contains('x'));
     }
 }
 
 #[cfg(test)]
 mod table_tests {
     use super::*;
+    use crate::page::render;
 
     fn table_page(table: &str) -> String {
         format!(
@@ -494,30 +390,31 @@ mod table_tests {
         ))
         .unwrap();
 
-        assert_eq!(page.tables.len(), 1);
+        assert_eq!(tables(&page).len(), 1);
         assert_eq!(
-            page.tables[0],
+            tables(&page)[0],
             "| Source | Meaning |\n\
              | --- | --- |\n\
              | `visible` | Current rendered screen. |\n\
              | `recent-unwrapped` | Recent scrollback. Best for logs. |"
         );
-        assert!(page.content_html.contains(&table_placeholder(0)));
-        assert!(!page.content_html.contains("<table"));
+        assert!(render(&page.content).contains(tables(&page)[0]));
+        assert!(!render(&page.content).contains("<table"));
     }
 
     #[test]
-    fn several_tables_get_distinct_placeholders() {
+    fn several_tables_keep_their_places() {
         let page = clean(&table_page(
             "<table><tr><td>a</td></tr></table><p>between</p><table><tr><td>b</td></tr></table>",
         ))
         .unwrap();
-        assert_eq!(page.tables.len(), 2);
-        assert!(page.tables[0].contains('a'));
-        assert!(page.tables[1].contains('b'));
-        assert!(page.content_html.contains(&table_placeholder(0)));
-        assert!(page.content_html.contains(&table_placeholder(1)));
-        assert_ne!(table_placeholder(0), table_placeholder(1));
+        assert_eq!(tables(&page).len(), 2);
+        assert!(tables(&page)[0].contains('a'));
+        assert!(tables(&page)[1].contains('b'));
+        assert_eq!(
+            render(&page.content).trim(),
+            "| a |\n| --- |\n\nbetween\n\n| b |\n| --- |"
+        );
     }
 
     #[test]
@@ -526,7 +423,10 @@ mod table_tests {
             "<table><tr><td>Key</td><td>Value</td></tr><tr><td>a</td><td>1</td></tr></table>",
         ))
         .unwrap();
-        assert_eq!(page.tables[0], "| Key | Value |\n| --- | --- |\n| a | 1 |");
+        assert_eq!(
+            tables(&page)[0],
+            "| Key | Value |\n| --- | --- |\n| a | 1 |"
+        );
     }
 
     #[test]
@@ -535,7 +435,11 @@ mod table_tests {
             "<table><tr><th>Cmd</th></tr><tr><td><code>a | b</code></td></tr></table>",
         ))
         .unwrap();
-        assert!(page.tables[0].contains(r"`a \| b`"), "{}", page.tables[0]);
+        assert!(
+            tables(&page)[0].contains(r"`a \| b`"),
+            "{}",
+            tables(&page)[0]
+        );
     }
 
     #[test]
@@ -545,9 +449,9 @@ mod table_tests {
         ))
         .unwrap();
         assert!(
-            page.tables[0].contains("| first second third |"),
+            tables(&page)[0].contains("| first second third |"),
             "{}",
-            page.tables[0]
+            tables(&page)[0]
         );
     }
 
@@ -558,7 +462,7 @@ mod table_tests {
         ))
         .unwrap();
         assert_eq!(
-            page.tables[0],
+            tables(&page)[0],
             "| a | b | c |\n| --- | --- | --- |\n| 1 |  |  |"
         );
     }
@@ -571,13 +475,10 @@ mod table_tests {
                </table>"#,
         ))
         .unwrap();
-        assert!(
-            page.tables[0].contains("[See x](/docs/x/)"),
-            "{}",
-            page.tables[0]
-        );
-        assert!(page.tables[0].contains("**bold**"), "{}", page.tables[0]);
-        assert!(page.tables[0].contains("*it*"), "{}", page.tables[0]);
+        let table = tables(&page)[0];
+        assert!(table.contains("[See x](/docs/x/)"), "{table}");
+        assert!(table.contains("**bold**"), "{table}");
+        assert!(table.contains("*it*"), "{table}");
     }
 
     #[test]
@@ -589,7 +490,7 @@ mod table_tests {
         ))
         .unwrap();
         assert_eq!(
-            page.tables[0],
+            tables(&page)[0],
             "| H |\n| --- |\n| plain a b `Ctrl` wrapped |"
         );
     }
@@ -602,17 +503,9 @@ mod table_tests {
                <pre data-language="py"><code>two</code></pre></div>"#,
         ))
         .unwrap();
-        assert!(
-            !page.content_html.contains("no pre"),
-            "{}",
-            page.content_html
-        );
-        assert!(
-            page.content_html
-                .contains(r#"<code class="language-sh">one</code>"#),
-            "{}",
-            page.content_html
-        );
-        assert!(!page.content_html.contains("two"), "{}", page.content_html);
+        let content = render(&page.content);
+        assert!(!content.contains("no pre"), "{content}");
+        assert!(content.contains("```sh\none\n```"), "{content}");
+        assert!(!content.contains("two"), "{content}");
     }
 }

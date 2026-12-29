@@ -7,7 +7,8 @@ Mirrors the Herdr documentation as local Markdown in `herdr-docs/`: the TUI page
 ## Ownership
 
 - `src/sitemap.rs`: the TUI page list, from the site's `sitemap.xml`
-- `src/page.rs`, `src/clean.rs`: converting the markup of a site page to Markdown
+- `src/html.rs`: the strict parser of the site pages, and the scanner that `src/sitemap.rs` shares. An unclosed or unexpected tag and an unknown entity fail the page
+- `src/clean.rs`: reducing a parsed page to its content. `src/page.rs`: rendering that content as Markdown
 - `src/repo.rs`: the repositories (`REPOS`), the latest release tag of each and the files to mirror from it
 - `src/main.rs`: the flags (`--out`, default `herdr-docs`), the index `herdr-docs/README.md` and the prune
 - The output folder `herdr-docs/` at the repository root

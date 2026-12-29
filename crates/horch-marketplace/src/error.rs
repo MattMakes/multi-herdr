@@ -2,48 +2,75 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use thiserror::Error;
-
 use crate::git::GitError;
 
 pub type Result<T> = std::result::Result<T, MarketplaceError>;
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum MarketplaceError {
-    #[error("invalid skill source: {0}")]
     BadSource(String),
-    #[error("skill source URL carries credentials ({0}); remove them")]
     Credentials(String),
-    #[error("{0}")]
-    Git(#[source] GitError),
-    #[error("revision '{revision}' not found in {url}")]
+    Git(GitError),
     RevisionNotFound { url: String, revision: String },
-    #[error("invalid SKILL.md: {0}")]
     Manifest(String),
-    #[error("invalid SKILL.md: {0}")]
     SkillMd(String),
-    #[error("path '{}' is not a clean relative path", .0.display())]
     Traversal(PathBuf),
-    #[error("absolute path '{}'", .0.display())]
     AbsolutePath(PathBuf),
-    #[error("'{}' is a symlink", .0.display())]
     Symlink(PathBuf),
-    #[error("'{}' is not a regular file", .0.display())]
     NotRegularFile(PathBuf),
-    #[error("skill has more than {0} files")]
     TooManyFiles(usize),
-    #[error("'{}' is {bytes} bytes, over the limit", .path.display())]
     FileTooLarge { path: PathBuf, bytes: u64 },
-    #[error("skill is over {0} bytes in total")]
     TotalTooLarge(u64),
-    #[error("digest {actual} does not match the locked {expected}")]
     DigestMismatch { expected: String, actual: String },
-    #[error("marketplace.lock: {0}")]
     Lock(String),
-    #[error("{0}")]
-    Io(#[source] io::Error),
-    #[error("fault injected at {0}")]
+    Io(io::Error),
     Fault(&'static str),
+}
+
+impl fmt::Display for MarketplaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadSource(why) => write!(f, "invalid skill source: {why}"),
+            Self::Credentials(what) => write!(
+                f,
+                "skill source URL carries credentials ({what}); remove them"
+            ),
+            Self::Git(e) => write!(f, "{e}"),
+            Self::RevisionNotFound { url, revision } => {
+                write!(f, "revision '{revision}' not found in {url}")
+            }
+            Self::Manifest(why) | Self::SkillMd(why) => write!(f, "invalid SKILL.md: {why}"),
+            Self::Traversal(path) => {
+                write!(f, "path '{}' is not a clean relative path", path.display())
+            }
+            Self::AbsolutePath(path) => write!(f, "absolute path '{}'", path.display()),
+            Self::Symlink(path) => write!(f, "'{}' is a symlink", path.display()),
+            Self::NotRegularFile(path) => {
+                write!(f, "'{}' is not a regular file", path.display())
+            }
+            Self::TooManyFiles(limit) => write!(f, "skill has more than {limit} files"),
+            Self::FileTooLarge { path, bytes } => {
+                write!(f, "'{}' is {bytes} bytes, over the limit", path.display())
+            }
+            Self::TotalTooLarge(limit) => write!(f, "skill is over {limit} bytes in total"),
+            Self::DigestMismatch { expected, actual } => {
+                write!(f, "digest {actual} does not match the locked {expected}")
+            }
+            Self::Lock(why) => write!(f, "marketplace.lock: {why}"),
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Fault(point) => write!(f, "fault injected at {point}"),
+        }
+    }
+}
+
+impl std::error::Error for MarketplaceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Git(e) => Some(e),
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
 }
 
 impl MarketplaceError {
