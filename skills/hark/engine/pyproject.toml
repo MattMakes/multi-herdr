@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -11,16 +11,16 @@ dependencies = [
     "librosa >= 0.10",
     "matplotlib >= 3.8",
     "numpy >= 1.26",
-    "pillow >= 10",
+    "pillow >= 13",
     "scipy >= 1.11",
     "soundfile >= 0.12",
     "soxr >= 0.3",
 ]
 
 [project.optional-dependencies]
-ml = ["torch>=2.6", "transformers>=4.40"]
-mcp = ["mcp>=2"]
-dev = ["pytest>=8", "pytest-xdist>=3.6"]
+ml = ["torch>=2.13", "transformers>=5.25"]
+mcp = ["mcp>=2.2"]
+dev = ["pytest>=9.0.3", "pytest-xdist>=3.6"]
 
 [project.scripts]
 hark = "hark.cli:main"

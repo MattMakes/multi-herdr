@@ -317,7 +317,7 @@ fn script_tests_hark_step_names_a_missing_pytest_and_fails_outside_ci() {
     assert!(
         out.contains(". Fix: ")
             && out.contains(" -m pip install ")
-            && out.contains(" 'pytest>=8' "),
+            && out.contains(" 'pytest>=9.0.3' "),
         "{out}"
     );
 }
