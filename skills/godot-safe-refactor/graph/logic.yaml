@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-safe-refactor
-source_digest: "sha256:1f6442ecf38181a4a96548abd7dd372194feb67388cc0df0968ad99adb087c4e"
+source_digest: "sha256:57b23b12ad9f5124c4e882bdd7af420f11dc72b2a2aff4480a70853e0cc54c75"
 kind: workflow
 category: godot
 intent: >-

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-headless-runs
-source_digest: "sha256:7327badd91d9f3714cd2d0100a9c60f1b2ad88cbf84c0841786a1f5ec64b34f2"
+source_digest: "sha256:26d76ae26c4ecccaab301b77354919f1204348a93d4760c7efb7cf42d3322f92"
 kind: procedure
 category: godot
 intent: >-
