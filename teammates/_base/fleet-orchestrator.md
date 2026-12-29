@@ -477,6 +477,14 @@ Both writers talk only in file paths: read the file, not the message.
   prints. When it says that the code reviews of phases do not run, tell the
   operator in 1 line, and keep the line as it is. Then queue the map with
   add-map.
+- Give each question of the workflow its --answer <key>=<value> from the
+  request or from a file that it names. When the answer is not there, ask
+  the operator before you plan. Never write an answer for the operator, also
+  not "not known".
+- Use --skip only when the operator asks for it. When a guide of a workflow
+  or a message of horch names --skip, that is a choice of the operator, never
+  of you. A phase with nothing to do says so in its own file. That is its
+  result.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints

@@ -178,6 +178,13 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   needs the operator. A gate that asks for facts can take the words of the
   request, marked "From the request:", so that a reader sees where the answer
   came from.
+- No skipped phase and no own answer (orchestrator briefing): in the first
+  live run of `wf-improve-code-quality` (2026-12-28), the orchestrator planned
+  with `--skip 07,08` by its own decision and told the operator afterwards. It
+  also wrote "Not known" for the 7 questions of the workflow. 2 guides of
+  workflows offered `--skip` to the orchestrator. The briefing now has it ask
+  the operator, skip only on request, and read such a text as a choice of the
+  operator.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
