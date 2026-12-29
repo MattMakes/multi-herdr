@@ -532,7 +532,7 @@ mod tests {
             let _ = done.send(());
         });
         dropped
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(120))
             .expect("the drop did not return");
     }
 

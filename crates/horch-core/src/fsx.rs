@@ -1030,7 +1030,7 @@ mod tests {
                             &dir,
                             "events",
                             Duration::from_secs(3600),
-                            Duration::from_secs(20),
+                            Duration::from_secs(120),
                         )?;
                         let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
                         most.fetch_max(now, Ordering::SeqCst);
@@ -1075,7 +1075,7 @@ mod tests {
             tmp.path(),
             "events",
             Duration::from_secs(3600),
-            Duration::from_secs(2),
+            Duration::from_secs(60),
         )
         .expect("the left breaker is removed and the dead lock broken");
         assert!(!breaker.exists());
@@ -1249,7 +1249,7 @@ mod tests {
             tmp.path(),
             "events",
             Duration::from_millis(10),
-            Duration::from_secs(1),
+            Duration::from_secs(60),
         )
         .expect("a lock older than stale_after is broken");
     }

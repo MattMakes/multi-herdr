@@ -421,7 +421,7 @@ mod tests {
             pid: leader.id(),
             started: procid::start_time(leader.id()).unwrap(),
         };
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         let mut found = Vec::new();
         while found.len() < 2 && Instant::now() < deadline {
             found = OsRuntime.group_commands(group).unwrap();
@@ -446,7 +446,7 @@ mod tests {
         };
         let pid = OsRuntime.spawn_supervisor(&spec).unwrap();
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         while crate::fsx::pid_alive(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }

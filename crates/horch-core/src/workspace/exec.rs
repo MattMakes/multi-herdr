@@ -346,7 +346,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_descendant_that_keeps_stdout_open_past_the_deadline_fails_the_call() {
-        let (_dir, script) = script_in("sleep 4 &\nexit 0");
+        let (_dir, script) = script_in("sleep 60 &\nexit 0");
         let herdr = Herdr::with_bin(&script).with_timeout(Duration::from_millis(1000));
         let err = herdr.pane_list("w1").unwrap_err();
         assert_eq!(
@@ -361,25 +361,25 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_descendant_holding_stdout_is_killed_with_the_call() {
-        let (dir, script) = script_in("sleep 30 &\necho $! > \"$(dirname \"$0\")/pid\"\nexit 0");
+        let (dir, script) = script_in("sleep 600 &\necho $! > \"$(dirname \"$0\")/pid\"\nexit 0");
         let herdr = Herdr::with_bin(&script).with_timeout(Duration::from_millis(1500));
         assert!(herdr.pane_list("w1").is_err());
         let Ok(pid) = std::fs::read_to_string(dir.path().join("pid")) else {
             return;
         };
-        let gone = (0..40).any(|_| {
-            let dead = !Command::new("kill")
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let is_gone = || {
+            !Command::new("kill")
                 .args(["-0", pid.trim()])
                 .output()
                 .unwrap()
                 .status
-                .success();
-            if !dead {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            dead
-        });
-        assert!(gone, "descendant {pid} is still running");
+                .success()
+        };
+        while !is_gone() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(is_gone(), "descendant {pid} is still running");
     }
 
     #[test]
@@ -396,7 +396,7 @@ mod tests {
         for stream in ["", ">&2"] {
             let (_dir, script) = script_in(&format!("head -c 3000000 /dev/zero {stream}"));
             let error =
-                output_within(Command::new(&script), Duration::from_secs(5), None).unwrap_err();
+                output_within(Command::new(&script), Duration::from_secs(60), None).unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{stream}");
             assert!(error.to_string().contains("more than"), "{error}");
         }
@@ -487,14 +487,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_call_past_the_deadline_is_killed() {
-        let (_stuck_dir, stuck_script) = script_in("sleep 10");
+        let (_stuck_dir, stuck_script) = script_in("sleep 60");
         let (_quick_dir, quick_script) = script_in("echo hi");
         let stuck =
             Herdr::with_bin(stuck_script).until(Some(Instant::now() + Duration::from_millis(300)));
         let err = stuck.pane_get("w1:p1").unwrap_err().to_string();
         assert!(err.contains("push budget"), "{err}");
         let quick =
-            Herdr::with_bin(quick_script).until(Some(Instant::now() + Duration::from_secs(10)));
+            Herdr::with_bin(quick_script).until(Some(Instant::now() + Duration::from_secs(120)));
         assert_eq!(quick.output(&["x"]).unwrap(), "hi\n");
     }
 

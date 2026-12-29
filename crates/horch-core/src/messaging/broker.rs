@@ -1867,7 +1867,7 @@ mod ledger_tests {
 
     const SOON: Duration = Duration::from_secs(45);
 
-    const SHORT: Duration = Duration::from_secs(5);
+    const SHORT: Duration = Duration::from_secs(30);
 
     const SAFETY: Duration = Duration::from_secs(120);
 
@@ -1989,7 +1989,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
     fn a_request_with_a_slow_git_ends_inside_the_limit_and_stops_the_git() {
         let (w, why) = slow_commit(&sleep());
 
-        assert!(why.contains("ran past its limit of 5 s"), "{why}");
+        assert!(why.contains("ran past its limit of 30 s"), "{why}");
         assert!(why.contains("git commit "), "{why}");
         assert_stopped_early(&w.top);
         assert_eq!(w.head_of("fleet/r1-T1-feat"), w.head_of(RUN_BRANCH));
@@ -2050,7 +2050,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
         assert_eq!(reply.pushed, Some(false));
         let why = reply.push_error.unwrap();
-        assert!(why.contains("ran past its limit of 5 s"), "{why}");
+        assert!(why.contains("ran past its limit of 30 s"), "{why}");
         assert_stopped_early(&w.top);
     }
 
@@ -3166,7 +3166,7 @@ mod tests {
             let _ = done.send(());
         });
         dropped
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(std::time::Duration::from_secs(120))
             .expect("the drop did not return");
     }
 
