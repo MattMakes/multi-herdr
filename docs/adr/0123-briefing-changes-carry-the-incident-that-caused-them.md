@@ -165,6 +165,12 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   review findings and stated the reason only in `## Goal`. The run could not
   be read later for why the plan grew. Such a ticket now states why in
   `## Context`.
+- A file change with no Edit tool (worker briefing): 8 teammates deny `Edit`
+  and keep `Write`, and the briefing told every worker to use the Edit tool.
+  On 2026-12-28, 3 live fires stopped for this: such a worker ran `sed -i`
+  and `git commit` in 1 command, and auto mode denied it. The briefing now
+  names the Write tool for that case, and `git commit` runs alone.
+  `golden_prompts.rs` checks the sentence for each such teammate.
 - `claude -p` as a measured subject (worker briefing): the skill
   `skill-comply` measures if an agent follows a skill, and its script starts
   `claude -p` for that. The briefing forbids subagents, so a worker with such
