@@ -213,7 +213,6 @@ test('a new node never covers a node that is present', () => {
 
 const NO_DESCRIPTION = { node: null, text: 'it has no description: say in 1 or 2 sentences when to use it' };
 
-
 test('a saved workflow that the orchestrator cannot find says that it is a draft with a problem', async () => {
   const { store } = await storeWithGraph({ save: always({ ...SAVED, problems: [NO_DESCRIPTION] }) });
   await save(store);
@@ -223,9 +222,8 @@ test('a saved workflow that the orchestrator cannot find says that it is a draft
 });
 
 test('a draft with problems says so in a page that only reads', async () => {
-  const ctx = contextWith({ list: [ROW], disk: { ...ON_DISK, problems: [NO_DESCRIPTION, NO_DESCRIPTION] } });
-  ctx.api.canWrite = () => false;
-  assert.match(toolbarMarkup(viewOf(await storeWith(ctx))), /Draft, 2 problems/);
+  const store = await storeWith(contextWith({ list: [ROW], disk: { ...ON_DISK, problems: [NO_DESCRIPTION, NO_DESCRIPTION] } }));
+  assert.match(toolbarMarkup({ ...viewOf(store), isEditable: false, isWritable: false }), /Draft, 2 problems/);
 });
 
 test('a saved workflow without a problem says Saved', async () => {
@@ -307,7 +305,7 @@ test('a teammate that expects the skill comes before each other one', () => {
 });
 
 test('a generalist comes before the specialist of another field, and the alphabet does not decide between generalists', () => {
-  const ranked = firstFor('handoff', ['artist', 'critic', 'writer', 'zed'].map(name => linkOf(name)));
+  const ranked = firstFor('handoff', [linkOf('artist'), linkOf('critic'), linkOf('writer'), linkOf('zed')]);
   assert.equal(ranked[0], 'zed');
   assert.equal(ranked.at(-1), 'artist');
 });

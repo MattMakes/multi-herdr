@@ -15,9 +15,9 @@ export function skillColor(parts, id) {
 }
 
 const fieldsByParts = new WeakMap();
+const teammateFields = ({ teammates, category }) => teammates.map(name => ({ name, category }));
 function readFields(parts) {
-  const fields = new Map();
-  parts.skills.forEach(skill => skill.teammates.forEach(name => fields.set(name, [...(fields.get(name) ?? []), skill.category])));
+  const fields = Object.groupBy(parts.skills.flatMap(teammateFields), entry => entry.name);
   fieldsByParts.set(parts, fields);
   return fields;
 }
@@ -25,8 +25,8 @@ const fieldsOf = parts => fieldsByParts.get(parts) ?? readFields(parts);
 
 const NO_LINK = { link_type: '', strength: 'none', class: 'informational', load_rate: 0 };
 const candidate = (parts, detail, { category }) => name => {
-  const fields = fieldsOf(parts).get(name);
-  const inField = fields.filter(field => field === category).length;
+  const fields = fieldsOf(parts)[name];
+  const inField = fields.filter(entry => entry.category === category).length;
   return { ...NO_LINK, ...detail?.teammates.find(link => link.teammate === name), name, inField, share: inField / fields.length };
 };
 const expects = link => Number(link.link_type === 'expects');

@@ -43,7 +43,8 @@ const isPlainKey = event => !hasCommandKey(event) && !event.altKey && !isTyping(
 const runFor = event => commandFor(event) ?? (isPlainKey(event) ? STAGE_KEYS[event.key] : null);
 
 const openNow = (editor, { id, skill }) => id ? editor.openFromList(id) : editor.startWith(skill);
-const openRequest = (store, request) => openNow(store.editor, request);
+const reading = id => store => model.openWorkflow(store, id);
+const openRequest =(store, request) => openNow(store.editor, request);
 
 const twinOf = (fresh, live) => fresh.querySelector(`#${CSS.escape(live.id)}`);
 const holds = element => child => child.contains(element);
@@ -321,7 +322,7 @@ export class Editor {
 
   async openFromList(id) {
     const { isListOpen } = this.store;
-    await this.run(store => model.openWorkflow(store, id));
+    await this.run(reading(id));
     return isListOpen && !this.store.isListOpen && this.store.editor.showCanvas();
   }
 
