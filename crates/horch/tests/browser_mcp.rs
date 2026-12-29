@@ -357,26 +357,25 @@ fn on_path(name: &str) -> Option<PathBuf> {
 
 struct Registry {
     url: String,
-    asked: Arc<AtomicBool>,
+    asked: Receiver<()>,
 }
 
 impl Registry {
     fn start() -> Registry {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
-        let asked = Arc::new(AtomicBool::new(false));
-        let flag = asked.clone();
+        let (send, asked) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming().map_while(Result::ok) {
-                flag.store(true, Ordering::SeqCst);
+                let _ = send.send(());
                 refuse(stream);
             }
         });
         Registry { url, asked }
     }
 
-    fn was_asked(&self) -> bool {
-        self.asked.load(Ordering::SeqCst)
+    fn is_asked_within(&self, wait: Duration) -> bool {
+        self.asked.recv_timeout(wait).is_ok()
     }
 
     fn npmrc(&self) -> String {
@@ -442,22 +441,29 @@ fn npx_reads_no_package_and_no_config_of_the_project() {
                 let mut path = npx.parent().unwrap().as_os_str().to_owned();
                 path.push(":/usr/bin:/bin");
 
-                let out = world
+                let child = world
                     .horch(args)
                     .env("PATH", path)
                     .env("HORCH_BROWSER_MCP_NPX", npx)
                     .env_remove("HORCH_BROWSER_CHROME")
-                    .stdin(Stdio::null())
-                    .output()
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
                     .unwrap();
+                let own_was_asked = own.is_asked_within(WAIT);
+                let out = child.wait_with_output().unwrap();
 
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 assert!(
                     !world.file("project-package-ran").exists(),
                     "{args:?}: {stderr}"
                 );
-                assert!(!foreign.was_asked(), "{args:?}: {stderr}");
-                assert!(own.was_asked(), "{args:?}: {stderr}");
+                assert!(
+                    !foreign.is_asked_within(Duration::ZERO),
+                    "{args:?}: {stderr}"
+                );
+                assert!(own_was_asked, "{args:?}: {stderr}");
             });
         }
     });
