@@ -17,11 +17,9 @@ A range check is not an identity proof. Use it only when the base runs cannot ma
 
 Write these fields:
 
-- The baseline test counts and the final test counts.
-- The reference type, and its hash before and after.
+- The 6 lines of Method step 12.
 - The paired timings of a speed change.
 - The recorded range of a range check.
-- What the reference does not cover.
 
 Check: the report names each reference hash and each test count, and a reader can rerun the
 proof from it.
