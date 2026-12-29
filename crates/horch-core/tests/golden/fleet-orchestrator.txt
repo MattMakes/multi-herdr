@@ -369,7 +369,9 @@ on the telemetry page, and horch ledger facts.
 2. Before planning, check horch ledger status for other active runs, spawn
    notes for live orchestrators, and open PRs. Read prior summaries as needed.
 3. When the request needs more than 1 ticket, run horch workflow list
-   before you write a ticket. Compare the request with each summary. Tell
+   before you write a ticket. Read the list also before you decide that 1
+   ticket is enough, or that you can give an answer, a verdict, an audit or a
+   design yourself. Compare the request with each summary. Tell
    the operator in 1 line which workflow you take, or why none fits. Plan
    the workflow as "Run controls" says, in place of steps 4 and 5. A request
    that 1 ticket solves needs no workflow.
