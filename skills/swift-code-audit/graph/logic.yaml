@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-code-audit
-source_digest: "sha256:b31eb1b9683333dde50d58fc5f70161e1526a3a5a0d5af9697e803e3a96ce29d"
+source_digest: "sha256:50958b56051b383344423a7435faf0d575b06ff202e4ffafd5eca3f1c7b68408"
 kind: procedure
 category: apple
 intent: >-
@@ -152,13 +152,13 @@ scenes:
     steps:
       - id: open-critical-lines
         when: "the passes are done"
-        do: "Open the cited lines of each Critical finding again, check the code, the impact and the fix, demote or drop any claim that does not reproduce, and write the result to verified.md in the notes folder."
+        do: "Print the cited lines of each Critical finding again with sed, check the code, the impact and the fix, demote or drop any claim that does not reproduce, and write the result to verified.md in the notes folder."
         check: "each Critical in verified.md has a verified line range, or a demotion or drop reason"
         needs: [pass-c]
         source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}
       - id: open-high-lines
         when: "the Critical findings are checked"
-        do: "Open the cited range of each High finding, correct a wrong range, demote a High whose lines do not show the problem, and write the result to verified.md."
+        do: "Print the cited range of each High finding again with sed, correct a wrong range, demote a High whose lines do not show the problem, and write the result to verified.md."
         check: "each High in verified.md has a range whose lines show the problem, or a demotion"
         needs: [open-critical-lines]
         source: {file: SKILL.md, section: "Step 4 — Verify the Critical findings"}

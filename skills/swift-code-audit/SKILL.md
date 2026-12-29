@@ -51,7 +51,7 @@ Deduplicate (multi-target compilation produces duplicates) and bucket by root ca
 
 ### Step 3 — Run the three passes, one after another
 
-Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. For each pass, read its checklist and the sources for that pass, then write its findings to its own file in the notes folder: `pass-a.md`, `pass-b.md`, `pass-c.md`. Start a pass only when the file of the pass before it exists. Before each pass, fill every `{PLACEHOLDER}` in its checklist from the table in the "Placeholder discovery" section of that file. Leave an optional placeholder blank only where the table allows it.
+Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. For each pass, read its checklist and the sources for that pass, then write its findings to its own file in the notes folder: `pass-a.md`, `pass-b.md`, `pass-c.md`. Start a pass only when the file of the pass before it exists. A small project or a fast review makes these files shorter, but each one is written, because Step 4 and the report are built from them. Before each pass, fill every `{PLACEHOLDER}` in its checklist from the table in the "Placeholder discovery" section of that file. Leave an optional placeholder blank only where the table allows it.
 
 - **Pass A — Concurrency & API modernity.** Input: the warnings captured in Step 2.
 - **Pass B — Dead code, duplication, refactor candidates.** Input: the hot-spot list and any known-stale files from the project docs.
@@ -61,7 +61,7 @@ Every pass records findings in the per-finding template (see below). Record spec
 
 ### Step 4 — Verify the Critical findings
 
-When the 3 pass files exist and before you write the report, **open the cited lines again for every Critical-flagged finding** and confirm:
+When the 3 pass files exist and before you write the report, print the cited range of each Critical and High finding again, with `sed -n '<from>,<to>p' <file>`. The first read does not count, because a range or a claim can be wrong in the pass file. **For every Critical finding**, compare the printed lines and confirm:
 
 - The code matches what the pass recorded.
 - The impact claim is real (e.g., if a finding says "memory corruption," is the buffer actually undersized? Trace the math.).
@@ -69,7 +69,7 @@ When the 3 pass files exist and before you write the report, **open the cited li
 
 This step has caught hallucinated severity in prior runs. Demote or drop items that don't pan out. **Never propagate a Critical you haven't personally verified.**
 
-Then open the cited range of every High finding again. Confirm that the lines exist and show the problem. Correct a wrong range, and demote a High whose lines do not show the problem.
+For every High finding, confirm that the printed lines exist and show the problem. Correct a wrong range, and demote a High whose lines do not show the problem.
 
 Write 1 line for each Critical and High finding to `verified.md` in the notes folder: its `path:line`, and `confirmed`, `corrected`, `demoted` or `dropped` with the reason. Build the report from the pass files and `verified.md`.
 
