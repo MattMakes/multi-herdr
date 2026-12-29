@@ -62,6 +62,10 @@ def bounded_run(command: list, seconds: float, **options) -> subprocess.Complete
     return subprocess.CompletedProcess(command, code, written_in(out), written_in(err))
 
 
+def limited_run(command: list, **options) -> subprocess.CompletedProcess:
+    return bounded_run(command, HORCH_LIMIT_SECS, **options)
+
+
 def listed_processes(*flags: str) -> dict:
     command = ["ps", *flags, "-o", "pid=,command="]
     shown = subprocess.run(command, capture_output=True, text=True, errors="replace").stdout
@@ -208,7 +212,8 @@ class Host:
         return seen
 
     def check_probe(self, seen: list, tester) -> None:
-        version = subprocess.run([str(self.run.horch), "--version"], capture_output=True, text=True).stdout.strip()
+        asked = limited_run([str(self.run.horch), "--version"])
+        version = asked.stdout.strip() or asked.stderr.strip()
         self.check_horch_seen("the pane", seen[:2], version)
         self.check_horch_seen("a login shell of the pane", seen[2:4], version)
         unseen = f"the pane does not see UI_PROP_TESTER_BIN={tester}: {seen[4:]}"

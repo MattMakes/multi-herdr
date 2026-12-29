@@ -1,7 +1,7 @@
 import json
-import subprocess
 from datetime import datetime, timezone
 
+from host import limited_run
 from workflow_spec import Cli
 
 POOL = "claude"
@@ -35,7 +35,7 @@ def claude_windows(cli: Cli, routes: dict) -> list:
 
 
 def answer(cli: Cli, *args: str) -> dict:
-    done = subprocess.run([str(cli.horch), *args, "--json"], env=cli.env, capture_output=True, text=True)
+    done = limited_run([str(cli.horch), *args, "--json"], env=cli.env)
     if not done.stdout.strip():
         raise SystemExit(f"FAIL horch {' '.join(args)}: {done.stderr.strip()}")
     return json.loads(done.stdout)

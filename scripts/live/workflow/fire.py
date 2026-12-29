@@ -11,7 +11,7 @@ from pathlib import Path
 
 import runfolder
 from evidence import Facts, append, collect_logs, newest_section, save_cost, section, verify_section
-from host import Host
+from host import EXIT_NO_ANSWER, Host, limited_run
 from ledger import HELD_BY_QUOTA, Ledger
 from player import IDLE_LIMIT_SECS, NOT_STARTED, SETTLED, START_LIMIT_SECS, WAIT_LIMIT_SECS
 from player import Pace, Player, Script, operator_log
@@ -150,8 +150,8 @@ def pace_of(places: runfolder.Places) -> Pace:
 
 
 def version_of(command: list, env: dict) -> str:
-    done = subprocess.run(command, env=env, capture_output=True, text=True)
-    return done.stdout.strip()
+    done = limited_run(command, env=env)
+    return done.stderr.strip() if done.returncode == EXIT_NO_ANSWER else done.stdout.strip()
 
 
 def commit_of(root: Path) -> str:
@@ -169,7 +169,7 @@ def versions_of(stage: Stage) -> dict:
 
 def codex_is_available(stage: Stage) -> bool:
     pools = answer(cli_of(stage.run, stage.env), "quota", "--refresh")["pools"]
-    return not pools.get("codex", {}).get("error")
+    return "codex" in pools and not pools["codex"].get("error")
 
 
 def places_of(run: runfolder.RunFolder) -> dict:
@@ -192,7 +192,7 @@ def facts_of_run(job: Job, stage: Stage) -> dict:
 def make_run_without_push(host: Host, workflow: str) -> None:
     env = {**host.env, "HORCH_WORKSPACE_ID": host.workspace, "HERDR_PANE_ID": host.pane}
     command = [str(host.run.horch), "ledger", "run", "new", workflow, "--no-push"]
-    done = subprocess.run(command, env=env, cwd=host.run.project, capture_output=True, text=True)
+    done = limited_run(command, env=env, cwd=host.run.project)
     if done.returncode != 0:
         raise runfolder.Refused(f"horch ledger run new --no-push exits {done.returncode}: {done.stderr.strip()}")
 

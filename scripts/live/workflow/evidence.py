@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from host import limited_run
 from ledger import HELD_BY_QUOTA, Ledger, append_text, jsonl
 from player import operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
@@ -53,7 +54,7 @@ def table(name: str, rows: list) -> str:
 
 
 def output_of(command: list, **kwargs) -> str:
-    done = subprocess.run(command, capture_output=True, text=True, **kwargs)
+    done = limited_run(command, **kwargs)
     return done.stdout.strip() if done.returncode == 0 else ""
 
 

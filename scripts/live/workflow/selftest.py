@@ -16,8 +16,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import evidence
 import fire
 import host
+import quota
 import runfolder
 from evidence import Facts, rule_operator, rule_outputs, rule_phases, rule_workflow, run_rows, written_named
 from evidence import fire_of, tables_of, written_rules
@@ -1451,6 +1453,63 @@ def check_built_before_copy(folder: Path) -> None:
     check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
 
 
+HANGS = "#!/bin/sh\nexec sleep 30\n"
+ANSWERS_POOLS = "#!/bin/sh\necho '{\"pools\": %s}'\n"
+POOL_CASES = (("{}", False), ('{"codex": {}}', True), ('{"codex": {"error": "logged out"}}', False))
+
+
+def collect(found: list, call) -> None:
+    try:
+        found.append(repr(call()))
+    except (SystemExit, runfolder.Refused) as why:
+        found.append(str(why))
+
+
+def said_within(call, seconds: float = 15) -> str:
+    found = []
+    thread = threading.Thread(target=collect, args=(found, call), daemon=True)
+    thread.start()
+    thread.join(seconds)
+    return found[0] if found else "still waiting"
+
+
+def stand_in_stage(folder: Path, horch: str) -> fire.Stage:
+    run = RunFolder(base=folder, state=folder / "state", session="unit")
+    write(run.horch, horch, 0o755)
+    run.project.mkdir(parents=True)
+    env = {"PATH": os.environ["PATH"], "HORCH_HERDR_BIN": "herdr", "HORCH_CLAUDE_BIN": str(run.horch)}
+    return fire.Stage(run, env, {})
+
+
+def check_codex_pool(folder: Path, pools: str, wanted: bool) -> None:
+    found = fire.codex_is_available(stand_in_stage(folder, ANSWERS_POOLS % pools))
+    check(f"Codex is available for the pools {pools}: {wanted}", found is wanted, str(found))
+
+
+def check_hanging_calls(folder: Path) -> None:
+    stage = stand_in_stage(folder, HANGS)
+    fired_host = host.Host(stage.run, stage.env)
+    calls = {
+        "quota": functools.partial(quota.answer, Cli(stage.run.horch, stage.env), "quota"),
+        "versions": functools.partial(fire.versions_of, stage),
+        "run new": functools.partial(fire.make_run_without_push, fired_host, WORKFLOW),
+        "the probe": functools.partial(fired_host.check_probe, ["a", "b"], ""),
+    }
+    with limit_of(1):
+        for name, call in calls.items():
+            said = said_within(call)
+            check(f"{name} with a horch that hangs ends at the limit", "no answer in 1 s" in said, said)
+        cost = said_within(functools.partial(evidence.save_cost, stage.run, stage.env, at(0)))
+    check("the cost report with a horch that hangs ends at the limit", cost == "None", cost)
+
+
+@contextlib.contextmanager
+def limit_of(seconds: int):
+    real, host.HORCH_LIMIT_SECS = host.HORCH_LIMIT_SECS, seconds
+    yield
+    host.HORCH_LIMIT_SECS = real
+
+
 def make_fixtures(base: Path) -> None:
     make_fixture(base / "fixtures", "stub")
     make_fixture(base / "fixtures", "remote", 'git -C "$2" remote add origin https://example.invalid/stub.git\n')
@@ -1462,6 +1521,8 @@ def check_refusals(base: Path) -> None:
     check_run_past_held_slots(Case(base, "e", "yes"))
     check_old_holders(base / "old-holders")
     check_built_before_copy(base / "build-first")
+    check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
+    check_hanging_calls(base / "hanging")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
