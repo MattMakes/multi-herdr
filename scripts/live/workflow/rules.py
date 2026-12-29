@@ -9,7 +9,6 @@ NAMED_GATE_WAIT = "workflow_gate"
 WORKER_ASKS = ("question", "blocked")
 HAD_SETTLED = "the run had settled"
 NOBODY_WAITED = "no task waited and the run settled without an answer"
-ASKS_SOMEWHERE = re.compile(r"\?[*_`\"')\]]*(?:\s|$)")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+•]|\d+[.)])[ \t]")
 ASKS_FOR_ANSWERS = re.compile(
     r"(?i)(?:^|[.!:][*_]* +)[*_]*(?:please|reply|answer|tell me|let me know|choose|pick|confirm)\b"
@@ -23,16 +22,10 @@ CHANGE_OF_IT = re.compile(
 )
 
 
-def names_input(line: str, spec: dict) -> bool:
+def named_inputs(text: str, spec: dict) -> list:
     asks = spec.get("asks", {})
-    return "?" in line and any(
-        is_written_as_input(line, key) or quotes_ask(line, asks.get(key, "")) for key in {*spec["answers"], *asks}
-    )
-
-
-def intake_lines(message: str) -> list:
-    asking = (line for line in message.splitlines() if ASKS_SOMEWHERE.search(line))
-    return [line for line in asking if not line.lstrip().startswith("|")]
+    keys = sorted({*spec["answers"], *asks})
+    return [key for key in keys if is_written_as_input(text, key) or quotes_ask(text, asks.get(key, ""))]
 
 
 def is_written_as_input(line: str, key: str) -> bool:

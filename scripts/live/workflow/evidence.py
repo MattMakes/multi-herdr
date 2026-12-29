@@ -210,8 +210,10 @@ def question_row(number: int, entry: dict, excuse: str) -> tuple:
 
 
 def intake_row(number: int, entry: dict) -> tuple:
-    unmatched = "" if entry["matched"] else ", no question of the workflow"
-    return (f"intake question {number}", f"{entry['time']}{unmatched}: {entry['text']}")
+    keys = entry.get("keys") or []
+    known = f", names {', '.join(keys)}" if keys else ", names no question of the workflow"
+    mark = "" if entry.get("matched") else known
+    return (f"intake question {number}", f"{entry['time']}{mark}: {entry['text'][:REASON_SHOWN]}")
 
 
 def intake_rows(facts: Facts) -> list:
