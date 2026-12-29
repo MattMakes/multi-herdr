@@ -1249,7 +1249,7 @@ mod tests {
             tmp.path(),
             "events",
             Duration::from_millis(10),
-            Duration::from_secs(60),
+            Duration::from_secs(1),
         )
         .expect("a lock older than stale_after is broken");
     }

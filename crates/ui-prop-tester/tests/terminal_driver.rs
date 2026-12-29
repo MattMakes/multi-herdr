@@ -326,7 +326,7 @@ fn fastest_drain_of_an_endless_printer() -> Duration {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || sender.send(drain_times_of_an_endless_printer()));
     let times = receiver
-        .recv_timeout(Duration::from_secs(120))
+        .recv_timeout(Duration::from_secs(60))
         .expect("the driver stops draining");
     let fastest = times[0].min(times[1]);
     assert!(fastest >= Duration::from_millis(1000), "{times:?}");

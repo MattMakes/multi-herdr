@@ -948,7 +948,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn arc_33_an_updater_that_cannot_be_marked_is_stopped() {
-        let fake = FakeUpdater::new(600, 0, 20_000);
+        let fake = FakeUpdater::new(30, 0, 20_000);
         std::fs::create_dir_all(fake.file("running")).unwrap();
         let outcome = fake.update(false);
         let Outcome::Failed { reason } = &outcome else {
@@ -958,7 +958,7 @@ mod tests {
             reason.contains("could not be marked as running"),
             "{reason}"
         );
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + Duration::from_secs(1);
         let mut left = fake.live_updaters();
         while !left.is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
