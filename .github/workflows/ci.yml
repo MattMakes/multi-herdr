@@ -53,8 +53,74 @@ jobs:
         run: cargo test --workspace --locked --doc --no-fail-fast
       - if: ${{ !cancelled() && matrix.part == 'unit' && matrix.os == 'ubuntu-latest' }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - if: matrix.part == 'integration'
+      - if: matrix.part == 'integration' && matrix.os != 'macos-15'
         run: cargo test --workspace --locked --test '*' --no-fail-fast
+      - if: matrix.part == 'integration' && matrix.os == 'macos-15'
+        name: Start the integration tests and a record of the machine
+        shell: python3 {0}
+        run: |
+          import os, subprocess
+          trace = os.environ["RUNNER_TEMP"] + "/trace"
+          os.mkdir(trace)
+          tests = "cargo test --workspace --locked --test '*' --no-fail-fast"
+          machine = "date -u; sysctl vm.loadavg vm.swapusage; memory_pressure | tail -1; ps -axo rss=,comm= | sort -rn | head -15"
+          for script in [
+              f"{tests} > {trace}/tests.log 2>&1; echo $? > {trace}/code.new; mv {trace}/code.new {trace}/exit-code",
+              f"until [ -e {trace}/exit-code ]; do {{ {machine}; }} >> {trace}/machine.log 2>&1; sleep 10; done",
+          ]:
+              subprocess.Popen(["bash", "-c", script], start_new_session=True, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+      - &wait-for-tests
+        if: matrix.part == 'integration' && matrix.os == 'macos-15'
+        name: Wait for the tests, at most 4 minutes
+        run: |
+          if [ "$TESTS" = ended ]; then echo "SAVE=no" >> "$GITHUB_ENV"; exit 0; fi
+          for _ in $(seq 48); do
+            if [ -e "$RUNNER_TEMP/trace/exit-code" ]; then echo "TESTS=ended" >> "$GITHUB_ENV"; break; fi
+            sleep 5
+          done
+          echo "SNAPSHOT=$((SNAPSHOT + 1))" >> "$GITHUB_ENV"
+          echo "SAVE=yes" >> "$GITHUB_ENV"
+          grep -c '^test .* \.\.\. ' "$RUNNER_TEMP/trace/tests.log" || true
+          tail -2 "$RUNNER_TEMP/trace/tests.log"
+      - &save-trace
+        if: matrix.part == 'integration' && matrix.os == 'macos-15' && env.SAVE == 'yes'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-integration-trace-${{ env.SNAPSHOT }}
+          path: ${{ runner.temp }}/trace/
+          retention-days: 7
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - *wait-for-tests
+      - *save-trace
+      - if: ${{ !cancelled() && matrix.part == 'integration' && matrix.os == 'macos-15' }}
+        name: Result of the integration tests
+        run: |
+          cat "$RUNNER_TEMP/trace/tests.log"
+          tail -20 "$RUNNER_TEMP/trace/machine.log"
+          exit "$(cat "$RUNNER_TEMP/trace/exit-code")"
 
   scripts:
     strategy:
