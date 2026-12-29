@@ -1397,9 +1397,9 @@ Automatic spawning (5.8) starts the debugger. The rules are in
 `taskledger::debug`.
 
 - The task is `work` with `parent_task_id` = the task of the reporter. Its
-  check is the default check of the run. Its ticket names the copy of the
-  evidence in the evidence folder. `--own` paths follow the `Own` rules of
-  every task.
+  check is the default check of the run, with a limit of 24 hours. Its ticket
+  names the check, the limit and the copy of the evidence in the evidence
+  folder. `--own` paths follow the `Own` rules of every task.
 - horch refuses the command from a pane with no running task, from a
   `debugger`, from a worker whose task is an error report, from a teammate with
   `spawn_only`, and in a run with no default check.
