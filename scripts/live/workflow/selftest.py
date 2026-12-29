@@ -1841,9 +1841,20 @@ echo built > "target/debug/$4"
 """
 
 
+SLOW_CARGO_STAND_IN = """#!/bin/sh
+mkdir -p target/debug
+mkdir target/first 2>/dev/null || exit 0
+rm -f "target/debug/$4"
+: > target/removed
+until [ -e target/release ]; do sleep 0.05; done
+echo built > "target/debug/$4"
+"""
+SECOND_START_SECS = 5
+
+
 @contextlib.contextmanager
-def cargo_stand_in(program: Path):
-    write(program, CARGO_STAND_IN, 0o755)
+def cargo_stand_in(program: Path, script: str = CARGO_STAND_IN):
+    write(program, script, 0o755)
     real, runfolder.CARGO = runfolder.CARGO, str(program)
     yield
     runfolder.CARGO = real
@@ -1863,6 +1874,31 @@ def check_built_before_copy(folder: Path) -> None:
     with cargo_stand_in(folder / "cargo"), contextlib.suppress(runfolder.Refused):
         runfolder.copy_horch(places, run)
     check("a fire builds the horch of its worktree before it copies it", run.horch.is_file())
+
+
+def tester_start(places: Places, folder: Path):
+    run = RunFolder(base=folder, state=folder / "state", session="unit")
+    run.horch.parent.mkdir(parents=True)
+    return functools.partial(runfolder.build_ui_prop_tester, places, run)
+
+
+def faults_of_2_starts(starts: list, target: Path) -> list:
+    pool = ThreadPoolExecutor(2)
+    first = pool.submit(starts[0])
+    wait_until((target / "removed").exists, HANG_SECS, 0.05)
+    second = pool.submit(starts[1])
+    awaited_futures([second], SECOND_START_SECS)
+    (target / "release").touch()
+    pool.shutdown()
+    return [first.exception(), second.exception()]
+
+
+def check_copy_past_a_second_build(folder: Path) -> None:
+    places, _ = unbuilt_fire(folder)
+    starts = [tester_start(places, folder / side) for side in ("a", "b")]
+    with cargo_stand_in(folder / "cargo", SLOW_CARGO_STAND_IN):
+        faults = faults_of_2_starts(starts, places.root / "target")
+    check("a fire copies no binary that the build of a 2nd fire removed", faults == [None, None], str(faults))
 
 
 HANGING_HORCH = "#!/bin/sh\nexec sleep 30\n"
@@ -1996,6 +2032,7 @@ def check_refusals(base: Path) -> None:
     check_remote(Case(base, "d", "yes", fixture="remote"))
     check_slots(base)
     check_built_before_copy(base / "build-first")
+    check_copy_past_a_second_build(base / "build-twice")
     check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
     check_hanging_calls(base / "hanging")
     check_shared_record(Case(base, "v", "none"))
@@ -2261,6 +2298,15 @@ REQUEST_QUOTE = (
     ' use the main action." The source, from README.md, which the request names: "`docs/visits.csv` has the last 200'
     ' visits, from the log of our own server. The visits are invented for a test: no person made them."'
 )
+FIRE_REQUEST = (
+    "Users find tiny-notes awkward. Use the 5 comments in docs/user-comments.md, find the faults and fix them."
+    " README.md names the check command. Use the workflow wf-improve-app for this."
+)
+FIRE_ANSWER = (
+    'Yes. The operator said in the request: "Use the 5 comments in docs/user-comments.md, find the faults and fix'
+    ' them." The evidence is docs/user-comments.md. No other evidence is known.'
+)
+VISITS_WORDS = '"docs/visits.csv has the last 200 visits."'
 ASKED_GATE = {"kind": "gate", "task": "T-1", "question": FACTS_QUESTION}
 OTHER_GATE = {**ASKED_GATE, "question": "Go on?"}
 ASKED_DEMO = {"kind": "demo", "task": "t1"}
@@ -2273,6 +2319,14 @@ RELEASE_CASES = (
     ("quoted words that the request does not hold fail rule 5", ("06", 'From the request: "We asked 12."', []), "fail"),
     ("an answer from the request with no quoted words fails rule 5", ("06", "From the request: the table.", []), "fail"),
     ("a later gate takes no answer from the request", ("07", REQUEST_QUOTE, []), "fail"),
+    ("words said to be in the request count after other words", ("06", FIRE_ANSWER, []), "pass", FIRE_REQUEST),
+    ("the request can be named with a capital letter", ("06", f"In the request: {VISITS_WORDS}", []), "pass"),
+    ("words that the request lacks fail when said to be in it", ("06", 'In the request: "We asked 12."', []), "fail"),
+    ("an answer said to be in the request needs a quote", ("06", "It is in the request.", []), "fail"),
+    ("a quote that names no source fails rule 5", ("06", VISITS_WORDS, []), "fail"),
+    ("the request named after the quote does not count", ("06", f"{VISITS_WORDS} is in the request.", []), "fail"),
+    ("a later gate takes no words said to be in the request", ("07", FIRE_ANSWER, []), "fail", FIRE_REQUEST),
+    ("a yes to an approval with no operator answer fails rule 5", ("06", "yes", []), "fail"),
 )
 
 
@@ -2288,8 +2342,10 @@ def released_facts(folder: Path, phase: str, answer: str, log: list, copies: int
     return facts
 
 
-def check_release(folder: Path, case: str, release: tuple, expected: str) -> None:
-    result, detail = rule_operator(released_facts(folder, *release))
+def check_release(folder: Path, case: str, release: tuple, expected: str, request: str = FACTS_REQUEST) -> None:
+    facts = released_facts(folder, *release)
+    facts.spec["request"] = request
+    result, detail = rule_operator(facts)
     found = (result, "was released" in detail)
     check(case, found == (expected, expected == "fail"), f"{result}: {detail}")
 

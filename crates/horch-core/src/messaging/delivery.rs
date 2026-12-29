@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn poll_until_gives_up_at_the_deadline_and_tests_once_more_first() {
         let mut calls = 0;
-        let started = Instant::now();
+        let started = test_clock();
         let done = poll_until(
             started + Duration::from_millis(60),
             Duration::from_millis(10),
@@ -512,8 +512,8 @@ mod tests {
             },
         );
         assert!(!done);
-        assert!(started.elapsed() >= Duration::from_millis(60));
-        assert!((2..=5).contains(&calls), "{calls} polls");
+        assert_eq!(now(), started + Duration::from_millis(60));
+        assert_eq!(calls, 5);
     }
 
     #[test]

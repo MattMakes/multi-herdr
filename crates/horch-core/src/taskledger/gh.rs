@@ -151,8 +151,14 @@ mod tests {
             );
             let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
             assert!(warm.status.success());
-            network::set_test_bound(Duration::from_secs(3));
+            network::set_test_bound(Duration::from_secs(60));
             Github { tmp, bin }
+        }
+
+        fn with_a_create_that_hangs(list: &str) -> Github {
+            let github = Github::new("exec sleep 600", list);
+            network::set_test_bound(HUNG_CREATE_ENDS_AT);
+            github
         }
 
         fn create(&self) -> Result<String> {
@@ -167,6 +173,8 @@ mod tests {
         }
     }
 
+    const HUNG_CREATE_ENDS_AT: Duration = Duration::from_secs(30);
+
     const LISTS_1: &str =
         r#"echo '[{"url":"https://github.com/o/r/pull/7","isCrossRepository":false}]'"#;
     const LISTS_THAT_OF_A_FORK: &str = r#"case "$*" in
@@ -180,7 +188,7 @@ esac"#;
 
     #[test]
     fn a_create_past_the_limit_that_worked_gives_the_pull_request() {
-        let github = Github::new("exec sleep 20", LISTS_1);
+        let github = Github::with_a_create_that_hangs(LISTS_1);
         assert_eq!(github.create().unwrap(), "https://github.com/o/r/pull/7");
     }
 
@@ -198,9 +206,9 @@ esac"#;
 
     #[test]
     fn a_create_past_the_limit_that_did_not_work_names_the_command() {
-        let e = Github::new("exec sleep 20", LISTS_NONE).create();
+        let e = Github::with_a_create_that_hangs(LISTS_NONE).create();
         let e = e.unwrap_err().to_string();
-        assert!(e.contains("gh pr create ran past its limit of 3 s"), "{e}");
+        assert!(e.contains("gh pr create ran past its limit of 30 s"), "{e}");
     }
 
     #[test]

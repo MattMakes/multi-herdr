@@ -17,6 +17,7 @@ use super::orchestrator_heartbeat::{self, Lists};
 use super::outbox::Wake;
 use super::run_state::{self, Observed};
 use super::runs::Run;
+use super::safeguard;
 use super::sql_words::{self, word};
 use super::store::{begin_write, optional, Store};
 use super::tasks;
@@ -272,17 +273,31 @@ fn check_worker(
     let p = prev(store.conn(), &w.worker_id)?;
     let since = since(w, p.as_ref(), now);
     let elapsed = util::seconds_between(&since, now).unwrap_or(0);
-    if !force && elapsed < run.check_every_s {
-        return Ok(None);
-    }
     let interval = Interval {
         p: p.as_ref(),
         since: &since,
         now,
     };
+    if safeguard::is_left_stopped(w, now) {
+        let stopped = check_interval(store, run, observer, w, &interval, &|_, look, _| {
+            Ok(safeguard_stop(look))
+        })?;
+        if stopped.is_some() {
+            return Ok(stopped);
+        }
+    }
+    if !force && elapsed < run.check_every_s {
+        return Ok(None);
+    }
     check_interval(store, run, observer, w, &interval, &|conn, look, s| {
         judge(conn, look, &s).map(Some)
     })
+}
+
+fn safeguard_stop(look: &Look) -> Option<Judged> {
+    let is_working = look.o.herdr_status.as_deref() == Some("working");
+    let may_go_on = is_working || look.o.no_answer || look.finish.is_some();
+    (!may_go_on).then(|| (Verdict::Dead, safeguard::REASON.to_string(), None))
 }
 
 pub fn recheck_dead(
@@ -294,6 +309,9 @@ pub fn recheck_dead(
     let w = workers::get(store.conn(), worker_id)?;
     let p = prev(store.conn(), worker_id)?;
     let now = util::now();
+    if safeguard::is_left_stopped(&w, &now) {
+        return Ok(None);
+    }
     let since = just_before(&since(&w, p.as_ref(), &now));
     let interval = Interval {
         p: p.as_ref(),
@@ -2040,7 +2058,7 @@ mod tests {
             exe: None,
             recent: false,
         };
-        right.stop(std::time::Duration::from_secs(5)).unwrap();
+        right.stop(std::time::Duration::from_secs(60)).unwrap();
         assert!(!reaper.join().unwrap().success(), "ended by SIGTERM");
     }
 

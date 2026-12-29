@@ -721,6 +721,13 @@ courier) checks each `working` worker every `check_every_s` and writes 1
    the worker again. A signal of steps 2 and 3 since the check, except the
    screen timer, stops the reap. Else go to 5.4.
 
+Before these steps, and also before `check_every_s` is over, each pass looks
+for a safeguard stop: the last turn in the transcript of the worker is a stop,
+nothing was written for 120 s, and herdr does not show `working`. The verdict is
+then `dead` with the note `safeguard stop: the operator decides`, except while
+a `horch ledger finish` of the worker runs
+([ADR 0281](../adr/0281-a-safeguard-stop-is-held-for-the-operator.md)).
+
 A worker in a waiting state (reviewer tasks, an open question, a
 background command) skips steps 2 to 7 while the wait holds; step 1
 still applies. Each `checks.note` names the signals the watchdog could
@@ -820,7 +827,9 @@ The old row is never reused.
 
 Each requeue of a task that lost its worker (a reap, a stop, an agent that
 exited) counts the failed attempts: the attempts after `attempt_floor` that
-did not end with `handed_off`. The first rule that matches decides:
+did not end with `handed_off`. When the last turn of the lost worker is a
+safeguard stop, the task is held for the operator (5.7) and none of these rules
+applies. Else the first rule that matches decides:
 
 1. The task has the run's `max_attempts` failed attempts: it is held (5.7).
 2. The persona in `claimable_by` has fewer than 2 of them: the same persona
@@ -1288,6 +1297,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 | `unlanded` | `ledger done --unlanded` | is parked with its worktree (5.5) |
 | `<n> attempts failed` | a requeue at the run's `max_attempts` (`run new --max-attempts`, default 3), or after 2 failed attempts of a persona when no fallback is left (5.4). A handoff is not a failed attempt | is attempt-held; the orchestrator gets a `held` question |
 | `operator: <reason>` | `ledger hold <task> "<reason>"` | is held by the operator |
+| `operator: safeguard stop: the operator decides` | a requeue after a safeguard of the model stopped the worker (5.4) | is held by the operator; the orchestrator gets 1 `held` question |
 | `gate: <question>` | `add-map`, from the `Gate` cell of the map row | waits at a workflow gate |
 
 - A held task is not claimable. It stays out of `plan-workers`, the
@@ -1295,7 +1305,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
   unsettled.
 - `ledger hold` takes a queued or running task that is not held. A running
   task's worker is stopped by its recorded PIDs and pane, as `ledger stop`
-  does. An operator hold sends no `held` question.
+  does. This hold sends no `held` question.
 - A gate hold stays silent while a blocker of the task is open. When its
   last blocker is `done`, horch sends the orchestrator 1 question:
   `[horch] QUESTION: T-<n> waits at an operator gate: <question>. Its

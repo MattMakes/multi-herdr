@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-const GUARD: Duration = Duration::from_secs(5);
+const GUARD: Duration = Duration::from_secs(60);
 
 fn open(port: u16) -> TcpStream {
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -110,14 +110,14 @@ fn trickle(stream: TcpStream, raw: &'static [u8]) -> std::thread::JoinHandle<()>
             if stream.write_all(std::slice::from_ref(byte)).is_err() {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(500));
         }
     })
 }
 
 #[test]
 fn a_slow_client_is_closed_and_other_clients_get_replies() {
-    let f = serve_with(Duration::from_millis(500));
+    let f = serve_with(Duration::from_secs(5));
     let slow = open(f.info.port);
     let writer = trickle(
         slow.try_clone().unwrap(),

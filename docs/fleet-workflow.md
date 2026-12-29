@@ -167,6 +167,9 @@ that the ledger does not. A parked worktree is often the only copy of work
 that cost real time, and each one holds a full checkout and its build output.
 The operator decides what happens to each one. Code collects the facts and
 applies the decisions; the `worktree-steward` teammate adds judgement.
+A worktree whose task is queued, running or landing is not parked. An open
+worktree with no task, such as a scratch worktree, is not parked while its run
+is active.
 
 | step | who | command |
 |---|---|---|
@@ -192,6 +195,11 @@ modified, staged and untracked counts, with the 3 largest untracked files;
 `superseded` (every commit has a patch-equivalent commit in the base, from
 `git cherry`); the conflict count of a merge into the base (`git merge-tree`);
 the last finish step; and why it is parked.
+
+A folder that is not the root of a git worktree has the mark `not a worktree`
+with the reason (`not_a_worktree` in the JSON). Its row shows no git facts and
+suggests `KEEP`. `apply` refuses each other decision for it and changes
+nothing.
 
 The reply is a markdown table with the columns `ID`, `Worktree`, `Suggested`,
 `Decision` and `Direction`. Code parses it, never a model. `apply` refuses the

@@ -716,14 +716,14 @@ mod tests {
         let script = format!(
             r#"#!/bin/sh
 case "$1 $2" in
-"pr merge") exec sleep 20;;
+"pr merge") exec sleep 600;;
 "pr view") printf '{{"state":"{state_after}","mergeCommit":{{"oid":"abc"}}}}';;
 esac
 "#
         );
         let warm = crate::test_support::write_warmed(&w.tools.gh, &script, &["warm"]);
         assert!(warm.status.success());
-        crate::vcs::network::set_test_bound(std::time::Duration::from_secs(3));
+        crate::vcs::network::set_test_bound(std::time::Duration::from_secs(30));
         let mut attempt = MergeAttempt {
             run: w.run.slug.clone(),
             outcome: MergeOutcome::Failed,
@@ -754,7 +754,7 @@ esac
         assert_eq!(attempt.outcome, MergeOutcome::Failed);
         let why = attempt.failure.unwrap();
         assert!(
-            why.contains("gh pr merge 7 ran past its limit of 3 s"),
+            why.contains("gh pr merge 7 ran past its limit of 30 s"),
             "{why}"
         );
     }

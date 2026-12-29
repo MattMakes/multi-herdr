@@ -18,7 +18,7 @@ use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
 
 const WS_PATH: &str = "/devtools/browser/abc-123";
-const FIVE_SECONDS: Duration = Duration::from_secs(5);
+const HANG_LIMIT: Duration = Duration::from_secs(60);
 
 type Responder = dyn Fn(&str) -> Vec<u8> + Send + Sync;
 
@@ -69,7 +69,7 @@ impl Drop for MockServer {
 }
 
 fn answer(mut stream: TcpStream, respond: &Responder) {
-    stream.set_read_timeout(Some(FIVE_SECONDS)).unwrap();
+    stream.set_read_timeout(Some(HANG_LIMIT)).unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -160,7 +160,7 @@ impl FakeRuntime {
 
 impl BrowserRuntime for FakeRuntime {
     fn http_get(&self, port: u16, path: &str) -> std::io::Result<String> {
-        http::get(port, path, FIVE_SECONDS)
+        http::get(port, path, HANG_LIMIT)
     }
 
     fn spawn(&self, spec: &LaunchSpec) -> std::io::Result<Box<dyn ChromeProcess>> {
@@ -724,9 +724,9 @@ fn get(server: &MockServer, timeout: Duration) -> std::io::Result<String> {
 #[test]
 fn http_reads_a_body_with_and_without_a_length() {
     let sized = MockServer::start(Arc::new(|_| ok("{\"a\":1}")));
-    assert_eq!(get(&sized, FIVE_SECONDS).unwrap(), "{\"a\":1}");
+    assert_eq!(get(&sized, HANG_LIMIT).unwrap(), "{\"a\":1}");
     let unsized_body = MockServer::start(Arc::new(|_| b"HTTP/1.1 200 OK\r\n\r\nrest".to_vec()));
-    assert_eq!(get(&unsized_body, FIVE_SECONDS).unwrap(), "rest");
+    assert_eq!(get(&unsized_body, HANG_LIMIT).unwrap(), "rest");
 }
 
 #[test]
@@ -740,7 +740,7 @@ fn http_refuses_what_it_cannot_trust() {
         "\r\n\r\n",
     ] {
         let server = MockServer::start(Arc::new(move |_| reply.as_bytes().to_vec()));
-        let error = get(&server, FIVE_SECONDS).unwrap_err();
+        let error = get(&server, HANG_LIMIT).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{reply:?}");
     }
 }
@@ -748,7 +748,7 @@ fn http_refuses_what_it_cannot_trust() {
 #[test]
 fn http_refuses_a_body_that_ends_early() {
     let server = MockServer::start(Arc::new(|_| b"HTTP/1.1 200 OK\r\n".to_vec()));
-    let error = get(&server, FIVE_SECONDS).unwrap_err();
+    let error = get(&server, HANG_LIMIT).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
 }
 

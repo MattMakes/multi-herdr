@@ -68,7 +68,7 @@ The command writes `MAP.md` and the tickets, and starts nothing. Then tell the o
 
 **Cost.** This is a long run. The estimate for a small application without a data store is 32 sessions and 102 USD at list price, with no fix round. The data store phase adds about 12 USD, and a fix round adds about 15 USD. The estimate comes from the price of earlier sessions, not from a run of this workflow.
 
-**A shorter run.** Leave out a phase that does not fit with `--skip`, for example `--skip 08` for a tool that runs on 1 desk. Do not leave out phase 01, because each later phase needs its tests, and do not leave out phase 10, because no other phase proves that the behavior is the same.
+**A shorter run.** A phase with nothing to do is not left out: it runs, changes no code and says so in its file. Only you ask for a skip, and the orchestrator adds `--skip <id>` only then. Do not ask to leave out phase 01, because each later phase needs its tests, and do not ask to leave out phase 10, because no other phase proves that the behavior is the same.
 
 ## The phases
 

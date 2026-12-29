@@ -1,0 +1,1 @@
+02=yes. For a hidden error, keep the default of the workflow: report it on the error stream with the input that caused it, and keep each result that the program gives now.

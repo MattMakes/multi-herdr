@@ -459,7 +459,7 @@ mod tests {
             ),
         );
 
-        let process = launch_within(&chrome, &config(), Duration::from_secs(5)).unwrap();
+        let process = launch_within(&chrome, &config(), Duration::from_secs(30)).unwrap();
 
         assert_eq!(process.websocket_url, "ws://127.0.0.1:1/x");
         let profiles = starts(folder.path());

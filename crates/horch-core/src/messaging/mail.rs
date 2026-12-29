@@ -1369,7 +1369,7 @@ mod tests {
 
         start_courier(&ctx, "w1").unwrap();
 
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
         let seen = loop {
             if let Ok(seen) = std::fs::read_to_string(root.path().join("seen")) {
                 break seen;

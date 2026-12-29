@@ -239,11 +239,18 @@ def claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
     return lock
 
 
+@contextlib.contextmanager
+def locked(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    held = path.open("w")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    with contextlib.closing(held):
+        yield
+
+
 def guarded_claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    guard = (folder / ".guard").open("w")
-    fcntl.flock(guard, fcntl.LOCK_EX)
-    with contextlib.closing(guard):
+    guard = locked(folder / ".guard")
+    with guard:
         lock = claim(folder, free_lock, workflow, record)
     return lock
 
@@ -380,9 +387,16 @@ def copy_built(places: Places, run: RunFolder, program: str) -> Path:
     return Path(shutil.copy2(built, run.horch.parent / program))
 
 
-def build_and_copy(places: Places, run: RunFolder, program: str) -> Path:
+def build_then_copy(places: Places, run: RunFolder, program: str) -> Path:
     subprocess.run([CARGO, "build", "--quiet", "-p", program], cwd=places.root, check=True)
     return copy_built(places, run, program)
+
+
+def build_and_copy(places: Places, run: RunFolder, program: str) -> Path:
+    lock = locked(places.root / "target/live-workflow-build.lock")
+    with lock:
+        copied = build_then_copy(places, run, program)
+    return copied
 
 
 def copy_horch(places: Places, run: RunFolder) -> None:

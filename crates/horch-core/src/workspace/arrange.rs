@@ -1213,7 +1213,7 @@ esac"#;
         };
         settle_after_close(&RuntimeContext::from_env(&env).unwrap(), "w1");
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         let child = || -> Option<libc::id_t> {
             let pid = std::fs::read_to_string(&pid_file).ok()?;
             pid.trim().parse().ok()

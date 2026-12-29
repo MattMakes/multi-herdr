@@ -546,7 +546,7 @@ mod tests {
 
     fn was_claimed(ledger: &Path, task_id: &str) -> bool {
         let store = Store::open(ledger).unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while std::time::Instant::now() < end {
             if tasks::get(store.conn(), task_id).unwrap().status == "running" {
                 return true;

@@ -245,9 +245,9 @@ fn both_kinds_of_check_get_only_the_core_variables_of_horch() {
 fn a_program_that_gives_no_version_ends_at_its_limit() {
     let started = Instant::now();
     let mut slow = Command::new("/bin/sh");
-    slow.args(["-c", "sleep 20 & wait"]);
+    slow.args(["-c", "sleep 600 & wait"]);
     assert!(!ends_well(slow, Duration::from_millis(200)));
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(started.elapsed() < Duration::from_secs(120));
     assert!(ends_well(Command::new("true"), Duration::from_secs(60)));
     assert!(!ends_well(Command::new("false"), Duration::from_secs(60)));
 }

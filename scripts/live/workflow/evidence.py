@@ -43,7 +43,7 @@ GATE_KEYS = ("answer", "answered_by", "answered_at", "deadline_at")
 MIN_DEMO_SECS = 3.0
 NAMED_LINE = "The request named the workflow:"
 ANSWERED_NOTE = "The operator answered the gate: "
-REQUEST_ANSWER = "From the request:"
+SAYS_THE_REQUEST = re.compile(r"\b(?:from the request:|in the request\b)", re.IGNORECASE)
 QUOTED_WORDS = re.compile(r'"([^"]+)"')
 NAMED_FILE = re.compile(r"\w[\w./-]*\.[A-Za-z]\w*")
 REASON_SECTIONS = ("Context", "Evidence")
@@ -656,10 +656,16 @@ def request_sources(facts: Facts) -> list:
     return [flat(text) for text in [request, *started, *map(facts.text, named)]]
 
 
+def request_quotes(answer: str) -> list:
+    said = SAYS_THE_REQUEST.search(answer.partition('"')[0])
+    found = QUOTED_WORDS.findall(answer) if said else []
+    return [flat(quote).rstrip(".,;:") for quote in found]
+
+
 def takes_the_request(facts: Facts, phase: str, answer: str) -> bool:
     first = [found["id"] for found in facts.active_phases()][:1]
-    quotes = [flat(quote).rstrip(".,;:") for quote in QUOTED_WORDS.findall(answer)]
-    if not (answer.startswith(REQUEST_ANSWER) and [phase] == first and quotes):
+    quotes = request_quotes(answer)
+    if not ([phase] == first and quotes):
         return False
     sources = request_sources(facts)
     return all(any(quote in source for source in sources) for quote in quotes)

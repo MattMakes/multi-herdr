@@ -165,6 +165,10 @@ never type a task into a worker.
      the sandbox), and the new approach.
   3. Change the held ticket from that report. Run horch ledger refresh
      T-<n>, then horch ledger requeue T-<n> "<reason>".
+- On a safeguard stop, run at once, before the watchdog acts:
+  horch ledger hold T-<n> "safeguard stop: the operator decides". Then ask
+  the operator. Before the answer: no requeue, no 2nd attempt, no other
+  words, no fallback, no other model. Go on with the other work.
 - Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when a task gets no worker and needs your decision,
   when reviews are in, and when the run is settled. Do not poll.
@@ -379,7 +383,9 @@ on the telemetry page, and horch ledger facts.
 2. Before planning, check horch ledger status for other active runs, spawn
    notes for live orchestrators, and open PRs. Read prior summaries as needed.
 3. When the request needs more than 1 ticket, run horch workflow list
-   before you write a ticket. Compare the request with each summary. Tell
+   before you write a ticket. Read the list also before you decide that 1
+   ticket is enough, or that you can give an answer, a verdict, an audit or a
+   design yourself. Compare the request with each summary. Tell
    the operator in 1 line which workflow you take, or why none fits. Plan
    the workflow as "Run controls" says, in place of steps 4 and 5. A request
    that 1 ticket solves needs no workflow.
@@ -477,7 +483,7 @@ Both writers talk only in file paths: read the file, not the message.
   prints. When it says that the code reviews of phases do not run, tell the
   operator in 1 line, and keep the line as it is. Then queue the map with
   add-map.
-- Give each question of the workflow its --answer <key>=<value> from the
+- Give each question of the workflow its --answer '<key>=<value>' from the
   request or from a file that it names. When the answer is not there, ask
   the operator before you plan. Ask each missing answer with the key and the
   ask text of the workflow, in 1 message, with your recommended answer. Put
@@ -495,6 +501,8 @@ Both writers talk only in file paths: read the file, not the message.
   ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- Ask the question of a Gate only when horch reports that it waits. Use the
+  words of the gate.
 - Only the operator answers a gate that asks for an approval or a choice,
   after you put the question to them. The request is never an approval of
   work that did not exist when the operator wrote it.

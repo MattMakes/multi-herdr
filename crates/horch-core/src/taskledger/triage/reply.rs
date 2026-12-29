@@ -193,6 +193,13 @@ pub fn parse_with(
     }
 }
 
+fn suggested(row: &Row) -> &'static str {
+    match row.not_a_worktree {
+        Some(_) => TriageDecision::Keep.as_str(),
+        None => "",
+    }
+}
+
 pub fn template(rows: &[Row]) -> String {
     let width = rows
         .iter()
@@ -207,8 +214,10 @@ pub fn template(rows: &[Row]) -> String {
     );
     for r in rows {
         out.push_str(&format!(
-            "| {:<2} | {:width$} |           |          |           |\n",
-            r.id, r.name
+            "| {:<2} | {:width$} | {:<9} |          |           |\n",
+            r.id,
+            r.name,
+            suggested(r)
         ));
     }
     out

@@ -24,6 +24,7 @@ pub mod prestage;
 pub mod run_merge;
 pub mod run_state;
 pub mod runs;
+pub mod safeguard;
 pub mod schema;
 pub mod searches;
 pub mod sql_words;

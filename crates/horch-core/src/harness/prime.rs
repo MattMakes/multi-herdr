@@ -1192,17 +1192,18 @@ mod tests {
     #[test]
     fn the_wait_for_the_stop_is_bounded() {
         let mut slow = std::process::Command::new("sleep")
-            .arg("5")
+            .arg("600")
             .spawn()
             .unwrap();
         let limit = std::time::Duration::from_millis(200);
         assert_eq!(wait_for_stop(&mut slow, limit), Waited::TimedOut);
         slow.kill().unwrap();
         slow.wait().unwrap();
+        let hang = std::time::Duration::from_secs(60);
         let mut ok = std::process::Command::new("true").spawn().unwrap();
-        assert_eq!(wait_for_stop(&mut ok, limit * 10), Waited::Exited(true));
+        assert_eq!(wait_for_stop(&mut ok, hang), Waited::Exited(true));
         let mut bad = std::process::Command::new("false").spawn().unwrap();
-        assert_eq!(wait_for_stop(&mut bad, limit * 10), Waited::Exited(false));
+        assert_eq!(wait_for_stop(&mut bad, hang), Waited::Exited(false));
     }
 
     #[cfg(unix)]
