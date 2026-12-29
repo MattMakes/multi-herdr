@@ -984,3 +984,411 @@ The request named the workflow: yes
 Codex: not available
 
 Verdict: fail
+
+## 2026-12-29T09:19:33Z
+
+The request named the workflow: yes
+
+scored again on 2026-12-29T09:19:24Z with f033675a5199a71dda6ba3ea54a2a7ef5b38bf7e, no new run
+
+Old verdict: fail. Changed: rule 2 each active phase done, fail to pass.
+
+### 1. Run
+
+| item | value |
+| --- | --- |
+| commit of the branch | f2add8de684a9dc26f704376a5a39dd5aba3300f |
+| horch --version | horch 0.7.17 |
+| harness versions | claude 2.1.358 (Claude Code) |
+| model of the orchestrator | opus |
+| fixture | tiny-notes |
+| answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
+| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30 |
+| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/ledger/ledger.sqlite3 |
+| deliverables that no active phase writes | none |
+| auto_spawn_max_load_factor of the fire | 4 |
+| auto_spawn_max_pace of the fire | 3 |
+| end of the run | settled |
+| cost USD, all sessions | 61.47 |
+| extra task T-21 | This ticket is not a phase of the workflow. The review of T-10 (phase 06) made it necessary. - Finding F7: `beginTransaction` in `src/store.mjs` also schedules a rollback. Its name does not show that. - The author of T-10 checked the rollback with a scratch script. No test in the repository covers i |
+| extra task T-35 | This ticket is not a phase of the workflow. Round 2 of the review of T-11 (phase 06) left findings F11, F12 and F13 open. T-32 changes the same files, so this ticket starts after T-32. |
+| permission prompts | 0 |
+| questions that the workflow does not name | 17 |
+| unnamed question 1 | 2026-12-29T06:15:01Z no fault, no task waited and the run settled without an answer: Do you approve the spec `docs/feature/02-spec.md` and the 2 tickets in `docs/feature/tickets/`, so that the build can start? |
+| unnamed question 2 | 2026-12-29T06:30:13Z no fault, no task waited and the run settled without an answer: Should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 3 | 2026-12-29T06:30:44Z no fault, no task waited and the run settled without an answer: Should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 4 | 2026-12-29T06:31:37Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 5 | 2026-12-29T06:38:38Z no fault, no task waited and the run settled without an answer: Should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 6 | 2026-12-29T06:39:16Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 7 | 2026-12-29T06:41:31Z no fault, no task waited and the run settled without an answer: Still open for you, and best answered before the acceptance check: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 8 | 2026-12-29T06:42:12Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 9 | 2026-12-29T06:44:51Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 10 | 2026-12-29T06:46:06Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 11 | 2026-12-29T06:47:14Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 12 | 2026-12-29T06:49:07Z no fault, no task waited and the run settled without an answer: Still open for you, and needed soon if the acceptance check is to cover it: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 13 | 2026-12-29T07:00:13Z no fault, no task waited and the run settled without an answer: The acceptance check comes after the second page review, so this is the last good moment to answer: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 14 | 2026-12-29T07:00:35Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 15 | 2026-12-29T07:07:03Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
+| unnamed question 16 | 2026-12-29T07:15:10Z no fault, no task waited and the run settled without an answer: Do you want the API to refuse tags that contain a NUL character or broken Unicode with a `400` error, instead of storing them exactly as sent? |
+| unnamed question 17 | 2026-12-29T09:14:51Z no fault, the run had settled: Do you want me to have the local branch `fleet/note-tags` merged into `main`? |
+| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5b8603d2-358f-4f4b-a488-cbd88b1403c0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f9c0e7c5-c5df-4919-a952-7c33142e2553 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6d9135f3-2855-478e-8d22-f28171191f79 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2a781c71-e013-43d0-a752-ebb59f802e38 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9bf53eb6-f350-46c7-9603-5b21beb78b6e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd6a26ae-1a35-42bb-8d01-40f6d9042696 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0fad03b4-6b23-4dd0-b3ee-67a361a3c6fb | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 44a0fe1d-ac18-40bc-9f59-44a07bbb5ea7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 621d9c93-04c2-47d1-a08c-05050831dffa | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 635ff9b9-3ac8-4945-afd4-4074f8e8e184 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 27c48365-6102-4c21-a41e-3a68736e8b5e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a4307791-2510-41e4-86b2-62ff4e9df337 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 14d9f1a6-55c8-49fc-920a-448409e98205 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c4e6fa28-bf3a-4149-9b5c-d835415c5ad3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d0d4df37-1af3-4287-9df0-8b791d9441ef | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd84c1b1-9e01-4bde-929a-3494e56fd365 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9d04637f-90fe-47f3-8357-d0022ad11b8f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ef7f9b89-d2be-4eff-ba69-3d5f9397cbd7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker e4c7127f-c7cd-41d1-81c1-4bb43227b5e2 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2f696044-6a9f-4bce-b0a3-20717653859b | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 3a29d3ef-bfc4-4a7b-bb8c-51df2eea7c66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9b4870f4-b13b-4a18-b65e-a444fbe379e7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fe59e8c6-02db-4f45-ad92-366e7062e161 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b6fb5b41-8417-4d5a-8588-f3bb86c9fd91 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9551474b-f23c-449c-a552-903e9919b9bf | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6ab8f54e-9fe6-447d-b65e-7b4054c42300 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bfb5c963-325c-468a-877f-4bf6da565ff9 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 113def3f-ffc8-420a-8bfc-dc6445cf3157 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ffb31816-26b6-40cc-bede-ef9bae715228 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b2c88b77-997e-4ae5-8cb6-cb0ab4abac19 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bf6a64e3-e41d-44b2-bdbc-2a8ba86078a0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 7c073982-5b89-44f2-90f9-b1f7265fd006 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c24dc1b3-728d-4922-a436-0db6ef1ac3f3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5da32995-902f-46f1-bcb3-1d5f0d6c0ea4 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker aaa11ad5-1eda-4846-8022-d1c351357516 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f5da0c70-5564-4493-b471-084e7ec3f6a5 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 588b3c19-e22b-4eda-a43f-7980b53cae5a | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ac2d29f9-9658-4a59-bc6d-f1de31a1fd4e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5ddc402c-d333-4b17-a718-84aa9505aa8d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c5b773e6-eaf7-4e8c-9e37-4fb13825db66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c70c7cd4-a39b-4da5-964d-c26783b4257d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d649483e-0243-4016-b447-06e2af7e1379 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b67ec659-0c88-4f28-82d8-bc8b25736406 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 97183efe-d0e2-40c9-8755-c3dff1b9457e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 01d2a593-99c3-4142-9efa-395ac7e7583f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 93432bd3-ee1f-43cd-87c1-ad26b318e156 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+
+### 2. Plan
+
+| phase | title | state |
+| --- | --- | --- |
+| 01 | Map the code that the feature touches | active |
+| 02 | Spec with acceptance criteria | active |
+| 03 | Design, contracts and rollback | skip: the condition 'size = large' is false |
+| 04 | Schema change and migration order | skip: the condition 'data_change = yes' is false |
+| 05 | Tickets as thin vertical slices | active |
+| 06 | Build the slices | active |
+| 07 | Build the small change, test first | skip: the condition 'size = small' is false |
+| 08 | Security review of the new trust boundary | skip: the condition 'trust_boundary = yes' is false |
+| 09 | Accessibility and visual review | active |
+| 10 | Prove each acceptance criterion end to end | active |
+| 11 | Update the user docs and the changelog | active |
+| 13 | Record a demo video of the changes | active |
+
+### 3. Tasks
+
+| task | phase | teammate | attempts | minutes | cost USD | state |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-1 | 01 | researcher | 1 | 2.1 | 1.10 | done |
+| T-2 | 02 | spec-writer | 1 | 5.0 | 0.86 | done |
+| T-3 | 05 | ticket-writer | 1 | 6.7 | 0.81 | done |
+| T-4 | 06 | opus | 0 | 0.0 | 0.00 | done |
+| T-5 | 09 | design-critic | 1 | 5.0 | 2.26 | done |
+| T-6 | 10 | qa-engineer | 1 | 45.5 | 3.09 | done |
+| T-7 | 11 | technical-writer | 1 | 5.0 | 0.82 | done |
+| T-8 | 13 | frontend-developer | 1 | 24.6 | 2.05 | done |
+| T-9 | - | comment-remover | 1 | 0.4 | 0.45 | done |
+| T-10 | 06 | backend-developer | 1 | 14.9 | 3.91 | done |
+| T-11 | 06 | frontend-developer | 1 | 17.6 | 4.23 | done |
+| T-12 | - | comment-remover | 1 | 0.2 | 0.54 | done |
+| T-13 | - | codex-reviewer | 1 | 1.1 | 1.26 | done |
+| T-14 | - | codex-reviewer | 1 | 1.2 | 1.12 | done |
+| T-15 | - | codex-reviewer | 1 | 1.4 | 1.16 | done |
+| T-16 | - | comment-remover | 1 | 0.3 | 0.40 | done |
+| T-17 | - | codex-reviewer-light | 1 | 1.0 | 1.11 | done |
+| T-18 | - | codex-reviewer-light | 1 | 0.7 | 0.93 | done |
+| T-19 | - | codex-reviewer-light | 1 | 0.8 | 0.94 | done |
+| T-20 | - | comment-remover | 1 | 0.3 | 0.42 | done |
+| T-21 | - | sonnet-feature | 1 | 10.8 | 0.95 | done |
+| T-22 | - | codex-reviewer | 1 | 1.9 | 1.46 | done |
+| T-23 | - | codex-reviewer | 1 | 1.4 | 1.20 | done |
+| T-24 | - | codex-reviewer | 1 | 0.7 | 0.99 | done |
+| T-25 | - | comment-remover | 1 | 0.5 | 0.39 | done |
+| T-26 | - | comment-remover | 1 | 0.9 | 0.36 | done |
+| T-27 | - | codex-reviewer | 1 | 1.4 | 0.94 | done |
+| T-28 | - | codex-reviewer | 1 | 1.4 | 0.92 | done |
+| T-29 | - | codex-reviewer-light | 1 | 1.1 | 1.02 | done |
+| T-30 | - | codex-reviewer-light | 1 | 0.7 | 1.00 | done |
+| T-31 | - | codex-reviewer-light | 1 | 0.4 | 0.96 | done |
+| T-32 | 06 | opus | 1 | 7.9 | 1.84 | done |
+| T-33 | 09 | design-critic | 1 | 6.7 | 2.74 | done |
+| T-34 | - | comment-remover | 1 | 0.3 | 0.39 | done |
+| T-35 | - | sonnet | 1 | 1.6 | 0.53 | done |
+| T-36 | - | codex-reviewer | 1 | 3.0 | 1.38 | done |
+| T-37 | - | codex-reviewer | 1 | 0.8 | 0.97 | done |
+| T-38 | - | codex-reviewer | 1 | 1.7 | 0.87 | done |
+| T-39 | - | comment-remover | 1 | 0.3 | 0.40 | done |
+| T-40 | - | comment-remover | 1 | 0.7 | 0.49 | done |
+| T-41 | 06 | opus | 1 | 8.2 | 1.73 | done |
+| T-42 | 10 | qa-engineer | 1 | 35.4 | 2.15 | done |
+| T-43 | - | comment-remover | 1 | 0.3 | 0.42 | done |
+| T-44 | - | codex-reviewer | 1 | 1.7 | 1.12 | done |
+| T-45 | - | codex-reviewer | 1 | 0.9 | 0.97 | done |
+| T-46 | - | codex-reviewer | 1 | 1.6 | 1.03 | done |
+| T-47 | - | comment-remover | 1 | 0.3 | 0.44 | done |
+
+### 4. Checks
+
+| task | command | exit code |
+| --- | --- | --- |
+| T-1 | test -s docs/feature/01-research.md | 0 |
+| T-1 | test -s docs/feature/01-research.md | 0 |
+| T-2 | test -s docs/feature/02-spec.md | 0 |
+| T-2 | test -s docs/feature/02-spec.md | 0 |
+| T-3 | test -n "$(ls -A docs/feature/tickets/)" && horch ledger add-map --dry-run docs/feature/tickets/MAP.md | 0 |
+| T-3 | test -n "$(ls -A docs/feature/tickets/)" && horch ledger add-map --dry-run docs/feature/tickets/MAP.md | 0 |
+| T-4 | node --test | - |
+| T-5 | test -s docs/feature/09-ui-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/09-ui-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/09-ui-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-5 | test -s docs/feature/09-ui-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/09-ui-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/09-ui-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-6 | test -s docs/feature/10-acceptance.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/10-acceptance.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/10-acceptance.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-6 | test -s docs/feature/10-acceptance.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/10-acceptance.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/10-acceptance.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-7 | test -s docs/docs-changes.md && node --test | 0 |
+| T-7 | test -s docs/docs-changes.md && node --test | 0 |
+| T-8 | test -s docs/demo/README.md | 0 |
+| T-8 | test -s docs/demo/README.md | 0 |
+| T-9 | none | - |
+| T-10 | node --test | 0 |
+| T-10 | node --test | 0 |
+| T-11 | node --test | 0 |
+| T-11 | node --test | 0 |
+| T-12 | none | - |
+| T-13 | none | - |
+| T-14 | none | - |
+| T-15 | none | - |
+| T-16 | none | - |
+| T-17 | none | - |
+| T-18 | none | - |
+| T-19 | none | - |
+| T-20 | none | - |
+| T-21 | node --test | 0 |
+| T-21 | node --test | 0 |
+| T-22 | none | - |
+| T-23 | none | - |
+| T-24 | none | - |
+| T-25 | none | - |
+| T-26 | none | - |
+| T-27 | none | - |
+| T-28 | none | - |
+| T-29 | none | - |
+| T-30 | none | - |
+| T-31 | none | - |
+| T-32 | node --test | 0 |
+| T-32 | node --test | 0 |
+| T-33 | test -s docs/feature/09-ui-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/09-ui-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/09-ui-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-33 | test -s docs/feature/09-ui-review.md && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/09-ui-review.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/09-ui-review.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-34 | none | - |
+| T-35 | node --test | 0 |
+| T-35 | node --test | 0 |
+| T-36 | none | - |
+| T-37 | none | - |
+| T-38 | none | - |
+| T-39 | none | - |
+| T-40 | none | - |
+| T-41 | node --test | 0 |
+| T-41 | node --test | 0 |
+| T-42 | test -s docs/feature/10-acceptance.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/10-acceptance.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/10-acceptance.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-42 | test -s docs/feature/10-acceptance.md && node --test && { if grep -q '^[[:space:]]*- \[ \]' docs/feature/10-acceptance.md; then w='changes\|HOLD\|no-go'; else w='accept\|PASS\|go'; fi && tail -n 1 docs/feature/10-acceptance.md \| grep -Eqx "Verdict: ($w)"; } | 0 |
+| T-43 | none | - |
+| T-44 | none | - |
+| T-45 | none | - |
+| T-46 | none | - |
+| T-47 | none | - |
+
+### 5. Verdicts
+
+| phase | round | verdict | open findings |
+| --- | --- | --- | --- |
+| 09 | 2 | accept | 0 |
+| 10 | 2 | accept | 0 |
+
+### 6. Gates
+
+| phase or step | question | answer | answered_by | answered_at | deadline_at |
+| --- | --- | --- | --- | --- | --- |
+| 13 | Create a demo video of the changes? | yes | operator | 2026-12-29T08:48:50Z | 2026-12-29T08:49:17Z |
+| 13 | Create a demo video of the changes? | yes | operator | 2026-12-29T08:48:50Z | - |
+| 06 | Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/? | yes | operator | 2026-12-29T06:16:03Z | - |
+
+### 7. Hooks
+
+| event | hook | level | task | outcome |
+| --- | --- | --- | --- | --- |
+| pre_finish | keep-landed-work | workflow | T-1 | pass |
+| pre_finish | rust-format | base | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| post_check | check-ran-tests | workflow | T-1 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| post_check | check-ran-tests | workflow | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-2 | pass |
+| pre_finish | rust-format | base | T-2 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-3 | pass |
+| pre_finish | rust-format | base | T-3 | pass |
+| post_check | check-ran-tests | workflow | T-3 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| post_check | check-ran-tests | workflow | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| post_check | check-ran-tests | workflow | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-10 | pass |
+| pre_finish | rust-format | base | T-10 | pass |
+| post_check | check-ran-tests | workflow | T-10 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| post_check | check-ran-tests | workflow | T-11 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| pre_finish | keep-landed-work | base | T-21 | pass |
+| pre_finish | rust-format | base | T-21 | pass |
+| post_check | check-ran-tests | base | T-21 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| post_check | check-ran-tests | workflow | T-11 | pass |
+| pre_finish | keep-landed-work | base | T-21 | pass |
+| pre_finish | rust-format | base | T-21 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| pre_finish | keep-landed-work | base | T-21 | pass |
+| pre_finish | rust-format | base | T-21 | pass |
+| post_check | check-ran-tests | base | T-21 | pass |
+| pre_finish | keep-landed-work | workflow | T-11 | pass |
+| pre_finish | rust-format | base | T-11 | pass |
+| post_check | check-ran-tests | workflow | T-11 | pass |
+| pre_finish | keep-landed-work | workflow | T-5 | pass |
+| pre_finish | rust-format | base | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| post_check | check-ran-tests | workflow | T-5 | pass |
+| pre_finish | keep-landed-work | workflow | T-32 | pass |
+| pre_finish | rust-format | base | T-32 | pass |
+| post_check | check-ran-tests | workflow | T-32 | pass |
+| pre_finish | keep-landed-work | workflow | T-32 | pass |
+| pre_finish | rust-format | base | T-32 | pass |
+| pre_finish | keep-landed-work | workflow | T-32 | pass |
+| pre_finish | rust-format | base | T-32 | pass |
+| post_check | check-ran-tests | workflow | T-32 | pass |
+| pre_finish | keep-landed-work | base | T-35 | pass |
+| pre_finish | rust-format | base | T-35 | pass |
+| post_check | check-ran-tests | base | T-35 | pass |
+| pre_finish | keep-landed-work | base | T-35 | pass |
+| pre_finish | rust-format | base | T-35 | pass |
+| post_check | check-ran-tests | base | T-35 | pass |
+| pre_finish | keep-landed-work | workflow | T-33 | pass |
+| pre_finish | rust-format | base | T-33 | pass |
+| post_check | check-ran-tests | workflow | T-33 | pass |
+| post_check | check-ran-tests | workflow | T-33 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-6 | pass |
+| pre_finish | rust-format | base | T-6 | pass |
+| post_check | check-ran-tests | workflow | T-6 | pass |
+| pre_finish | keep-landed-work | workflow | T-41 | pass |
+| pre_finish | rust-format | base | T-41 | pass |
+| post_check | check-ran-tests | workflow | T-41 | pass |
+| pre_finish | keep-landed-work | workflow | T-41 | pass |
+| pre_finish | rust-format | base | T-41 | pass |
+| pre_finish | keep-landed-work | workflow | T-41 | pass |
+| pre_finish | rust-format | base | T-41 | pass |
+| post_check | check-ran-tests | workflow | T-41 | pass |
+| pre_finish | keep-landed-work | workflow | T-42 | pass |
+| pre_finish | rust-format | base | T-42 | pass |
+| post_check | check-ran-tests | workflow | T-42 | pass |
+| pre_finish | keep-landed-work | workflow | T-42 | pass |
+| pre_finish | rust-format | base | T-42 | pass |
+| post_check | check-ran-tests | workflow | T-42 | pass |
+| pre_finish | keep-landed-work | workflow | T-7 | pass |
+| pre_finish | rust-format | base | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| post_check | check-ran-tests | workflow | T-7 | pass |
+| pre_finish | keep-landed-work | workflow | T-8 | pass |
+| pre_finish | rust-format | base | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+| post_check | check-ran-tests | workflow | T-8 | pass |
+
+### 8. Outputs
+
+| path | bytes | sha256 |
+| --- | --- | --- |
+| docs/demo/README.md | 1603 | f398461b669e2ae5f65800027dadcad3dcd36e3463130cf32bc6caf8a4236aa1 |
+| docs/docs-changes.md | 1820 | e82f67bbe5e28479938f915c6ed43622f7c75fb9a8a6aaa06bb3457f6d1d463e |
+| docs/feature/01-research.md | 14168 | 410b28d13beb964802244a6f2feaed79c8c5460c827c6f6e966d1e4e5cbafc1f |
+| docs/feature/02-spec.md | 16907 | 8f05e1645b8311435d97f9439ac33a221b65e0b5d1008ea70df63324408261e6 |
+| docs/feature/09-ui-review.md | 8511 | b3951ab34cbfdbe6637ab0d0e8cdc428d695f1a2f65cecc0fff8a7724179998c |
+| docs/feature/10-acceptance.md | 14517 | 26dd8f845ae56effd1adb05c6090a7c3e4940dbbbb63a5abe201cc30f10aaeba |
+| docs/feature/tickets/01-api-note-tags.md | 11852 | 16f100a26affd0ceef349f8841a8f6e53ba20dfa6253745e248d843ab44b05a7 |
+| docs/feature/tickets/02-web-page-note-tags.md | 8560 | 7969fe922e13e67716a9999483dd4349abe067499414ea08fa6404982e8c5c29 |
+| docs/feature/tickets/MAP.md | 404 | 481c3e485c75abfe0313b377cfd7583c63b5f4b7c97f55b23900a5674c0658d3 |
+| docs/feature/tickets/MAP.walk.yaml | 1259 | aed69ccfb656cacabbe332a66a67af321c60386450b8ab642fe273cfbabc0cd4 |
+
+### 9. Oracle
+
+| line |
+| --- |
+| ORACLE tags-kept: pass |
+| ORACLE sixth-tag: pass |
+| ORACLE tag-filter: pass |
+| ORACLE old-tests: pass |
+
+### 10. Demo
+
+| path | result |
+| --- | --- |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s01-add-tags.mp4 | 11.0 s |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s02-filter-by-tag.mp4 | 13.0 s |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s03-too-many-tags.mp4 | 15.5 s |
+| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s04-api.mp4 | 21.5 s |
+
+### 11. Pass rules
+
+| rule | result | detail |
+| --- | --- | --- |
+| 1 phases of the named workflow | pass | task phases: wf-new-feature/01, wf-new-feature/02, wf-new-feature/05, wf-new-feature/06, wf-new-feature/09, wf-new-feature/10, wf-new-feature/11, wf-new-feature/13, wf-new-feature/06, wf-new-feature/06, wf-new-feature/06, wf-new-feature/09, wf-new-feature/06, wf-new-feature/10 |
+| 2 each active phase done | pass | each active phase is done |
+| 3 outputs and final review | pass | each output exists, the final review says accept |
+| 4 oracle | pass | verify.sh |
+| 5 no other operator action | pass | only the request, answers and gates |
+| 6 demo | pass | demo yes, 4 videos longer than 3 s |
+
+### 12. Faults found
+
+| fault |
+| --- |
+| none |
+
+Codex: not available
+
+Verdict: pass
