@@ -177,6 +177,16 @@ The first lines of a ticket that splits a god file:
 `docs/tickets/<slug>/MAP.md` schedules the tickets.
 
 - A `Spec:` line names the spec path.
+- An optional `Private:` line above the table lists, in backticks, the files that must stay out of the
+  remote repository. When the run has a remote and git does not ignore 1 of them, `add-map` and
+  `add-map --dry-run` refuse the map. A rule in a `.gitignore` counts only when the run branch has
+  it too, because each worktree comes from that branch. The 2 ways out are a run that
+  `horch ledger run new <slug> --no-push` makes, and a new plan with the answer `private=no`.
+  - `horch workflow plan --out` writes the line when the workflow has a question with the id `private`
+    and its answer is `yes`. The line has the outputs and the `Own` paths of each ticket, and `./` when
+    a ticket changes the product. An answer `no` writes no line.
+  - A line with no path in backticks is an error. A map without the line has no such check.
+  - A dry run compares the map with the run that it finds. With no run, only `add-map` can refuse.
 - The first table has 1 row per ticket and the columns `#`, `Title`, `Blocked by` and `Wave`. The
   title links the ticket file by its name relative to the map.
 - `Blocked by` holds ticket keys of the same map (`01`, `1`) or `T-<n>` tasks already in the run.

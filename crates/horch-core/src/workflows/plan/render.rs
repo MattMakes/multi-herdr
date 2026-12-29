@@ -3,22 +3,25 @@ use std::path::Path;
 
 use super::{PhaseChoice, Plan, PlannedPhase};
 use crate::digest::sha256_bytes;
+use crate::taskledger::map::PRIVATE;
 use crate::workflows::answers;
 use crate::workflows::catalog::is_source;
 use crate::workflows::checks;
-use crate::workflows::schema::{Edits, Gate};
-use crate::workflows::text::{is_in_ai_docs, ticked};
+use crate::workflows::schema::{Edits, Gate, PRIVATE_QUESTION};
+use crate::workflows::text::{dedup, is_in_ai_docs, ticked};
 
 const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
 const SEAL: &str = "<!-- horch-plan: ";
 const INCLUDED: &str = "Included: ";
 const SKIPPED: &str = "Skipped: ";
+const WHOLE_PROJECT: &str = "./";
 
 pub fn render_map(plan: &Plan, source: &str) -> String {
     let answers = answers::line(&plan.answers).map_or(String::new(), |line| format!("{line}\n"));
     let mut out = format!(
-        "# Map: {}\n\nSpec: `{source}`\n{answers}{}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
+        "# Map: {}\n\nSpec: `{source}`\n{answers}{}{}\n| # | Title | Blocked by | Wave | Gate |\n|---|---|---|---|---|\n",
         plan.id,
+        private_line(plan),
         choice_lines(&plan.choice)
     );
     for ticket in &plan.tickets {
@@ -39,6 +42,31 @@ pub fn render_map(plan: &Plan, source: &str) -> String {
         closing(plan)
     ));
     sealed(out)
+}
+
+impl Plan {
+    pub fn is_private(&self) -> bool {
+        self.answers
+            .get(PRIVATE_QUESTION)
+            .is_some_and(|answer| answer == "yes")
+    }
+}
+
+fn private_line(plan: &Plan) -> String {
+    if !plan.is_private() {
+        return String::new();
+    }
+    let files = plan.tickets.iter().flat_map(written_files).collect();
+    format!("{PRIVATE} {}\n", ticked(&dedup(files)))
+}
+
+fn written_files(ticket: &PlannedPhase) -> Vec<String> {
+    let mut files = ticket.artifacts.clone();
+    files.extend(ticket.own.iter().cloned());
+    if ticket.edits.changes_the_product() {
+        files.push(WHOLE_PROJECT.to_string());
+    }
+    files
 }
 
 fn gate_cell(gate: &Gate) -> String {

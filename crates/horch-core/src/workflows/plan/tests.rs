@@ -6,7 +6,7 @@ use crate::taskledger::runs::{self, NewRun};
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::Store;
 use crate::workflows::answers::parse_pairs;
-use crate::workflows::schema::{Question, QuestionType};
+use crate::workflows::schema::{Question, QuestionType, PRIVATE_QUESTION};
 use crate::workflows::testkit::{example, final_steps, with_slug_in_each_path, EXAMPLE_YAML};
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -642,4 +642,40 @@ fn a_fan_out_is_active_until_each_of_its_tickets_is_done() {
         ("06", "done", None),
     ];
     assert_eq!(progress_of("06", &closed), third("completed"));
+}
+
+fn planned_as_private(answer: &str) -> Plan {
+    let mut workflow = asking();
+    let question = workflow.questions.last_mut().unwrap();
+    question.id = PRIVATE_QUESTION.into();
+    question.kind = QuestionType::YesNo;
+    let answer = format!("{PRIVATE_QUESTION}={answer}");
+    plan(
+        &workflow,
+        &final_steps(),
+        &options(&["size=small", &answer]),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_map_of_a_private_plan_names_each_file_that_its_tickets_write() {
+    let plan = planned_as_private("yes");
+    let map = render_map(&plan, SOURCE);
+    let private = map.lines().find(|l| l.starts_with("Private: ")).unwrap();
+    for ticket in &plan.tickets {
+        for path in ticket.artifacts.iter().chain(&ticket.own) {
+            assert!(private.contains(&format!("`{path}`")), "{path}: {private}");
+        }
+    }
+    assert!(private.contains("`./`"), "phase 07 edits code: {private}");
+}
+
+#[test]
+fn the_map_of_a_plan_that_is_not_private_has_no_private_line() {
+    let not_asked = planned(&options(&[]));
+    for plan in [planned_as_private("no"), not_asked] {
+        let map = render_map(&plan, SOURCE);
+        assert!(!map.contains("\nPrivate:"), "{map}");
+    }
 }

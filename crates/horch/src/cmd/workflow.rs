@@ -952,7 +952,12 @@ fn new_run_text(planned: &Plan, chosen: Option<VerifyProfile>) -> String {
     let reviewed = planned.tickets.iter().filter(|t| t.review != Review::None);
     let reviewed: Vec<&str> = reviewed.map(|t| t.id.as_str()).collect();
     let reviewed = reviewed.join(", ");
-    let command = "For a new run: horch ledger run new <slug>";
+    let local = if planned.is_private() {
+        " --no-push"
+    } else {
+        ""
+    };
+    let command = format!("For a new run: horch ledger run new <slug>{local}");
     match chosen {
         _ if reviewed.is_empty() => format!("{command}\n"),
         None => format!(

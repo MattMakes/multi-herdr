@@ -91,18 +91,22 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
     let (parsed, mut problems, report) =
         map::check_with_history(&source.path, &source.root, &selector, &history)?;
     problems.extend(source.tickets_outside(&parsed.items));
+    let existing = match expansion {
+        None => run_that_exists(ctx, args)?,
+        Some(_) => None,
+    };
+    if let Some((_, run)) = expansion.as_ref().or(existing.as_ref()) {
+        problems.extend(push_problem(ctx, &root, &parsed, run)?);
+    }
     if let (Some((store, run)), true) = (&expansion, problems.is_empty()) {
         let map = map::read_with_history(&source.path, &source.root, &selector, &history)?;
         problems = expansion_problems(store, run, args, &source, map)?;
     }
     warn_default_categories(ctx, selector.catalog(), &parsed.items);
     warn_outside_category(&parsed.items);
-    match &expansion {
-        Some((store, run)) if problems.is_empty() => {
-            warn_tickets_without_review(store, run, args, &parsed.items)?
-        }
-        Some(_) => {}
-        None => warn_if_the_run_exists(ctx, args, &parsed.items)?,
+    let reviewed = expansion.filter(|_| problems.is_empty()).or(existing);
+    if let Some((store, run)) = &reviewed {
+        warn_tickets_without_review(store, run, args, &parsed.items)?;
     }
     if args.json {
         let report = DryRunReport::new(&source, &parsed.items, &problems, &report);
@@ -113,21 +117,26 @@ fn add_map_dry_run(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<ExitCode> 
     Ok(exit_of(problems.is_empty()))
 }
 
-fn warn_if_the_run_exists(
-    ctx: &RuntimeContext,
-    args: &AddMapArgs,
-    items: &[map::MapItem],
-) -> Result<()> {
+fn run_that_exists(ctx: &RuntimeContext, args: &AddMapArgs) -> Result<Option<(Store, Run)>> {
     let Some(store) = taskledger::open_existing_read_only(ctx)? else {
-        return Ok(());
+        return Ok(None);
     };
     match resolve_run(ctx, &store, &args.run) {
-        Ok(run) => warn_tickets_without_review(&store, &run, args, items),
+        Ok(run) => Ok(Some((store, run))),
         Err(no_run) => {
             eprintln!("horch ledger: NOTE: horch did not check that a run reviews the code of these tickets: {no_run:#}");
-            Ok(())
+            Ok(None)
         }
     }
+}
+
+fn push_problem(
+    ctx: &RuntimeContext,
+    root: &Path,
+    map: &map::Map,
+    run: &Run,
+) -> Result<Option<map::Problem>> {
+    map.push_problem(run, &Git::new(&ctx.bins.harness.git), root)
 }
 
 fn warn_tickets_without_review(
@@ -343,6 +352,9 @@ pub(super) fn add_map(
     let mut parsed = map::read_with_history(&source.path, &source.root, &selector, &history)?;
     if let Some(outside) = source.tickets_outside(&parsed.items).first() {
         bail!("{outside}. Nothing was queued.");
+    }
+    if let Some(problem) = push_problem(ctx, &root, &parsed, &run)? {
+        bail!("{problem}. Nothing was queued.");
     }
     let isolated = isolate_review_loops(&mut parsed.items);
     let report = report::analyze_map(&parsed, &history);

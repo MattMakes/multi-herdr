@@ -20,6 +20,7 @@ workflows/
 - A question has a `default` or `required: true`, never both. A question that a `when` uses has a `default`.
 - A workflow that never ran for real has `not_fired: true`. `horch workflow list` hides it. `show`, `check` and `plan` read it.
 - A workflow whose files need a name for each run writes `{slug}` in its paths, checks and texts, and has the required `text` question `slug`. `horch workflow plan` puts the answer there. The answer is lowercase words and digits with hyphens.
+- A workflow that asks if its files must stay out of the remote repository uses the `yes_no` question `private`. With the answer `yes`, `horch ledger add-map` refuses a run that pushes a file of the plan.
 - The `Check` of an output in `ai_docs/` looks in the worktree and in the main checkout, because git normally ignores this folder. An output in git counts only in the worktree.
 - A web workflow ends with the step `demo` of `_final.yaml`.
 

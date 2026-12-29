@@ -9,6 +9,7 @@ use crate::roster::hooks::HookMap;
 pub const FORMAT_VERSION: u32 = 1;
 pub const DEMO_STEP: &str = "demo";
 pub const REPO_CHECK: &str = "{repo_check}";
+pub const PRIVATE_QUESTION: &str = "private";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

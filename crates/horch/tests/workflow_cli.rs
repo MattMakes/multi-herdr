@@ -1460,3 +1460,81 @@ fn plan_warns_about_the_hooks_that_a_claim_does_not_run() {
         "warning: the hooks of wf-fixture in --dir do not run",
     );
 }
+
+const PRIVATE_QUESTION: &str = "questions:
+  - id: private
+    ask: Must the files stay out of the remote repository?
+    type: yes_no
+    default: yes
+    informs: [\"01\"]
+";
+
+fn world_with_a_remote_and_a_private_question() -> World {
+    let text = changed(WORKFLOW, "questions:\n", PRIVATE_QUESTION);
+    let text = changed(&text, "answers: { ", "answers: { private: yes, ");
+    let reports_only = changed(
+        &text,
+        "edits: scope\n    review: light\n",
+        "edits: artifact\n",
+    );
+    let w = World::with_workflow(&reports_only);
+    let remote = w.tmp.path().join("remote.git");
+    let remote = remote.to_str().unwrap();
+    w.git(&["init", "-q", "--bare", remote]);
+    w.git(&["remote", "add", "origin", remote]);
+    w
+}
+
+fn add_map(w: &World, run: &str, extra: &[&str]) -> Output {
+    w.horch(&[&["ledger", "add-map", "plan/MAP.md", "--run", run], extra].concat())
+}
+
+#[test]
+fn add_map_refuses_a_private_plan_in_a_run_that_pushes() {
+    let w = world_with_a_remote_and_a_private_question();
+    w.ok(&write_args(&[]));
+    succeeded(&w.horch(&["ledger", "run", "new", "pushes"]));
+    for extra in [&["--dry-run"][..], &[]] {
+        let refused = add_map(&w, "pushes", extra);
+        assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
+        for part in [
+            "plan/MAP.md:5: ",
+            "git does not ignore docs/HOTSPOTS.md",
+            "run pushes pushes its branch to origin",
+            "horch ledger run new <slug> --no-push",
+            "--answer private=no",
+            "Nothing was queued.",
+        ] {
+            has(&text(&refused), part);
+        }
+    }
+    let tasks = succeeded(&w.horch(&["ledger", "status", "--json", "--run", "pushes"]));
+    assert!(!tasks.contains("Map the hotspots"), "{tasks}");
+}
+
+#[test]
+fn add_map_queues_a_private_plan_that_cannot_reach_the_remote() {
+    let w = world_with_a_remote_and_a_private_question();
+    let out = w.ok(&write_args(&[]));
+    has(&out, "horch ledger run new <slug> --no-push\n");
+    succeeded(&w.horch(&["ledger", "run", "new", "local", "--no-push"]));
+    succeeded(&add_map(&w, "local", &["--dry-run"]));
+    succeeded(&add_map(&w, "local", &[]));
+
+    std::fs::write(w.proj().join(".gitignore"), "docs/\n").unwrap();
+    w.git(&["add", ".gitignore"]);
+    w.git(&["commit", "-q", "-m", "ignore docs"]);
+    succeeded(&w.horch(&["ledger", "run", "new", "pushes"]));
+    succeeded(&add_map(&w, "pushes", &["--dry-run"]));
+    succeeded(&add_map(&w, "pushes", &[]));
+}
+
+#[test]
+fn add_map_queues_a_plan_with_the_answer_private_no_in_a_run_that_pushes() {
+    let w = world_with_a_remote_and_a_private_question();
+    let out = w.ok(&write_args(&["--answer", "private=no"]));
+    assert!(!out.contains("--no-push"), "{out}");
+    succeeded(&w.horch(&["ledger", "run", "new", "pushes"]));
+    succeeded(&add_map(&w, "pushes", &["--dry-run"]));
+    succeeded(&add_map(&w, "pushes", &[]));
+}

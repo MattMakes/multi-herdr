@@ -12,7 +12,9 @@ use self::workflow_fields::LoopSpec;
 use super::contention::git_history::GodFileHistory;
 use super::contention::god_files::GodFileJudgement;
 use super::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
+use super::git::Git;
 use super::model::{ReviewMode, SearchHitClass, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use super::runs::Run;
 use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
@@ -22,6 +24,7 @@ use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
 use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
 use crate::skills::{reading, SkillCatalog};
 
+pub const PRIVATE: &str = "Private:";
 pub const AUTO_PERSONA_ENABLED: bool = false;
 const SHORTLIST_LEN: usize = 3;
 const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
@@ -282,10 +285,75 @@ impl Selector {
 #[derive(Debug, Clone)]
 pub struct Map {
     pub spec_ref: Option<String>,
+    pub private: Option<PrivateFiles>,
     pub items: Vec<MapItem>,
     pub god_file_judgements: BTreeMap<String, GodFileJudgement>,
     pub worktree_group_judgements: BTreeMap<String, WorktreeGroupJudgement>,
     pub unread_worktree_group_notes: Vec<String>,
+}
+
+impl Map {
+    pub fn push_problem(&self, run: &Run, git: &Git, project: &Path) -> Result<Option<Problem>> {
+        let (Some(private), Some(remote), Some(branch)) =
+            (&self.private, &run.remote, &run.run_branch)
+        else {
+            return Ok(None);
+        };
+        for file in &private.files {
+            if !is_ignored_on(git, project, branch, file)? {
+                return Ok(Some(private.problem(format!(
+                    "the files of this map must stay out of the remote, but git does not ignore {file} on {branch}, and run {} pushes that branch to {remote} each time a task lands. \
+                     Make a run that stays local with horch ledger run new <slug> --no-push and queue the map with --run <slug>, or plan the workflow again with --answer private=no",
+                    run.slug
+                ))));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn is_ignored_on(git: &Git, project: &Path, branch: &str, file: &str) -> Result<bool> {
+    if !git
+        .try_run(project, &["check-ignore", "-q", "--", file])?
+        .ok
+    {
+        return Ok(false);
+    }
+    let rule = git.run(project, &["check-ignore", "-v", "--", file])?;
+    let mut parts = rule.splitn(3, ':');
+    let source = Path::new(parts.next().unwrap_or_default());
+    if source.is_absolute() || !source.ends_with(".gitignore") {
+        return Ok(true);
+    }
+    let pattern = parts.nth(1).and_then(|rest| rest.rsplit_once('\t'));
+    let committed = git.try_run(
+        project,
+        &["show", &format!("{branch}:{}", source.display())],
+    )?;
+    Ok(committed.ok
+        && pattern.is_some_and(|(pattern, _)| {
+            committed
+                .stdout
+                .lines()
+                .any(|line| line.trim_end() == pattern)
+        }))
+}
+
+#[derive(Debug, Clone)]
+pub struct PrivateFiles {
+    map_file: String,
+    line: usize,
+    files: Vec<String>,
+}
+
+impl PrivateFiles {
+    fn problem(&self, problem: String) -> Problem {
+        Problem {
+            file: self.map_file.clone(),
+            line: self.line,
+            problem,
+        }
+    }
 }
 
 pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
@@ -850,6 +918,7 @@ enum Mode {
 
 struct Table {
     spec_ref: Option<String>,
+    private: Option<(usize, Vec<String>)>,
     header: Option<(usize, Vec<String>)>,
     rows: Vec<(usize, Vec<String>)>,
 }
@@ -880,12 +949,16 @@ impl Table {
 fn scan_table(text: &str) -> Table {
     let mut t = Table {
         spec_ref: None,
+        private: None,
         header: None,
         rows: Vec::new(),
     };
     for (i, l) in text.lines().map(str::trim).enumerate() {
         if t.spec_ref.is_none() {
             t.spec_ref = l.strip_prefix("Spec:").map(spec_ref_of);
+        }
+        if t.private.is_none() {
+            t.private = l.strip_prefix(PRIVATE).map(|l| (i + 1, ticked_list(l)));
         }
         match cells(l) {
             Some(c) => t.add(i + 1, c),
@@ -1283,8 +1356,14 @@ fn parse(
         .with_context(|| format!("reading the ticket map {}", path.display()))?;
     let map_file = project_path(path, relative_to);
     let table = scan_table(&text);
+    let private = table.private.as_ref().map(|(line, files)| PrivateFiles {
+        map_file: map_file.clone(),
+        line: *line,
+        files: files.clone(),
+    });
     let map_of = |items| Map {
         spec_ref: table.spec_ref.clone(),
+        private: private.clone(),
         items,
         god_file_judgements: own::parse_god_file_judgements(&text),
         worktree_group_judgements: own::parse_worktree_group_judgements(&text),
@@ -1352,6 +1431,9 @@ fn parse(
         );
     }
     let map = map_of(rows.items);
+    if let Some(private) = map.private.as_ref().filter(|p| p.files.is_empty()) {
+        problems.push(private.problem("Private names no backticked path".into()));
+    }
     let report = report::analyze_map(&map, history);
     problems.extend(own_problems(&map, relative_to));
     problems.extend(report::worktree_group_problems(&map, &report));
@@ -1418,6 +1500,8 @@ pub fn check_with_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::taskledger::runs::{self, NewRun};
+    use crate::taskledger::Store;
 
     fn selector_with(roster: Roster) -> Selector {
         Selector::new(SkillCatalog::bundled().unwrap(), roster, None).unwrap()
@@ -2177,5 +2261,121 @@ mod tests {
             ..list
         };
         assert_eq!(auto_persona(&empty, true), None);
+    }
+
+    struct PushingRun {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        git: Git,
+        run: Run,
+    }
+
+    impl PushingRun {
+        fn new() -> PushingRun {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().canonicalize().unwrap().join("repo");
+            std::fs::create_dir(&root).unwrap();
+            let git = Git::new("git");
+            git.run(&root, &["init", "-q", "-b", "fleet/r1"]).unwrap();
+            for (key, value) in [("user.name", "t"), ("user.email", "t@t")] {
+                git.run(&root, &["config", key, value]).unwrap();
+            }
+            git.run(&root, &["commit", "-q", "--allow-empty", "-m", "init"])
+                .unwrap();
+            let mut store = Store::open(&tmp.path().join("ledger.sqlite3")).unwrap();
+            let new = NewRun {
+                slug: "r1".into(),
+                run_branch: Some("fleet/r1".into()),
+                remote: Some("origin".into()),
+                ..NewRun::default()
+            };
+            let run = store.immediate(|tx| runs::create(tx, &root, &new)).unwrap();
+            PushingRun {
+                _tmp: tmp,
+                root,
+                git,
+                run,
+            }
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path = self.root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn commit(&self, file: &str) {
+            self.git.run(&self.root, &["add", "--", file]).unwrap();
+            self.git
+                .run(&self.root, &["commit", "-q", "-m", file])
+                .unwrap();
+        }
+
+        fn refusal_of(&self, private: &str) -> Option<String> {
+            let text =
+                format!("# Map\n{private}\n\n| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n");
+            let path = write_map(&self.root, &text, &[("a.md", PERSONA)]);
+            let map = read(&path, &self.root).unwrap();
+            let problem = map.push_problem(&self.run, &self.git, &self.root).unwrap();
+            problem.map(|p| p.to_string())
+        }
+
+        fn refuses(&self) -> bool {
+            self.refusal_of("Private: `notes/a.md`").is_some()
+        }
+    }
+
+    #[test]
+    fn a_private_file_that_git_does_not_ignore_cannot_go_into_a_run_that_pushes() {
+        let mut w = PushingRun::new();
+        w.write(".git/info/exclude", "notes/\n");
+        let refusal = w.refusal_of("Private: `notes/a.md`, `docs/b.md`").unwrap();
+        assert!(
+            refusal.starts_with("tickets/MAP.md:2: ")
+                && refusal.contains("git does not ignore docs/b.md on fleet/r1"),
+            "{refusal}"
+        );
+        assert_eq!(w.refusal_of(""), None);
+        w.run.remote = None;
+        assert_eq!(w.refusal_of("Private: `docs/b.md`"), None);
+    }
+
+    #[test]
+    fn a_private_file_can_go_into_a_run_that_pushes_when_the_run_branch_ignores_it() {
+        let w = PushingRun::new();
+        w.write("notes/.gitignore", "*.md\n");
+        assert!(w.refuses(), "the rule is not in a commit");
+        w.git
+            .run(&w.root, &["checkout", "-q", "-b", "main"])
+            .unwrap();
+        w.commit("notes/.gitignore");
+        assert!(w.refuses(), "the rule is only on main");
+        w.git
+            .run(&w.root, &["branch", "-f", "fleet/r1", "main"])
+            .unwrap();
+        assert!(!w.refuses(), "the rule is on the run branch");
+    }
+
+    #[test]
+    fn a_private_file_that_git_tracks_in_spite_of_a_rule_cannot_go_into_a_run_that_pushes() {
+        let w = PushingRun::new();
+        w.write("notes/a.md", "old\n");
+        w.commit("notes/a.md");
+        w.write(".git/info/exclude", "notes/\n");
+        assert!(w.refuses());
+    }
+
+    #[test]
+    fn a_private_line_that_names_no_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_map(
+            dir.path(),
+            "Private: yes\n\n| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n",
+            &[("a.md", PERSONA)],
+        );
+        assert_eq!(
+            read(&p, dir.path()).unwrap_err().to_string(),
+            "tickets/MAP.md:1: Private names no backticked path"
+        );
     }
 }
