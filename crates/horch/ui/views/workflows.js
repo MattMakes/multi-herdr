@@ -1,4 +1,3 @@
-import { pageHeading } from '../format.js';
 import { Editor, askToLeave } from './workflows/editor.js';
 import { createStore, discard, isDirty, loadStore, removeWorkflow, save } from './workflows/store.js';
 
@@ -45,7 +44,7 @@ const load = (ctx, signal) => loadStore(store, ctx, signal);
 function render(data, ctx) {
   store.ctx = ctx;
   store.wasWritable = ctx.api.canWrite();
-  return `${pageHeading(HEAD.title, HEAD.intro)}<${TAG} class="rb-layout wf-layout"></${TAG}>`;
+  return `<${TAG} class="rb-layout wf-layout"></${TAG}>`;
 }
 
 function live(ctx) {

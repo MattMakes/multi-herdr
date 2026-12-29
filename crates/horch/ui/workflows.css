@@ -1,18 +1,27 @@
-.wf-layout { --wf-stage: max(480px, calc(100dvh - 330px)); grid-template-columns: 240px minmax(0, 1fr) 300px; gap: var(--s4) }
-.wf-layout .rb-picker { position: static; max-height: calc(var(--wf-stage) + 60px); padding: var(--s1) }
+.wf-layout { --wf-texts: 50px; height: 100%; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(420px, calc(100% - var(--wf-texts) - var(--s4))) auto; gap: var(--s4) }
+.wf-layout .rb-picker { position: static; max-height: 100%; padding: var(--s1) }
 .wf-layout .rb-picker input, .wf-inspector :is(input, textarea, select) { width: 100% }
 .wf-layout .rb-run strong { overflow-wrap: anywhere; line-height: 1.3 }
-.wf-main { gap: var(--s3); grid-template-columns: minmax(0, 1fr) }
-.wf-bar { min-height: var(--target) }
-.wf-bar h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--heading) }
+.wf-chooser { display: none }
+.wf-main { gap: var(--s3); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); height: 100% }
+.wf-main [data-region=banner] { margin-block-end: calc(-1 * var(--s3)) }
+.wf-main [data-region=banner]:not(:empty) { margin-block-end: 0 }
+.wf-bar { min-height: var(--target); row-gap: var(--s2) }
+.wf-bar h1 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lg); line-height: 1.5 }
 .wf-bar .lineup { margin-inline-start: auto; gap: var(--s2) }
-.wf-stage { height: var(--wf-stage) }
-.wf-main [data-region=banner]:empty { display: none }
+.wf-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-width: 0 }
+.wf-state .text-button { color: var(--state); text-decoration: underline; text-underline-offset: 3px }
+.wf-stage .cv-node.is-alert.is-selected { border-color: var(--exhausted) }
+.wf-stage .cv-node.is-alert.is-selected:not(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+.wf-texts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start }
+.wf-texts:has([open]) { padding-bottom: var(--s8) }
 .wf-banner { margin: 0; border-color: var(--tight); justify-content: space-between }
 .wf-banner + .wf-banner { margin-top: var(--s2) }
 .wf-banner p { color: var(--ink) }
 
-.wf-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: var(--s4); max-height: calc(var(--wf-stage) + 60px); overflow: auto }
+.wf-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: var(--s4); max-height: 100%; overflow: auto }
+.wf-panel-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3) }
+.wf-fact { white-space: pre-wrap; overflow-wrap: anywhere }
 .wf-inspector h2 { overflow-wrap: anywhere }
 .wf-inspector h2:focus { outline: none }
 .wf-inspector h3 { font-size: var(--sm); color: var(--muted); font-weight: 600; margin-bottom: var(--s1) }
@@ -35,18 +44,39 @@
 .wf-option:is(:hover, [aria-selected=true]) { background: var(--control) }
 .wf-option[aria-selected=true] { outline: 2px solid var(--accent); outline-offset: -2px }
 
+@media (min-width: 861px) {
+  body:has(.wf-layout) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
+  main:has(.wf-layout) { margin-block: 0; padding-block: var(--s4); min-height: 0 }
+  #view:has(.wf-layout) { height: 100% }
+}
+
+@media (min-width: 1241px) {
+  .wf-layout.is-panel-open { grid-template-columns: 240px minmax(0, 1fr) 300px }
+  .wf-layout:not(.is-panel-open) .wf-inspector { display: none }
+}
+
 @media (max-width: 1240px) {
-  .wf-layout { grid-template-columns: 200px minmax(0, 1fr) }
-  .wf-inspector { grid-column: 2; max-height: none }
+  .wf-layout { grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: minmax(420px, calc(100% - var(--wf-texts) - var(--s4))) auto auto }
+  .wf-inspector { grid-column: 1 / -1; max-height: none }
+  .wf-about-button, .wf-panel-head button { display: none }
 }
 
 @media (max-width: 860px) {
-  .wf-layout { grid-template-columns: minmax(0, 1fr) }
-  .wf-inspector { grid-column: 1 }
-  .wf-layout .rb-picker { max-height: 320px }
+  main:has(.wf-layout) { padding-block: var(--s4) var(--s8) }
+  .wf-layout { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none }
+  .wf-layout .rb-picker { order: 0; max-height: none; padding: 0; border: 0; overflow: visible }
+  .wf-chooser { width: 100%; display: flex; align-items: center; gap: var(--s2); text-align: start }
+  .wf-chooser span { color: var(--muted); font-size: var(--sm) }
+  .wf-chooser strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .wf-chooser svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+  .wf-chooser[aria-expanded=true] svg { transform: rotate(180deg) }
+  .wf-layout:not(.is-list-open) .wf-list-body { display: none }
+  .wf-main { height: calc(100dvh - 128px); min-height: 480px }
 }
 
 @media (max-width: 540px) {
-  .wf-layout { --wf-stage: 460px }
+  .wf-main { height: auto; min-height: 0 }
+  .wf-stage { height: 460px }
   .wf-bar .lineup { margin-inline-start: 0 }
+  .wf-texts { grid-template-columns: minmax(0, 1fr) }
 }

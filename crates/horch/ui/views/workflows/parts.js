@@ -8,8 +8,9 @@ export const EMPTY_PARTS = Object.freeze({ skills: [], teammates: [] });
 
 export const skillOf = (parts, id) => parts.skills.find(skill => skill.id === id);
 const categoriesOf = parts => [...new Set(parts.skills.map(skill => skill.category).filter(Boolean))];
+export const categoryOf = (parts, id) => skillOf(parts, id)?.category;
 export function skillColor(parts, id) {
-  const category = skillOf(parts, id)?.category;
+  const category = categoryOf(parts, id);
   return category ? colorClass(category, categoriesOf(parts)) : NO_COLOR;
 }
 

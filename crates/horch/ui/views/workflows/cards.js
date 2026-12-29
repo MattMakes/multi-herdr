@@ -6,6 +6,8 @@ import { linkedTeammates, skillColor } from './parts.js';
 
 export const skillsOf = node => node.skills ?? [node.skill];
 export const titleOf = node => node.title ?? node.skill;
+const closed = text => /[.!?]$/.test(text) ? text : `${text}.`;
+export const sentence = text => closed(text.charAt(0).toUpperCase() + text.slice(1));
 export const plural = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`;
 
 const option = selected => name => `<option value="${esc(name)}"${name === selected ? ' selected' : ''}>${esc(name)}</option>`;
@@ -18,7 +20,7 @@ const teammatePicker = (view, node) =>
 const plainTeammate = node => `<p class="cv-field">Teammate<span title="${esc(node.teammate)}">${esc(node.teammate)}</span></p>`;
 const skillLine = node => node.title ? `<p class="cv-line" title="${esc(skillsOf(node).join(', '))}">${esc(skillsOf(node).join(', ') || 'No skill')}</p>` : '';
 
-const textsFor = (entries, node) => entries.filter(entry => entry.node === node.id).map(entry => entry.text);
+const textsFor = (entries, node) => entries.filter(entry => entry.node === node.id).map(entry => sentence(entry.text));
 const markOf = (kind, texts) => texts.length ? [{ kind, text: texts.join(' ') }] : [];
 
 const labelOf = (graph, node) => [
@@ -48,7 +50,7 @@ const firstLink = (view, from, to) => skillsOf(from).flatMap(a => skillsOf(to).m
 export const linkText = (view, edge) => firstLink(view, nodeOf(view.graph, edge.from), nodeOf(view.graph, edge.to));
 const wireOf = view => edge => ({ ...edge, color: skillColor(view.parts, skillsOf(nodeOf(view.graph, edge.from))[0]), tip: linkText(view, edge) });
 
-const EMPTY_HINTS = { true: 'Press Space or double-click to add the first skill.', false: 'This workflow has no node.' };
+const EMPTY_HINTS = { true: 'Add a skill to start: choose “Add skill” above.', false: 'This workflow has no node.' };
 export const canvasModel = view => ({
   nodes: view.graph.nodes.map(node => cardOf(view, node)), wires: view.graph.edges.map(wireOf(view)), isEditable: view.isEditable,
   hint: view.graph.nodes.length ? '' : EMPTY_HINTS[view.isEditable]

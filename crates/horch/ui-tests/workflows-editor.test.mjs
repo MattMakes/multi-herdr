@@ -5,12 +5,13 @@ import { NODE_H, freePlace } from '../ui/canvas/layout.js';
 import { worldMarkup } from '../ui/canvas/markup.js';
 import { fitted, opening } from '../ui/canvas/viewport.js';
 import { canvasModel } from '../ui/views/workflows/cards.js';
-import { addNode, connect, emptyGraph } from '../ui/views/workflows/graph.js';
+import { addNode, addPicked, connect, emptyGraph } from '../ui/views/workflows/graph.js';
 import { startHistory } from '../ui/views/workflows/history.js';
 import { knownLink, suggestionGroups } from '../ui/views/workflows/links.js';
 import { inspectorMarkup, listMarkup, outlineMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
 import { linkedTeammates } from '../ui/views/workflows/parts.js';
-import { change, createStore, discard, graphOf, hintsOf, isDirty, loadStore, openWorkflow, overwrite, problemsOf, save, startNew } from '../ui/views/workflows/store.js';
+import { hitRow, optionMarkup, pickerLabel } from '../ui/views/workflows/picker.js';
+import { change, createStore, discard, graphOf, hintsOf, isDirty, loadStore, openWorkflow, overwrite, problemsOf, save, startNew, viewOf } from '../ui/views/workflows/store.js';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const SIZE = { width: 800, height: 560 };
@@ -208,4 +209,87 @@ test('a new node never covers a node that is present', () => {
   const place = freePlace(nodes, { x: 20, y: 20 });
   assert.ok(nodes.every(item => Math.abs(item.y - place.y) >= NODE_H));
   assert.deepEqual(freePlace(nodes, { x: 600, y: 0 }), { x: 600, y: 0 });
+});
+
+const NO_DESCRIPTION = { node: null, text: 'it has no description: say in 1 or 2 sentences when to use it' };
+
+
+test('a saved workflow that the orchestrator cannot find says that it is a draft with a problem', async () => {
+  const { store } = await storeWithGraph({ save: always({ ...SAVED, problems: [NO_DESCRIPTION] }) });
+  await save(store);
+  const toolbar = toolbarMarkup(viewOf(store));
+  assert.match(toolbar, /<button[^>]*data-wf="problems"[^>]*>Saved as a draft, 1 problem</);
+  assert.doesNotMatch(toolbar, /state-ok/);
+});
+
+test('a draft with problems says so in a page that only reads', async () => {
+  const ctx = contextWith({ list: [ROW], disk: { ...ON_DISK, problems: [NO_DESCRIPTION, NO_DESCRIPTION] } });
+  ctx.api.canWrite = () => false;
+  assert.match(toolbarMarkup(viewOf(await storeWith(ctx))), /Draft, 2 problems/);
+});
+
+test('a saved workflow without a problem says Saved', async () => {
+  const { store } = await storeWithGraph();
+  await save(store);
+  assert.match(toolbarMarkup(viewOf(store)), /state-ok[^>]*>Saved</);
+});
+
+test('the field for the use of a workflow says that it is required', async () => {
+  const { store } = await storeWithGraph();
+  assert.match(inspectorMarkup(viewOf(store)), /Required\. The orchestrator uses it to find the workflow\./);
+});
+
+const FOUND = { kind: 'skill', id: 'tdd', description: 'Write the test before the code', why: 'intent matches write' };
+const textOutsideTags = markup => markup.replace(/<[^>]*>/g, ' ');
+
+test('a search result reads as what the skill does and keeps the reason of the match in the tooltip', () => {
+  const markup = optionMarkup({ store: { parts: PARTS }, index: 0 }, hitRow(FOUND), 0);
+  assert.match(textOutsideTags(markup), /Write the test before the code/);
+  assert.doesNotMatch(textOutsideTags(markup), /intent matches write/);
+  assert.match(markup, /data-tip="intent matches write"/);
+});
+
+const SPOT = { x: 0, y: 600 };
+const edgesAfter = (near, place) => addPicked(twoNodes(), { id: 'debug', place }, { near, spot: SPOT }, 'opus').edges.slice(1);
+
+test('a skill from the search links to the selected node like a skill from the suggestions', () => {
+  const near = { id: 'n2', side: 'out', isWire: false };
+  assert.deepEqual(edgesAfter(near, null), [{ from: 'n2', to: 'n3' }]);
+  assert.deepEqual(edgesAfter(near, null), edgesAfter(near, 'out'));
+});
+
+test('a skill for a wire into a node links before the node, and a skill with no node near it stays free', () => {
+  assert.deepEqual(edgesAfter({ id: 'n1', side: 'in', isWire: true }, null), [{ from: 'n3', to: 'n1' }]);
+  assert.deepEqual(edgesAfter(null, null), []);
+});
+
+test('the picker names the node that the new skill follows', () => {
+  assert.equal(pickerLabel({ skill: 'debug', side: 'out' }), 'Add a skill after debug');
+  assert.equal(pickerLabel({ skill: 'debug', side: 'in' }), 'Add a skill before debug');
+  assert.equal(pickerLabel(null), 'Add a skill');
+});
+
+test('a workflow that cannot change shows its text without a form', async () => {
+  const store = await storeWith(contextWith({ list: [{ ...ROW, source: 'built-in' }, ROW], disk: { ...ON_DISK, source: 'built-in' } }));
+  for (const selection of [null, { node: 'n1' }, { edge: { from: 'n1', to: 'n2' } }]) {
+    assert.doesNotMatch(inspectorMarkup(viewOf({ ...store, selection })), /<(input|textarea|select)\b/);
+  }
+});
+
+test('a skill that is not known shows 1 sentence and no link to it', () => {
+  const text = "'no-such-skill' is not in the skill catalog";
+  const graph = { ...twoNodes(), nodes: [{ ...node('no-such-skill'), id: 'n1' }], edges: [] };
+  const markup = inspectorMarkup({ ...hostileView(), graph, problems: [{ node: 'n1', text }], hints: [], selection: { node: 'n1' } });
+  assert.equal(textOutsideTags(markup).match(/no-such-skill&#39; is not in the skill catalog\./g).length, 1);
+  assert.doesNotMatch(markup, /data-wf="skill"|does not know/);
+});
+
+const tabStops = markup => markup.match(/tabindex="0"/g).length;
+
+test('the list of workflows is 1 tab stop, also when the search hides the open one', () => {
+  const list = [ROW, { ...ROW, id: 'other', name: 'Other' }, { ...ROW, id: 'wf-x', name: 'X', source: 'built-in' }];
+  const view = { ...hostileView(), list, id: 'other' };
+  assert.equal(tabStops(listMarkup(view)), 1);
+  assert.match(listMarkup(view), /data-id="other"[^>]*tabindex="0"/);
+  assert.equal(tabStops(listMarkup({ ...view, search: 'ship' })), 1);
 });

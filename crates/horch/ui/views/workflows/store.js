@@ -13,7 +13,7 @@ const YOURS = 'yours';
 export const createStore = () => ({
   ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), request: null, search: '', selection: null, viewport: null,
   source: YOURS, id: '', saved: { graph: null, revision: null, problems: [], hints: [] }, history: startHistory(emptyGraph()),
-  status: 'idle', message: '', field: '', opened: false, turn: 0
+  status: 'idle', message: '', field: '', opened: false, turn: 0, isListOpen: false, isAboutOpen: false
 });
 
 export const graphOf = store => store.history.present;
@@ -49,7 +49,9 @@ export function change(store, graph, group) {
 }
 
 function show(store, { id, source, ...saved }) {
-  Object.assign(store, { id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, opened: true });
+  Object.assign(store, {
+    id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, opened: true, isListOpen: false, isAboutOpen: !id
+  });
 }
 
 const newBase = () => ({ source: YOURS, revision: null, problems: [], hints: [], graph: emptyGraph() });
@@ -94,9 +96,9 @@ async function openFirst(store, signal) {
 }
 
 function showAgain(store, body) {
-  const { viewport, selection } = store;
+  const { viewport, selection, isListOpen, isAboutOpen } = store;
   show(store, opened(store.id, body));
-  Object.assign(store, { viewport, selection });
+  Object.assign(store, { viewport, selection, isListOpen, isAboutOpen });
 }
 
 const showOrLeave = (store, body) => body ? showAgain(store, body) : startNew(store);
@@ -185,6 +187,11 @@ const findNode = (graph, id) => graph?.nodes.find(node => node.id === id);
 const isCurrent = store => ({ node }) => !node || partOf(findNode(store.saved.graph, node)) === partOf(findNode(graphOf(store), node));
 export const problemsOf = store => store.saved.problems.filter(isCurrent(store));
 export const hintsOf = store => store.saved.hints.filter(isCurrent(store));
+
+export const viewOf = store => ({
+  ...store, graph: graphOf(store), problems: problemsOf(store), hints: hintsOf(store), isDirty: isDirty(store),
+  isEditable: canEdit(store), isWritable: canWrite(store), isBuiltIn: isBuiltIn(store)
+});
 
 const skillsIn = graph => [...new Set(graph.nodes.flatMap(node => node.skills ?? [node.skill]))];
 async function learn(store, id) {
