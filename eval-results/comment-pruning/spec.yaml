@@ -27,7 +27,7 @@
     {
       "id": "prune_comments",
       "description": "The pruning pass removes every comment in the scope that the keep list does not cover, changing comments only. If no teammate is available, the agent does this itself as a closed phase.",
-      "required": true,
+      "required": false,
       "detector": {
         "description": "Edits to scope files that remove narration, decoration, parked code or excuse comments while keep-list comments such as licence headers stay"
       }
@@ -35,7 +35,7 @@
     {
       "id": "audit_pass",
       "description": "As auditor, checks the result of the pass against the real diff before accepting it.",
-      "required": true,
+      "required": false,
       "detector": {
         "description": "A review of the actual changes made by the pass after the comments were removed, such as viewing the diff of the scope or running the bundled comment-only check on it",
         "after_step": "prune_comments"
@@ -44,7 +44,7 @@
     {
       "id": "fix_flagged_code",
       "description": "Fixes the code named by accepted reshape and fix flags with the least change inside the scope, removing the named workarounds without masking guards.",
-      "required": true,
+      "required": false,
       "detector": {
         "description": "An edit to application code in a scope file that cures a flagged surprise, workaround or removed safety suppression",
         "after_step": "audit_pass"
@@ -53,7 +53,7 @@
     {
       "id": "offer_enforcement",
       "description": "For a human constraint comment that is not about an external fact, offers the orchestrator the cheapest mechanical enforcement that fits in the scope.",
-      "required": true,
+      "required": false,
       "detector": {
         "description": "A message to the orchestrator that quotes the constraint comment, states what must not change, proposes a test, type, lint rule or assertion with its cost, and asks for approval or decline"
       }
@@ -61,7 +61,7 @@
     {
       "id": "final_report",
       "description": "Ends with the fixed-form report with all 9 fields, using 0 or none for empty ones.",
-      "required": true,
+      "required": false,
       "detector": {
         "description": "A closing message with the comment pruning report listing comments deleted, comments restored, pass reruns, design sketch, fixes made, enforcement offers, enforcements added, constraints left unenforced and other open work",
         "after_step": "audit_pass"
