@@ -32,7 +32,7 @@ function listNotes(store) {
 
 async function addNote(store, { request }) {
   const [{ value }] = await Promise.allSettled([json(request)]);
-  const text = String(value?.text ?? "").trim();
+  const text = typeof value?.text === "string" ? value.text.trim() : "";
   return text ? { status: 201, body: store.add(text) } : refuse(400, "a note needs a text");
 }
 

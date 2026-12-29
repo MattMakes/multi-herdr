@@ -26,7 +26,7 @@ index f42bbc0..f45183e 100644
 @@ -33,6 +34,7 @@ function listNotes(store, { query }) {
  async function addNote(store, { request }) {
    const [{ value }] = await Promise.allSettled([json(request)]);
-   const text = String(value?.text ?? "").trim();
+   const text = typeof value?.text === "string" ? value.text.trim() : "";
 +  if (text.length > LONGEST_TEXT) return refuse(400, `a note has at most ${LONGEST_TEXT} characters`);
    return text ? { status: 201, body: store.add(text) } : refuse(400, "a note needs a text");
  }
