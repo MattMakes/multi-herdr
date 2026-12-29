@@ -119,7 +119,7 @@ fn ledger_done_of_a_pane_worker_sends_1_report() {
     let report = worker.report(SUMMARY);
     assert_eq!(
         worker.done_reports(&h),
-        [report.clone()],
+        std::slice::from_ref(&report),
         "{}",
         text(&first)
     );
@@ -153,7 +153,7 @@ fn ledger_done_that_stopped_before_its_report_sends_it_when_it_runs_again() {
         assert!(again.status.success(), "{}", text(&again));
         assert_eq!(
             worker.done_reports(&h),
-            [report.clone()],
+            std::slice::from_ref(&report),
             "{}",
             text(&again)
         );
