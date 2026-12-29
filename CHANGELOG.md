@@ -4,6 +4,23 @@
 
 ## Unreleased
 
+## v0.8.0 - 2026-12-29
+
+- The check of `horch worktree land --check` runs without the forbidden
+  environment keys and without an inherited `GIT_DIR`, like the check of
+  `horch ledger finish`. Before, it inherited them from the shell that
+  started horch.
+- On Linux, horch reads the start time of a process from the boot clock and
+  no longer from the whole-second boot time. Before, a start time could be
+  up to 1 second too early, so horch could take a Prime daemon that it had
+  started for an older one and leave it running.
+- A fleet now writes the spec of a run to `ai_docs/plans/<slug>/spec.md` and
+  its tickets and `MAP.md` to `ai_docs/plans/<slug>/tickets/`, not to
+  `docs/specs/` and `docs/tickets/`. The orchestrator, `spec-writer` and
+  `ticket-writer` briefings and the `orchestrate`, `grill` and
+  `game-overhaul-brief` skills name the new paths. `horch review` finds the
+  slug and the target from both layouts.
+
 ## v0.7.17 - 2026-12-28
 
 - `intake cr scan` now reports a draft that `intake cr handoff` would refuse on
