@@ -1,6 +1,6 @@
 ---
 name: wf-improve-app
-description: Use when a shipped app is awkward to use, when its users complain, get stuck or give up in a screen or flow, when someone asks what is wrong with its experience and what to fix first, when in-product copy or paywalls need review, or when docs/APP-EXPERIENCE-JOURNEY.md exists and the owner wants to continue. Improves the user experience, not the code, through an ordered, approval-driven journey (customer goal, friction, mistakes, visuals, feedback, copy, honest upsell, speed, critique) kept as Markdown under docs/ so a later session can resume. A short path gives 1 audit or 1 list of fixes in few messages. Also plans the same work as fleet tickets with horch workflow plan.
+description: Use when a shipped app is awkward to use, when its users complain, get stuck or give up in a screen or flow, when someone asks what is wrong with its experience and what to fix first, when in-product copy or paywalls need review, or when docs/APP-EXPERIENCE-JOURNEY.md exists and the owner wants to continue. Improves the user experience, not the code, through an ordered, approval-driven journey (customer goal, friction, mistakes, visuals, feedback, copy, honest upsell, speed, critique) kept as Markdown under docs/ so a later session can resume. Starts with 1 intake message that the owner confirms. Also plans the same work as fleet tickets with horch workflow plan.
 ---
 
 # Improve a shipped app
@@ -48,7 +48,7 @@ In a guided session, every stage, core or optional, runs from the method summary
 The intake is 1 message, and it comes before any audit or list of fixes. The ranking of the fixes depends on the answers.
 
 1. Read the 7 intake questions at the top of `references/app-journey.md`. Look for an answer to each one in the request, in `docs/` and in the material the owner named.
-2. Send the owner all 7 questions in 1 message, in their order. Below a question that has an answer, state the answer and where you found it, so that the owner can correct it. Ask each other question.
+2. Send the owner all 7 questions in 1 message, in their order. Below a question that has an answer, state the answer and where you found it, so that the owner can correct it. Ask each other question. When the material answers all 7, still send the message and ask the owner to confirm the answers: they are your reading until then.
 3. End your turn and wait for the reply. Until it comes, write no file.
 4. Follow up only on gaps. Record the answers as the plan's context section.
 
