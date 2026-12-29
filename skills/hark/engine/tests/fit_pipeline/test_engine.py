@@ -1,4 +1,4 @@
-"""Acceptance tests A-5 .. A-14 of fit.md at the pipeline level, plus engine contracts."""
+"""Acceptance tests A-5 .. A-14 of fit at the pipeline level, plus engine contracts."""
 
 from __future__ import annotations
 

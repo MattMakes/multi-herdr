@@ -1,8 +1,7 @@
 """Small signal helpers that the motion recipes share.
 
 This module is a helper (its name starts with ``_``), so the recipe registry does
-not list it. The helpers follow the recipe-level primitives of
-docs/specs/hark/recipes-motion.md (P5 to P8, P12, P26).
+not list it.
 """
 
 from __future__ import annotations

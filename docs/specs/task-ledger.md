@@ -195,7 +195,7 @@ contract; the row is the routing and state around it.
 | `title` | TEXT | 1 line, for `ledger status` |
 | `issue_url` | TEXT NULL | the tracker issue of the ticket, when it was published. The run's PR names it ("Closes #n"). |
 | `spec_ref` | TEXT NULL | the spec the ticket came from (issue URL or path), so the orchestrator can trace a task back to the idea |
-| `task_file` | TEXT | path of the ticket the spec/ticket writer made, e.g. `ai_docs/tickets/x/03-parser.md`. The claiming worker reads this file and nothing else for its instructions. |
+| `task_file` | TEXT | path of the ticket the spec/ticket writer made, e.g. `ai_docs/plans/x/tickets/03-parser.md`. The claiming worker reads this file and nothing else for its instructions. |
 | `primary_persona` | TEXT | teammate name, e.g. `sonnet-feature`. **Only a worker of this persona may claim the task.** |
 | `fallback_persona` | TEXT NULL | the teammate to use when the primary cannot run (quota refused, harness missing) or failed 2 attempts (5.4). |
 | `claimable_by` | TEXT | the persona allowed to claim **now**. Starts as `primary_persona`. It moves to `fallback_persona` when the orchestrator runs `ledger fallback <task> "<reason>"`, and when horch requeues the task after 2 failed attempts of the same persona (5.4). |
@@ -485,7 +485,7 @@ and the repeat check skip a row with `dropped_at`.
 ### 4.14 Schema v14: the trail, waits, states, searches and merges
 
 Schema v14 moves forward from v13 and changes no earlier migration
-([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md)).
+([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1-and-takes-its-status-words-from-the-model-enums.md)).
 A run that began before v14 has no rows in the new tables and `NULL` in the
 new columns. Every reader prints `not recorded`, or `"recorded": false` in
 JSON, for it. It never guesses a value.
@@ -901,8 +901,8 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    writes the settled decisions to `ai_docs/plans/<slug>/brief.md`.
 2. The orchestrator writes the brief and queues a spec-writer task, then a
    ticket-writer task, through the ledger like any other work.
-3. The spec is `docs/specs/<slug>.md`; the tickets and `MAP.md` are in
-   `docs/tickets/<slug>/`. Each ticket starts with the field block of
+3. The spec is `ai_docs/plans/<slug>/spec.md`; the tickets and `MAP.md`
+   are in `ai_docs/plans/<slug>/tickets/`. Each ticket starts with the field block of
    `docs/specs/ticket-format.md`. `MAP.md` lists each ticket with its
    blockers. `horch ledger add-map --dry-run <MAP.md>` checks them, then
    `horch ledger add-map <MAP.md>` queues every ticket of it in 1
@@ -978,14 +978,13 @@ then writes the notes file and sends the orchestrator 1 mail line from
 `operator` with the result and the path of the notes file. A question the
 operator asks on the page reaches the orchestrator as mail, and
 `horch review answer <id> "<text>"` puts the answer on the page.
-`docs/specs/operator-review.md` specifies the tool.
 
 Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
 
 ```markdown
 # Review: spec, round 1
 
-Reviewed: docs/specs/retry-limit.md
+Reviewed: ai_docs/plans/retry-limit/spec.md
 Blob: 3f2a9c41d07e5b8a1c6e2f90d4b7a3c5e8f1d2a6
 Result: annotated
 
@@ -1004,7 +1003,7 @@ Example from the review page, `ai_docs/plans/retry-limit/review-map-2.md`:
 ```markdown
 # Review: map, round 2
 
-Reviewed: docs/tickets/retry-limit/MAP.md
+Reviewed: ai_docs/plans/retry-limit/tickets/MAP.md
 Blob: 9b1e04c7a2d35f68e0b4c19a7d2e5f3a6c8b0d14
 Result: annotated
 Next: Apply the notes and the directions, then show the revised map to the operator again.
@@ -1109,7 +1108,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 [--as-of <RFC 3339>] [--project-runs <n>] [--json] [--task T-<n>] [--work]
 [--records]` prints the run board of 1 run. It reads and writes nothing. `--json` prints
 the same bytes as `GET /api/runs/<slug>/board`, and `--task` with `--json`
-prints the deep dive of 1 task ([ADR 0233](../adr/0233-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
+prints the deep dive of 1 task ([ADR 0265](../adr/0265-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)).
 A signal that the ledger did not record prints `not recorded`.
 
 `horch ledger facts --records [--json]` prints the recorded facts of the run
@@ -1147,7 +1146,7 @@ checks 6 conditions (`run_gate_green`, `ci_green`, `pr_mergeable`,
 `no_open_question`, `no_held_task`, `no_unanswered_important_finding`),
 records each attempt in `run_merges`, and calls `gh pr merge` only when all 6
 hold. It refuses a local-only run and a run with `auto_merge` 0
-([ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)).
+([ADR 0234](../adr/0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md)).
 A merge to `main` with a `CHANGELOG.md` line publishes a release.
 
 **No-commit tasks.** A report task, and a solo `horch ledger task --file
@@ -1407,6 +1406,6 @@ Kinds:
 | Finish steps | check, comment-sweep, code-sweep, complexity-sweep, recheck, land, pr, cleanup - in order, evidence-checked, none skippable (5.5) |
 | code-sweep reviewers | ledger reviewer tasks, not subagents: workers never start subagents |
 | Who spawns workers | horch, under 4 capacity guards; the orchestrator is woken only when a decision is needed (5.8, [ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)) |
-| Who merges the run PR | the operator, unless the operator started the fleet with `--auto-merge`; then `horch ledger run merge` checks 6 conditions first (5.8, [ADR 0234](../adr/0234-pull-request-auto-merge-is-operator-opt-in-and-gated-on-six-conditions.md)) |
+| Who merges the run PR | the operator, unless the operator started the fleet with `--auto-merge`; then `horch ledger run merge` checks 6 conditions first (5.8, [ADR 0234](../adr/0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md)) |
 | A task with no commit | finishes `done` with its outputs recorded, not parked `unlanded` (5.8, [ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)) |
 | Cleanup safety | never `--force`, never `-D`; refuse unless the remote has the commit and the worktree is clean |

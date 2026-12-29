@@ -383,7 +383,7 @@ These items are done and have no Rust test. `GRS-18` is a past live check. `GRS-
 
 - **What makes a good test**:
   - Test observable behavior at public module, CLI, and script boundaries: JSON violation output, `Outcome` verdicts and notes, `Roster::load_layered` and `with_project_skills` results, `doctor::requirement_problems` warning strings, `godot-check.sh` exit statuses on simulated engine outputs, and `codesweep::triage` / `comments::is_code` return values.
-  - Never write tautological tests that copy production formulas into assertions (per `docs/specs/test-suite-audit.md`).
+  - Never write tautological tests that copy production formulas into assertions.
   - Zero code comments in any new or edited `.rs`, `.py`, or `.sh` file (`scripts/comments/comment_lint.py check`).
   - Warm every new fake executable script once with a `"warm"` argument before timing or running it in parallel tests (per ADR 0111 and `crates/horch-core/tests/common/warm.rs`).
 - **Modules to be tested**:
@@ -420,7 +420,7 @@ These items are done and have no Rust test. `GRS-18` is a past live check. `GRS-
    - **Options**:
      - **Option 1 (Recommended)**: Use prefix `GRS-01`..`GRS-18` (`grs_01_`..`grs_18_`) centered in `crates/horch-core/tests/godot_rust_support.rs` (mirroring `crates/horch-core/tests/godot_wave.rs` for `GDW-01`..`GDW-13`), with doctor unit tests in `crates/horch/src/cmd/doctor.rs` and finish e2e tests in `crates/horch-e2e/tests/taskledger.rs`.
      - **Option 2**: Split tests across one test file per requirement (`crates/horch-core/tests/grs_<nn>_<slug>.rs`).
-   - **Recommendation**: **Option 1**. Consolidating the integration tests into `crates/horch-core/tests/godot_rust_support.rs` avoids adding 18 separate test binaries to Cargo's sequential test runner (which `docs/specs/test-suite-audit.md` showed adds link and first-exec overhead per binary on macOS).
+   - **Recommendation**: **Option 1**. Consolidating the integration tests into `crates/horch-core/tests/godot_rust_support.rs` avoids adding 18 separate test binaries to Cargo's sequential test runner (each binary adds link and first-exec overhead on macOS).
    - Decision: Option 1 (orchestrator).
 
 2. **How `code-sweep` integrates the domain reviewer (`godot-code-reviewer`, `rust-reviewer`, `swift-reviewer`)**:

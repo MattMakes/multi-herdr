@@ -196,7 +196,7 @@ def _box(spec: tuple, v: float, w: float) -> tuple | None:
 
 def local_space(params: dict, space: dict | None = None, keys=None, char_w: float = 0.12,
                 free_w: float = 0.3, character=None) -> dict:
-    """A narrow search box around one parameter set (section 1.9)."""
+    """A narrow search box around one parameter set."""
     space = SPACE if space is None else space
     character = CHARACTER if character is None else character
     out = {}
@@ -227,7 +227,7 @@ def _kind_fields(kind: str, defaults: dict | None) -> dict[str, Any]:
 
 
 def envelope(p: dict) -> tuple[np.ndarray, np.ndarray, float, int]:
-    """The shared level curve (section 1.10): (t, a, tp, n)."""
+    """The shared level curve: (t, a, tp, n)."""
     tp = float(float(p["rise"]) * (max(-float(p["start_db"]), 1.0) / 30.0) ** (1.0 / p["rise_k"]))
     n = _env_samples(p, tp)
     t = u.times(n)

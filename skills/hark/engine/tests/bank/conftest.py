@@ -1,8 +1,8 @@
 """Fixtures of the bank tests: test recipes and a fixture bank.
 
-Test recipes follow the recipe contract (ARCHITECTURE 8.2) and are built in
-this file, never taken from the package. The fixture ``fixture_bank`` writes 4
-small bank files into ``tmp_path`` and points the bank at them.
+Test recipes follow the recipe contract and are built in this file, never taken
+from the package. The fixture ``fixture_bank`` writes 4 small bank files into
+``tmp_path`` and points the bank at them.
 """
 
 from __future__ import annotations
@@ -186,7 +186,7 @@ def fixture_bank(tmp_path, monkeypatch, hark_home):
 
 @pytest.fixture
 def shipped():
-    """The package bank, or a ``needs-bank`` skip until integration builds it (ARCHITECTURE 12.1)."""
+    """The package bank, or a ``needs-bank`` skip until integration builds it."""
     from hark.forge.bank import bank
 
     folder = Path(bank.PKG_DIR) / "data"

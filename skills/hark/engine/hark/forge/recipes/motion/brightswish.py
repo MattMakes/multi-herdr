@@ -129,7 +129,7 @@ def falling_comb(x: np.ndarray, f0: float, f1: float, fb: float, mix: float) -> 
 
 
 def render(p: dict, rng: np.random.Generator) -> np.ndarray:
-    """One take (section 4.6): the whoosh render, the falling comb, a fade, peak 0.89."""
+    """One take: the whoosh render, the falling comb, a fade, peak 0.89."""
     q = {**SWISH, **p}
     y = whoosh.render({k: v for k, v in q.items() if k not in COMB_KEYS}, rng)
     if q["comb_mix"] >= 0.01:

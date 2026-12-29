@@ -1,7 +1,6 @@
 """``hark sfx``: list the bank, render one take, audit any sound effect file.
 
-Spec: docs/specs/hark/bank-kit-sfx-sfx.md (part 2). The audit measures. It
-never listens and loads no model.
+The audit measures. It never listens and loads no model.
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ SR_CHOICES = (44100, 48000, 88200, 96000)
 
 
 def live_ms(y: np.ndarray, sr: int = SR, db: float = LIVE_DB) -> float:
-    """Total time (ms) of 1 ms windows within ``db`` of the loudest (part 2, 3.8)."""
+    """Total time (ms) of 1 ms windows within ``db`` of the loudest."""
     flat = mono(y)
     win, hop = int(round(sr / 1000)), max(1, int(round(sr / 4000)))
     if len(flat) < win:
@@ -125,7 +124,7 @@ def _round_or_none(val: float | None, digits: int) -> float | None:
 
 
 def rising_glide(y: np.ndarray, sr: int = SR) -> dict[str, Any]:
-    """The largest pitch climb of a tonal track (part 2, 3.6)."""
+    """The largest pitch climb of a tonal track."""
     total, fp, near = _glide_frames(mono(y), sr)
     active, tonal = _tonal_frames(total, near)
     semis = 12 * np.log2(np.maximum(fp, 1e-9) / 440.0)
@@ -170,7 +169,7 @@ def _attack_frames(env_: np.ndarray, sr: int) -> list[int]:
 
 
 def layers(y: np.ndarray, sr: int = SR) -> dict[str, Any]:
-    """Separate attacks and the pre-swell of a hit (part 2, 3.7)."""
+    """Separate attacks and the pre-swell of a hit."""
     flat = mono(y)
     if len(flat) < LAYER_WIN + 2 * LAYER_HOP:
         return {"attacks": [0.0], "count": 1, "pre_swell_ms": 0.0}
@@ -294,7 +293,7 @@ def _artifact_rules(aud: _Audit, meas: dict, designed: bool, gated: bool) -> Non
 
 
 def drip_allowed(glide: dict) -> bool:
-    """True when a drip's climb is a bubble's (part 2, 3.9)."""
+    """True when a drip's climb is a bubble's."""
     if glide["from_s"] is None:
         return True
     return (glide["rise_st"] <= DRIP_MAX_ST and glide["from_s"] <= DRIP_START_S

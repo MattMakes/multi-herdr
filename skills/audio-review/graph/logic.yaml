@@ -1,6 +1,6 @@
 schema_version: 1
 skill: audio-review
-source_digest: "sha256:8f77c823790eadfa9a164ea714bb6df01e6c18ebda185f99e34a354657b20a90"
+source_digest: "sha256:5a6f4c67e3b59408f4d0391164a741693f7c091198cead6c82224df54d2137a4"
 kind: workflow
 category: audio
 intent: >-

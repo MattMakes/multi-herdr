@@ -17,9 +17,9 @@ work.
   `mark_starting` therefore moves only a record no worker has touched yet
   (`Planned`, or `LaunchFailed` by a spawn's recovery) to `Starting`, and
   never takes a record back from those ends. The pane is recorded either
-  way. Before D18 a `Done` became `Starting` again, and the dataset
+  way. Before this rule a `Done` became `Starting` again, and the dataset
   coordinator recorded the finished candidate as `pane_vanished`.
-- The other writers are guarded the same way (D18). `mark_running` (the
+- The other writers are guarded the same way. `mark_running` (the
   worker) keeps an end the coordinator wrote while the worker started: the
   coordinator can time out or cancel a candidate while its worker is still
   starting, and the closed pane then kills the worker. `LaunchFailed` from
@@ -36,19 +36,13 @@ work.
   frees its role. A younger one is left alone: its spawner may still be on
   its way to a pane.
 - `end_if_pane_closed` ends a `working` record only when herdr answers and
-  the pane is absent (G5). `horch spawn --resume` of a `working` record
+  the pane is absent. `horch spawn --resume` of a `working` record
   whose pane is gone ends the record first, so it resumes. An open pane, or
   a herdr that does not answer, leaves the record `working`, and the resume
   refuses. An unreachable herdr never ends live work.
-- `plan::check_resumable` refuses a record whose legacy status is still
-  `working`. A `Planned` record is not live, but its spawner may still be on
-  its way to a pane. Since `end_if_pane_closed` has already ended a record
-  whose pane is gone, a remaining working record has an open pane, a pane
-  in an unknown state, or no pane named.
 - In `execution::lifecycle::done`, a failed report to the orchestrator
-  stops the shutdown (W2). The ledger is not marked done, the role stays
+  stops the shutdown. The ledger is not marked done, the role stays
   registered, the pane stays open, and the error tells the worker what to
   do next. The worker's result is not lost.
 - A killed pane can leave the ledger's `.json.lock` dir behind. The ledger
-  breaks a stale lock after about 15 s of spinning rather than hang
-  forever.
+  breaks a stale lock rather than hang forever.

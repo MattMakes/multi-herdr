@@ -240,7 +240,7 @@ def _ring_s(cfg: dict) -> float:
 
 
 def render(cfg: dict, gen: np.random.Generator) -> np.ndarray:
-    """One take of the hover tick (section 14.6), float64 stereo at 48 kHz."""
+    """One take of the hover tick, float64 stereo at 48 kHz."""
     stv = _hits(cfg, gen)
     stv = dsp.butter(dsp.butter(stv, "high", cfg["hp"], 4), "low", cfg["lp"], 2)
     if cfg.get("contact", 0.0) > 0.01:

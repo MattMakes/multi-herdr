@@ -1,7 +1,4 @@
-"""Cut hit: a short sub drop with a kick, made to sit on a picture edit.
-
-Spec: docs/specs/hark/recipes-impacts-hits.md section 1.
-"""
+"""Cut hit: a short sub drop with a kick, made to sit on a picture edit."""
 
 from __future__ import annotations
 

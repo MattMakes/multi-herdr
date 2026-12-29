@@ -94,7 +94,7 @@ The root owns what no child doc covers:
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the Herdr docs that `crates/herdr-docs-sync` writes: `tui/` (the `herdr` TUI server), `core/` (`herdr-core`) and `app/` (`herdr-app`). Refresh it with `just herdr-docs`
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
-- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate` and `/validate-skill`
+- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate`, `/validate-skill` and `/before-after` (measure a finished change with rounds of questions and answers against the state before it)
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
 - `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
 - `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
@@ -178,4 +178,4 @@ A tool check, a constant, a test that pins a list, or a line in a doc says what 
 - [crates/herdr-docs-sync/AGENTS.md](crates/herdr-docs-sync/AGENTS.md) — The mirror of the herdr, herdr-core and herdr-app docs into `herdr-docs/`.
 - [crates/ui-prop-tester/AGENTS.md](crates/ui-prop-tester/AGENTS.md) — Property testing for web and terminal UIs.
 - [scripts/AGENTS.md](scripts/AGENTS.md) — The gate, its checks, the live checks, and the install and release scripts.
-- [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs, tickets and live-check results.
+- [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs and live-check results.

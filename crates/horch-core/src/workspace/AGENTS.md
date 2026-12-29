@@ -23,12 +23,12 @@ The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr
 - A value reaches a herdr pane explicitly, never through an inherited environment. A pane does not inherit the environment of the `horch` that split it ([ADR 0014](../../../../docs/adr/0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md))
 - A pane command line drops `FORBIDDEN_ENV` before it runs ([ADR 0114](../../../../docs/adr/0114-pane-command-lines-drop-forbidden-env-before-they-run.md))
 - Text reaches a running agent only through `herdr agent prompt` ([ADR 0117](../../../../docs/adr/0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md))
-- The herdr wrapper targets herdr 0.6.1. Worker tabs and tiling need 0.8.2 ([ADR 0118](../../../../docs/adr/0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md))
-- A pane is closed by its public herdr id ([ADR 0045](../../../../docs/adr/0045-panes-are-closed-by-their-public-herdr-id.md))
+- The herdr wrapper targets herdr 0.6.1. Worker tabs and tiling need 0.8.2 ([ADR 0119](../../../../docs/adr/0119-horch-tile-rebuilds-each-worker-tab-from-live-panes-and-restores-the-operators-view.md))
+- A pane is closed by its public herdr id ([ADR 0043](../../../../docs/adr/0043-horch-done-records-the-work-before-it-closes-its-own-pane.md))
 - An hc call strips terminal identity and never starts a core ([ADR 0109](../../../../docs/adr/0109-hc-calls-strip-terminal-identity-and-never-start-a-core.md))
-- Focus moves only by neighbour steps. Rearranging checks for a zoomed tab first. A resize loop re-plans from herdr's reply after every resize ([ADR 0111](../../../../docs/adr/0111-herdr-focus-moves-only-by-neighbour-steps.md), [ADR 0115](../../../../docs/adr/0115-rearranging-panes-checks-for-a-zoomed-tab-first.md), [ADR 0116](../../../../docs/adr/0116-resize-loops-re-plan-from-herdrs-reply-after-every-resize.md))
+- Focus moves only by neighbour steps. Rearranging checks for a zoomed tab first. A resize loop re-plans from herdr's reply after every resize ([ADR 0111](../../../../docs/adr/0111-herdr-focus-moves-only-by-neighbour-steps.md), [ADR 0119](../../../../docs/adr/0119-horch-tile-rebuilds-each-worker-tab-from-live-panes-and-restores-the-operators-view.md), [ADR 0116](../../../../docs/adr/0116-worker-columns-are-equalised-to-absolute-targets-1-resize-at-a-time.md))
 - `PaneHost::agent_focus` focuses a pane that hosts an agent by its id. Only the Jump button of the telemetry page calls it ([ADR 0210](../../../../docs/adr/0210-the-collector-focuses-a-pane-only-when-the-operator-clicks-jump.md))
-- Tiling restores the operator's view ([ADR 0119](../../../../docs/adr/0119-tiling-restores-the-view-by-following-the-focused-pane.md))
+- Tiling restores the operator's view ([ADR 0119](../../../../docs/adr/0119-horch-tile-rebuilds-each-worker-tab-from-live-panes-and-restores-the-operators-view.md))
 
 The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120, 0245 and 0246).
 

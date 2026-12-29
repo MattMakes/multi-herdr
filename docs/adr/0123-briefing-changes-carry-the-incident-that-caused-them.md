@@ -106,10 +106,16 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     displayed ones.
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
-    app-recreator spawns them for app recreation tasks
-    (`docs/specs/recreate.md`, decision 1).
+    app-recreator spawns them for app recreation tasks.
   - A recreation writer followed the harvest playbook, because the shared
     persona named only `skill-intake` (review R12-F12). The brief now selects
     the role file.
   - A blocked read must not stall an intake pane: the pane blocks a read that
     it cannot check, and then waits for a person who is not there.
+- Spec and tickets in the plan folder (orchestrator briefing):
+  - A fleet wrote each run spec to `docs/specs/` and each ticket to
+    `docs/tickets/`, and committed both. They are useful only while the
+    feature is built, so they stayed in the project as documentation that
+    nobody kept true. The briefing now names `ai_docs/plans/<slug>/spec.md`
+    and `ai_docs/plans/<slug>/tickets/`, and says that a decision at the
+    level of an ADR goes into the decision records of the project.

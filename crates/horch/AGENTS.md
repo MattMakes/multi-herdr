@@ -43,7 +43,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `horch install` unpacks the `complexity-sweep.tar.gz` (`.zip` on Windows) that sits next to the running `horch` into `<install dir>/complexity-sweep/`, and the complexity-sweep step reads the analyser there before any plugin folder (`src/cmd/analyser.rs`, [ADR 0219](../../docs/adr/0219-a-release-archive-carries-the-complexity-analyser-as-1-nested-archive.md))
 - `scripts/check-deps.sh` (`allowed_horch`) lists the only direct dependencies this crate may have
 
-"The horch commands" section of `docs/adr/README.md` lists the other decisions (0136 to 0161).
+"The horch commands" section of `docs/adr/README.md` lists the other decisions.
 
 ## Work Guidance
 

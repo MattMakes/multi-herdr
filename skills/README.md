@@ -172,7 +172,7 @@ These skills are own text and belong to no phase. `mutation-test-engineer` names
 
 ## Schema design skills
 
-These 3 skills are own text. They belong to no phase. `database-dojo` carries all 3. The seats that design, plan or research software and games name them under `available_skills`. Each interviews the engineer about the requirements, checks that its database type fits, gives the options for each choice with the benefit and the cost, and writes a data model record that works at today's scale and is easy to extend and to contract later. `schema-design-relational` covers relational databases, `schema-design-nosql` covers document, key-value and wide-column stores and event logs, and `schema-design-graph` covers labeled property graphs and RDF stores. Their sources are in `docs/research/schema-design/`.
+These 3 skills are own text. They belong to no phase. `database-dojo` carries all 3. The seats that design, plan or research software and games name them under `available_skills`. Each interviews the engineer about the requirements, checks that its database type fits, gives the options for each choice with the benefit and the cost, and writes a data model record that works at today's scale and is easy to extend and to contract later. `schema-design-relational` covers relational databases, `schema-design-nosql` covers document, key-value and wide-column stores and event logs, and `schema-design-graph` covers labeled property graphs and RDF stores. Each lists its sources in `references/sources.md`.
 
 | Skill | Kind |
 | --- | --- |
@@ -374,7 +374,7 @@ The licences of the first 7 rows, `blender-skills`, `effectcraft` and the Remoti
 
 ## Sound skills
 
-`hark` and `sound-sourcing` are own text, written clean-room from the behaviour specs in `docs/specs/hark/`. `hark` teaches the hark engine (listen, measure, forge, fit, bank, kit, timeline, critique) for video SFX and game SFX, and ships the engine package under `engine/` and its launcher `scripts/hark`. `sound-sourcing` builds a film soundtrack from real recordings (brief, sourcing, usage-rights audit, music edit, mix, master, QA, variants, credits, mux) and ships its Python scripts, each with a `--self-test`, and JSON templates. Both are exempt from the text-only rule. `audio-review` is own text and is text only: a blind review rubric for SFX and mixes that the `audio-reviewer` teammate on agy reads with `horch skills read`, because agy loads no bundled skills.
+`hark` and `sound-sourcing` are own text, written clean-room ([ADR 0257](../docs/adr/0257-hark-is-a-clean-room-work-and-maintainers-never-open-the-upstream-source.md)). `hark` teaches the hark engine (listen, measure, forge, fit, bank, kit, timeline, critique) for video SFX and game SFX, and ships the engine package under `engine/` and its launcher `scripts/hark`. `sound-sourcing` builds a film soundtrack from real recordings (brief, sourcing, usage-rights audit, music edit, mix, master, QA, variants, credits, mux) and ships its Python scripts, each with a `--self-test`, and JSON templates. Both are exempt from the text-only rule. `audio-review` is own text and is text only: a blind review rubric for SFX and mixes that the `audio-reviewer` teammate on agy reads with `horch skills read`, because agy loads no bundled skills.
 
 | Skill | Kind |
 | --- | --- |

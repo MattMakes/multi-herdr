@@ -27,7 +27,7 @@ fn fenced_after(text: &str, marker: &str) -> String {
 }
 
 fn lay_out(dir: &Path, ticket: &str, map_text: &str) -> PathBuf {
-    let tickets = dir.join("docs/tickets/example");
+    let tickets = dir.join("ai_docs/plans/example/tickets");
     std::fs::create_dir_all(&tickets).unwrap();
     let mut linked = 0;
     for (_, target) in map::links(map_text) {
@@ -98,7 +98,7 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
     assert!(parsed
         .spec_ref
         .as_deref()
-        .is_some_and(|s| s.starts_with("docs/specs/")));
+        .is_some_and(|s| s == "ai_docs/plans/retry-limit/spec.md"));
     assert!(parsed.items.len() >= 2);
     for item in &parsed.items {
         let t = &item.task;
@@ -109,7 +109,11 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
         );
         assert!(t.land_check.is_some(), "ticket {} has no Check", item.key);
         assert!(!t.own.is_empty(), "ticket {} has no Own paths", item.key);
-        assert!(t.task_file.starts_with("docs/tickets/"), "{}", t.task_file);
+        assert!(
+            t.task_file.starts_with("ai_docs/plans/example/tickets/"),
+            "{}",
+            t.task_file
+        );
     }
     assert!(
         parsed.items.iter().any(|i| !i.task.blocked_by.is_empty()),

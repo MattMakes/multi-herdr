@@ -1,7 +1,4 @@
-"""Recipe knock: a struck wood or plastic body (modal synthesis).
-
-Spec: docs/specs/hark/recipes-impacts-hits.md section 4.
-"""
+"""Recipe knock: a struck wood or plastic body (modal synthesis)."""
 
 from __future__ import annotations
 

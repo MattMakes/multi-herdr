@@ -1,4 +1,4 @@
-"""Acceptance tests M-T1 .. M-T23 of the MCP server and match (surfaces-mcp.md M7).
+"""Acceptance tests M-T1 .. M-T23 of the MCP server and match.
 
 In-process tests call ``mcp_server.call_tool`` with fake backing modules. The stdio tests start the server
 in a child process and need the ``mcp`` extra; they skip when it is absent. Match tests use the real

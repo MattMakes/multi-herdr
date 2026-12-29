@@ -44,7 +44,9 @@ pub fn resolve_slug(path: &str, explicit: Option<&str>) -> Result<String, Resolv
 fn slug_of(path: &str) -> Option<&str> {
     let slug = match path.split('/').collect::<Vec<_>>().as_slice() {
         ["docs", "specs", file] => file.strip_suffix(".md")?,
-        ["docs", "tickets", slug, file] | ["ai_docs", "plans", slug, file]
+        ["docs", "tickets", slug, file]
+        | ["ai_docs", "plans", slug, file]
+        | ["ai_docs", "plans", slug, "tickets", file]
             if file.ends_with(".md") =>
         {
             slug
@@ -69,15 +71,13 @@ pub fn resolve_target(
 }
 
 fn target_of(path: &str) -> Option<ReviewTarget> {
-    if path.starts_with("docs/specs/") {
-        return Some(ReviewTarget::Spec);
-    }
-    if path.starts_with("docs/tickets/") {
-        return Some(ReviewTarget::Map);
-    }
-    match path.rsplit('/').next()? {
-        "MAP.md" => Some(ReviewTarget::Map),
-        name if name.ends_with("spec.md") => Some(ReviewTarget::Spec),
+    match path.split('/').collect::<Vec<_>>().as_slice() {
+        ["docs", "specs", _, ..] => Some(ReviewTarget::Spec),
+        ["docs", "tickets", _, ..] | ["ai_docs", "plans", _, "tickets", _, ..] => {
+            Some(ReviewTarget::Map)
+        }
+        [.., "MAP.md"] => Some(ReviewTarget::Map),
+        [.., name] if name.ends_with("spec.md") => Some(ReviewTarget::Spec),
         _ => None,
     }
 }
@@ -106,13 +106,27 @@ mod tests {
 
     #[test]
     fn story_2_a_spec_path_gives_the_slug_and_the_target() {
-        let path = "docs/specs/retry-limit.md";
+        let path = "ai_docs/plans/retry-limit/spec.md";
         assert_eq!(resolve_slug(path, None).unwrap(), "retry-limit");
         assert_eq!(resolve_target(path, None).unwrap(), ReviewTarget::Spec);
     }
 
     #[test]
     fn story_3_a_map_path_gives_the_slug_and_the_target() {
+        for path in [
+            "ai_docs/plans/retry-limit/tickets/MAP.md",
+            "ai_docs/plans/retry-limit/tickets/01-spec.md",
+        ] {
+            assert_eq!(resolve_slug(path, None).unwrap(), "retry-limit");
+            assert_eq!(resolve_target(path, None).unwrap(), ReviewTarget::Map);
+        }
+    }
+
+    #[test]
+    fn story_3_the_layout_under_docs_still_gives_the_slug_and_the_target() {
+        let spec = "docs/specs/retry-limit.md";
+        assert_eq!(resolve_slug(spec, None).unwrap(), "retry-limit");
+        assert_eq!(resolve_target(spec, None).unwrap(), ReviewTarget::Spec);
         for path in [
             "docs/tickets/retry-limit/MAP.md",
             "docs/tickets/retry-limit/01-spec.md",
@@ -133,7 +147,7 @@ mod tests {
 
     #[test]
     fn story_4_explicit_values_win() {
-        let path = "docs/specs/retry-limit.md";
+        let path = "ai_docs/plans/retry-limit/spec.md";
         assert_eq!(resolve_slug(path, Some("other")).unwrap(), "other");
         assert_eq!(
             resolve_target(path, Some(ReviewTarget::Map)).unwrap(),
@@ -149,6 +163,9 @@ mod tests {
             "docs/specs/hark/a.md",
             "docs/specs/a.txt",
             "docs/specs/.md",
+            "ai_docs/plans/retry/tickets/01-x.txt",
+            "ai_docs/plans/retry/tickets/deep/01-x.md",
+            "ai_docs/plans/retry/notes/01-x.md",
             "/tmp/a.md",
         ] {
             let error = resolve_slug(path, None).unwrap_err();

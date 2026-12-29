@@ -123,7 +123,7 @@ needs intent, scope, a priority, taste or a trade-off (section 1). Stop when
 0 open questions fail. Then:
 
 1. Read the file back once. Fix a decision that contradicts another one.
-2. End the file with the line `Write the spec to docs/specs/<slug>.md.`
+2. End the file with the line `Write the spec to ai_docs/plans/<slug>/spec.md.`
 3. Tell the operator the path and the count of decisions. Ask the operator
    to confirm that the brief is what they mean. Do not act on the brief
    before that answer, except when the operator is absent (below).

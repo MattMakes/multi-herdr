@@ -5,8 +5,7 @@
             [--kinds K [K ...]] [--notes TEXT] [--allow-license] [--force]
     check [IDS ...]
 
-Spec: docs/specs/hark/bank-kit-sfx.md 3.4 and ARCHITECTURE.md 12.2. An error
-prints ``bank: <message>`` on stderr and exits 1.
+An error prints ``bank: <message>`` on stderr and exits 1.
 """
 
 from __future__ import annotations

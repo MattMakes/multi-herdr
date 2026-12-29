@@ -50,7 +50,7 @@ orchestrator only queues work, and workers claim it:
 
 | step | who | command |
 |---|---|---|
-| write the spec and the tickets | spec-writer, ticket-writer | `docs/specs/<slug>.md`, `docs/tickets/<slug>/` (format: `docs/specs/ticket-format.md`) |
+| write the spec and the tickets | spec-writer, ticket-writer | `ai_docs/plans/<slug>/spec.md`, `ai_docs/plans/<slug>/tickets/` (format: `docs/specs/ticket-format.md`) |
 | check the tickets | orchestrator | `horch ledger add-map --dry-run <MAP.md>` |
 | create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"] [--no-push]` |
 | plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --out <dir>` |
@@ -217,9 +217,13 @@ measured add `; <n> not measured`. With no measurement the line says
 
 ## Tickets and plan files
 
-The tickets are the contract. They live in git, in `docs/tickets/<slug>/`,
-beside the spec `docs/specs/<slug>.md`. Each ticket starts with the field
-block of `docs/specs/ticket-format.md`. `add-map` stores a snapshot of each
+The tickets are the contract. They live in the plan folder of the run, in
+`ai_docs/plans/<slug>/tickets/`, beside the spec
+`ai_docs/plans/<slug>/spec.md`. They are useful only while the feature is
+built: when it lands, a decision at the level of an ADR goes into the
+decision records of the project, and the plan folder does not merge as
+documentation. Each ticket starts with the field block of
+`docs/specs/ticket-format.md`. `add-map` stores a snapshot of each
 ticket, and the claim prints it. A worker edits only the `**Own:**` paths of
 its ticket. A worker that needs another file asks first.
 
@@ -232,7 +236,7 @@ do not conflict on it. The release joins the fragments (format:
 
 A file that many tasks change makes them wait on each other. Whether to split
 it first is a judgement, not a rule
-([ADR 0238](adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)):
+([ADR 0238](adr/0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md)):
 
 1. The ticket-writer runs `horch ledger add-map --dry-run <MAP.md>` and reads
    `God-file evidence`: the numbers from this map, the past runs and git history.
@@ -450,7 +454,7 @@ rule lives in the 2 briefings in `teammates/_base/`.
 | `ai_docs/checkpoints/<run>/` | execution-state snapshots for a resumed run |
 | `ai_docs/reflections/<run>/` | `retro.md`: the findings of a retro of the run, each with its evidence and 1 proposal |
 
-The functional specs are not in `ai_docs/`. They are in `docs/specs/*.md`.
+The reference specs of horch are not in `ai_docs/`. They are in `docs/specs/*.md`.
 Their requirement tables hold the IDs that the coverage check reads.
 
 ## Never use an API key

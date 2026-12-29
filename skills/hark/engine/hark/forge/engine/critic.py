@@ -567,10 +567,6 @@ class Critic:
         bits.append("sounds like: " + ", ".join(rw.get("sounds_like") or []))
         return bits + _note_list(rw)
 
-    def score_files(self, paths: Sequence[str]) -> list[dict]:
-        """Score audio files."""
-        return self.score([self._read_audio(pv) for pv in paths])
-
     def score_refs(self, loo: bool = True) -> list[dict]:
         """Score every ref with this critic; with loo each ref is judged against the others."""
         name = (loo, tuple(sorted(self.W.items())), self.mode, self.version, id(self.extra), tuple(self.refs))

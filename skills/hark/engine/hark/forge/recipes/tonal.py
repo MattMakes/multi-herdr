@@ -93,14 +93,6 @@ def env(t: ndarray, onset: float, tau: float, hold: float = 0, curve: float = 1,
     return _soft_attack(t, onset, curve) * exp(-lag)
 
 
-def two_rate(t: ndarray, onset: float, fast: float, tf: float, ts: float, curve: float = 1) -> ndarray:
-    """Rise, then a quick fall weighted by `fast` over a slower ring."""
-    since = maximum(t - onset, 0.0)
-    quick = fast * _falloff(since, tf, _SHORTEST)
-    slow = (1 - fast) * _falloff(since, ts, _SHORTEST)
-    return _soft_attack(t, onset, curve) * (quick + slow)
-
-
 def glide(t: ndarray, f0: float, bend_st: float = 0, ptau: float = 0.02) -> ndarray:
     """Pitch curve that begins bend_st semitones away and settles to f0."""
     return _shift_semis(f0, (bend_st / _SEMITONES) * _falloff(t, ptau, _SHORTEST))

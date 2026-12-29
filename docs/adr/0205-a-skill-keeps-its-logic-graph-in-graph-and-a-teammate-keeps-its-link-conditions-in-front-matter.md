@@ -24,7 +24,5 @@ a worker reads the step map from its bundle.
 - **A skill has 2 digests.** `digest` refreshes the bundle cache.
   `content_digest` judges staleness. `horch skills show <id> --json` prints
   both.
-- **The 66 verbatim skills stay verbatim.** `copied.json` lists no file under
+- **A verbatim skill stays verbatim.** `copied.json` lists no file under
   `graph/`.
-- **A new teammate field needs the 3 tables.** `skill_links` has a row in
-  `every_field`, in the JSON round trip and in the owner table of `merge`.

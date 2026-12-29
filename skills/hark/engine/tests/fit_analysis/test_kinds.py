@@ -1,4 +1,4 @@
-"""The uniform kind face (ARCHITECTURE 9.2), quality on synthetic sounds, and part edge cases."""
+"""The uniform kind face, quality on synthetic sounds, and part edge cases."""
 
 from __future__ import annotations
 

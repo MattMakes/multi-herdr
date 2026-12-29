@@ -1,9 +1,7 @@
 """The hark sound bank: exact render blocks of named sounds, rendered on demand.
 
-Spec: docs/specs/hark/bank-kit-sfx-bank.md (part 1) and the index
-docs/specs/hark/bank-kit-sfx.md, section 3.5. A bank entry is not audio. It is
-the recipe call that makes the sound. ``render`` runs it again and gives one
-take at its level.
+A bank entry is not audio. It is the recipe call that makes the sound.
+``render`` runs it again and gives one take at its level.
 """
 
 from __future__ import annotations
@@ -222,7 +220,7 @@ def _is_number(v: Any) -> bool:
 
 
 def level(peak_db: float = DEFAULT_PEAK, weight: float | None = None) -> float:
-    """The sample peak in dBFS that a take is written at (part 1, 5.2)."""
+    """The sample peak in dBFS that a take is written at."""
     _check_peak(peak_db)
     if weight is None:
         return float(peak_db)
@@ -376,7 +374,7 @@ def _to_rate(y: np.ndarray, sr: int) -> np.ndarray:
 def render(sound: str | dict, seed: int | None = None, dur: float | None = None, apex: float | None = None,
            pitch: Any = None, peak_db: float = DEFAULT_PEAK, weight: float | None = None, sr: int = SR,
            checks: bool = True) -> tuple[np.ndarray, dict]:
-    """One take of a sound at its level: ``(audio float32, meta)`` (part 1, section 5)."""
+    """One take of a sound at its level: ``(audio float32, meta)``."""
     target = level(peak_db, weight)
     sr = check_sr(sr)
     entry = _resolve(sound)
@@ -417,14 +415,14 @@ def write_bank(path: str | os.PathLike, doc: dict) -> str:
 
 
 def build(dirs: Iterable[str], out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the forge file from forge final folders (part 1, 7.1)."""
+    """Build the forge file from forge final folders."""
     from hark.forge.bank import _build
 
     return _build.build(dirs, out, version, log)
 
 
 def build_pluck(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the pluck file (part 1, 7.2)."""
+    """Build the pluck file."""
     from hark.forge.bank import _build
 
     return _build.build_pluck(out, version, log)
@@ -432,14 +430,14 @@ def build_pluck(out: str, version: str | None = None, log: Callable | None = Non
 
 def build_forge04(out: str, version: str | None = None, ref_clap: dict | None = None,
                   log: Callable | None = None, strict: bool = False) -> dict:
-    """Build the forge04 file from the recipe palettes (part 1, 7.3); strict refuses take-audit failures."""
+    """Build the forge04 file from the recipe palettes; strict refuses take-audit failures."""
     from hark.forge.bank import _build
 
     return _build.build_forge04(out, version, ref_clap, log, strict=strict)
 
 
 def build_derive(out: str, version: str | None = None, log: Callable | None = None) -> dict:
-    """Build the forge file from the recipe family tables (ARCHITECTURE 12.2)."""
+    """Build the forge file from the recipe family tables."""
     from hark.forge.bank import _build
 
     return _build.build_derive(out, version, log)
@@ -448,14 +446,14 @@ def build_derive(out: str, version: str | None = None, log: Callable | None = No
 def add_fit(model: dict | str, sound_id: str, source: dict | str, bank: str | None = None, seed: int = 0,
             vary: float = 0.0, kinds: list[str] | None = None, notes: str | None = None,
             allow_license: bool = False, force: bool = False, log: Callable | None = None) -> dict:
-    """Add one fit entry to a bank file (part 1, 7.4)."""
+    """Add one fit entry to a bank file."""
     from hark.forge.bank import _build
 
     return _build.add_fit(model, sound_id, source, bank, seed, vary, kinds, notes, allow_license, force, log)
 
 
 def check(ids: Iterable[str] | None = None, log: Callable | None = None) -> dict:
-    """Re-render entries against their stored fingerprints (part 1, section 9)."""
+    """Re-render entries against their stored fingerprints."""
     from hark.forge.bank import _build
 
     return _build.check(ids, log)

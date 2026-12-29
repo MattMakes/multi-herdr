@@ -1,4 +1,4 @@
-"""fit.md acceptance tests at the analysis level (ARCHITECTURE 14.2, area fit_analysis)."""
+"""The fit acceptance tests at the analysis level (area fit_analysis)."""
 
 from __future__ import annotations
 

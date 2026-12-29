@@ -19,7 +19,7 @@ must read what the installed binary does.
 - The file list comes from 1 recursive tree request for the tag, so a new
   file in `docs/` is mirrored without a change to the tool. A tree that
   GitHub marks `truncated` stops the run: the prune step needs a complete
-  list ([ADR 0163](0163-herdr-docs-sync-lists-pages-from-the-sitemap-and-prunes-only-from-a-complete-run.md)).
+  list ([ADR 0163](0163-herdr-docs-sync-lists-pages-from-the-sitemap-prunes-only-from-a-complete-run-and-simplifies-the-markup-first.md)).
 - `repo::is_doc` picks `README.md`, `CHANGELOG.md`, the `.md` files of
   `docs/` and `schema/`, and each `SKILL.md`. It skips every agent
   instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and their variants,

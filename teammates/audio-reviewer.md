@@ -4,7 +4,7 @@ brief_description: Blind review by ear of an SFX, music track, ambience or mix; 
 base: fleet-worker
 agent: antigravity
 # Gemini Neon hears audio through agy's file-reading tool. The probe
-# (docs/specs/hark/agy-audio-probe.md) ran on Argon at high, a model that agy
+# of agy's hearing ran on Argon at high, a model that agy
 # no longer lists. The id must be 1 that `agy models` lists: agy runs its own
 # default model for an id it does not know.
 model: gemini-4-neon-high

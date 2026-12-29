@@ -5,12 +5,13 @@ Producer: the ticket-writer (`teammates/ticket-writer.md`). Consumer: `horch led
 `docs/specs/trace-fixes.md` set this contract. `trf_02_*` tests pin the ticket-writer's examples to
 it.
 
-Specs live in `docs/specs/<slug>.md`. Tickets and their map live in `docs/tickets/<slug>/`. Both are
-committed.
+A spec and its tickets live in the plan folder of the run: the spec is `ai_docs/plans/<slug>/spec.md`,
+and the tickets and their map are in `ai_docs/plans/<slug>/tickets/`. They are useful only while the
+feature is built, and they do not merge as documentation.
 
 ## 1. Ticket file
 
-A ticket is 1 file, `docs/tickets/<slug>/<NN>-<name>.md`, numbered from `01` in dependency order.
+A ticket is 1 file, `ai_docs/plans/<slug>/tickets/<NN>-<name>.md`, numbered from `01` in dependency order.
 
 ### 1.1 Field block
 
@@ -96,7 +97,7 @@ After the field block: `## Goal`, `## Requirements` (when the spec has requireme
 **Own:** `crates/app-core/src/config.rs`, `crates/app-core/tests/retry_limit.rs`
 **Do not touch:** `crates/app-core/src/net/`
 
-Spec: `docs/specs/retry-limit.md` (section 3).
+Spec: `ai_docs/plans/retry-limit/spec.md` (section 3).
 
 ## Goal
 
@@ -137,7 +138,7 @@ The first lines of a ticket that splits a god file:
 
 ## 2. Map file
 
-`docs/tickets/<slug>/MAP.md` schedules the tickets.
+`ai_docs/plans/<slug>/tickets/MAP.md` schedules the tickets.
 
 - A `Spec:` line names the spec path.
 - The first table has 1 row per ticket and the columns `#`, `Title`, `Blocked by` and `Wave`. The
@@ -162,7 +163,7 @@ The first lines of a ticket that splits a god file:
 ```markdown
 # Map: retry limit
 
-Spec: `docs/specs/retry-limit.md`
+Spec: `ai_docs/plans/retry-limit/spec.md`
 
 | # | Title | Blocked by | Wave |
 |---|---|---|---|
@@ -186,7 +187,7 @@ None.
 ### 2.2 Judgements
 
 A god file is a judgement, not a rule
-([ADR 0238](../adr/0238-god-file-detection-supplies-three-source-evidence-for-judgement.md)). The
+([ADR 0238](../adr/0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md)). The
 ticket-writer writes each judgement first. The orchestrator and the operator can change it.
 
 - `## God files`: 1 bullet per file, with 1 sentence of reason. `(in <keys>)` names the break-down
@@ -216,10 +217,6 @@ ticket-writer writes each judgement first. The orchestrator and the operator can
 ```
 
 ## 3. What `add-map` does with a ticket
-
-Ticket 10 of `docs/tickets/trace-fixes/` implements the version check, the `Kind` and `Review`
-fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`, `Parallel`,
-`Check`, `Own` and `Do not touch`.
 
 - It queues 1 task per map row, with the ticket's personas, `Check`, `Skills`, `Own`, `Do not touch`
   and worktree group.

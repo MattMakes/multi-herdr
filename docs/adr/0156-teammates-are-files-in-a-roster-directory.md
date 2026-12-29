@@ -49,10 +49,3 @@ tests and one-offs). Overlay is by whole entry, keyed on name.
   template is also the schema's documentation, so there is no second copy
   of the field list to drift. A test asserts that the template documents
   exactly the `Teammate` fields and loads under `deny_unknown_fields`.
-- The submodules: `teammate` (frontmatter types and orchestrator-only
-  constants), `phase` (`Phase`), `effort` (per-agent effort checks),
-  `permission` (`PermissionMode`), `offer` (`offer_when`: which teammates a
-  project is offered), `parser` (frontmatter splitting and parsing),
-  `repository` (`Roster`: built-ins and overlays), `validation` (`--check`:
-  `Roster::check` and the fallback rules) and `operator` (the operator's
-  `~/.claude/settings.json` and effort overrides).

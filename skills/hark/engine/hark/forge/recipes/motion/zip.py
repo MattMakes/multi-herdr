@@ -101,7 +101,7 @@ FAMILIES_BY_CAT: dict[str, dict[str, dict[str, Any]]] = {"pro_zip": _PRO}
 
 
 def trajectory(cfg: dict, ns: int) -> np.ndarray:
-    """The pitch per sample (section 7.6); a straight line on a log axis, or an arc."""
+    """The pitch per sample; a straight line on a log axis, or an arc."""
     tax = np.linspace(0.0, 1.0, ns)
     if cfg["shape"] == "arc":
         return _arc(cfg, tax)
@@ -214,7 +214,7 @@ def _remove_dc(sig: np.ndarray) -> np.ndarray:
 
 
 def render(cfg: dict, gen: np.random.Generator) -> np.ndarray:
-    """One take of the zip (section 7.7), float64 stereo at 48 kHz."""
+    """One take of the zip, float64 stereo at 48 kHz."""
     qv = {**DEFAULTS, **cfg}
     ns = u.samples(qv["length"])
     freq = trajectory(qv, ns)
@@ -269,7 +269,7 @@ def _arc_rate(tax: np.ndarray, lf: np.ndarray) -> float | None:
 
 
 def measure(wav: np.ndarray) -> dict[str, Any]:
-    """Length, attack, active span, end level, width and the sweep rate of a zip (section 7.8)."""
+    """Length, attack, active span, end level, width and the sweep rate of a zip."""
     mv = u.mono(wav)
     kn = max(1, len(mv) // 240)
     blocks = mv[: kn * 240].reshape(kn, 240) if len(mv) >= 240 else mv[None, :]
@@ -283,7 +283,7 @@ def measure(wav: np.ndarray) -> dict[str, Any]:
 
 
 def target_check(wav: np.ndarray, row: Any = None) -> float:
-    """A penalty score in [-3, 0] against the measured pro zips (section 7.8)."""
+    """A penalty score in [-3, 0] against the measured pro zips."""
     mv = measure(wav)
     r = abs(mv["oct_per_s"])
     lo, span = (8.0, 1.0) if mv["arc"] else (12.0, 1.5)

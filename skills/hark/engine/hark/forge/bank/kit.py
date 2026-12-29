@@ -1,7 +1,6 @@
 """``hark kit``: a film's sounds by role, rendered into cached takes and a lock.
 
-Spec: docs/specs/hark/bank-kit-sfx-kit.md (part 3). The mix helpers at the end
-are pure numpy and scipy functions that a mixer calls.
+The mix helpers at the end are pure numpy and scipy functions that a mixer calls.
 """
 
 from __future__ import annotations
@@ -102,7 +101,7 @@ def _knobs() -> Any:
 
 
 def default_align(role: str) -> str:
-    """The default sync point of a role (part 3, section 2)."""
+    """The default sync point of a role."""
     return ALIGN_DEFAULT.get(role, "onset")
 
 
@@ -135,7 +134,7 @@ def _read(kdoc: Any) -> dict:
 
 
 def problems(kit: Any) -> list[str]:
-    """Every problem of a kit, ``[]`` when it is valid (part 3, section 4)."""
+    """Every problem of a kit, ``[]`` when it is valid."""
     if not isinstance(kit, dict) or kit.get("kit") != SCHEMA:
         return ["not a kit file"]
     acc: list[str] = []
@@ -353,7 +352,7 @@ def _file_names(rid: str, rspec: dict) -> list[tuple[str, Any]]:
 
 
 def plan(kit: Any) -> list[dict]:
-    """Every take a kit renders, in role order (part 3, 5.1)."""
+    """Every take a kit renders, in role order."""
     doc = _read(kit)
     clashes = _collisions(doc)
     if clashes:
@@ -382,7 +381,7 @@ def _role_takes(rid: str, rspec: dict) -> list[dict]:
 
 
 def take_key(take: dict, sr: int = SR) -> str:
-    """The cache key of a planned take (part 3, 5.2)."""
+    """The cache key of a planned take."""
     doc = {"sound": take["sound"], "entry": digest(bank.get(take["sound"])), "seed": take["seed"],
            "pitch": take.get("pitch"), "edits": take.get("edits") or {}, "max_s": take.get("max_s"), "sr": sr,
            "bank": bank.VERSION, "hark": _hark_version()}
@@ -538,7 +537,7 @@ def _log_take(logger: Callable | None, tk: dict, take_rec: dict) -> None:
 
 
 def render(kit: Any, out: str | os.PathLike, force: bool = False, log: Callable | None = None) -> dict:
-    """Render every take into ``out`` and write ``out/kit.lock.json`` (part 3, 5.4)."""
+    """Render every take into ``out`` and write ``out/kit.lock.json``."""
     t0 = time.monotonic()
     doc, rate, takes_dir = _open(kit, out)
     old_lock = _old_lock(takes_dir)
@@ -791,7 +790,7 @@ def preset(name: str) -> dict:
 
 
 def init(preset: str = "calm", out: str = "audio/kit.json", force: bool = False) -> dict:  # noqa: A002
-    """Write a preset kit to ``out`` (part 3, 5.8)."""
+    """Write a preset kit to ``out``."""
     doc = globals()["preset"](preset)
     fpath = Path(out)
     if fpath.exists() and not force:
@@ -849,7 +848,7 @@ def over_bed(bed_db: float) -> float:
 
 
 def gain_db(take: dict, role: dict, bed_lufs: float | None = None, ceiling_db: float = GAIN_CEILING) -> float:
-    """The gain in dB of one take at one cue (part 3, 6.1)."""
+    """The gain in dB of one take at one cue."""
     ok_bed = bed_lufs is not None and bed_lufs >= BED_FLOOR
     if ok_bed and role.get("bed_db") is not None and take.get("l50_lufs") is not None:
         gn = bed_lufs + over_bed(role["bed_db"]) - take["l50_lufs"]
@@ -944,7 +943,7 @@ def _rebuild(mval: np.ndarray, side: np.ndarray, peak: float) -> np.ndarray:
 
 
 def stereo_width(y: np.ndarray, target: float, tol: float = WIDTH_TOL) -> tuple[np.ndarray, dict]:
-    """Set the L/R correlation of a take to ``target`` (part 3, 6.5): ``(take, info)``."""
+    """Set the L/R correlation of a take to ``target``: ``(take, info)``."""
     buf = _as_stereo64(y)
     peak = float(np.max(np.abs(buf))) if buf.size else 0.0
     mval, rs = (buf[:, 0] + buf[:, 1]) / 2, (buf[:, 0] - buf[:, 1]) / 2
