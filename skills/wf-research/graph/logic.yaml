@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-research
-source_digest: "sha256:08a6a42e3cebd3d27b69bf322cbe3a1972e64e770cf4bc193f8be68ec8ba0a24"
+source_digest: "sha256:71cfe9a3ee72ed9cceabc72caec556c41b37a62fd94e48113d5b4c2142449d73"
 kind: workflow
 category: general
 intent: >-
@@ -126,11 +126,17 @@ scenes:
     entry_conditions: ["the request file exists"]
     exit_conditions: ["the operator approved plan.md"]
     steps:
-      - id: plan-phases
+      - id: show-plan
         when: "the request file exists"
-        do: "Run horch workflow plan wf-research with 1 --answer per question and --dry-run, then with --request and --out, and queue the map."
-        check: "1 ticket exists per planned phase, and each path holds the slug"
+        do: "Run horch workflow plan wf-research with --dry-run and 1 --answer for each question whose default does not fit. Read the phases, and correct the answers until they fit the request."
+        check: "the printed phases fit the request, and no ticket is written"
         needs: [write-request]
+        source: {file: SKILL.md, section: How the orchestrator runs it}
+      - id: plan-phases
+        when: "the printed phases fit the request"
+        do: "Run the same command with --request and --out in place of --dry-run, and queue the map."
+        check: "1 ticket exists per planned phase, and each path holds the slug"
+        needs: [show-plan]
         source: {file: SKILL.md, section: How the orchestrator runs it}
       - id: write-plan
         when: "the tickets exist"
