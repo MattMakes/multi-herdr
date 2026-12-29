@@ -1,6 +1,6 @@
 schema_version: 1
 skill: observability
-source_digest: "sha256:192a964f98e2c3d725cf714b065e5c80778a8aed7051e120586d715ea445cd97"
+source_digest: "sha256:f4c653578869ca683b59a44a63c7e89e94f48dcd808757dd6ab08667876bd3cc"
 kind: reference
 category: apple
 intent: >-

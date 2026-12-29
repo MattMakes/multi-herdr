@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-ue-pipeline
-source_digest: "sha256:983c464fe7af4876d9c51c51740d1a49e0daa826e55b1368d3301cc8d62086eb"
+source_digest: "sha256:10f50385d679fb8994ae19df3c35cc32f5190d152b86acb8358e437928ade6fa"
 kind: procedure
 category: blender
 intent: >-
@@ -102,7 +102,7 @@ scenes:
       - id: check-tools
         when: "the work starts"
         do: "Run blender --version (or $BLENDER_PATH --version) and call the MCP tool search_api_docs with a short query."
-        check: "both calls work and the Blender version is known; otherwise report BLOCKED: with the output"
+        check: "both calls work and the Blender version is known; otherwise, and for each later Blender run that fails and cannot be repaired, the report starts with BLOCKED: and copies the last lines of the output"
         source: {file: SKILL.md, section: Workflow}
       - id: pick-mode
         when: "the tools answer"
@@ -203,6 +203,6 @@ scenes:
       - id: report-done
         when: "the hand-off file is written"
         do: "Report DONE: with the script, the .blend files, the exports, the hand-off file, the verification result, the released locks and the UE teammate who imports it."
-        check: "the DONE report names all 7 items"
+        check: "the DONE report names all 7 items; when a Blender run is still failing, the report is BLOCKED: with the copied output"
         needs: [write-handoff]
         source: {file: SKILL.md, section: Workflow}

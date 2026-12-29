@@ -24,7 +24,7 @@ Export settings as Python, and the evidence for every rule, are in `references/e
 
 ## Workflow
 
-1. **Check the tools.** Run `blender --version` (or `"$BLENDER_PATH" --version`). Call the MCP tool `search_api_docs` with a short query to prove the server answers. Check: both work, and you know the Blender version. If one fails, report `BLOCKED:` with the output.
+1. **Check the tools.** Run `blender --version` (or `"$BLENDER_PATH" --version`). Call the MCP tool `search_api_docs` with a short query to prove the server answers. Check: both work, and you know the Blender version. If one fails, report `BLOCKED:` with the output. Do the same for each later Blender run that crashes or fails and that you cannot repair: start the report with `BLOCKED:` and copy the last lines of the output into it, word for word.
 
 2. **Pick the mode.** Headless is the default: the `*_for_cli` tools open a `.blend` with `blender --background` and need no add-on. The live tools (`execute_blender_code`, `get_objects_summary`, screenshots) need Blender 5.1 or later running with the Blender Lab MCP add-on started. Use them only when the operator says Blender is open for you. Check: you know which mode you use, and why.
 
@@ -40,7 +40,7 @@ Export settings as Python, and the evidence for every rule, are in `references/e
 
 8. **Hand off.** Write `<AssetName>.handoff.md` beside the exports: each exported file, the asset type, the expected bounds in centimetres, the triangle count per LOD, the collision objects, each texture with its size and color space, and the normal map convention (OpenGL). Check: a UE teammate can import and check the asset from this file alone.
 
-9. **Report.** Run `git status --porcelain` and `git diff --cached --name-only`. Check: no `.uasset`, `.umap` or `.blend1` path is in the output. Then unlock your files. `DONE:` names the script, the `.blend` files, the exports, the hand-off file, the verification result, and the locks you released. Say which UE teammate imports it.
+9. **Report.** Run `git status --porcelain` and `git diff --cached --name-only`. Check: no `.uasset`, `.umap` or `.blend1` path is in the output. Then unlock your files. When a Blender run is still failing, the report is `BLOCKED:` (step 1). Else `DONE:` names the script, the `.blend` files, the exports, the hand-off file, the verification result, and the locks you released. Say which UE teammate imports it.
 
 ## Rules for Unreal
 
