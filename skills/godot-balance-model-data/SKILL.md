@@ -47,6 +47,9 @@ The model is a set of modules, for example one per domain (content, bosses, vari
 pacing). Each module prints numbered target lines, exits non-zero on any FAIL, and writes its
 export. The game only reads the exports.
 
+A change of 1 number also needs steps 2, 7 and 8. The exit code of a model that already fails
+stays 1, so only the saved baseline and the key diff show a target that your change broke.
+
 1. **Keep every gameplay number in its owner module.** Game code reads the export; it holds
    no balance constants. Never hand-edit an exported JSON, because the next export overwrites
    it. Check: grep the game code for the number you change. It appears only in the export.
