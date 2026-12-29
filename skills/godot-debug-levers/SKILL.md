@@ -133,9 +133,9 @@ flags again:
    Check: the 2 counts of this command are equal:
    `grep -c '^exclude_filter=' export_presets.cfg; grep -c '^exclude_filter=.*tools/debug/\*' export_presets.cfg`
 
-6. **Prove that the game does not name the folder.**
-   Check: `grep -rn "tools/debug" --include='*.gd' --include='*.tscn' --include='*.tres' --include='project.godot' . --exclude-dir=tools --exclude-dir=.godot`
-   prints nothing. A test file may name the folder.
+6. **Search the game files for the folder name**, after your last edit of them:
+   `grep -rn "tools/debug" --include='*.gd' --include='*.tscn' --include='*.tres' --include='project.godot' . --exclude-dir=tools --exclude-dir=.godot`
+   Check: it prints nothing. A test file may name the folder.
 
 7. **Prove the export.**
    `bash "$RUN" --path . --export-pack '<preset>' /tmp/levers.zip`, with `RUN` set
@@ -153,11 +153,18 @@ flags again:
    `--check-only` exits 0 on a parse error: do not gate on it alone.
    Check: `PARSE_CHECK checked=<n> failed=0`.
 
-10. **Commit and report.** Commit `tools/debug/` and the change to
-    `export_presets.cfg` in 1 commit. Report the levers that the project now
-    has, each with the game function it calls, the levers you left out, and the
-    `QUESTION:` for each missing game function.
+10. **Commit** `tools/debug/` and the change to `export_presets.cfg` in 1 commit.
     Check: `git status --short tools/debug export_presets.cfg` prints nothing.
+
+11. **Report the levers** in your last message with this table and these 2 lines:
+
+    | Flag | Game function it calls | Effect in the game |
+    | --- | --- | --- |
+
+    `Left out: <each flag of "The levers" that the project does not have, and why>`
+    `Missing game functions: <the smallest function to expose for each, or none>`
+
+    Check: the table has 1 row for each row of `ROUTES`, with its node and method.
 
 ## How a ticket names a lever
 

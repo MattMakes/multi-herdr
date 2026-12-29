@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debug-levers
-source_digest: "sha256:8c7655a5b2f4a8228076f9812c8000bc2d1a90e2594f20fbaef7f07844ac4536"
+source_digest: "sha256:712d12a58a3f7a56a312003b76734941fddc34166f317bf678a28d3e8a4f14cb"
 kind: procedure
 category: godot
 intent: >-
@@ -134,7 +134,7 @@ scenes:
         source: {file: SKILL.md, section: Build the levers}
       - id: prove-no-reference
         when: "the folder is excluded"
-        do: "Search the game files for tools/debug outside tools and .godot."
+        do: "After the last edit of the game files, search them for tools/debug outside tools and .godot."
         check: "the grep -rn command prints nothing"
         needs: [exclude-folder]
         source: {file: SKILL.md, section: Build the levers}
@@ -162,11 +162,17 @@ scenes:
         check: "the checker prints PARSE_CHECK checked=<n> failed=0"
         needs: [run-each-lever]
         source: {file: SKILL.md, section: Build the levers}
-      - id: commit-and-report
+      - id: commit
         when: "the parse check passes"
-        do: "Commit tools/debug/ and export_presets.cfg in 1 commit; report the levers added with their game functions, the levers left out, and each QUESTION: for a missing game function."
-        check: "git status --short tools/debug export_presets.cfg prints nothing and the report lists every lever"
+        do: "Commit tools/debug/ and export_presets.cfg in 1 commit."
+        check: "git status --short tools/debug export_presets.cfg prints nothing"
         needs: [parse-check]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: report-levers
+        when: "the levers are committed"
+        do: "Put the table of flags, game functions and effects in the last message, with the lines Left out: and Missing game functions:."
+        check: "the table has 1 row for each row of ROUTES, with its node and method"
+        needs: [commit]
         source: {file: SKILL.md, section: Build the levers}
       - id: refuse-in-export
         when: "the project has a debug export build"
