@@ -96,7 +96,7 @@ The root owns what no child doc covers:
 - `tests/skills/`: tests for bundled skill scripts: Python, and the `node --test` suites of the `ddd` CLI in `tests/skills/ddd/`. The `ddd` tests need `node` on `PATH` and must not depend on the path of the temp folder
 - `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment`, `/tune-fleet`, `/validate-teammate`, `/validate-skill` and `/before-after` (measure a finished change with rounds of questions and answers against the state before it)
 - `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`, `release-retry.yml`
-- `.github/dependabot.yml`: weekly update pull requests for the crates, the GitHub actions and the Rust version
+- `.github/dependabot.yml`: quarterly update pull requests for the crates, the GitHub actions and the Rust version
 - `deny.toml`: the rules of the CI job `deny`. An `ignore` entry states its reason
 - `rust-toolchain.toml`: the Rust version of every build. The workflows `ci.yml`, `auto-release.yml` and `release.yml` repeat it as `toolchain:`. Change them together: a step of the CI job `scripts` fails when they differ
 - `changelog.d/`: 1 fragment file `<kebab-slug>.md` per operator-visible change. `scripts/release-prepare.sh` joins the fragments into `CHANGELOG.md` at release. Rules: `changelog.d/README.md`
