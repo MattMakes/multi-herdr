@@ -52,13 +52,14 @@ async function recordSave(sent, answer, body) {
 
 const ROUTES = { list: [], disk: ON_DISK, parts: PARTS, links: TDD, save: always(SAVED) };
 const diskAt = revision => ({ ...ON_DISK, revision });
+const yes = () => true;
 const readsOf = routes => ({
   workflows: always({ workflows: routes.list }), workflowParts: always(routes.parts), workflow: always(routes.disk), graphSkill: always(routes.links)
 });
 function contextWith(changes = {}, storage = new Memory()) {
   const routes = { ...ROUTES, ...changes };
   const sent = [];
-  return { api: { ...readsOf(routes), canWrite: () => true, saveWorkflow: recordSave.bind(null, sent, routes.save) }, storage, sent };
+  return { api: { ...readsOf(routes), canWrite: yes, saveWorkflow: recordSave.bind(null, sent, routes.save) }, storage, sent };
 }
 
 async function storeWith(ctx) {
