@@ -140,24 +140,33 @@ test('Back after a filter from Runs returns to Runs with its tab and its dive', 
   assert.equal(doc.getElementById('filters').hidden, true);
 });
 
-test('a run link in the session drawer opens the run, and Back returns to the sessions', async t => {
-  const { doc, entries, location, click, back } = await startShellAt(t, '?view=sessions');
+async function shellWithDrawer(t, search, dataset) {
+  const shell = await startShellAt(t, search);
   const closed = t.mock.fn();
-  click({ session: 'rec-1' });
-  Object.assign(doc.getElementById('drawer'), { open: true, close: closed });
-  click({ action: 'open-run', run: 'run-board', task: 'T-9' });
+  shell.click(dataset);
+  Object.assign(shell.doc.getElementById('drawer'), { open: true, close: closed });
+  return { ...shell, closed };
+}
+
+const TASK_LINK = { action: 'open-run', run: 'run-board', task: 'T-9' };
+
+test('a task link in the session drawer closes the drawer and opens the task', async t => {
+  const { location, click, closed } = await shellWithDrawer(t, '?view=sessions', { session: 'rec-1' });
+  click(TASK_LINK);
   assert.equal(location.search, '?view=runs&run=run-board&dive=task%3AT-9');
   assert.equal(closed.mock.callCount(), 1);
+});
+
+test('Back after a task link returns to the sessions', async t => {
+  const { entries, location, click, back } = await shellWithDrawer(t, '?view=sessions', { session: 'rec-1' });
+  click(TASK_LINK);
   assert.equal(entries.length, 2);
   back();
   assert.equal(location.search, '?view=sessions');
 });
 
 test('the teammate drawer opens the page of the teammate in Skill Graph', async t => {
-  const { doc, location, click } = await startShellAt(t, RUNS_DIVE);
-  const closed = t.mock.fn();
-  click({ teammateDrawer: 'opus' });
-  Object.assign(doc.getElementById('drawer'), { open: true, close: closed });
+  const { location, click, closed } = await shellWithDrawer(t, RUNS_DIVE, { teammateDrawer: 'opus' });
   click({ action: 'openGraph', teammate: 'opus' });
   assert.equal(location.search, '?view=skill-graph&teammate=opus');
   assert.equal(closed.mock.callCount(), 1);
