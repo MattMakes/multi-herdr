@@ -86,6 +86,8 @@ mod routing_provenance;
 mod run_board_api;
 #[path = "run_facts_e2e.rs"]
 mod run_facts_e2e;
+#[path = "sandboxed_finish.rs"]
+mod sandboxed_finish;
 #[path = "sandboxed_pane.rs"]
 mod sandboxed_pane;
 #[path = "sandboxed_worktree.rs"]
