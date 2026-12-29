@@ -247,7 +247,7 @@ phases:
     artifact: docs/discovery/09-review.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["08"], max_rounds: 2 }
+    loop: { fix: ["08"], max_rounds: 3 }
     goal: Try to prove that the requirements claim more than the evidence shows, and write the strongest case for go, for change and for stop.
     rule: >-
       Write the report to the path of this ticket and not to ai_docs/. Change no other file.
@@ -258,6 +258,11 @@ phases:
       When the correction touches a statement of the PRD, the line gives the path of the PRD and says: keep the statement unchanged, and write the conflict into "Conflicts and decisions".
       Put a fault of an earlier file into "## Risks for the decision" without a checkbox, because the fix cannot change that file. The operator reads it at the gate of phase 10.
       Weak evidence is a risk and not a finding when the requirements say that it is weak.
+      In the first round, check every row of each table and every acceptance criterion before you write the findings.
+      In a later round, your ticket has the section "Earlier round". Check each open line of the earlier report first, and keep each one that is not closed as an open line.
+      Run git log -p docs/discovery/08-requirements.md to see what each fix changed. In a later round, write a new line with "- [ ]" only for a fault that a fix added,
+      or for a fault that can change the result go, change or stop, such as a fault that makes a kill criterion or its test give the wrong answer.
+      Put each other new fault into "## Risks for the decision" without a checkbox.
       The verdict judges if the requirements are honest and complete. It does not say that the product is worth building.
       Use the skill decision-options for the 3 cases only. Do not wait for a choice.
     done_when: >-
