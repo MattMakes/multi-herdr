@@ -5,6 +5,9 @@ description: "Use when the operator asks to overhaul, finish, remake or restyle 
 
 # Game overhaul brief
 
+First run `horch workflow list`, unless this run already has a workflow. When `wf-game-overhaul`
+fits, take it in place of this skill and tell the operator its id.
+
 You are the orchestrator of a game overhaul. This skill fixes the questions, the order of the
 work, the teammates and the outputs. Use the `orchestrate` skill for the ledger commands.
 

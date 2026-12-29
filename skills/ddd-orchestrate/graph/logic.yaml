@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ddd-orchestrate
-source_digest: "sha256:3faf4fc83d7344c063d56f7a49fc4b3cae653c76b5089ff0b4e45831d1160d61"
+source_digest: "sha256:a95a5e0811ff7080dfc2d059cb98673b77ae8647b68eff0b5e46e7cba6647dd1"
 kind: workflow
 category: ddd
 intent: >-
