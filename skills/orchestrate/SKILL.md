@@ -34,8 +34,8 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 2. Write the ticket
 
 1. Write one ticket per unit under `docs/tickets/<slug>/`, starting with the field block of `docs/specs/ticket-format.md`.
-2. Then use the sections `GOAL` (1 sentence: what done means), `CONTEXT` (why, work in flight, settled decisions), `PRIOR WORK` (summaries, decisions, gotchas from `horch sessions`), `STEPS` (each with the check that proves it), `CONSTRAINTS` (style, tests to keep green, commands, things to avoid), `DONE WHEN` (verifiable criteria) and `REPORT` (milestones and the `horch ledger done` summary, the only DONE path).
-   Write 'end your turn' where a worker must wait for a reply. Never write 'wait': a worker then polls.
+2. Each ticket file has these 7 sections, with `none` in an empty one: `GOAL` (1 sentence: what done means), `CONTEXT` (why, work in flight, settled decisions), `PRIOR WORK` (summaries, decisions, gotchas of `horch sessions`), `STEPS` (each with its check), `CONSTRAINTS` (style, tests to keep green, commands, what to avoid), `DONE WHEN` (verifiable criteria), `REPORT` (milestones and the `horch ledger done` summary, the only DONE path).
+   Where a worker needs a reply, write 'end your turn', never 'wait': it then polls.
 3. Put each long passage, code sample and quoting-hostile string in the ticket, not on the command line. Never summarize a ticket into a title: the worker acts on the summary.
 
 ## 3. Choose the teammate
