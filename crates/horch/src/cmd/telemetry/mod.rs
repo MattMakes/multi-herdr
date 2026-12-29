@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use clap::ValueEnum;
 use horch_core::clock;
+use horch_core::fsx;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::{Backend, RuntimeContext};
@@ -384,10 +385,7 @@ fn space(ctx: &RuntimeContext) -> Result<ExitCode> {
         Ok(held) => held,
         Err(other) => return Ok(locked(&root, &other, started_for.as_deref())),
     };
-    if let Some(request) = start::current(&root) {
-        close_after_claim(ctx, &root, &request, started_for.as_deref());
-        start::clear(&root);
-    }
+    finish_start(ctx, &root, started_for.as_deref());
     let running = Running::start(ctx, held)?;
     let tick = Duration::from_millis(
         super::quotacmd::load_policy(ctx, &root)
@@ -396,6 +394,34 @@ fn space(ctx: &RuntimeContext) -> Result<ExitCode> {
     );
     collect_until_stopped(running, tick);
     Ok(ExitCode::SUCCESS)
+}
+
+fn finish_start(ctx: &RuntimeContext, root: &Path, started_for: Option<&str>) {
+    let Some(request) = start::current(root) else {
+        return;
+    };
+    if started_for == Some(request.id.as_str()) {
+        if let Err(e) = record_last_start(root, &request) {
+            eprintln!("horch: could not record the telemetry workspace: {e:#}");
+        }
+    }
+    close_after_claim(ctx, root, &request, started_for);
+    start::clear(root);
+}
+
+fn last_start_path(root: &Path) -> PathBuf {
+    horch_core::telemetry::dir(root).join("last-start.json")
+}
+
+fn record_last_start(root: &Path, request: &start::Request) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(request)?;
+    fsx::write_atomic(&last_start_path(root), &bytes, fsx::PRIVATE_FILE)?;
+    Ok(())
+}
+
+fn last_start(root: &Path) -> Option<start::Request> {
+    let bytes = std::fs::read(last_start_path(root)).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn mark_start(root: &Path, started_for: Option<&str>) {
@@ -829,9 +855,12 @@ fn start(
     let id = start::new_id();
     let command = collector_command(ctx, exe, &id);
     for host in candidate_hosts(ctx, &create_host) {
-        let Ok(all) = host.workspace_list() else {
+        let Ok(mut all) = host.workspace_list() else {
             continue;
         };
+        if host.backend() != herdr.backend() {
+            all.retain(|w| held_own_collector(&ctx.paths.state_root, &host, w, stopped));
+        }
         if all.iter().any(is_telemetry_workspace) {
             create_host = host.clone();
         }
@@ -842,6 +871,26 @@ fn start(
         }
     }
     start_in_new(ctx, &create_host, &id, &command)
+}
+
+fn held_own_collector(
+    root: &Path,
+    host: &PaneHost,
+    workspace: &Workspace,
+    stopped: Option<&lock::LockInfo>,
+) -> bool {
+    let id = Some(workspace.workspace_id.as_str());
+    let started_here = last_start(root)
+        .is_some_and(|r| r.backend == host.backend() && Some(r.workspace_id.as_str()) == id);
+    started_here
+        || stopped.is_some_and(|info| {
+            info.workspace_id.as_deref() == id
+                || info
+                    .pane_id
+                    .as_deref()
+                    .and_then(|pane| host.pane_get(pane).ok())
+                    .is_some_and(|pane| pane.workspace_id.as_deref() == id)
+        })
 }
 
 fn start_request(
@@ -1397,6 +1446,15 @@ mod tests {
         })
         .unwrap();
         assert_eq!(ctx.herdr.backend, horch_core::runtime::Backend::Hc);
+        let earlier = start::Request {
+            id: "a".into(),
+            workspace_id: "w1".into(),
+            pane_id: "w1:p1".into(),
+            ..start::Request::default()
+        };
+        start::record(&state, &earlier).unwrap();
+        finish_start(&ctx, &state, Some("a"));
+        assert_eq!(start::current(&state), None);
 
         ensure(&ctx, &PaneHost::of(&ctx), true).unwrap();
         assert!(
@@ -1405,6 +1463,82 @@ mod tests {
         );
         let herdr_calls = std::fs::read_to_string(tmp.path().join("herdr_calls")).unwrap();
         assert!(herdr_calls.contains("pane run w1:p1"), "{herdr_calls}");
+    }
+
+    #[cfg(unix)]
+    fn herdr_fleet_beside_a_foreign_core(tmp: &Path) -> RuntimeContext {
+        let sock = tmp.join("default.sock");
+        std::fs::write(&sock, b"").unwrap();
+        for (name, script) in [
+            (
+                "herdr",
+                "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+                 printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/herdr_calls\"\n\
+                 case \"$1 $2\" in\n\
+                 'workspace list') printf '{\"result\":{\"workspaces\":[]}}\\n' ;;\n\
+                 'workspace create') printf '{\"result\":{\"workspace\":{\"workspace_id\":\"w2\"},\"root_pane\":{\"pane_id\":\"w2:p1\"}}}\\n' ;;\n\
+                 'pane run') printf '{\"result\":{\"type\":\"ok\"}}\\n' ;;\n\
+                 *) exit 1 ;;\n\
+                 esac\n",
+            ),
+            (
+                "hc",
+                "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+                 printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/hc_calls\"\n\
+                 case \"$1\" in\n\
+                 server) printf 'running\\n' ;;\n\
+                 ls) printf '{\"terminals\":[{\"address\":\"t9\"}]}\\n' ;;\n\
+                 get) printf '{\"address\":\"t9\",\"state\":\"running\",\"labels\":{\"herdr.space\":\"sp1\"}}\\n' ;;\n\
+                 esac\n",
+            ),
+            (
+                "herdr-app",
+                "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+                 case \"$1\" in\n\
+                 ls) printf '{\"spaces\":[{\"id\":\"sp1\",\"name\":\"horch telemetry\"}]}\\n' ;;\n\
+                 status) printf '{\"ok\":true}\\n' ;;\n\
+                 esac\n",
+            ),
+        ] {
+            assert!(
+                crate::test_support::write_warmed(&tmp.join(name), script, &["warm"])
+                    .status
+                    .success()
+            );
+        }
+        let at = |name: &str| tmp.join(name).to_string_lossy().into_owned();
+        RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some(tmp.join("herdr")),
+            ..horch_core::runtime::MapEnv::new("/")
+                .with("HOME", &tmp.to_string_lossy())
+                .with("HORCH_BACKEND", "herdr")
+                .with("HORCH_STATE_DIR", &at("state"))
+                .with("HORCH_HERDR_BIN", &at("herdr"))
+                .with("HORCH_HC_BIN", &at("hc"))
+                .with("HORCH_HERDR_APP_BIN", &at("herdr-app"))
+                .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy())
+        })
+        .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_start_types_into_no_telemetry_pane_of_another_fleet_on_another_host() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = herdr_fleet_beside_a_foreign_core(tmp.path());
+
+        ensure(&ctx, &PaneHost::of(&ctx), true).unwrap();
+
+        let hc_calls = std::fs::read_to_string(tmp.path().join("hc_calls")).unwrap();
+        assert!(
+            !hc_calls.lines().any(|call| call.starts_with("send")),
+            "{hc_calls}"
+        );
+        let request = start::current(&ctx.paths.state_root).unwrap();
+        assert_eq!(
+            (request.backend, request.pane_id.as_str()),
+            (Backend::Herdr, "w2:p1")
+        );
     }
 
     #[cfg(unix)]
