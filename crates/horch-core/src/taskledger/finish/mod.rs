@@ -20,6 +20,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use self::detach::Detached;
 use self::group::{Membership, Part};
 use self::hooks::LedgerHooks;
 use super::evidence::{self, NewRunFile};
@@ -38,6 +39,7 @@ use super::workers::{self, Worker};
 use super::worktree_ops::{add_recorded, insert_row, past_old_rows, taken, Place};
 use crate::harness::pane_check::{self, CheckCommand, PaneCheck};
 use crate::messaging::broker::Broker;
+use crate::procid::{self, Identity};
 use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
@@ -108,6 +110,10 @@ impl CodexSandbox {
     }
 }
 
+const WAITING: &str = "waiting";
+
+const INTERRUPTED: &str = "interrupted";
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Step {
     pub seq: i64,
@@ -165,7 +171,7 @@ impl Outcome {
         Outcome {
             status: StepStatus::Running,
             review_task_ids: Some(reviews),
-            ..Outcome::pass("waiting", None, note)
+            ..Outcome::pass(WAITING, None, note)
         }
     }
 
@@ -565,6 +571,14 @@ impl Step {
             note,
         })
     }
+
+    fn needs_its_finish(&self) -> bool {
+        self.status == StepStatus::Running.as_str() && self.verdict.as_deref() != Some(WAITING)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.verdict.as_deref() == Some(INTERRUPTED)
+    }
 }
 
 pub fn steps_of(conn: &Connection, task_id: &str, worker_id: &str) -> Result<Vec<Step>> {
@@ -573,10 +587,24 @@ pub fn steps_of(conn: &Connection, task_id: &str, worker_id: &str) -> Result<Vec
             started_at, ended_at, note
          FROM task_steps WHERE task_id = ?1 AND worker_id = ?2 ORDER BY seq",
     )?;
-    let rows = stmt
+    let mut steps = stmt
         .query_map(params![task_id, worker_id], Step::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    if steps.iter().any(Step::needs_its_finish) && finish_is_gone(conn, task_id, worker_id)? {
+        for step in steps.iter_mut().filter(|step| step.needs_its_finish()) {
+            step.verdict = Some(INTERRUPTED.into());
+        }
+    }
+    Ok(steps)
+}
+
+fn finish_is_gone(conn: &Connection, task_id: &str, worker_id: &str) -> Result<bool> {
+    let run_file = detach::run_path(&evidence::root_of(conn)?, task_id, worker_id);
+    Ok(match detach::state(&run_file) {
+        Detached::Running(_) => false,
+        Detached::Lost(run) => procid::identity(run.pid, Some(run.started)) == Identity::Gone,
+        Detached::Idle => !run_file.try_exists()?,
+    })
 }
 
 fn through(status: &str) -> bool {
@@ -981,6 +1009,7 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
         if [StepName::Check, StepName::Recheck, StepName::Land]
             .into_iter()
             .any(|n| is(row, n, StepStatus::Running))
+            && !row.is_interrupted()
         {
             bail!(
                 "the {} step is running for {}. Wait until its horch ledger finish ends, then run set-check again",
@@ -998,14 +1027,17 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
     conn.execute(
         &format!(
             "UPDATE task_steps SET status = {pending}, judged_rev = NULL
-             WHERE task_id = ?1 AND worker_id = ?2 AND name IN (?3, ?4)",
-            pending = word(StepStatus::Pending)
+             WHERE task_id = ?1 AND worker_id = ?2
+               AND (name IN (?3, ?4) OR (name = ?5 AND status = {running}))",
+            pending = word(StepStatus::Pending),
+            running = word(StepStatus::Running)
         ),
         params![
             task.task_id,
             w,
             StepName::Check.as_str(),
-            StepName::Recheck.as_str()
+            StepName::Recheck.as_str(),
+            StepName::Land.as_str()
         ],
     )?;
     Ok(())
