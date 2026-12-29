@@ -1,6 +1,6 @@
 ---
 name: incident-runbooks
-description: Use when a team needs severity tiers, an escalation plan, incident room roles, an on-call rotation, a post-incident review, a plan, an action list, a handover or a follow-up after an incident, an outage or a failure in production, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
+description: Use when a team needs a post-incident review, a status page notice, severity tiers, an escalation plan, incident room roles, an on-call rotation, a plan, an action list, a handover or a follow-up after an incident, an outage or a failure in production, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
 ---
 
 # Incident runbooks

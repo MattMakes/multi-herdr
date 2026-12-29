@@ -51,7 +51,7 @@ merge none. Use placeholders for facts you do not have.
 ## Follow-up actions
 | Ref | What to do | Owner | Priority | Due date | Progress | Proof |
 |---|---|---|---|---|---|---|
-| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; no repeat by <YYYY-MM-DD> or in <count> runs |
+| FA-1 | <action> | <owner> | P1 | <YYYY-MM-DD> | Open | <check that shows it is in place>; <the triggering condition> occurred again <count> times, or by <YYYY-MM-DD>, without the failure |
 
 An action that is in place stays Open. It closes when its check passed and <the condition that triggered the failure> occurred again, <over a period or a count of runs>, without the failure. If the failure returns, the same action opens again, and its owner finds out why it did not hold.
 
@@ -70,9 +70,9 @@ Rules for the content:
 - Every time is UTC with the date, also at both ends of a range and in a
   notice. Convert local times, and do not repeat them.
 - A public notice is a separate file, marked "draft, needs approval". It says
-  what customers could not do, and from when to when. Leave out each harm that
-  nobody has confirmed, also as an "if" or as a request to contact support.
-  Name it in your report to the owner instead.
+  what customers could not do and from when to when, and not the cause, the fix
+  or later checks. Leave out each harm that nobody has confirmed, also as an
+  "if" or a request to contact support, and name it in your report instead.
 
 Example: search is down for 47 minutes after a cache config expires. The
 timeline runs from the first alert to recovery, with each change logged. The
