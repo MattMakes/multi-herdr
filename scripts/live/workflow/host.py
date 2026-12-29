@@ -76,7 +76,7 @@ def listed_processes(*flags: str) -> dict:
 
 def environments() -> dict:
     arguments = listed_processes("-axww")
-    both = listed_processes("eww", "-ax")
+    both = listed_processes("axeww")
     return {
         pid: f"{both[pid][len(shown) :]} "
         for pid, shown in arguments.items()
