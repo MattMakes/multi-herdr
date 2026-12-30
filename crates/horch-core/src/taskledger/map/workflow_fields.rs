@@ -323,6 +323,7 @@ fn gate_seconds(limit: &str) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::routing::runs_on::Computer;
     use std::path::Path;
 
     use super::*;
@@ -345,6 +346,7 @@ mod tests {
             SkillCatalog::bundled().unwrap(),
             Roster::builtin().unwrap(),
             None,
+            Computer::with_every_harness(),
         )
         .unwrap()
     }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::Computer;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::contention::god_files::GodFileJudgement;
 use horch_core::taskledger::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
@@ -29,6 +30,7 @@ impl Project {
             SkillCatalog::bundled().unwrap(),
             Roster::builtin().unwrap(),
             None,
+            Computer::with_every_harness(),
         )
         .unwrap();
         Project { dir, selector }

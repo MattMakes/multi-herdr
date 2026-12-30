@@ -24,7 +24,7 @@ use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
 use crate::routing::eligible::trains_on_input;
-use crate::routing::runs_on::{Computer, ThisComputer};
+use crate::routing::runs_on::ThisComputer;
 use crate::skill_graph::schema::{LogicGraph, LOGIC_FILE};
 use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
 use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
@@ -172,6 +172,7 @@ impl Selector {
         catalog: SkillCatalog,
         roster: Roster,
         project: Option<ProjectFacts>,
+        computer: ThisComputer,
     ) -> Result<Selector> {
         let inputs = Inputs::load(
             SkillsFrom::Catalog(&catalog),
@@ -183,12 +184,8 @@ impl Selector {
             roster,
             searcher,
             project,
-            computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
+            computer,
         })
-    }
-
-    pub fn on(self, computer: ThisComputer) -> Selector {
-        Selector { computer, ..self }
     }
 
     pub fn catalog(&self) -> &SkillCatalog {
@@ -1588,11 +1585,16 @@ pub fn check_with_history(
 mod tests {
     use super::*;
     use crate::harness::HarnessKind;
+    use crate::routing::runs_on::Computer;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::Store;
 
     fn selector_with(roster: Roster) -> Selector {
-        Selector::new(SkillCatalog::bundled().unwrap(), roster, None).unwrap()
+        selector_on(roster, Computer::with_every_harness())
+    }
+
+    fn selector_on(roster: Roster, computer: ThisComputer) -> Selector {
+        Selector::new(SkillCatalog::bundled().unwrap(), roster, None, computer).unwrap()
     }
 
     fn read(path: &Path, relative_to: &Path) -> Result<Map> {
@@ -2295,14 +2297,14 @@ mod tests {
             )),
         );
         assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
-        let without_codex =
-            selector_with(Roster::builtin().unwrap()).on(ThisComputer::new(Box::new(|| {
-                Computer {
-                    installed: vec![HarnessKind::Claude],
-                    listed: Vec::new(),
-                    unlisted: Vec::new(),
-                }
-            })));
+        let without_codex = selector_on(
+            Roster::builtin().unwrap(),
+            ThisComputer::new(Box::new(|| Computer {
+                installed: vec![HarnessKind::Claude],
+                listed: Vec::new(),
+                unlisted: Vec::new(),
+            })),
+        );
         let (_, problems) = super::check(&p, dir.path(), &without_codex).unwrap();
         let texts: Vec<String> = problems.iter().map(Problem::to_string).collect();
         assert_eq!(

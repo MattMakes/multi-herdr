@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use horch_core::roster::{ExecRule, Roster};
+use horch_core::routing::runs_on::Computer;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::auto_spawn;
 use horch_core::taskledger::catch_up;
@@ -53,6 +54,7 @@ fn write_map(dir: &Path, rows: &str) -> map::Map {
         SkillCatalog::bundled().unwrap(),
         Roster::builtin().unwrap(),
         None,
+        Computer::with_every_harness(),
     )
     .unwrap();
     map::read(&path, dir, &selector).unwrap()

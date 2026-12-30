@@ -51,7 +51,7 @@ pub(super) fn roster() -> &'static Roster {
 
 pub(super) fn computer() -> &'static ThisComputer {
     static COMPUTER: OnceLock<ThisComputer> = OnceLock::new();
-    COMPUTER.get_or_init(|| ThisComputer::new(Box::new(Computer::with_every_harness)))
+    COMPUTER.get_or_init(Computer::with_every_harness)
 }
 
 pub(super) fn skills() -> &'static SkillCatalog {
