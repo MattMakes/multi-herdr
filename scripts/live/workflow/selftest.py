@@ -2928,8 +2928,10 @@ def reap(base: Path) -> int:
 
 def end_processes_of(base: Path) -> None:
     signal_processes_of(base, signal.SIGTERM)
-    if not wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS):
-        wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
+    gone = wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS)
+    if gone:
+        return
+    wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
 
 
 def signal_processes_of(base: Path, sent: int) -> list:
@@ -2945,14 +2947,16 @@ def processes_under(base: Path) -> list:
 
 
 def main() -> int:
-    if sys.argv[1:2] == ["--reap"]:
-        return reap(Path(sys.argv[2]))
     started = time.monotonic()
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
     with nothing_left_running(base):
         run_cases(base)
-    print(f"self-test: {len(failures)} failures in {time.monotonic() - started:.0f} s")
+    return verdict(base, time.monotonic() - started)
+
+
+def verdict(base: Path, seconds: float) -> int:
+    print(f"self-test: {len(failures)} failures in {seconds:.0f} s")
     if failures:
         print(f"kept: {base}")
         return 1
@@ -2960,5 +2964,11 @@ def main() -> int:
     return 0
 
 
+def run(arguments: list) -> int:
+    if arguments[:1] == ["--reap"]:
+        return reap(Path(arguments[1]))
+    return main()
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run(sys.argv[1:]))
