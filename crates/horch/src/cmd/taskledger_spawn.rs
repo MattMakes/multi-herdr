@@ -306,6 +306,12 @@ fn ensure_replaceable(store: &Store, args: &SpawnArgs, run: &Run) -> Result<()> 
 }
 
 impl LedgerSpawn {
+    pub fn reserve_for_resume(&self) -> Result<()> {
+        self.store
+            .borrow_mut()
+            .immediate(|tx| tasks::reserve_for_resume(tx, &self.worker_id))
+    }
+
     pub fn reserve_choice(&self) -> Result<Option<Task>> {
         self.store
             .borrow_mut()

@@ -30,10 +30,14 @@ values reads it from there too, so it never offers what a start refuses.
   `horch spawn` reserves the next ticket before the start when that ticket has
   a choice, and a worker on the defaults leaves such a ticket alone.
 - The worker row does not store the choice. Instead `horch ledger refresh` and
-  `horch ledger fallback` refuse to change the choice of a ticket while a worker
+  `horch ledger fallback` refuse to change the choice or the teammate of a
+  ticket while a worker
   that started for it is on its way, and they name the worker to stop. A column
   would hold a second copy of the choice for the short time of a start.
-- A line `Runs on` that horch cannot read refuses the ticket. The default would
+- A resumed session reserves its own ticket and takes no other while that ticket
+  is open. It runs on the choice of that ticket, which another ticket can lack.
+- `map/strict_fields.rs` names the fields that horch never skips in silence. Text
+  that means such a field but is no right line of it refuses the ticket. The default would
   start another model than the text asks for, and nobody would see it.
 - `horch spawn --model` or `--effort` against the ticket is refused. The ticket
   is the record of what was asked, so the repair is to change it and to run

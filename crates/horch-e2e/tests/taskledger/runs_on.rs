@@ -36,6 +36,17 @@ fn run_with_a_ticket_on(name: &str, runs_on: &str) -> Harness {
     h
 }
 
+fn let_the_watchdog_spawn(h: &mut Harness) {
+    let mut idle = machine::probe(&h.root, &Default::default(), None);
+    (idle.cpus, idle.load_average_1m) = (Known::Known(16), Some(0.0));
+    let file = h.root.join("machine.json");
+    std::fs::write(&file, serde_json::to_string(&idle).unwrap()).unwrap();
+    h.set("HORCH_MACHINE_FILE", file.to_string_lossy());
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+}
+
 fn assert_agent_starts(h: &Harness, fake: &str, words: &[&str]) {
     wait_for(&format!("{fake} with {words:?}"), || {
         h.calls_of(fake).into_iter().find(|call| {
@@ -62,14 +73,7 @@ fn a_spawn_by_hand_starts_the_harness_the_model_and_the_effort_of_the_ticket() {
 #[test]
 fn the_watchdog_spawns_what_the_ticket_names_and_then_its_fallback() {
     let mut h = run_with_a_ticket_on("tl-on-auto", RUNS_ON);
-    let mut idle = machine::probe(&h.root, &Default::default(), None);
-    (idle.cpus, idle.load_average_1m) = (Known::Known(16), Some(0.0));
-    let file = h.root.join("machine.json");
-    std::fs::write(&file, serde_json::to_string(&idle).unwrap()).unwrap();
-    h.set("HORCH_MACHINE_FILE", file.to_string_lossy());
-    let mailbox = h.state.join("herdr-orchestration-w1");
-    std::fs::create_dir_all(&mailbox).unwrap();
-    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+    let_the_watchdog_spawn(&mut h);
 
     ok(&h, &["ledger", "watch", "--once", "--force"]);
     assert_agent_starts(&h, "codex", &["gpt-6.2-sol", "reasoning_effort", "high"]);
@@ -155,4 +159,54 @@ fn a_refresh_asks_codex_for_its_models_only_when_the_ticket_can_spawn_on_a_choic
     ok(&h, &["ledger", "refresh", "T-1"]);
     let calls = std::fs::read_to_string(&asked).unwrap();
     assert!(calls.contains("debug models"), "{calls}");
+}
+
+fn session_that_stopped_on_a_choice(name: &str) -> (Harness, String) {
+    let mut h = run_with_a_ticket_on(name, "primary model `sonnet`");
+    let_the_watchdog_spawn(&mut h);
+    let stays_open = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" --settings \"*) exec /bin/sleep 300;; esac\nexec '{}' \"$@\"\n",
+        horch_e2e::bin_dir().join("fake-claude").display()
+    );
+    h.write_warmed("claude", stays_open.as_bytes());
+    let spawned = h.run(&spawn_args("w1:p1", &["opus"]));
+    assert!(spawned.status.success(), "{}", text(&spawned));
+    let first = worker_of(&h, "opus-1");
+    ok_as(&h, &first, &["ledger", "claim"]);
+    let session = worker_json(&h, &first)["legacy_record_id"].clone();
+    ok(&h, &["ledger", "stop", "opus-1", "the pane is needed"]);
+    queue(&h, "02-default", "opus", &[]);
+    (h, session.as_str().unwrap().to_string())
+}
+
+fn worker_of(h: &Harness, role: &str) -> String {
+    let status = json_of(h, &["ledger", "status", "--json"]);
+    let workers = status["workers"].as_array().unwrap();
+    let found = workers.iter().find(|w| w["worker"]["role"] == role);
+    let worker = &found.unwrap_or_else(|| panic!("no {role}: {status}"))["worker"];
+    worker["worker_id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_resume_by_spawn_keeps_its_ticket_from_the_watchdog_and_claims_it() {
+    let (h, session) = session_that_stopped_on_a_choice("tl-on-back");
+    let back = ["--resume", session.as_str(), "--role", "back"];
+    let resumed = h.run(&spawn_args("w1:p1", &back));
+    assert!(resumed.status.success(), "{}", text(&resumed));
+    ok(&h, &["ledger", "watch", "--once", "--force"]);
+    let events = ok(&h, &["ledger", "events"]);
+    assert!(events.contains("for T-2."), "{events}");
+    assert!(!events.contains("for T-1."), "{events}");
+    let claim = ok_as(&h, &worker_of(&h, "back"), &["ledger", "claim"]);
+    assert!(claim.contains("T-1"), "{claim}");
+}
+
+#[test]
+fn a_resume_by_spawn_that_cannot_get_its_ticket_takes_no_other() {
+    let (h, session) = session_that_stopped_on_a_choice("tl-on-gone");
+    let spawned = h.run(&spawn_args("w1:p1", &["opus", "--role", "second"]));
+    assert!(spawned.status.success(), "{}", text(&spawned));
+    let back = ["--resume", session.as_str(), "--role", "back"];
+    let resumed = h.run(&spawn_args("w1:p1", &back));
+    refused(&resumed, "worked on T-1");
 }

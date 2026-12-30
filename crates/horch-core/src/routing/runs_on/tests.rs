@@ -285,3 +285,25 @@ fn a_model_of_a_harness_that_did_not_list_its_models_asks_for_a_new_try() {
     );
     assert!(choose(&roster, developer, &on_model("sol"), &silent).is_ok());
 }
+
+#[cfg(unix)]
+#[test]
+fn antigravity_with_no_quota_reading_says_that_its_list_was_not_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agy = tmp.path().join("agy");
+    crate::test_support::write_warmed(&agy, "#!/bin/sh\nexit 0\n", &[]);
+    let at = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+    let env = crate::runtime::MapEnv::new(tmp.path())
+        .with("HOME", &at("home"))
+        .with("HORCH_CODEX_BIN", &at("no-codex"))
+        .with("HORCH_ANTIGRAVITY_BIN", &at("agy"));
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    let unread = Computer::read(&ctx, None).unlisted;
+    assert!(
+        unread
+            .iter()
+            .any(|(harness, why)| *harness == HarnessKind::Antigravity
+                && why.contains("horch quota --refresh")),
+        "{unread:?}"
+    );
+}

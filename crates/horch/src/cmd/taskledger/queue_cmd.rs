@@ -596,6 +596,19 @@ fn refuse_bad_skills(ctx: &RuntimeContext, new: &NewTask) -> Result<()> {
     }
 }
 
+fn refuse_bad_format(ctx: &RuntimeContext, root: &Path, new: &NewTask) -> Result<()> {
+    let text = new.ticket_snapshot.as_deref().unwrap_or_default();
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let problems: Vec<String> = map::queue_problems(text, &catalog, root)
+        .into_iter()
+        .map(|(line, problem)| format!("{}:{line}: {problem}", new.task_file))
+        .collect();
+    if !problems.is_empty() {
+        bail!("{}\nNothing was queued.", problems.join("\n"));
+    }
+    Ok(())
+}
+
 fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roster) -> Result<()> {
     let (Some(file), Some(text)) = (file, text) else {
         return Ok(());
@@ -645,6 +658,7 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, text, a);
     refuse_bad_skills(ctx, &new)?;
+    refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;
     refuse_silent_reviewer(
         Some(&new.task_file),
@@ -725,6 +739,7 @@ pub(super) fn queue_one_off_in(
     };
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
+    refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;
     refuse_silent_reviewer(
         Some(&new.task_file),

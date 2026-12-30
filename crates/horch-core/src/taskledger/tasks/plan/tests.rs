@@ -5,7 +5,7 @@ use crate::taskledger::model::{Actor, TaskKind};
 use crate::taskledger::tasks::tests::{
     claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
 };
-use crate::taskledger::tasks::{add, requeue, NewTask};
+use crate::taskledger::tasks::{add, requeue, reserve_for_resume, NewTask};
 use crate::taskledger::workers::NewWorker;
 
 #[test]
@@ -122,6 +122,9 @@ fn a_resumed_session_may_take_back_its_ticket_with_a_choice() {
             ..Default::default()
         };
         let id = store.immediate(|tx| workers::insert(tx, &new)).unwrap();
+        if session.is_some() {
+            store.immediate(|tx| reserve_for_resume(tx, &id)).unwrap();
+        }
         spawn_refusal(store.conn(), &run.run_id, &id).unwrap()
     };
     assert_eq!(refusal_of(Some("s-1")), None);

@@ -5,7 +5,8 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::board::startable;
-use super::claim::{predecessor_task, reservations};
+use super::claim::{reservations, unended_task_of_the_session};
+use super::Task;
 use crate::taskledger::model::{WorkerKind, WorkerStatus};
 use crate::taskledger::runs;
 use crate::taskledger::util;
@@ -91,20 +92,14 @@ pub(super) fn is_on_the_way(w: &Worker, persona: &str, stale_s: i64, now: &str) 
         && !workers::is_stale(w, stale_s, now)
 }
 
-fn takes_back_a_ticket_with_a_choice(conn: &Connection, run_id: &str, w: &Worker) -> Result<bool> {
-    if w.resumed_from_session.is_none() {
-        return Ok(false);
-    }
-    let Some(left) = predecessor_task(conn, w)? else {
-        return Ok(false);
-    };
-    let is_reserved = reservations(conn, run_id, Some(&w.worker_id))?
-        .values()
-        .any(|task| *task == left);
-    Ok(!is_reserved
-        && startable(conn, run_id)?.iter().any(|t| {
-            t.task_id == left && t.claimable_by == w.persona && !t.run_choice().is_default()
-        }))
+fn taken_from_the_session(left: &Task) -> String {
+    let task = left.short();
+    format!(
+        "the session worked on {task}, which this worker cannot claim now: it is {}, or another \
+         worker is on its way to it. A resumed session takes no other ticket. Look at {task} with \
+         horch ledger show {task}",
+        left.status
+    )
 }
 
 pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result<Option<String>> {
@@ -112,8 +107,9 @@ pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result
     let Some(persona) = w.persona.as_deref() else {
         return Ok(None);
     };
-    if takes_back_a_ticket_with_a_choice(conn, run_id, &w)? {
-        return Ok(None);
+    if let Some(left) = unended_task_of_the_session(conn, &w)? {
+        let is_reserved = w.target_task_id.as_ref() == Some(&left.task_id);
+        return Ok((!is_reserved).then(|| taken_from_the_session(&left)));
     }
     let plan = plan_workers_except(conn, run_id, Some(worker_id))?;
     let line = plan.iter().find(|p| p.persona == persona);

@@ -442,3 +442,30 @@ fn a_worker_on_its_way_keeps_the_choice_of_its_ticket_until_it_is_stopped() {
     let changed = do_refresh(&mut store, &task).unwrap();
     assert_eq!(changed.run_choice().model.as_deref(), Some("opus"));
 }
+
+#[test]
+fn a_worker_on_its_way_keeps_the_teammate_of_its_ticket_until_it_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = ticketed(&mut store, &run, dir.path());
+    store
+        .conn()
+        .execute("UPDATE tasks SET fallback_persona = 'opus'", [])
+        .unwrap();
+    let task = get(store.conn(), &task.task_id).unwrap();
+    let worker = spawn_for(&mut store, &run, "dev", Some(&task.task_id));
+    let other = OLD_TICKET.replace("primary `dev`", "primary `opus`");
+    std::fs::write(dir.path().join("tickets/a.md"), other).unwrap();
+    for refused in [
+        do_refresh(&mut store, &task),
+        store.immediate(|tx| fallback(tx, &task, "dev is slow")),
+    ] {
+        let why = refused.unwrap_err().to_string();
+        assert!(
+            why.contains(&format!("horch ledger stop {worker}")),
+            "{why}"
+        );
+    }
+    let kept = get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(kept.claimable_by.as_deref(), Some("dev"));
+}

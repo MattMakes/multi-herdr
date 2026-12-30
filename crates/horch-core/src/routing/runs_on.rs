@@ -11,7 +11,7 @@ use crate::routing::decision::merge;
 use crate::routing::eligible::trains_on_input;
 use crate::routing::quota::{pool_for, QuotaView, POOL_GOOGLE, POOL_LOCAL, POOL_UNKNOWN};
 use crate::runtime::{process, RuntimeContext};
-use crate::usage::builtin_prices;
+use crate::usage::{builtin_prices, canonical_model};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunChoice {
@@ -118,11 +118,13 @@ pub(crate) fn start_the_same(
     teammate: &Teammate,
     choices: [&RunChoice; 2],
 ) -> bool {
+    let prices = builtin_prices();
     let [first, second] = choices.map(|choice| {
         let carried = carry(roster, teammate, choice).teammate;
         let model = carried
             .model
-            .map(|model| resolved_model(carried.agent, &model, roster));
+            .map(|model| resolved_model(carried.agent, &model, roster))
+            .map(|model| canonical_model(&prices, &model));
         (carried.agent, model, carried.effort)
     });
     first == second
@@ -147,6 +149,8 @@ pub(crate) fn onto_seat(teammate: &Teammate, seat: &Teammate) -> Teammate {
         ..merge(teammate, seat)
     }
 }
+
+const NO_READING: &str = "no quota reading has them; run horch quota --refresh";
 
 pub type ThisComputer = LazyLock<Computer, Box<dyn FnOnce() -> Computer + Send>>;
 
@@ -177,6 +181,10 @@ impl Computer {
                 Err(e) => unlisted.push((HarnessKind::Codex, format!("{e:#}"))),
             }
         }
+        let has_antigravity = installed.contains(&HarnessKind::Antigravity);
+        if has_antigravity && models_in(view, POOL_GOOGLE).is_none() {
+            unlisted.push((HarnessKind::Antigravity, NO_READING.to_string()));
+        }
         let listed = codex
             .into_iter()
             .map(|model| (HarnessKind::Codex, model))
@@ -191,17 +199,18 @@ impl Computer {
     }
 }
 
+fn models_in<'v>(view: Option<&'v QuotaView>, pool: &str) -> Option<&'v [String]> {
+    view?.file.pools.get(pool)?.models.as_deref()
+}
+
 fn pool_models(
     view: Option<&QuotaView>,
     pool: &str,
     harness: HarnessKind,
     prefix: &str,
 ) -> Vec<(HarnessKind, String)> {
-    let models = view
-        .and_then(|view| view.file.pools.get(pool))
-        .and_then(|reading| reading.models.as_deref())
-        .unwrap_or_default();
-    models
+    models_in(view, pool)
+        .unwrap_or_default()
         .iter()
         .map(|model| model.strip_suffix(":latest").unwrap_or(model))
         .map(|model| (harness, format!("{prefix}{model}")))

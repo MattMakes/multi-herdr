@@ -16,7 +16,9 @@ A ticket is 1 file, `ai_docs/plans/<slug>/tickets/<NN>-<name>.md`, numbered from
 ### 1.1 Field block
 
 The block is the first lines after the `# NN: Title` heading. One field per line, in this order.
-Unknown fields are an error under `add-map --dry-run`. Values in backticks are literal.
+Unknown fields are an error in `add-map`, `add`, `task` and `refresh` when the ticket has the
+`horch-ticket` line. `add` and `task` take some values from flags, so there a missing field is no
+error. Values in backticks are literal.
 
 ```
 <!-- horch-ticket: 1 -->
@@ -52,9 +54,10 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
     computer, a model that horch does not know for the harness, an effort that the model does not
     have, and another harness for a teammate with `sandbox`, `spawn_only` or
     `horch_access: report`. The text names the repair.
-  - A line that horch cannot read is refused too, so it never starts the default: a wrong word, a
-    second line, a line outside the field block, or a ticket with no `horch-ticket` line. A line
-    below the first `##` heading is text of the body.
+  - Text that horch cannot obey is refused too, so it never starts the default: a wrong word, a
+    second line, another spelling (`Run on`, `Runs-on`), no bold, a list item, a place on the line
+    of another field, a line outside the field block, or a ticket with no `horch-ticket` line. Text
+    below the first `##` heading or in a code fence is no field.
   - When Codex does not list its models, a model that horch does not know is refused with that
     error and a request to try again.
   - The commands that queue a ticket and `horch spawn` print a `NOTE` with what the teammate loses

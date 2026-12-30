@@ -35,8 +35,8 @@ pub use change::{
     requeue_by_operator, set_check, ticket_text, Requeue,
 };
 pub use claim::{
-    claim, handoff, reserve_for_choice, reserve_for_group, reserve_for_worktree, skills_to_claim,
-    ClaimOutcome, Claimed, PriorAttempt,
+    claim, handoff, reserve_for_choice, reserve_for_group, reserve_for_resume,
+    reserve_for_worktree, skills_to_claim, ClaimOutcome, Claimed, PriorAttempt,
 };
 pub use gate::{GateAnswer, GateSpec};
 pub use plan::{plan_workers, spawn_refusal, PersonaPlan};

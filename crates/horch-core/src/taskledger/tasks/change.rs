@@ -30,12 +30,12 @@ const REFRESHED_FROM: &str = "ticket refreshed by horch ledger refresh: sha256 "
 
 pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     let moved = move_to_fallback(conn, task, reason, Actor::Orchestrator)?;
-    refuse_new_choice_of_a_start(conn, task, &moved)?;
+    refuse_change_during_a_start(conn, task, &moved)?;
     Ok(moved)
 }
 
-fn refuse_new_choice_of_a_start(conn: &Connection, old: &Task, new: &Task) -> Result<()> {
-    if old.run_choice() == new.run_choice() {
+fn refuse_change_during_a_start(conn: &Connection, old: &Task, new: &Task) -> Result<()> {
+    if old.run_choice() == new.run_choice() && old.claimable_by == new.claimable_by {
         return Ok(());
     }
     let started = reservations(conn, &old.run_id, None)?
@@ -46,8 +46,8 @@ fn refuse_new_choice_of_a_start(conn: &Connection, old: &Task, new: &Task) -> Re
     };
     let worker = workers::get(conn, &worker)?;
     bail!(
-        "{task} has the worker {name} on its way, which started with the present harness, model \
-         and effort of {task}. Nothing changed. Wait until it claims {task}, or stop it with horch \
+        "{task} has the worker {name} on its way, which started with the present teammate, \
+         harness, model and effort of {task}. Nothing changed. Wait until it claims {task}, or stop it with horch \
          ledger stop {name} \"<reason>\", and run this command again",
         task = old.short(),
         name = worker.label()
@@ -346,7 +346,7 @@ impl Task {
         require_ticket_format(self, text, catalog, root)?;
         store_ticket(conn, self, text)?;
         let new = get(conn, &self.task_id)?;
-        refuse_new_choice_of_a_start(conn, self, &new)?;
+        refuse_change_during_a_start(conn, self, &new)?;
         orchestrator_note(
             conn,
             self,

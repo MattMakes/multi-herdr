@@ -1,6 +1,7 @@
 pub mod own;
 pub mod report;
 pub mod runs_on;
+mod strict_fields;
 pub mod workflow_fields;
 
 use std::collections::BTreeMap;
@@ -819,6 +820,15 @@ pub fn ticket_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String
     ticket_problems_in(text, catalog, None)
 }
 
+pub fn queue_problems(text: &str, catalog: &SkillCatalog, root: &Path) -> Vec<(usize, String)> {
+    if ticket_facts(text).version.is_none() {
+        return strict_fields::misread(text);
+    }
+    let mut problems = line_problems(text, catalog).0;
+    problems.extend(own::validate_item_own_breaks_down_and_worktree(text, root));
+    problems
+}
+
 pub fn ticket_problems_in(
     text: &str,
     catalog: &SkillCatalog,
@@ -832,34 +842,49 @@ pub fn ticket_problems_in(
 }
 
 fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
+    let (mut out, missing) = line_problems(text, catalog);
+    out.extend(missing);
+    out
+}
+
+type LineProblems = Vec<(usize, String)>;
+
+fn line_problems(text: &str, catalog: &SkillCatalog) -> (LineProblems, LineProblems) {
     let lines: Vec<&str> = text.lines().collect();
     let (start, block) = match field_block(&lines) {
         Ok(b) => b,
-        Err(p) => return vec![p],
+        Err(p) => return (vec![p], Vec::new()),
     };
     match version_of(lines[start]) {
         None => {
-            return vec![(
+            let unversioned = vec![(
                 start + 1,
                 format!(
                     "the field block does not start with <!-- horch-ticket: {TICKET_VERSION} -->"
                 ),
-            )]
+            )];
+            return (unversioned, Vec::new());
         }
         Some(v) if v != TICKET_VERSION => {
-            return vec![(
+            let unknown = vec![(
                 start + 1,
                 format!(
                 "horch-ticket version {v} is not known; this horch reads version {TICKET_VERSION}"
             ),
-            )]
+            )];
+            return (unknown, Vec::new());
         }
         Some(_) => {}
     }
-    let mut out = Vec::new();
+    let mut out = strict_fields::misread(text);
+    let misread: Vec<usize> = out.iter().map(|(line, _)| line - 1).collect();
     let mut seen: Vec<usize> = Vec::new();
     for i in block {
         let l = lines[i].trim();
+        if misread.contains(&i) {
+            seen.extend(field_index(l));
+            continue;
+        }
         let Some(name) = field_name(l) else {
             out.push((
                 i + 1,
@@ -867,7 +892,7 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             ));
             continue;
         };
-        let Some(idx) = FIELDS.iter().position(|f| f.eq_ignore_ascii_case(name)) else {
+        let Some(idx) = field_index(l) else {
             out.push((
                 i + 1,
                 format!(
@@ -890,13 +915,18 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
         (KIND, true),
         (OWN, kind != Some(WorkKind::Report)),
     ];
-    for (idx, needed) in missing {
-        if needed && !seen.contains(&idx) {
-            out.push((start + 1, missing_field(idx)));
-        }
-    }
+    let missing = missing
+        .into_iter()
+        .filter(|(idx, needed)| *needed && !seen.contains(idx))
+        .map(|(idx, _)| (start + 1, missing_field(idx)))
+        .collect();
     out.extend(workflow_fields::pair_problem(text));
-    out
+    (out, missing)
+}
+
+fn field_index(line: &str) -> Option<usize> {
+    let name = field_name(line)?;
+    FIELDS.iter().position(|f| f.eq_ignore_ascii_case(name))
 }
 
 fn order_problem(name: &str, line: &str, is_repeated: bool) -> String {
@@ -1072,6 +1102,7 @@ fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize,
                 .map(|p| (at.map_or(1, |i| i + 1), p))
                 .into_iter()
                 .chain(category_line_problem(text))
+                .chain(strict_fields::misread(text))
                 .collect()
         }
     }

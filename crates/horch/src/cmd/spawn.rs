@@ -450,7 +450,7 @@ struct Start<'a> {
 
 fn reserved_choice(l: &LedgerSpawn, args: &SpawnArgs) -> Result<Option<Task>> {
     match args.resume {
-        Some(_) => Ok(None),
+        Some(_) => l.reserve_for_resume().map(|()| None),
         None => l.reserve_choice(),
     }
 }
