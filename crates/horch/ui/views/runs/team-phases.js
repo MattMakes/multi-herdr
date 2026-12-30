@@ -20,8 +20,8 @@ const failureOf = (phases, members) => [...phases, ...members].find(hasFailure)?
 
 function teamOf(id, phases) {
   const work = phases.find(isTeam);
-  const { task, gate } = nowIn(phases);
-  return { ...work, id, state: stateOfAll(phases), task, gate, tasks: phases.flatMap(tasksOf), failure: failureOf(phases, work.members) };
+  const now = nowIn(phases);
+  return { ...work, id, state: stateOfAll(phases), task: isTeam(now) ? now.tasks[0] : now.task, gate: now.gate, tasks: phases.flatMap(tasksOf), failure: failureOf(phases, work.members) };
 }
 const cardOf = ([id, phases]) => phases.some(isTeam) ? teamOf(id, phases) : { ...phases[0], id };
 

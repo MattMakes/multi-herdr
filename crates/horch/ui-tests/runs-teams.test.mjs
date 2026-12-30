@@ -41,8 +41,9 @@ test('the state of a team comes from all its phases', () => {
   assert.equal(stateWith('cancelled', 'cancelled', 'cancelled'), 'cancelled');
 });
 
-test('a team opens the task of the phase that works now', () => {
-  assert.equal(teamOf(joined(RUN)).task, 'T-3');
+test('a team opens its own ticket while the members work, and else the task of the phase that works now', () => {
+  const started = { ...WORK, task: 'T-13', tasks: ['T-3', 'T-11', 'T-12', 'T-13'] };
+  assert.equal(teamOf(joined(graphOf([LEAD, started, COMBINER]))).task, 'T-3');
   assert.equal(teamOf(joined(graphOf([LEAD, { ...WORK, state: 'completed' }, { ...COMBINER, state: 'active' }]))).task, 'T-4');
 });
 
@@ -60,12 +61,19 @@ test('a member that failed makes the team an alert with its reason', () => {
   const markup = rendered(graphOf([failed]));
   assert.equal(cardIn(markup, 'flow/n3').isAlert, true);
   assert.match(cardIn(markup, 'flow/n3').foot, /1 failed/);
-  assert.match(listIn(markup), /the build does not pass/);
+  assert.equal(listIn(markup).split('the build does not pass').length - 1, 1);
 });
 
-test('the list opens the task of each member with its state', () => {
-  const list = listIn(rendered(RUN));
-  ['T-11', 'T-12', 'T-13'].forEach(task => assert.match(list, new RegExp(`data-dive="task:${task}"`)));
+test('the list says why the lead of a team failed', () => {
+  const list = listIn(rendered(graphOf([{ ...LEAD, state: 'queued', failure: 'no plan' }, WORK])));
+  assert.equal(list.split('no plan').length - 1, 1);
+});
+
+test('the list opens each task of a team 1 time', () => {
+  const started = { ...WORK, tasks: ['T-3', 'T-11', 'T-12', 'T-13'] };
+  const list = listIn(rendered(graphOf([LEAD, started, COMBINER])));
+  const opened = [...list.matchAll(/data-dive="task:([^"]*)"/g)].map(([, task]) => task);
+  assert.deepEqual(opened, ['T-2', 'T-3', 'T-4', 'T-11', 'T-12', 'T-13']);
 });
 
 test('an orchestrator step has its own shape and says that the orchestrator works on it', () => {
