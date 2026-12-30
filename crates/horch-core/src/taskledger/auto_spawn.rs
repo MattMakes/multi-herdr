@@ -1789,9 +1789,7 @@ mod tests {
             )
             .unwrap();
         assert!(
-            text.ends_with(
-                " On codex it runs without: tool permissions: disallowed_tools (Edit, Write)."
-            ),
+            text.ends_with(" On codex it runs without: the block on Edit, Write."),
             "{text}"
         );
     }

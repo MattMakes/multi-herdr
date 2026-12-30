@@ -476,7 +476,7 @@ fn a_graph_of_a_wrong_form_is_refused_with_its_reason() {
     let circle = json!([{ "from": "n1", "to": "n2" }, { "from": "n2", "to": "n1" }]);
     let cases = [
         (with(graph(), "edges", circle), "wait for each other"),
-        (with(graph(), "nodes", json!([])), "1 to 60 nodes"),
+        (with(graph(), "nodes", json!([])), "1 to 60 steps"),
         (with(graph(), "name", json!(" ")), "name"),
         (with(graph(), "color", json!("red")), "color"),
         (with(graph(), "name", json!("a\u{1b}[2Jb")), "control"),

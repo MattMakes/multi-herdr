@@ -24,7 +24,7 @@ mod render;
 mod tests;
 
 pub use earlier_reports::{earlier_reports, EarlierReports};
-pub use progress::{progress, PhaseProgress, RunGraph, RunPhase};
+pub use progress::{progress, MemberProgress, PhaseKind, PhaseProgress, RunGraph, RunPhase};
 pub use render::{
     is_of_a_plan, is_unchanged_since_the_plan, recorded_choice, render_map, render_ticket,
 };

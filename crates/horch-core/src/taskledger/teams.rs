@@ -113,7 +113,7 @@ pub(super) fn is_member(task: &Task) -> bool {
     !values(ticket, IN_TEAM).is_empty()
 }
 
-pub(super) fn known_team(placeholder: &Task) -> Option<Team> {
+pub(crate) fn known_team(placeholder: &Task) -> Option<Team> {
     read(placeholder.ticket_snapshot.as_deref()?).ok().flatten()
 }
 

@@ -111,6 +111,8 @@ fn a_team_has_1_place_in_the_flow_and_its_phases_name_their_node() {
         .map(|t| t.blocked_by.join(" "))
         .collect();
     assert_eq!(blockers, ["", "01", "02", "03", "04"]);
+    let ticket = &tickets_of(&everything())[2];
+    assert!(ticket.contains("(phase 03, step try)."), "{ticket}");
     assert_eq!(plan.tickets[2].inputs, ["decided/02"]);
     let report = |number: usize| format!("ai_docs/plans/pick-a-design/try-{number}.md");
     assert_eq!(plan.tickets[3].inputs, [1, 2, 3].map(report));
@@ -156,16 +158,16 @@ fn a_choice_that_cannot_start_is_told_with_the_words_of_the_ledger() {
     let said = problems_of(&graph);
     assert!(
         said[0].starts_with(
-            "node read: Runs on, primary researcher: codex has no model 'no-such-model'"
+            "step read: Runs on, primary researcher: codex has no model 'no-such-model'"
         ),
         "{said:?}"
     );
     assert!(
-        said[1].starts_with("node try: Member opus: codex has no model 'no-such-model'"),
+        said[1].starts_with("step try: Member opus: codex has no model 'no-such-model'"),
         "{said:?}"
     );
     graph.nodes[0].runs_on = seat("abacus", "a");
-    assert!(problems_of(&graph)[0].starts_with("node read: unknown agent 'abacus'"));
+    assert!(problems_of(&graph)[0].starts_with("step read: unknown agent 'abacus'"));
 }
 
 type Case = (usize, &'static dyn Fn(&mut TeamNode), &'static str);
@@ -219,7 +221,7 @@ fn a_text_that_could_change_the_ticket_and_a_text_that_is_too_long_are_refused()
     for (said, says) in [
         (
             refused(|g| g.nodes[0].runs_on.model = Some(approved.into())),
-            "node read: the model has a space or a backtick",
+            "step read: the model has a space or a backtick",
         ),
         (
             refused(|g| team_at(g, 2).members[0].teammate = "a b".into()),
@@ -231,7 +233,7 @@ fn a_text_that_could_change_the_ticket_and_a_text_that_is_too_long_are_refused()
         ),
         (
             refused(|g| g.nodes[1].orchestrator.as_mut().unwrap().prompt = "\u{1b}".into()),
-            "node choose: the prompt has a control character",
+            "step choose: the prompt has a control character",
         ),
         (
             refused(|g| g.nodes[0].runs_on.approved = true),

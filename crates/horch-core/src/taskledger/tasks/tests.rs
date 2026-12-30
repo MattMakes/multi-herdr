@@ -303,7 +303,7 @@ fn a_task_names_what_each_teammate_loses_on_the_harness_of_the_ticket() {
     assert_eq!(losses.len(), 1, "{losses:?}");
     assert!(
         losses[0].starts_with(
-            "NOTE: T-1 runs its primary rust-developer on codex without: tool permissions: "
+            "NOTE: T-1 runs its primary rust-developer on codex without: the block on "
         ),
         "{losses:?}"
     );

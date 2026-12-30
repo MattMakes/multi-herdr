@@ -4,11 +4,15 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde::Serialize;
 
+use super::render::step_in;
 use super::Plan;
 use crate::taskledger::map::ticket_facts;
 use crate::taskledger::model::HeldReason;
+use crate::taskledger::orchestrator_steps::OrchestratorWork;
 use crate::taskledger::tasks::{self, Task};
+use crate::taskledger::teams::known_team;
 use crate::workflows::graph::Edge;
+use crate::workflows::work::Work;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PhaseProgress {
@@ -34,6 +38,25 @@ pub struct RunPhase {
     pub skills: Vec<String>,
     pub gate: Option<String>,
     pub failure: Option<String>,
+    pub kind: PhaseKind,
+    pub node: Option<String>,
+    pub members: Vec<MemberProgress>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhaseKind {
+    Step,
+    Orchestrator,
+    Team,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemberProgress {
+    pub task: String,
+    pub teammate: Option<String>,
+    pub state: String,
+    pub failure: Option<String>,
 }
 
 pub fn progress(plan: &Plan, tasks: &[Task]) -> Vec<PhaseProgress> {
@@ -45,10 +68,12 @@ pub fn progress(plan: &Plan, tasks: &[Task]) -> Vec<PhaseProgress> {
                 .iter()
                 .filter(|t| t.phase.as_deref() == Some(&phase))
                 .collect();
+            let is_a_team = matches!(ticket.work, Work::Team { .. });
+            let is_a_placeholder = is_a_team || ticket.fan_out.is_some();
             let (state, task) = match of_phase.iter().max_by_key(|t| t.seq) {
                 None => ("unqueued".to_string(), None),
                 Some(newest) => (
-                    state(ticket.fan_out.is_some(), &of_phase, newest),
+                    state(is_a_placeholder, &of_phase, newest),
                     Some(newest.short()),
                 ),
             };
@@ -103,16 +128,16 @@ impl RunGraph {
 
 impl RunPhase {
     fn of(phase: &str, tasks: &[&Task], newest: &Task) -> RunPhase {
-        let has_fan_out = tasks.iter().any(|t| {
-            let ticket = t.ticket_snapshot.as_deref().unwrap_or_default();
-            ticket_facts(ticket).fan_out.is_some()
-        });
+        let (placeholders, others): (Vec<&Task>, Vec<&Task>) =
+            tasks.iter().partition(|t| is_replaced_by_its_members(t));
+        let has_a_placeholder = !placeholders.is_empty();
+        let members = others.into_iter().filter(|_| has_a_placeholder);
         let failed = tasks.iter().find(|t| t.is_held_for_failed_attempts());
         RunPhase {
             progress: PhaseProgress {
                 id: phase.to_string(),
                 title: tasks[0].title.clone(),
-                state: state(has_fan_out, tasks, newest),
+                state: state(has_a_placeholder, tasks, newest),
                 task: Some(newest.short()),
             },
             tasks: tasks.iter().map(|t| t.short()).collect(),
@@ -120,12 +145,48 @@ impl RunPhase {
             skills: newest.skills.clone(),
             gate: newest.gate_question().map(str::to_string),
             failure: failed.and_then(|t| t.held_reason.clone()),
+            kind: PhaseKind::of(tasks),
+            node: tasks.iter().find_map(|t| step_in(ticket_of(t))),
+            members: members.map(MemberProgress::of).collect(),
         }
     }
 }
 
-fn state(has_fan_out: bool, tasks: &[&Task], newest: &Task) -> String {
-    let is_expanded = has_fan_out && tasks.len() > 1;
+impl PhaseKind {
+    fn of(tasks: &[&Task]) -> PhaseKind {
+        let decides = |t: &&Task| OrchestratorWork::of(t) == Some(OrchestratorWork::Decide);
+        if tasks.iter().any(|t| known_team(t).is_some()) {
+            PhaseKind::Team
+        } else if tasks.iter().any(decides) {
+            PhaseKind::Orchestrator
+        } else {
+            PhaseKind::Step
+        }
+    }
+}
+
+impl MemberProgress {
+    fn of(task: &Task) -> MemberProgress {
+        let is_failed = task.is_held_for_failed_attempts();
+        MemberProgress {
+            task: task.short(),
+            teammate: task.claimable_by.clone().or(task.primary_persona.clone()),
+            state: task_state(task),
+            failure: task.held_reason.clone().filter(|_| is_failed),
+        }
+    }
+}
+
+fn ticket_of(task: &Task) -> &str {
+    task.ticket_snapshot.as_deref().unwrap_or_default()
+}
+
+fn is_replaced_by_its_members(task: &Task) -> bool {
+    known_team(task).is_some() || ticket_facts(ticket_of(task)).fan_out.is_some()
+}
+
+fn state(has_a_placeholder: bool, tasks: &[&Task], newest: &Task) -> String {
+    let is_expanded = has_a_placeholder && tasks.len() > 1;
     let is_open = tasks
         .iter()
         .any(|t| !matches!(t.status.as_str(), "done" | "cancelled"));

@@ -95,10 +95,11 @@ fn another_harness_says_which_parts_of_the_teammate_fall_away() {
     assert_eq!(
         falls_away,
         [
-            "MCP servers: godot",
-            "tool permissions: disallowed_tools (Agent), allowed_tools",
-            "environment variables: BLENDER_PATH",
-            "system prompt: sr_eng_system_prompt",
+            "the MCP server godot",
+            "the block on Agent",
+            "its list of tools that need no question",
+            "the environment variable BLENDER_PATH",
+            "the system prompt sr_eng_system_prompt",
         ]
     );
 }
@@ -116,9 +117,9 @@ fn hooks_and_skill_files_fall_away_on_a_harness_that_has_none() {
     };
     let has_hooks = !roster.merged_hooks(&developer).is_empty();
     assert!(has_hooks);
-    assert!(lost_on(HarnessKind::Prime).contains("hooks: all"));
+    assert!(lost_on(HarnessKind::Prime).contains("the hooks of this teammate"));
     assert!(!lost_on(HarnessKind::Codex).contains("hooks"));
-    assert!(lost_on(HarnessKind::Antigravity).contains("skill files: all"));
+    assert!(lost_on(HarnessKind::Antigravity).contains("the skill files of this teammate"));
     assert!(!lost_on(HarnessKind::Codex).contains("skill files"));
 }
 

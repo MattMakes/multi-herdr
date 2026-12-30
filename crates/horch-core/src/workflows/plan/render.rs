@@ -15,6 +15,8 @@ const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
 const SEAL: &str = "<!-- horch-plan: ";
 const INCLUDED: &str = "Included: ";
 const SKIPPED: &str = "Skipped: ";
+const SOURCE: &str = "Spec: `";
+const STEP_OF_THE_FILE: &str = ", step ";
 const WHOLE_PROJECT: &str = "./";
 
 pub fn render_map(plan: &Plan, source: &str) -> String {
@@ -133,7 +135,7 @@ pub fn render_ticket(
 ) -> String {
     let place = match &ticket.step {
         Some(step) => format!("final step {step}"),
-        None => format!("phase {}", ticket.id),
+        None => format!("phase {}{}", ticket.id, step_text(ticket)),
     };
     let answers = answers::line(&ticket.answers).map_or(String::new(), |l| format!("{l}\n"));
     sealed(format!(
@@ -146,6 +148,17 @@ pub fn render_ticket(
         steps(ticket, request),
         ticket.done_when,
     ))
+}
+
+fn step_text(ticket: &PlannedPhase) -> String {
+    let step = ticket.node.iter().find(|_| ticket.work != Work::Step);
+    step.map_or(String::new(), |step| format!("{STEP_OF_THE_FILE}{step}"))
+}
+
+pub(super) fn step_in(ticket: &str) -> Option<String> {
+    let line = ticket.lines().find(|line| line.starts_with(SOURCE))?;
+    let (_, step) = line.rsplit_once(STEP_OF_THE_FILE)?;
+    Some(step.strip_suffix(").")?.to_string())
 }
 
 fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
@@ -330,7 +343,7 @@ pub fn is_unchanged_since_the_plan(text: &str) -> bool {
 
 pub fn is_of_a_plan(text: &str) -> bool {
     text.lines()
-        .filter_map(|line| line.strip_prefix("Spec: `")?.split_once('`'))
+        .filter_map(|line| line.strip_prefix(SOURCE)?.split_once('`'))
         .filter(|(source, _)| is_source(source))
         .any(|(_, after)| {
             let is_map = after.is_empty() && text.starts_with("# Map: ");
