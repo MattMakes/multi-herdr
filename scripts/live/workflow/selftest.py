@@ -1847,7 +1847,7 @@ mkdir -p target/debug
 mkdir target/first 2>/dev/null || exit 0
 rm -f "target/debug/$4"
 : > target/removed
-until [ -e target/release ]; do sleep 0.05; done
+until [ -e target/release ] || ! kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
 echo built > "target/debug/$4"
 """
 SECOND_START_SECS = 5

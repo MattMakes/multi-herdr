@@ -12,13 +12,20 @@ from host import environments, wait_until
 MARK = "HORCH_SELFTEST"
 
 
-@contextlib.contextmanager
-def nothing_left_running(base: Path):
+def nothing_left_running(base: Path) -> contextlib.ExitStack:
     command = [sys.executable, "-B", __file__, str(base)]
-    reaper = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
+    reaper = subprocess.Popen(command, start_new_session=True, **pipes)
     os.environ[MARK] = str(base)
-    with reaper:
-        yield
+    cleanup = contextlib.ExitStack()
+    cleanup.callback(reaper.communicate)
+    return cleanup
+
+
+def reap_outside_the_process_tree(base: Path) -> int:
+    if os.fork():
+        return 0
+    return reap(base)
 
 
 def end_processes_of(base: Path) -> None:
@@ -54,4 +61,4 @@ def reap(base: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(reap(Path(sys.argv[1])))
+    sys.exit(reap_outside_the_process_tree(Path(sys.argv[1])))

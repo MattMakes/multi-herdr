@@ -26,7 +26,9 @@ import selftest
 def cases(base):
     daemon = subprocess.run([sys.executable, "-c", {STARTS_A_DAEMON!r}, str(base / "a/state")], capture_output=True, text=True)
     waiting = subprocess.Popen({SLEEPS!r}, stdout=subprocess.DEVNULL)
-    print(daemon.stdout.strip(), waiting.pid, flush=True)
+    shell = ["/bin/sh", "-c", selftest.SLOW_CARGO_STAND_IN, "cargo", "build", "--quiet", "-p", "horch"]
+    build = subprocess.Popen(shell, cwd=base, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(daemon.stdout.strip(), waiting.pid, build.pid, flush=True)
     sys.stdin.read()
     if sys.argv[1] == "raise":
         raise RuntimeError("a check of the self-test fails")
@@ -53,6 +55,15 @@ def killed(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
 
 
+def tree_of(root: int) -> list:
+    shown = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+    rows = [tuple(map(int, line.split())) for line in shown.splitlines()]
+    found = [root]
+    for parent in found:
+        found.extend(pid for pid, ppid in rows if ppid == parent)
+    return found
+
+
 def past_the_limit(*_) -> None:
     raise TimeoutError(f"the test runs longer than {TEST_LIMIT_SECS} s")
 
@@ -75,13 +86,16 @@ class SelfTestLeftoversTest(unittest.TestCase):
         pids = [int(pid) for pid in self_test.stdout.readline().split()]
         for pid in pids:
             self.addCleanup(killed, pid)
-        self.assertEqual([is_alive(pid) for pid in pids], [True, True])
+        self.assertEqual([is_alive(pid) for pid in pids], [True, True, True])
         return self_test, pids
 
     def left_after(self, ending: str) -> list:
         self_test, pids = self.started(ending)
         if ending in ("return", "raise"):
             self_test.stdin.close()
+        elif ending == "tree":
+            for pid in tree_of(self_test.pid):
+                killed(pid)
         else:
             self_test.send_signal(getattr(signal, ending))
         self_test.wait(WAIT_SECS)
@@ -101,6 +115,9 @@ class SelfTestLeftoversTest(unittest.TestCase):
 
     def test_a_self_test_that_is_killed_leaves_no_process(self):
         self.assertEqual(self.left_after("SIGKILL"), [])
+
+    def test_a_self_test_whose_process_tree_is_killed_leaves_no_process(self):
+        self.assertEqual(self.left_after("tree"), [])
 
     def test_the_processes_of_another_self_test_stay(self):
         other = subprocess.Popen(SLEEPS, env={"HORCH_STATE_DIR": str(self.folder / ".local/state/hwfst-other/state")})
