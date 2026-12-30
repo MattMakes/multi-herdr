@@ -78,9 +78,10 @@ All architectural and product decisions below are final:
       ├─ POST /api/quota/override    set window override(s), force state, or clear
       ├─ POST /api/refresh           trigger immediate tick + quota probe
       ├─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
-      ├─ GET  /api/workflows*        built-in and named workflows as graphs
+      ├─ GET  /api/workflows*        built-in and named workflows as graphs, and the file of each
+      ├─ GET  /api/workflow-search   the workflows that fit some words
       ├─ GET  /api/workflow-parts*   the skills and teammates of a graph, and the search in them
-      └─ POST /api/workflows/*       save or delete a named workflow
+      └─ POST /api/workflows/*       copy, import, save or delete a named workflow
 ```
 
 ### 2.1 File and module inventory
@@ -898,16 +899,22 @@ Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a
 
 | Route | Answer |
 |---|---|
-| `GET /api/workflows` | `{"workflows": [{"id", "name", "description", "source", "nodes", "skills", "teammates", "problems", "revision"}]}`. `source` is `yours` or `built-in`. `nodes` and `problems` are counts. `skills` and `teammates` are sorted lists of ids. A file that does not parse is in the list with its problem. |
-| `GET /api/workflows/<id>` | `{"source", "revision", "graph", "problems", "hints"}`. A problem or a hint is `{"node": "n1" or null, "text"}`. A hint never stops a run. `graph` is `null` when the file does not parse. In a built-in graph a node also has `title` and `skills`, its `instructions` are the goal of the phase, it has no `x` and `y`, and `hints` is empty. |
+| `GET /api/workflows` | `{"workflows": [{"id", "name", "description", "source", "nodes", "skills", "teammates", "problems", "revision"}]}`. `source` is `yours` or `built-in`. `nodes` and `problems` are counts. `skills` and `teammates` are sorted lists of ids. A copy also has `fork_of`, the id of its original. A file that does not parse is in the list with its problem. |
+| `GET /api/workflows/<id>` | `{"source", "revision", "graph", "problems", "hints"}`. A problem or a hint is `{"node": "n1" or null, "text"}`. A hint never stops a run. `graph` is `null` when the file does not parse. In a built-in graph the `instructions` of a node are the goal of the phase, a node has no `x` and `y`, and `hints` is empty. A node of a built-in graph, and a node of a copy that is a phase, also has `phase`, `skills`, `title`, `goal`, `rule`, `done_when` and, when the phase has them, `gate`, `review` and `when`. The keys from `title` on are to read only: a save with them is refused. |
+| `GET /api/workflows/<id>/export` | The file of the workflow as a download (`Content-Disposition`), named `<id>.workflow.json`. A named workflow gives the bytes of its file. A built-in workflow gives a fresh copy of itself. |
+| `GET /api/workflow-search?q=<text>` | `{"hits": [{"kind", "id", "name", "source", "score", "reason", "summary"}]}`, in the order of `horch workflow search`. Drafts are left out. No `q` answers `400`. |
 | `GET /api/workflow-parts` | `{"skills": [{"id", "description", "category", "teammates"}], "teammates": [{"id", "description"}]}`. `category` is absent when it is not known. `teammates` of a skill are those that link it, the strongest link first. A teammate that cannot write a report is in neither list. |
 | `GET /api/workflow-parts/search?q=<text>` | `{"hits": [{"kind", "id", "description", "why"}]}`: at most 20 hits, the skills first and then at most 5 teammates, each group in the order of `horch skills search`. No `q` answers `400`. |
 | `POST /api/workflows/save` | Body `{"graph", "revision"}`. With `revision: null` it makes a new workflow, whose id comes from its name; the `id` in the graph can be empty. With a revision it replaces the file. Answers `{"id", "revision", "problems", "hints"}`. A graph with problems is saved as a draft. |
+| `POST /api/workflows/fork` | Body `{"from", "name"}`. Makes a copy of the workflow `from` under a free name. Answers as a save. |
+| `POST /api/workflows/import/check` | Body `{"text"}`, the text of a file. Saves nothing. Answers `{"graph", "problems", "hints", "suggested_name"}`, with a name that is free. |
+| `POST /api/workflows/import` | Body `{"text", "name"}`. Adds the file under that name and replaces no workflow. Answers as a save. |
 | `POST /api/workflows/delete` | Body `{"id", "revision"}`. Answers `{"ok": true, "id"}`. |
 
 - `revision` is the digest of the file. A save or a delete with another revision answers `409` and changes nothing.
-- `400`: a body of another shape, an id of a wrong form, a name that is taken, or a graph that breaks a limit or has a cycle. The error names the reason. `403`: the delete of a built-in workflow. `404`: no such workflow. `413`: a body over 64 KiB. `500`: a file, the skills or the roster cannot be read.
-- Both `POST` routes have the write protection of section 6.2.
+- `400`: a body of another shape, an id of a wrong form, a name that is taken, or a graph that breaks a limit or has a cycle. The error names the reason, and `problems` lists each fault of the graph. `403`: the delete of a built-in workflow. `404`: no such workflow. `413`: a body over 64 KiB, or for save, import/check and import a body over 2 times the limit of a workflow file. `500`: a file, the skills or the roster cannot be read.
+- An import refuses an unknown key, so a file cannot bring a check, a hook or a command. It also refuses control characters and characters that a person cannot see ([ADR 0300](../adr/0300-a-copy-of-a-workflow-names-the-phases-of-its-original.md)).
+- All `POST` routes have the write protection of section 6.2.
 - The names and the texts of a graph are data in the JSON answer. The page escapes them.
 - The skill links and the search index load 1 time per collector, so a new skill or teammate file shows in `/api/workflow-parts*` after a restart of the collector.
 

@@ -4,6 +4,7 @@ use std::fmt;
 use serde::Serialize;
 
 use super::catalog::{final_path, guide_path, spec_path, LoadError, WorkflowCatalog};
+use super::flow::writes;
 use super::schema::{FinalStep, FinalSteps, FinalTicket, Phase, Workflow, DEMO_STEP};
 use crate::roster::Roster;
 use crate::skills::SkillCatalog;
@@ -49,12 +50,16 @@ struct Subject<'a> {
     guide: Option<&'a str>,
     steps: &'a FinalSteps,
     around: &'a Surroundings<'a>,
-    left_out: &'a [String],
+    left_out: &'a [Phase],
 }
 
 impl<'a> Subject<'a> {
     fn is_left_out(&self, phase: &str) -> bool {
-        self.left_out.iter().any(|id| id == phase)
+        self.left_out.iter().any(|p| p.id == phase)
+    }
+
+    fn writer_left_out(&self, path: &str) -> Option<&'a Phase> {
+        self.left_out.iter().find(|p| writes(p, path))
     }
 
     fn tickets(&self) -> impl Iterator<Item = (&'a str, &'a FinalTicket)> + '_ {
@@ -126,7 +131,7 @@ pub fn check(catalog: &WorkflowCatalog, id: &str, around: &Surroundings) -> Vec<
 
 pub(super) fn problems_of_a_copy(
     workflow: &Workflow,
-    left_out: &[String],
+    left_out: &[Phase],
     steps: &FinalSteps,
     around: &Surroundings,
 ) -> Vec<Problem> {

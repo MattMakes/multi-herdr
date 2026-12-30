@@ -283,7 +283,9 @@ impl NamedWorkflows {
         let tries = 1 + names_that_1_workflow_takes * taken.len();
         let free_one_of = |base: &str| {
             let copies = (1..=tries).map(|number| copy_name(base, number));
-            std::iter::once(base.to_string()).chain(copies).find(is_free)
+            std::iter::once(base.to_string())
+                .chain(copies)
+                .find(is_free)
         };
         let found = free_one_of(wanted.trim()).or_else(|| free_one_of(NAME_OF_AN_IMPORT));
         Ok(found.unwrap_or_else(|| NAME_OF_AN_IMPORT.to_string()))
@@ -428,6 +430,23 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn a_free_name_can_be_saved_for_each_wanted_name() {
+        let (_dir, store) = store();
+        let long = "Long name ".repeat(8);
+        let wanted = ["Ship a feature", "wf-video", "!!!", "", &long, "Wf Video"];
+        for name in wanted.iter().cycle().take(5 * wanted.len()) {
+            let free = store.free_name(name).unwrap();
+            let saved = store.create(named(&free));
+            assert!(saved.is_ok(), "'{name}' gave '{free}': {saved:?}");
+        }
+        assert_eq!(store.free_name(" New one ").unwrap(), "New one");
+        assert_eq!(
+            store.free_name("Ship a feature").unwrap(),
+            "Ship a feature copy 5"
+        );
     }
 
     #[test]

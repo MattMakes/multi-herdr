@@ -328,7 +328,11 @@ impl Library {
 
     fn label(&self, entry: &Entry) -> String {
         match entry {
-            Entry::BuiltIn(id) => self.shared.built_in.load(id).map_or(id.clone(), |w| w.title),
+            Entry::BuiltIn(id) => self
+                .shared
+                .built_in
+                .load(id)
+                .map_or(id.clone(), |w| w.title),
             Entry::Yours(stored) => stored.label().to_string(),
         }
     }
@@ -1236,7 +1240,7 @@ fn print_dry_run(head: &str, rows: Vec<[String; 8]>, gates: usize) {
     ));
 }
 
-pub(super) fn absolute(ctx:&RuntimeContext, path: &Path) -> Result<PathBuf> {
+pub(super) fn absolute(ctx: &RuntimeContext, path: &Path) -> Result<PathBuf> {
     Ok(match path.is_absolute() {
         true => path.to_path_buf(),
         false => ctx.paths.current_dir()?.join(path),

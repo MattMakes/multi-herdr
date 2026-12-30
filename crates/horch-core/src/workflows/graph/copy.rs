@@ -16,7 +16,7 @@ use crate::workflows::validate::{problems_of_a_copy, used_questions, Surrounding
 #[cfg(test)]
 mod tests;
 
-fn built_in() ->&'static WorkflowCatalog {
+fn built_in() -> &'static WorkflowCatalog {
     static BUILT_IN: OnceLock<WorkflowCatalog> = OnceLock::new();
     BUILT_IN.get_or_init(WorkflowCatalog::bundled)
 }
@@ -137,7 +137,11 @@ impl Graph {
         let sources = self.links_into(&node.id);
         let number = |id: &&str| compiler.number(id);
         let mut inputs = self.kept_inputs(phase, original);
-        for source in self.nodes.iter().filter(|n| sources.contains(&n.id.as_str())) {
+        for source in self
+            .nodes
+            .iter()
+            .filter(|n| sources.contains(&n.id.as_str()))
+        {
             let is_new_link = !compiler
                 .number(&source.id)
                 .is_some_and(|id| phase.after.contains(&id));
@@ -156,7 +160,11 @@ impl Graph {
     }
 
     fn kept_inputs(&self, phase: &Phase, original: &Workflow) -> Vec<String> {
-        let kept: BTreeSet<&str> = self.nodes.iter().filter_map(|n| n.phase.as_deref()).collect();
+        let kept: BTreeSet<&str> = self
+            .nodes
+            .iter()
+            .filter_map(|n| n.phase.as_deref())
+            .collect();
         Flow::of(&original.phases)
             .map(|flow| flow.inputs(phase, &kept))
             .unwrap_or_else(|_| phase.inputs.clone())
@@ -181,7 +189,10 @@ impl Graph {
             .collect();
         let has_new_node = self.nodes.iter().any(|node| node.phase.is_none());
         if has_new_node && !questions.iter().any(|q| q.id == FOLDER_QUESTION) {
-            let new = workflow.phases.iter().filter(|p| !original.phases.iter().any(|o| o.id == p.id));
+            let new = workflow
+                .phases
+                .iter()
+                .filter(|p| !original.phases.iter().any(|o| o.id == p.id));
             questions.push(Question {
                 informs: new.map(|p| p.id.clone()).collect(),
                 ..self.folder_question()
@@ -190,10 +201,10 @@ impl Graph {
         questions
     }
 
-    fn left_out(&self, original: &Workflow) -> Vec<String> {
+    fn left_out(&self, original: &Workflow) -> Vec<Phase> {
         let is_kept = |id: &String| self.nodes.iter().any(|n| n.phase.as_ref() == Some(id));
-        let ids = original.phases.iter().map(|p| p.id.clone());
-        ids.filter(|id| !is_kept(id)).collect()
+        let phases = original.phases.iter();
+        phases.filter(|p| !is_kept(&p.id)).cloned().collect()
     }
 
     pub(super) fn has_the_skills_of_its_phase(&self, node: &Node, original: &Workflow) -> bool {
@@ -201,7 +212,11 @@ impl Graph {
         phases.any(|p| node.phase.as_ref() == Some(&p.id) && node.all_skills() == p.skills)
     }
 
-    pub(super) fn hints_of_a_copy(&self, original: &Workflow, around: &Surroundings) -> Vec<Problem> {
+    pub(super) fn hints_of_a_copy(
+        &self,
+        original: &Workflow,
+        around: &Surroundings,
+    ) -> Vec<Problem> {
         let workflow = self.workflow_of_a_copy(original, around);
         let mut found = Vec::new();
         if built_in().revision(&original.id).ok() != self.fork_revision {
@@ -210,9 +225,9 @@ impl Graph {
                 "{id} has changed since this copy. The copy uses the present text of its phases"
             )));
         }
-        let left_out = self.left_out(original);
-        let absent = original.phases.iter().filter(|p| left_out.contains(&p.id));
-        found.extend(absent.map(|phase| Problem::of_graph(what_falls_away(phase, &workflow))));
+        let absent = self.left_out(original);
+        let hint_of = |phase| Problem::of_graph(what_falls_away(phase, &workflow));
+        found.extend(absent.iter().map(hint_of));
         let is_asked = |id: &String| workflow.questions.iter().any(|q| q.id == *id);
         let lost = original.questions.iter().filter(|q| !is_asked(&q.id));
         found.extend(lost.map(|question| {
@@ -245,7 +260,9 @@ impl Graph {
         let text = format!(
             "the final review {review} does not wait for it, so nothing reviews its work: link it to a phase before the final review"
         );
-        unread.map(|node| Problem::of_node(&node.id, text.clone())).collect()
+        unread
+            .map(|node| Problem::of_node(&node.id, text.clone()))
+            .collect()
     }
 }
 
@@ -333,21 +350,28 @@ fn what_falls_away(phase: &Phase, copy: &Workflow) -> String {
     };
     let readers = others(&|p| names_it(&p.rule) || names_it(&p.goal) || names_it(&p.done_when));
     if !readers.is_empty() {
-        parts.push(format!("The text of these phases still names it: {readers}"));
+        parts.push(format!(
+            "The text of these phases still names it: {readers}"
+        ));
     }
     let askers = others(&|p| p.gate.as_ref().is_some_and(|gate| names_it(&gate.ask)));
     if !askers.is_empty() {
-        parts.push(format!("The question of these phases still names it: {askers}"));
+        parts.push(format!(
+            "The question of these phases still names it: {askers}"
+        ));
     }
-    let is_kept = |id: &String| copy.phases.iter().any(|p| p.id == *id);
-    let has_no_fix = |p: &Phase| {
-        let fix = p.review_loop.as_ref().map(|l| &l.fix);
-        fix.is_some_and(|fix| fix.contains(id) && !fix.iter().any(is_kept))
+    let always_runs = |id: &String| {
+        let mut phases = copy.phases.iter();
+        phases.any(|p| p.id == *id && p.when.is_none())
     };
-    let reviews = others(&has_no_fix);
+    let can_have_no_fix = |p: &Phase| {
+        let fix = p.review_loop.as_ref().map(|l| &l.fix);
+        fix.is_some_and(|fix| fix.contains(id) && !fix.iter().any(always_runs))
+    };
+    let reviews = others(&can_have_no_fix);
     if !reviews.is_empty() {
         parts.push(format!(
-            "No phase repairs the findings of these phases, so the orchestrator asks you: {reviews}"
+            "When no other phase repairs the findings of these phases, the orchestrator asks you: {reviews}"
         ));
     }
     parts.join(". ")
@@ -355,5 +379,8 @@ fn what_falls_away(phase: &Phase, copy: &Workflow) -> String {
 
 fn names_of(hooks: &HookMap) -> String {
     let entries = hooks.values().flatten();
-    entries.map(|entry| entry.id.as_str()).collect::<Vec<_>>().join(", ")
+    entries
+        .map(|entry| entry.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }

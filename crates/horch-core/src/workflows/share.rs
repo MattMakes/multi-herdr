@@ -5,11 +5,11 @@ use super::graph::{Graph, GraphError, Problem, MAX_FILE_BYTES};
 const PLACEHOLDER_ID: &str = "imported";
 const FILE_ENDING: &str = ".workflow.json";
 
-pub fn file_name(id: &str) -> String {
+pub(super) fn file_name(id: &str) -> String {
     format!("{id}{FILE_ENDING}")
 }
 
-pub fn read(text: &str, name: Option<&str>) -> Result<Graph, GraphError> {
+pub(super) fn read(text: &str, name: Option<&str>) -> Result<Graph, GraphError> {
     require_size(text)?;
     let syntax = |source| GraphError::Syntax { source };
     require_visible(&serde_json::from_str(text).map_err(syntax)?)?;
@@ -22,7 +22,7 @@ pub fn read(text: &str, name: Option<&str>) -> Result<Graph, GraphError> {
     Ok(graph)
 }
 
-pub fn require_a_file(graph: &Graph) -> Result<(), GraphError> {
+pub(super) fn require_a_file(graph: &Graph) -> Result<(), GraphError> {
     graph.require_form()?;
     require_visible(&json!(graph))
 }
@@ -133,7 +133,8 @@ mod tests {
     #[test]
     fn a_character_that_nobody_sees_is_refused_with_its_place() {
         for hidden in ["\u{1b}[2J", "\u{202e}", "\u{200b}", "\u{e0041}", "\r"] {
-            let said = refusal(|file| file["nodes"][1]["instructions"] = json!(format!("a{hidden}")));
+            let said =
+                refusal(|file| file["nodes"][1]["instructions"] = json!(format!("a{hidden}")));
             assert!(said.contains("nodes[1].instructions"), "{said}");
             assert!(!said.contains(hidden), "{said:?}");
         }

@@ -222,3 +222,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   fits, 17 of 30 runs went the right way. With this sentence, and 1 line in
   each of 3 skills, 27 of 30 did. The list is now read also before the
   orchestrator decides for 1 ticket or for an answer of its own.
+- Copy and share a workflow (orchestrator briefing): horch got the commands
+  `fork`, `export`, `save` and `import` (2026-12-30). The briefing names them,
+  because an agent that does not know them would write a file in the data
+  folder by hand. It asks for the instructions of an imported file to be shown
+  first, because another person wrote them.

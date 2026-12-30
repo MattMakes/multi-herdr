@@ -273,3 +273,6 @@ fn text_of(phase: &Phase) -> Map<String, Value> {
     keys.retain(|key, _| KEYS_TO_READ.contains(&key.as_str()));
     keys
 }
+
+#[cfg(test)]
+mod tests;

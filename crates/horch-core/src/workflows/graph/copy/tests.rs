@@ -48,7 +48,8 @@ fn node<'a>(copy: &'a mut Graph, phase: &str) -> &'a mut Node {
 
 fn delete(copy: &mut Graph, node: &str) {
     copy.nodes.retain(|n| n.id != node);
-    copy.edges.retain(|edge| edge.from != node && edge.to != node);
+    copy.edges
+        .retain(|edge| edge.from != node && edge.to != node);
 }
 
 fn link(copy: &mut Graph, from: &str, to: &str) {
@@ -86,8 +87,10 @@ fn an_unedited_copy_of_each_built_in_workflow_gives_the_plan_of_the_original() {
             let expected = planned(&original, &answers);
             assert_eq!(planned(&copy, &answers), expected, "{id} {answers:?}");
         }
-        for (copied, phase) in copy.phases.iter().zip(&original.phases) {
-            assert_eq!(copied, phase, "{id}");
+        assert_eq!(copy.phases.len(), original.phases.len(), "{id}");
+        for phase in &original.phases {
+            let copied = copy.phases.iter().find(|p| p.id == phase.id);
+            assert_eq!(copied, Some(phase), "{id}");
         }
     }
 }
@@ -191,7 +194,10 @@ fn a_new_node_that_the_final_review_does_not_wait_for_is_a_hint() {
     assert_eq!(copy.problems(&around()), []);
     let hints = copy.hints(&around());
     let late: Vec<Problem> = hints.into_iter().filter(|h| h.node.is_some()).collect();
-    assert_says(&late, &["node late: the final review 06 does not wait for it"]);
+    assert_says(
+        &late,
+        &["node late: the final review 06 does not wait for it"],
+    );
 }
 
 #[test]
@@ -200,11 +206,59 @@ fn a_deleted_phase_is_told_and_its_readers_read_what_it_read() {
     delete(&mut copy, "02");
     assert_eq!(copy.problems(&around()), []);
     let said = copy.hints(&around());
-    assert_says(&said, &["the phase 02 (Find the root cause) is not in this copy"]);
+    assert_says(
+        &said,
+        &["the phase 02 (Find the root cause) is not in this copy"],
+    );
     let plan = planned(&compiled(&copy), &answers_of(BUG_FIX));
     let absent = "docs/bug/02-cause.md".to_string();
     assert!(plan.tickets.iter().all(|t| !t.inputs.contains(&absent)));
     assert_eq!(ticket(&plan, "03").inputs, ["docs/bug/01-repro.md"]);
+}
+
+fn bridge(copy: &mut Graph, node: &str) {
+    let ends = |copy: &Graph, is_into: bool| -> Vec<String> {
+        let edges = copy.edges.iter().filter(|e| match is_into {
+            true => e.to == node,
+            false => e.from == node,
+        });
+        let other = edges.map(|e| if is_into { &e.from } else { &e.to });
+        other.cloned().collect()
+    };
+    for from in ends(copy, true) {
+        for to in ends(copy, false) {
+            if !copy.edges.iter().any(|e| e.from == from && e.to == to) {
+                link(copy, &from, &to);
+            }
+        }
+    }
+    delete(copy, node);
+}
+
+#[test]
+fn each_phase_of_each_built_in_workflow_can_be_deleted() {
+    for id in built_in().ids() {
+        for phase in original(&id).phases {
+            let mut copy = copy_of(&id);
+            bridge(&mut copy, &phase.id);
+            for problem in copy.problems(&around()) {
+                let said = format!("{id} without {}: {problem}", phase.id);
+                let repair = "is not in this copy: put that phase back, or delete this one too";
+                assert!(problem.text.contains(repair), "{said}");
+                bridge(&mut copy, &problem.node.expect(&said));
+            }
+            let problems = copy.problems(&around());
+            assert_eq!(problems, [], "{id} without {}", phase.id);
+        }
+    }
+}
+
+#[test]
+fn a_deleted_repair_phase_is_told_when_the_other_one_runs_only_for_some_answers() {
+    let mut copy = copy_of(BUG_FIX);
+    bridge(&mut copy, "03");
+    let hints = copy.hints(&around());
+    assert_says(&hints, &["the orchestrator asks you: 06"]);
 }
 
 #[test]
@@ -236,7 +290,7 @@ fn a_review_with_no_phase_to_repair_its_findings_is_told() {
     link(&mut copy, "02", "04");
     link(&mut copy, "04", "06");
     let hints = copy.hints(&around());
-    assert_says(&hints, &["so the orchestrator asks you: 06"]);
+    assert_says(&hints, &["the orchestrator asks you: 06"]);
 }
 
 #[test]
@@ -254,10 +308,16 @@ fn a_report_of_a_phase_that_is_no_longer_before_its_reader_is_a_problem() {
 fn an_original_or_a_phase_that_this_horch_does_not_have_is_a_problem() {
     let mut copy = copy_of(BUG_FIX);
     node(&mut copy, "07").phase = Some("77".into());
-    assert_says(&copy.problems(&around()), &["node 07: it is the phase '77'"]);
+    assert_says(
+        &copy.problems(&around()),
+        &["node 07: it is the phase '77'"],
+    );
     copy.fork_of = Some("wf-gone".into());
     let problems = copy.problems(&around());
-    assert_says(&problems, &["a copy of 'wf-gone', which this horch does not have"]);
+    assert_says(
+        &problems,
+        &["a copy of 'wf-gone', which this horch does not have"],
+    );
     assert!(copy.require_form().is_ok());
     assert_eq!(copy.compile(&around()), Err(problems));
 }
@@ -266,7 +326,10 @@ fn an_original_or_a_phase_that_this_horch_does_not_have_is_a_problem() {
 fn a_changed_original_is_a_hint_and_its_present_text_is_used() {
     let mut copy = copy_of(BUG_FIX);
     copy.fork_revision = Some("0".repeat(64));
-    assert_says(&copy.hints(&around()), &["wf-bug-fix has changed since this copy"]);
+    assert_says(
+        &copy.hints(&around()),
+        &["wf-bug-fix has changed since this copy"],
+    );
     assert_eq!(compiled(&copy).phases, original(BUG_FIX).phases);
 }
 
@@ -275,7 +338,10 @@ fn a_phase_that_is_there_2_times_or_has_no_original_is_refused() {
     let mut copy = copy_of(BUG_FIX);
     node(&mut copy, "02").phase = Some("01".into());
     let said = copy.require_form().unwrap_err().to_string();
-    assert!(said.contains("another node is the phase '01' too"), "{said}");
+    assert!(
+        said.contains("another node is the phase '01' too"),
+        "{said}"
+    );
     let mut copy = copy_of(BUG_FIX);
     copy.fork_of = None;
     let said = copy.require_form().unwrap_err().to_string();

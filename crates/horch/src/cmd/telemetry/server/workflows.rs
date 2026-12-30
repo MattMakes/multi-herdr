@@ -251,7 +251,9 @@ fn checked(ctx: &Ctx, body: &[u8]) -> Answer {
 
 fn imported(ctx: &Ctx, body: &[u8]) -> Answer {
     let ImportBody { text, name } = parsed(body)?;
-    Ok(json!(library(ctx)?.import(&text, &name).map_err(refused)?))
+    Ok(json!(library(ctx)?
+        .import(&text, &name)
+        .map_err(refused)?))
 }
 
 fn deleted(ctx: &Ctx, body: &[u8]) -> Answer {

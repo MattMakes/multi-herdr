@@ -124,7 +124,7 @@ impl WorkflowCatalog {
         Ok(sha256_bytes(self.yaml(id)?.as_bytes()).hex())
     }
 
-    pub fn guide(&self, id: &str)-> Option<&str> {
+    pub fn guide(&self, id: &str) -> Option<&str> {
         self.file(id, GUIDE_FILE)
     }
 

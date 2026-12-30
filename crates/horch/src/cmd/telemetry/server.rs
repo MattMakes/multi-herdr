@@ -103,8 +103,14 @@ impl Reply {
 
 pub fn respond(request: Request<'_>, reply: Reply) {
     let mut headers: Vec<(&str, &str)> = security::headers(reply.content_type, reply.page);
-    let download = reply.download.map(|name| format!("attachment; filename=\"{name}\""));
-    headers.extend(download.iter().map(|value| ("Content-Disposition", value.as_str())));
+    let download = reply
+        .download
+        .map(|name| format!("attachment; filename=\"{name}\""));
+    headers.extend(
+        download
+            .iter()
+            .map(|value| ("Content-Disposition", value.as_str())),
+    );
     request.respond(reply.status, &headers, &reply.body);
 }
 

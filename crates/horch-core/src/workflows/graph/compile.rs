@@ -107,9 +107,9 @@ impl Graph {
             self.name
         );
         match quoted(&node.instructions, "> ") {
-            Some(quote) => format!(
-                "{goal} Follow these instructions of the operator for the step:\n\n{quote}"
-            ),
+            Some(quote) => {
+                format!("{goal} Follow these instructions of the operator for the step:\n\n{quote}")
+            }
             None => goal,
         }
     }

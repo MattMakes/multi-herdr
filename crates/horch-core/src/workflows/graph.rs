@@ -353,11 +353,13 @@ fn form_of_node(node: &Node) -> Vec<String> {
     ));
     if node.skills.len() > MAX_SKILLS {
         let count = node.skills.len();
-        texts.push(format!(
-            "it has {count} skills; the limit is {MAX_SKILLS}"
-        ));
+        texts.push(format!("it has {count} skills; the limit is {MAX_SKILLS}"));
     }
-    if node.skills.first().is_some_and(|first| *first != node.skill) {
+    if node
+        .skills
+        .first()
+        .is_some_and(|first| *first != node.skill)
+    {
         texts.push("skill is not the first item of skills: write the same skill in both".into());
     }
     if node.x.is_some() != node.y.is_some() {

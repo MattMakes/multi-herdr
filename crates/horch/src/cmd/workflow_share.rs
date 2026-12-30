@@ -70,9 +70,8 @@ pub fn import(
 }
 
 pub fn save(ctx: &RuntimeContext, file: &Path, revision: &str) -> Result<()> {
-    let graph = Graph::parse(&read(ctx, file)?).context(
-        "the file cannot be saved. Start from the output of horch workflow export <id>",
-    )?;
+    let graph = Graph::parse(&read(ctx, file)?)
+        .context("the file cannot be saved. Start from the output of horch workflow export <id>")?;
     let id = graph.id.clone();
     let saved = library(ctx)?.save(graph, Some(revision));
     report(&saved.map_err(|error| {
@@ -93,7 +92,10 @@ fn read(ctx: &RuntimeContext, file: &Path) -> Result<String> {
     let mut text = String::new();
     let limit = MAX_FILE_BYTES as u64 + 1;
     let read = if file == Path::new(STDIN) {
-        std::io::stdin().lock().take(limit).read_to_string(&mut text)
+        std::io::stdin()
+            .lock()
+            .take(limit)
+            .read_to_string(&mut text)
     } else {
         std::fs::File::open(absolute(ctx, file)?)
             .and_then(|opened| opened.take(limit).read_to_string(&mut text))
@@ -155,7 +157,9 @@ fn preview(checked: &ImportCheck) -> String {
             "A copy of {original}. horch takes the rules, checks and gates from its own {original}.\n\n"
         ));
     }
-    out.push_str("Agents follow the instructions below. Read them, because another person wrote them.\n\n");
+    out.push_str(
+        "Agents follow the instructions below. Read them, because another person wrote them.\n\n",
+    );
     for node in graph["nodes"].as_array().into_iter().flatten() {
         out.push_str(&node_text(graph, node));
     }
