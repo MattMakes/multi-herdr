@@ -86,9 +86,9 @@ fn note(found: &Census, limit: usize) -> String {
 }
 
 #[cfg(unix)]
-pub fn ps_lines() -> std::io::Result<Vec<String>> {
+pub fn ps_lines(columns: &str) -> std::io::Result<Vec<String>> {
     let out = std::process::Command::new("ps")
-        .args(["axww", "-o", "ppid=,command="])
+        .args(["axww", "-o", columns])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()?;
@@ -103,7 +103,7 @@ pub fn ps_lines() -> std::io::Result<Vec<String>> {
 }
 
 #[cfg(not(unix))]
-pub fn ps_lines() -> std::io::Result<Vec<String>> {
+pub fn ps_lines(_columns: &str) -> std::io::Result<Vec<String>> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 

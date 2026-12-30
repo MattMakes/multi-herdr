@@ -282,7 +282,18 @@ fn stay(call: &mut Call) {
         call.extra.insert("session_id".into(), json!(id));
     }
     call.flush();
+    let _program = scenario_has("background_program").then(start_background_program);
     hang();
+}
+
+fn start_background_program() -> std::process::Child {
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
+        .args(["-c", "/bin/cat -u; :"])
+        .stdin(std::process::Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut shell, 0);
+    shell.spawn().expect("the background program starts")
 }
 
 fn write_rollout() -> String {

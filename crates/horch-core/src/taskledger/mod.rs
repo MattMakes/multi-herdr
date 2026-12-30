@@ -1,4 +1,5 @@
 pub mod auto_spawn;
+pub mod background;
 pub mod catch_up;
 pub mod compactions;
 pub mod contention;

@@ -55,7 +55,7 @@ pub fn decide(tx: &Transaction, run: &Run, cause: &Cause) -> Result<Option<Wake>
             Ok(held_after_attempts(tx, &tasks::get(tx, task_id)?))
         }
         Cause::Reaped(report) => Ok(Some(reaped(tx, run, report))),
-        Cause::NoProgress(checked) => Ok(Some(no_progress(checked))),
+        Cause::NoProgress(checked) => Ok(Some(no_progress(run, checked))),
         Cause::Suspect(checked) => Ok(Some(suspect(checked))),
         Cause::TriageQueued { task } => Ok(Some(triage_queued(task))),
         Cause::ErrorReported { task_id } => error_reported(tx, run, task_id).map(Some),
@@ -329,12 +329,14 @@ fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
     safeguard::held_question(&task).or_else(|| held_after_attempts(conn, &task))
 }
 
-fn no_progress(c: &Checked) -> Wake {
+fn no_progress(run: &Run, c: &Checked) -> Wake {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
     let on = c.task.as_deref().unwrap_or("its task");
     let text = format!(
-        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
+        "NOTE: {who} on {on} shows no progress ({}). The watchdog reaps it in about {} min if nothing moves. \
+         Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
         c.note,
+        (run.stall_rounds - c.round) * run.check_every_s / 60,
         shell_word(who)
     );
     never_repeated(OutboxEvent::Held, &text)
