@@ -1,4 +1,5 @@
 import { esc } from '../../format.js';
+import { plural } from './cards.js';
 import { suggestionGroups } from './links.js';
 import { skillColor, skillsOfTeammate } from './parts.js';
 
@@ -7,15 +8,16 @@ const SEARCH_WAIT_MS = 120;
 const ALL_LIMIT = 40;
 
 const SIDE_WORDS = { in: 'before', out: 'after' };
-export const pickerLabel = near => near ? `Add a skill ${SIDE_WORDS[near.side]} ${near.skill}` : 'Add a skill';
-const shellMarkup = near => `<label for="wf-search">${esc(pickerLabel(near))}<input id="wf-search" type="search" role="combobox" aria-expanded="true" aria-controls="wf-options" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="What should be done?"></label><div id="wf-options" role="listbox" aria-label="Skills"></div><p class="note" id="wf-count" role="status"></p>`;
+export const pickerLabel = near => near ? `Add a skill ${SIDE_WORDS[near.side]} ${near.name}` : 'Add a skill';
+const shellMarkup = label => `<label for="wf-search">${esc(label)}<input id="wf-search" type="search" role="combobox" aria-expanded="true" aria-controls="wf-options" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="What should be done?"></label><div id="wf-options" role="listbox" aria-label="Skills"></div><p class="note" id="wf-count" role="status"></p>`;
 
 const describedRow = skill => ({ kind: 'skill', id: skill.id, text: skill.description, place: null });
 export const hitRow = hit => ({ kind: hit.kind, id: hit.id, text: hit.description, tip: hit.why, place: null });
 const clampInside = (value, size, limit) => Math.max(EDGE, Math.min(value, limit - size - EDGE));
 
 const failedSearch = error => ({ hits: [], error: error.message });
-const noteOf = answer => answer.error ?? (answer.hits.length ? '' : 'No skill or teammate matches.');
+const countOf = hits => hits.length ? plural(hits.length, 'result') : 'No skill or teammate matches.';
+export const noteOf = answer => answer.error ?? countOf(answer.hits);
 const rowsOf = group => group.rows;
 
 const colorOf = (parts, row) => row.kind === 'skill' ? skillColor(parts, row.id) : 'cv-plain';
@@ -28,11 +30,11 @@ const groupMarkup = picker => ({ title, rows }, number) =>
   `<div role="group" aria-labelledby="wf-group-${number}"><h3 id="wf-group-${number}">${esc(title)}</h3>${optionsOf(picker, rows)}</div>`;
 
 export class SkillPicker {
-  constructor(canvas, { store, point, spot, near, onPick }) {
+  constructor(canvas, { store, point, spot, near, label, onPick }) {
     Object.assign(this, { store, spot, near, onPick, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [], isFinding: false, isPickWanted: false });
     this.box = this.stage.ownerDocument.createElement('div');
     this.box.className = 'wf-picker';
-    this.box.innerHTML = shellMarkup(near);
+    this.box.innerHTML = shellMarkup(label);
     this.stage.append(this.box);
     this.input = this.box.querySelector('input');
     this.showStart();

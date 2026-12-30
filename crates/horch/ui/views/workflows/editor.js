@@ -2,22 +2,27 @@ import { GraphCanvas } from '../../canvas/canvas.js';
 import { NODE_W, PORT_Y } from '../../canvas/layout.js';
 import { rewrite } from '../../canvas/markup.js';
 import { revealing, toGraph } from '../../canvas/viewport.js';
-import { canvasModel, titleOf } from './cards.js';
-import { LIMITS, addPicked, connect, disconnect, link, linkRefusal, nodeOf, removeNode, updateNode } from './graph.js';
-import { redo, undo } from './history.js';
-import { KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, inspectorMarkup, listMarkup, outlineMarkup, startMarkup, toolbarMarkup } from './panels.js';
+import { canvasModel, numbered, skillsOf, teammateChoices, teammateNow } from './cards.js';
+import { LIMITS, addPicked, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
+import { canRedo, canUndo, redo, undo } from './history.js';
+import {
+  KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, inspectorMarkup, listMarkup, outlineMarkup, startMarkup, stateMarkup, titleMarkup, toolbarMarkup
+} from './panels.js';
 import { linkedTeammates } from './parts.js';
-import { SkillPicker } from './picker.js';
+import { SkillPicker, pickerLabel } from './picker.js';
+import { copyJson, exportJson, openCopy, openImport } from './share.js';
 import * as model from './store.js';
 
+const NOTICE_MS = 6000;
+const RANK_WAIT_MS = 150;
 const PHONE = '(max-width: 540px)';
 const SHELL = `<aside class="rb-picker" aria-label="Workflows"><div data-region="chooser"></div><div class="stack wf-list-body" id="wf-list-body"><div class="stack" data-region="start"></div><label for="wf-filter">Search workflows<input id="wf-filter" type="search" data-field="search" autocomplete="off"></label><div class="stack" data-region="list" role="group" aria-label="Workflows. The arrow keys go from one to the next."></div></div></aside>
-<section class="rb-main wf-main" aria-label="Editor"><div class="rb-bar wf-bar" data-region="toolbar"></div><div data-region="banner"></div>
+<section class="rb-main wf-main" aria-label="Editor"><div class="rb-bar wf-bar"><div class="wf-title" data-region="title"></div><div class="wf-state" role="status" data-region="state"></div><div class="lineup" role="group" aria-label="Actions of the workflow" data-region="toolbar"></div></div><div data-region="banner"></div>
 <div class="wf-stage" role="application" aria-label="Workflow canvas. The nodes and links are also a text list below."></div></section>
 <aside class="card wf-inspector" aria-label="Details" data-region="inspector"></aside>
 <div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary>Nodes and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary>Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
 
-const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, toolbar: toolbarMarkup, banner: bannerMarkup, outline: outlineMarkup, inspector: inspectorMarkup };
+const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, title: titleMarkup, state: stateMarkup, toolbar: toolbarMarkup, banner: bannerMarkup, outline: outlineMarkup, inspector: inspectorMarkup };
 
 const isLost = (graph, selection) => selection?.edge
   ? !graph.edges.some(edge => edge.from === selection.edge.from && edge.to === selection.edge.to)
@@ -27,12 +32,17 @@ const isTyping = target => Boolean(target.closest('input, textarea, select, butt
 const HOOKS = {
   onSelect: (editor, selection) => editor.keepSelection(selection),
   onMove: (editor, id, place, group) => editor.change(updateNode(editor.graph(), id, place), group),
-  onConnect: (editor, pair, old) => editor.apply(link(editor.graph(), old, pair), old ? { edge: pair } : editor.store.selection),
+  onConnect: (editor, pair, old) => editor.apply(link(editor.graph(), old, pair), old ? { edge: pair } : editor.store.selection, linked(editor, pair)),
   onDropOutside: (editor, point, fixed) => editor.openPicker(point, { ...fixed, isWire: true }),
   onBlank: (editor, point) => editor.openPicker(point, null),
   onView: (editor, viewport) => editor.keepViewport(viewport),
   refusal: (editor, pair, old) => linkRefusal(editor.graph(), old, pair)
 };
+const nameIn = (editor, id) => numbered(nodeOf(editor.graph(), id));
+const pairIn = (editor, { from, to }) => `${nameIn(editor, from)} to ${nameIn(editor, to)}`;
+const linked = (editor, pair) => `Linked ${pairIn(editor, pair)}.`;
+const unlinked = (editor, pair) => `Removed the link from ${pairIn(editor, pair)}.`;
+
 const boundTo = editor => ([name, run]) => [name, run.bind(null, editor)];
 const hooksOf = editor => Object.fromEntries(Object.entries(HOOKS).map(boundTo(editor)));
 
@@ -69,9 +79,21 @@ function rewriteBesideChoice(region, markup) {
   return twin && twin.value === live.value ? rewriteAround(region, live, fresh, twin) : rewrite(region, markup);
 }
 
+const MATE_SELECT = 'select[data-of]';
+const isOffered = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
+const fillFrom = (view, wanted, filled) => select => {
+  const node = nodeOf(view.graph, select.dataset.of);
+  const markup = isOffered(select, wanted) ? teammateChoices(view, node) : teammateNow(node);
+  if ((filled.get(select) ?? teammateNow(node)) !== markup) select.innerHTML = markup;
+  filled.set(select, markup);
+};
+
+const isOther = skill => other => other !== skill;
+const toastIn = ({ ctx }) => error => ctx.toast(error.message);
+
 export class Editor {
   constructor(host, store) {
-    Object.assign(this, { host, store, written: {}, picker: null });
+    Object.assign(this, { host, store, written: {}, picker: null, filled: new WeakMap() });
     host.innerHTML = SHELL;
     host.querySelector('#wf-filter').value = store.search;
     this.canvas = new GraphCanvas(host.querySelector('.wf-stage'), hooksOf(this));
@@ -80,6 +102,7 @@ export class Editor {
     host.addEventListener('keydown', this.onKey.bind(this));
     this.canvas.stage.addEventListener('pointerdown', this.onStageDown.bind(this));
     this.canvas.stage.addEventListener('pointerup', this.revealNode.bind(this));
+    this.canvas.stage.addEventListener('focusin', this.onStageFocus.bind(this));
     host.querySelector('#wf-outline').open = matchMedia(PHONE).matches;
     this.paint();
     this.learn();
@@ -92,12 +115,17 @@ export class Editor {
   keepSelection(selection) {
     const wasOpen = this.isPanelOpen;
     this.store.selection = selection;
-    const view = model.viewOf(this.store);
-    this.frame(view);
-    this.write('toolbar', toolbarMarkup(view));
-    this.write('inspector', inspectorMarkup(view));
+    this.showSelection(model.viewOf(this.store));
     this.isRevealWanted = this.isPanelOpen && !wasOpen;
     return this.canvas.gesture || this.revealNode();
+  }
+
+  showSelection(view) {
+    this.frame(view);
+    this.write('toolbar', toolbarMarkup(view));
+    this.write('state', stateMarkup(view));
+    this.write('inspector', inspectorMarkup(view));
+    this.offerTeammates(view, view.selection?.node);
   }
 
   frame(view) {
@@ -122,6 +150,19 @@ export class Editor {
     Object.keys(REGIONS).forEach(name => this.write(name, REGIONS[name](view), name === typedIn));
     Object.assign(this.canvas, { selection: view.selection, viewport: view.viewport });
     this.canvas.show(canvasModel(view));
+    this.offerTeammates(view, view.selection?.node);
+  }
+
+  offerTeammates(view, wanted) {
+    this.canvas.world.querySelectorAll(MATE_SELECT).forEach(fillFrom(view, wanted, this.filled));
+  }
+
+  offerIn(select) {
+    return select && this.offerTeammates(model.viewOf(this.store), select.dataset.of);
+  }
+
+  onStageFocus(event) {
+    return this.offerIn(event.target.closest(MATE_SELECT));
   }
 
   write(name, markup, keepsDom) {
@@ -130,10 +171,26 @@ export class Editor {
     return isNew && !keepsDom && rewriteBesideChoice(this.host.querySelector(`[data-region="${name}"]`), markup);
   }
 
-  change(graph, group, typedIn) {
+  tell(text) {
+    this.showNotice('');
+    this.showNotice(text);
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(this.showNotice.bind(this), NOTICE_MS, '');
+  }
+
+  showNotice(text) {
+    this.store.notice = text;
+    this.write('state', stateMarkup(model.viewOf(this.store)));
+  }
+
+  change(graph, group, typedIn, notice = '') {
     model.change(this.store, graph, group);
-    this.canvas.say('');
+    this.canvas.say(notice);
     this.settle(typedIn);
+  }
+
+  changeAndSay(graph, notice) {
+    this.change(graph, undefined, undefined, notice);
   }
 
   settle(typedIn) {
@@ -152,8 +209,8 @@ export class Editor {
     this.picker?.refresh();
   }
 
-  apply({ graph, refused }, selection) {
-    return refused ? this.refuse(refused) : this.accept(graph, selection);
+  apply({ graph, refused }, selection, notice) {
+    return refused ? this.refuse(refused) : this.accept(graph, selection, notice);
   }
 
   refuse(reason) {
@@ -162,18 +219,18 @@ export class Editor {
     this.paint();
   }
 
-  accept(graph, selection) {
+  accept(graph, selection, notice) {
     this.store.selection = selection;
-    this.change(graph);
+    this.changeAndSay(graph, notice);
   }
 
-  travel(move) {
-    return model.canEdit(this.store) && this.goBackTo(move(this.store.history));
+  travel({ canMove, move, notice }) {
+    return model.canEdit(this.store) && canMove(this.store.history) && this.goBackTo(move(this.store.history), notice);
   }
 
-  goBackTo(history) {
+  goBackTo(history, notice) {
     model.setHistory(this.store, history);
-    this.canvas.say('');
+    this.canvas.say(notice);
     this.settle();
   }
 
@@ -194,11 +251,46 @@ export class Editor {
   }
 
   showPicker(point, near) {
-    this.closePicker();
     const node = nodeOf(this.graph(), near?.id);
-    this.picker = new SkillPicker(this.canvas, {
-      store: this.store, point, spot: toGraph(this.canvas.viewport, point), near: node && { ...near, skill: node.skill }, onPick: this.addSkill.bind(this)
-    });
+    const place = node && { ...near, skill: node.skill, name: numbered(node) };
+    this.startPicker(point, { near: place, label: pickerLabel(place), onPick: this.addSkill.bind(this) });
+  }
+
+  startPicker(point, options) {
+    this.closePicker();
+    this.canvas.stage.scrollIntoView({ block: 'nearest' });
+    this.picker = new SkillPicker(this.canvas, { store: this.store, point, spot: toGraph(this.canvas.viewport, point), ...options });
+  }
+
+  growNode(id) {
+    this.startPicker(middleOf(this.canvas), { near: null, label: `Add a skill to ${nameIn(this, id)}`, onPick: this.addToNode.bind(this, id) });
+  }
+
+  addToNode(id, row) {
+    this.closePicker();
+    this.changeAndSay(setSkills(this.graph(), id, [...skillsOf(nodeOf(this.graph(), id)), row.id]), `Added the skill ${row.id} to ${nameIn(this, id)}.`);
+    this.canvas.goTo(id);
+  }
+
+  dropSkill(id, skill) {
+    const node = nodeOf(this.graph(), id);
+    this.changeAndSay(setSkills(this.graph(), id, skillsOf(node).filter(isOther(skill))),`Removed the skill ${skill} from ${numbered(node)}.`);
+    this.focusField('wf-panel-title');
+  }
+
+  addAfter(id) {
+    this.canvas.goTo(id);
+    this.openPickerForSelection(middleOf(this.canvas));
+  }
+
+  edit(selection) {
+    this.select(selection);
+    this.focusField('wf-panel-title');
+  }
+
+  remove(selection) {
+    this.select(selection);
+    this.deleteSelection();
   }
 
   openPickerForSelection(point) {
@@ -219,27 +311,34 @@ export class Editor {
   }
 
   replaceSkill(id, skill, teammate) {
-    this.change(updateNode(this.graph(), id, { skill, teammate }));
+    const [old, ...others] = skillsOf(nodeOf(this.graph(), id));
+    const graph = updateNode(this.graph(), id, { teammate });
+    this.changeAndSay(setSkills(graph, id, [skill, ...others]), `Replaced ${old} with ${skill}.`);
     this.canvas.goTo(id);
   }
 
   addNode(row, picker, teammate) {
     const added = addPicked(this.graph(), row, picker, teammate);
-    this.change(added);
-    this.canvas.goTo(added.nodes.at(-1).id);
+    const { id } = added.nodes.at(-1);
+    this.changeAndSay(added, `Added ${numbered(nodeOf(added, id))}${picker.near ? ` and linked it to ${nameIn(this, picker.near.id)}` : ''}.`);
+    this.canvas.goTo(id);
   }
 
   deleteSelection() {
     const { selection } = this.store;
     if (!selection || !model.canEdit(this.store)) return;
     const { node, edge } = selection;
-    const notice = node ? `Deleted ${titleOf(this.selectedNode())}. Undo brings it back.` : 'Deleted the link.';
-    this.change(node ? removeNode(this.graph(), node) : disconnect(this.graph(), edge.from, edge.to));
-    this.canvas.say(notice);
+    const notice = node ? `Deleted ${nameIn(this, node)}. Undo brings it back.` : unlinked(this, edge);
+    this.changeAndSay(node ? removeNode(this.graph(), node) : disconnect(this.graph(), edge.from, edge.to), notice);
     this.canvas.focus();
   }
 
+  unlink({ from, to }) {
+    this.changeAndSay(disconnect(this.graph(), from, to), unlinked(this, { from, to }));
+  }
+
   onStageDown(event) {
+    this.offerIn(event.target.closest(MATE_SELECT));
     return !event.target.closest('.wf-picker') && this.closePicker();
   }
 
@@ -299,6 +398,20 @@ export class Editor {
     next.focus();
   }
 
+  rankLater() {
+    clearTimeout(this.rankTimer);
+    this.rankTimer = this.store.search.trim() ? setTimeout(this.rank.bind(this), RANK_WAIT_MS) : null;
+  }
+
+  async rank() {
+    await model.rankList(this.store);
+    this.store.editor.paint();
+  }
+
+  share(work) {
+    return work(this.store).catch(toastIn(this.store));
+  }
+
   toggleList() {
     this.store.isListOpen = !this.store.isListOpen;
     this.paint();
@@ -340,8 +453,9 @@ export class Editor {
 
   async run(work) {
     const pending = work(this.store);
+    this.canvas.say('');
     this.store.editor.paint();
-    await pending.catch(error => this.store.ctx.toast(error.message));
+    await pending.catch(toastIn(this.store));
     this.store.editor.written.inspector = null;
     this.store.editor.settle();
   }
@@ -392,8 +506,10 @@ const LIST_STEPS = {
   ArrowDown: editor => editor.stepInList(1), ArrowUp: editor => editor.stepInList(-1),
   Home: editor => editor.stepInList(-Infinity), End: editor => editor.stepInList(Infinity)
 };
+const UNDO = { canMove: canUndo, move: undo, notice: 'Undid the last change.' };
+const REDO = { canMove: canRedo, move: redo, notice: 'Did the change again.' };
 const COMMAND_KEYS = {
-  z: (editor, event) => editor.travel(event.shiftKey ? redo : undo), y: editor => editor.travel(redo), s: editor => editor.save()
+  z: (editor, event) => editor.travel(event.shiftKey ? REDO : UNDO), y: editor => editor.travel(REDO), s: editor => editor.save()
 };
 const middleOf = canvas => ({ x: canvas.middle().x - NODE_W / 2, y: canvas.middle().y / 2 });
 const STAGE_KEYS = {
@@ -414,14 +530,24 @@ const CLICKS = {
   about: editor => editor.toggleAbout(),
   problems: editor => editor.showAbout(),
   close: editor => editor.hidePanel(),
-  undo: editor => editor.travel(undo),
-  redo: editor => editor.travel(redo),
+  undo: editor => editor.travel(UNDO),
+  redo: editor => editor.travel(REDO),
+  copy: editor => editor.leaveFor(() => openCopy(editor.store)),
+  import: editor => editor.leaveFor(() => openImport(editor.store)),
+  export: editor => editor.share(exportJson),
+  'copy-json': editor => editor.share(copyJson),
+  edit: (editor, { id }) => editor.edit({ node: id }),
+  'edit-link': (editor, { from, to }) => editor.edit({ edge: { from, to } }),
+  'add-after': (editor, { id }) => editor.addAfter(id),
+  remove: (editor, { id }) => editor.remove({ node: id }),
+  grow: (editor, { id }) => editor.growNode(id),
+  'drop-skill': (editor, { of, id }) => editor.dropSkill(of, id),
   add: editor => editor.openPickerForSelection(middleOf(editor.canvas)),
   save: editor => editor.save(),
   theirs: editor => editor.run(store => model.openWorkflow(store, store.id)),
   overwrite: editor => editor.run(model.overwrite),
   select: (editor, { id }) => editor.canvas.goTo(id),
-  unlink: (editor, { from, to }) => editor.change(disconnect(editor.graph(), from, to)),
+  unlink: (editor, { from, to }) => editor.unlink({ from, to }),
   delete: editor => editor.deleteSelection(),
   skill: (editor, { id }) => editor.store.ctx.openSkill(id),
   teammate: (editor, { id }) => editor.store.ctx.openTeammate(id),
@@ -432,18 +558,19 @@ const typeInto = (editor, patch, group) => editor.change({ ...editor.graph(), ..
 const moveEnd = (editor, end, id) => {
   const { edge } = editor.store.selection;
   const next = { ...edge, [end]: id };
-  editor.apply(link(editor.graph(), edge, next), { edge: next });
+  editor.apply(link(editor.graph(), edge, next), { edge: next }, linked(editor, next));
 };
-const linkNodes = (editor, from, to) => editor.apply(connect(editor.graph(), from, to), editor.store.selection);
+const linkNodes = (editor, from, to) => editor.apply(connect(editor.graph(), from, to), editor.store.selection, linked(editor, { from, to }));
 const FIELDS = {
   search(editor, value) {
-    editor.store.search = value;
+    Object.assign(editor.store, { search: value, ranked: [] });
     editor.paint();
+    editor.rankLater();
   },
   name: (editor, value) => typeInto(editor, { name: value }, 'name'),
   description: (editor, value) => typeInto(editor, { description: value }, 'description'),
   instructions: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { instructions: value }), `instructions:${of}`, 'inspector'),
-  teammate: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { teammate: value })),
+  teammate: (editor, value, { of }) => editor.changeAndSay(updateNode(editor.graph(), of, { teammate: value }), `${nameIn(editor, of)} goes to ${value}.`),
   'link-in': (editor, value) => linkNodes(editor, value, editor.store.selection.node),
   'link-out': (editor, value) => linkNodes(editor, editor.store.selection.node, value),
   'end-from': (editor, value) => moveEnd(editor, 'from', value),
