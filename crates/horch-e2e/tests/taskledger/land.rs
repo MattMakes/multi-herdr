@@ -657,7 +657,7 @@ fn a_cancel_during_the_land_lands_nothing() {
     let o = finish.wait_with_output().unwrap();
     assert!(!o.status.success(), "{}", text(&o));
     assert!(
-        text(&o).contains("T-1 is cancelled: nothing landed"),
+        text(&o).contains("T-1 was cancelled: dropped during the land. Stop work"),
         "{}",
         text(&o)
     );

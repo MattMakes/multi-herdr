@@ -400,21 +400,42 @@ pub(crate) fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, T
         bail!("this worker holds no task: run horch ledger claim first");
     };
     let task = tasks::get(conn, t)?;
-    if task.status == TaskStatus::Cancelled.as_str() {
-        bail!(
-            "{} was cancelled: {}. Stop work, then run horch done",
-            task.short(),
-            task.summary.as_deref().unwrap_or("no reason given")
-        );
-    }
-    if task.current_worker_id.as_deref() != Some(worker_id) {
-        bail!(
-            "{} is no longer this worker's ({}); stop work and end your turn",
-            task.short(),
-            task.status
-        );
+    if !is_held_by(&task, worker_id) {
+        bail!(advice_on_lost(&task));
     }
     Ok((w, task))
+}
+
+fn is_held_by(task: &Task, worker_id: &str) -> bool {
+    task.status != TaskStatus::Cancelled.as_str()
+        && task.current_worker_id.as_deref() == Some(worker_id)
+}
+
+fn advice_on_lost(task: &Task) -> String {
+    if task.status == TaskStatus::Cancelled.as_str() {
+        return format!(
+            "{} was cancelled: {}. Stop work, then run horch done",
+            task.short(),
+            task.summary
+                .as_deref()
+                .map_or("no reason given", |s| s.trim_start_matches("cancelled: "))
+        );
+    }
+    format!(
+        "{} is no longer this worker's ({}); stop work and end your turn",
+        task.short(),
+        task.status
+    )
+}
+
+pub fn advice_if_lost(conn: &Connection, worker_id: &str) -> Result<Option<String>> {
+    let Some(task_id) = workers::get(conn, worker_id)?.task_id else {
+        return Ok(None);
+    };
+    let task = tasks::get(conn, &task_id)?;
+    let can_finish =
+        is_held_by(&task, worker_id) || group::settled_member(conn, worker_id)?.is_some();
+    Ok((!can_finish).then(|| advice_on_lost(&task)))
 }
 
 fn safe(name: &str) -> String {

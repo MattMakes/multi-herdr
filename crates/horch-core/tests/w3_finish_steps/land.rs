@@ -249,7 +249,7 @@ fn a_task_that_is_not_landing_lands_nothing() {
     assert_eq!(o.evidence, None);
     assert_eq!(
         o.note,
-        "T-1 is running: nothing landed. Stop work, then run horch done"
+        "T-1 is no longer this worker's (running); stop work and end your turn"
     );
     assert_eq!(w.worktree().status, "open");
     assert_eq!(w.rev(RUN_BRANCH), w.base);

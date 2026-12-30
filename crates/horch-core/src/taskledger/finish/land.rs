@@ -598,15 +598,10 @@ fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
     if t.status == "landing" && is_same_claim {
         Ok(())
     } else {
-        let why = format!(
-            "{} is {}: nothing landed. Stop work, then run horch done",
-            t.short(),
-            t.status
-        );
         Err(Stop::NotMine(Box::new(Outcome::fail(
             "not landed",
             None,
-            &why,
+            &super::advice_on_lost(&t),
         ))))
     }
 }
