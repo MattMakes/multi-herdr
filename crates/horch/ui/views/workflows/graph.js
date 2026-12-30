@@ -1,5 +1,6 @@
-import { COLUMN, NODE_W, PORT_Y, ROW, columnAfter, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
-import { sizeOf, sized } from './kinds.js';
+import { COLUMN, GRID, NODE_W, PORT_Y, ROW, columnAfter, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
+import { makeRoom } from '../../canvas/spread.js';
+import { sizeOf, sized, withSkills } from './kinds.js';
 
 export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, description: 500, instructions: 4000, prompt: 4000, skills: 3 });
 
@@ -17,10 +18,12 @@ export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph
 const patched = (id, patch) => node => node.id === id ? { ...node, ...patch } : node;
 export const updateNode = (graph, id, patch) => ({ ...graph, nodes: graph.nodes.map(patched(id, patch)) });
 export const nodeOf = (graph, id) => graph.nodes.find(node => node.id === id);
-export function setSkills(graph, id, skills) {
-  const distinct = [...new Set(skills)];
-  return updateNode(graph, id, { skill: distinct[0], skills: distinct });
+export function resized(graph, id, patch) {
+  const roomy = makeRoom(graph.nodes.map(sized), id, sizeOf({ ...nodeOf(graph, id), ...patch }));
+  const moved = graph.nodes.map((node, index) => ({ ...node, x: roomy[index].x, y: roomy[index].y }));
+  return updateNode({ ...graph, nodes: moved }, id, patch);
 }
+export const setSkills = (graph, id, skills) => updateNode(graph, id, withSkills(nodeOf(graph, id), skills));
 
 const touches = id => edge => edge.from === id || edge.to === id;
 const isApart = id => edge => !touches(id)(edge);
@@ -67,7 +70,7 @@ const isAtSpot = (near, side) => !side || (near.isWire && side === near.side);
 const spotPlace = (spot, side, size) => ({ x: side === 'in' ? spot.x - size.w : spot.x, y: spot.y - PORT_Y });
 const wantedPlace = (graph, { near, spot }, side, size) => isAtSpot(near, side) ? spotPlace(spot, side, size) : beside(graph, nodeOf(graph, near.id), side, size);
 const snapped = ({ x, y }) => ({ x: snap(x), y: snap(y) });
-const placeFor = (graph, pick, side, size) => freePlace(graph.nodes.map(sized), { ...snapped(wantedPlace(graph, pick, side, size)), ...size });
+const placeFor = (graph, pick, side, size) => freePlace(graph.nodes.map(sized), { ...snapped(wantedPlace(graph, pick, side, size)), w: size.w, h: size.h + GRID });
 const pairWith = (near, side, id) => side === 'in' ? [id, near.id] : [near.id, id];
 
 export function addWork(graph, work, pick, side) {

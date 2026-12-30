@@ -5,8 +5,7 @@ const UNDER = 20;
 
 const isRightOf = (card, node) => node.x >= card.x + widthOf(card) - BESIDE;
 const sharesColumn = (card, { open }, node) => node.x + widthOf(node) > card.x && node.x < card.x + open.w;
-const isInTheWay = (card, { open }, node) => node.y >= card.y + heightOf(card) - UNDER && node.y < card.y + open.h + BESIDE;
-const isBelow = (card, node) => sharesColumn(card, card, node) && isInTheWay(card, card, node);
+const isBelow = (card, node) => sharesColumn(card, card, node) && node.y >= card.y + heightOf(card) - UNDER;
 
 function pushed(card, node) {
   if (isRightOf(card, node)) return { ...node, x: node.x + card.open.w - widthOf(card) };
@@ -24,6 +23,11 @@ function openNext(nodes, { id }) {
 const isOpen = node => Boolean(node.open);
 const fromLeft = (a, b) => a.x - b.x;
 export const spread = nodes => nodes.filter(isOpen).sort(fromLeft).reduce(openNext, nodes);
+
+export function makeRoom(nodes, id, size) {
+  const card = { ...nodes.find(hasId(id)), open: size };
+  return size.h > heightOf(card) ? nodes.map(node => node.id === id ? node : pushed(card, node)) : nodes;
+}
 
 const without = (place, { dx, dy }) => ({ x: place.x - dx, y: place.y - dy });
 const growthOf = ({ open, ...card }) => [{ dx: open.w - widthOf(card), dy: 0 }, { dx: 0, dy: open.h - heightOf(card) }];

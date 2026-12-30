@@ -45,7 +45,12 @@ const textBlock = text => text ? `<p class="wf-their-text">${shown(text)}</p>` :
 const NO_CHOICES = { choices: new Map() };
 const THEIR_WORK = {
   step: node => ({ lines: workLines(NO_CHOICES, node), texts: [node.instructions] }),
-  orchestrator: node => ({ lines: ['the orchestrator does this step'], texts: [node.orchestrator.prompt] })
+  orchestrator: node => ({ lines: ['the orchestrator does this step'], texts: [node.orchestrator.prompt] }),
+  team: node => {
+    const [, ...lines] = workLines(NO_CHOICES, node);
+    const { goal, planner, combine } = node.team;
+    return { lines, texts: [goal, planner.prompt, planner.instructions, combine?.instructions].filter(Boolean) };
+  }
 };
 const noteLine = text => `<p class="note">${shown(text)}</p>`;
 function previewNode(graph) {

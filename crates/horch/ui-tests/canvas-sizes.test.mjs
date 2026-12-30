@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COLUMN, NODE_H, NODE_W, ROW, boundsOf, columnLayout, freePlace, outPort, routesOf } from '../ui/canvas/layout.js';
-import { homeOf, spread } from '../ui/canvas/spread.js';
+import { homeOf, makeRoom, spread } from '../ui/canvas/spread.js';
 import { hiddenNodes, revealing } from '../ui/canvas/viewport.js';
 
 const DESK = { width: 804, height: 570 };
@@ -56,6 +56,17 @@ const CROWD = [{ id: 'before', x: 0, y: 0 }, TEAM, { id: 'below', x: 360, y: 240
 test('an open team pushes what is right of it and below it, and nothing else', () => {
   assert.deepEqual(placesOf(spread(CROWD)), { before: [0, 0], team: [360, 0], below: [360, 440], after: [940, 0] });
   assert.deepEqual(placesOf(CROWD).after, [720, 0]);
+});
+
+test('an open team keeps the distance between all cards below it', () => {
+  const nodes = [...CROWD, { id: 'deep', x: 360, y: 460 }];
+  assert.deepEqual([placesOf(spread(nodes)).below[1], placesOf(spread(nodes)).deep[1]], [440, 660]);
+});
+
+test('a card that grows moves the cards below it by the same height', () => {
+  const grown = makeRoom(CROWD, 'team', { w: 280, h: 264 });
+  assert.deepEqual(placesOf(grown), { before: [0, 0], team: [360, 0], below: [360, 304], after: [720, 0] });
+  assert.equal(makeRoom(CROWD, 'team', { w: 280, h: 160 }), CROWD);
 });
 
 test('a team that is not open moves nothing', () => {

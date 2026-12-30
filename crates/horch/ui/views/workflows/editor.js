@@ -2,18 +2,20 @@ import { GraphCanvas } from '../../canvas/canvas.js';
 import { NODE_W, PORT_Y } from '../../canvas/layout.js';
 import { rewrite } from '../../canvas/markup.js';
 import { revealing, toGraph } from '../../canvas/viewport.js';
-import { canvasModel, numbered, offersAll, teammateChoices, teammateNow } from './cards.js';
-import { LIMITS, addPicked, addWork, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
+import { homeOf } from '../../canvas/spread.js';
+import { canvasModel, cardsOf, numbered, offersAll, teammateChoices, teammateNow } from './cards.js';
+import { LIMITS, addPicked, addWork, connect, disconnect, link, linkRefusal, nodeOf, removeNode, resized, setSkills, updateNode } from './graph.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
-import { skillsOf } from './kinds.js';
+import { skillsOf, withSkills } from './kinds.js';
 import {
   KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, inspectorMarkup, listMarkup, outlineMarkup, startMarkup, stateMarkup, titleMarkup, toolbarMarkup
 } from './panels.js';
-import { linkedTeammates } from './parts.js';
+import { linkedTeammates, otherTeammates } from './parts.js';
 import { SkillPicker, pickerLabel } from './picker.js';
 import { approve, chooseEffort, chooseModel, chooseTeammate, goToDefault, secondOf } from './runs-on.js';
 import { copyJson, exportJson, openCopy, openImport } from './share.js';
 import * as model from './store.js';
+import { MOST_MEMBERS, addMember, changeCount, combinerFor, countText, dropMember, high, newTeam, setAtLeast, setCombine, setPlanner, setRange, setWay, sizeText } from './team.js';
 import { withWorker, workerOf } from './workers.js';
 
 const NOTICE_MS = 6000;
@@ -30,11 +32,15 @@ const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, 
 const isLost = (graph, selection) => selection?.edge
   ? !graph.edges.some(edge => edge.from === selection.edge.from && edge.to === selection.edge.to)
   : Boolean(selection) && !nodeOf(graph, selection.node);
+const hasRole = (graph, { node, role }) => Boolean(role && workerOf(nodeOf(graph, node), role)?.teammate !== undefined);
+const kept = (graph, selection) => selection?.role && !hasRole(graph, selection) ? { node: selection.node } : selection;
+const stillThere = (graph, selection) => isLost(graph, selection) ? null : kept(graph, selection);
 const isTyping = target => Boolean(target.closest('input, textarea, select, button, summary'));
 
 const HOOKS = {
   onSelect: (editor, selection) => editor.keepSelection(selection),
-  onMove: (editor, id, place, group) => editor.change(updateNode(editor.graph(), id, place), group),
+  onMove: (editor, id, place, group) => editor.change(updateNode(editor.graph(), id, editor.homeOf({ id }, place)), group),
+  onTap: (editor, id) => editor.store.selection?.role && editor.select({ node: id }),
   onConnect: (editor, pair, old) => editor.apply(link(editor.graph(), old, pair), old ? { edge: pair } : editor.store.selection, linked(editor, pair)),
   onDropOutside: (editor, point, fixed) => editor.openPicker(point, { ...fixed, isWire: true }),
   onBlank: (editor, point) => editor.openPicker(point, null),
@@ -52,7 +58,8 @@ const hooksOf = editor => Object.fromEntries(Object.entries(HOOKS).map(boundTo(e
 const FULL = `A workflow has at most ${LIMITS.nodes} nodes.`;
 const hasCommandKey = event => event.metaKey || event.ctrlKey;
 const commandFor = event => hasCommandKey(event) ? COMMAND_KEYS[event.key.toLowerCase()] : null;
-const isPlainKey = event => !hasCommandKey(event) && !event.altKey && !isTyping(event.target);
+const leavesButton = ({ key, target }) => key === 'Escape' && Boolean(target.closest('.cv-node button'));
+const isPlainKey = event => !hasCommandKey(event) && !event.altKey && (!isTyping(event.target) || leavesButton(event));
 const runFor = event => commandFor(event) ?? (isPlainKey(event) ? STAGE_KEYS[event.key] : null);
 
 const openNow = (editor, { id, skill }) => id ? editor.openFromList(id) : editor.startWith(skill);
@@ -102,7 +109,12 @@ function refreshProblems(region, markup) {
 }
 const refreshRegion = (region, markup, keepsDom) => keepsDom ? refreshProblems(region, markup) : rewriteKeepingOpen(region, markup);
 
-const NEW_WORK = { orchestrator: () => ({ work: { orchestrator: { prompt: '' } }, field: 'wf-prompt' }) };
+const NEW_WORK = {
+  orchestrator: () => ({ work: { orchestrator: { prompt: '' } }, field: 'wf-prompt' }),
+  team: ({ store }, { near }) => ({ work: { team: newTeam(nodeOf(model.graphOf(store), near?.id), store.parts) }, field: 'wf-goal' })
+};
+const isRole = selection => ({ id, role }) => selection?.node === id && selection.role === role;
+const markRole = selection => mini => mini.classList.toggle('is-on', isRole(selection)(mini.dataset));
 
 const MATE_SELECT = 'select[data-of]';
 const isWanted = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
@@ -152,6 +164,75 @@ export class Editor {
     this.write('state', stateMarkup(view));
     this.write('inspector', inspectorMarkup(view));
     this.offerTeammates(view, view.selection?.node);
+    this.paintRole(view.selection);
+  }
+
+  paintRole(selection) {
+    this.canvas.world.querySelectorAll('.wf-mini').forEach(markRole(selection));
+  }
+
+  homeOf(card, place) {
+    return homeOf(cardsOf(model.viewOf(this.store)), card, place);
+  }
+
+  toggleTeam(id) {
+    const { openTeams } = this.store;
+    const isOpen = !openTeams.has(id);
+    this.store.openTeams = new Set(isOpen ? [...openTeams, id] : [...openTeams].filter(isOther(id)));
+    this.canvas.say(isOpen ? 'The team is open.' : 'The team is closed.');
+    this.store.selection = { node: id };
+    this.paint();
+    this.canvas.setViewport(revealing(this.canvas.viewport, this.canvas.nodeOf(id), this.canvas.size()));
+  }
+
+  toggleSelectedTeam() {
+    const node = this.selectedNode();
+    return node?.team && this.toggleTeam(node.id);
+  }
+
+  showRole(node, role) {
+    this.select({ node, role: String(role) });
+  }
+
+  editRole(node, role) {
+    this.showRole(node, role);
+    this.focusField('wf-panel-title');
+  }
+
+  backToTeam(id) {
+    this.select({ node: id });
+    this.focusField('wf-panel-title');
+  }
+
+  editTeam(id, edit, notice) {
+    this.changeAndSay(resized(this.graph(), id, { team: edit(nodeOf(this.graph(), id).team) }), notice);
+  }
+
+  editTeamAndSay(id, edit) {
+    const { team, notice } = edit(nodeOf(this.graph(), id).team);
+    this.editTeam(id, () => team, notice);
+  }
+
+  count({ of, role, by }) {
+    const { team } = nodeOf(this.graph(), of);
+    if (Number(by) > 0 && high(team) >= MOST_MEMBERS) return this.canvas.say(`${MOST_MEMBERS} members is the most.`);
+    const next = changeCount(team, Number(role), Number(by));
+    const member = next.members[role];
+    return this.editTeam(of, () => next, `${member.teammate}: ${countText(member)}. The team has ${sizeText(next)}.`);
+  }
+
+  addMember(id) {
+    const { team } = nodeOf(this.graph(), id);
+    const { parts, known } = this.store;
+    const linked = linkedTeammates(parts, known, skillsOf(team.members[0] ?? {})[0]);
+    this.editTeam(id, () => addMember(team, [...linked, ...otherTeammates(parts, linked)]), 'Added a kind of member. Choose its teammate and number.');
+    this.editRole(id, team.members.length);
+  }
+
+  dropMember({ of, role }) {
+    this.store.selection = { node: of };
+    this.editTeam(of, team => dropMember(team, Number(role)), 'Removed the member. Undo brings it back.');
+    this.focusField('wf-panel-title');
   }
 
   frame(view) {
@@ -161,7 +242,7 @@ export class Editor {
   }
 
   revealNode() {
-    const node = this.isRevealWanted && this.selectedNode();
+    const node = this.isRevealWanted && this.canvas.nodeOf(this.store.selection?.node);
     this.isRevealWanted = false;
     return node && this.canvas.setViewport(revealing(this.canvas.viewport, node, this.canvas.size()));
   }
@@ -177,6 +258,7 @@ export class Editor {
     Object.assign(this.canvas, { selection: view.selection, viewport: view.viewport });
     this.canvas.show(canvasModel(view));
     this.offerTeammates(view, view.selection?.node);
+    this.paintRole(view.selection);
   }
 
   offerTeammates(view, wanted) {
@@ -220,7 +302,7 @@ export class Editor {
   }
 
   settle(typedIn) {
-    this.store.selection = isLost(this.graph(), this.store.selection) ? null : this.store.selection;
+    this.store.selection = stillThere(this.graph(), this.store.selection);
     this.paint(typedIn);
     this.learn();
   }
@@ -296,22 +378,26 @@ export class Editor {
   startPicker(point, options) {
     this.closePicker();
     this.canvas.stage.scrollIntoView({ block: 'nearest' });
-    this.picker = new SkillPicker(this.canvas, { store: this.store, point, spot: toGraph(this.canvas.viewport, point), ...options });
+    const spot = this.homeOf({ id: '' }, toGraph(this.canvas.viewport, point));
+    this.picker = new SkillPicker(this.canvas, { store: this.store, point, spot, ...options });
   }
 
-  growNode(id) {
-    this.startPicker(middleOf(this.canvas), { near: null, label: `Add a skill to ${nameIn(this, id)}`, onPick: this.addToNode.bind(this, id) });
+  workerName({ of, role }) {
+    return role ? `${workerOf(nodeOf(this.graph(), of), role).teammate} in ${nameIn(this, of)}` : nameIn(this, of);
   }
 
-  addToNode(id, row) {
+  growNode(at) {
+    this.startPicker(middleOf(this.canvas), { near: null, label: `Add a skill to ${this.workerName(at)}`, onPick: this.addToNode.bind(this, at) });
+  }
+
+  addToNode(at, row) {
     this.closePicker();
-    this.changeAndSay(setSkills(this.graph(), id, [...skillsOf(nodeOf(this.graph(), id)), row.id]), `Added the skill ${row.id} to ${nameIn(this, id)}.`);
-    this.canvas.goTo(id);
+    this.editWorker(at, worker => ({ worker: withSkills(worker, [...skillsOf(worker), row.id]), notice: `Added the skill ${row.id} to ${this.workerName(at)}.` }));
+    return at.role ? this.editRole(at.of, at.role) : this.canvas.goTo(at.of);
   }
 
-  dropSkill(id, skill) {
-    const node = nodeOf(this.graph(), id);
-    this.changeAndSay(setSkills(this.graph(), id, skillsOf(node).filter(isOther(skill))),`Removed the skill ${skill} from ${numbered(node)}.`);
+  dropSkill({ id: skill, ...at }) {
+    this.editWorker(at, worker => ({ worker: withSkills(worker, skillsOf(worker).filter(isOther(skill))), notice: `Removed the skill ${skill} from ${this.workerName(at)}.` }));
     this.focusField('wf-panel-title');
   }
 
@@ -437,6 +523,15 @@ export class Editor {
   }
 
   deselect() {
+    return this.store.selection?.role ? this.leaveRole(this.store.selection.node) : this.selectNothing();
+  }
+
+  leaveRole(id) {
+    this.select({ node: id });
+    this.canvas.nodeElement(id).focus({ preventScroll: true });
+  }
+
+  selectNothing() {
     this.select(null);
     this.canvas.focus();
   }
@@ -477,7 +572,7 @@ export class Editor {
 
   hidePanel() {
     this.store.isAboutOpen = false;
-    this.deselect();
+    this.selectNothing();
   }
 
   toggleAbout() {
@@ -566,7 +661,7 @@ const COMMAND_KEYS = {
 const middleOf = canvas => ({ x: canvas.middle().x - NODE_W / 2, y: canvas.middle().y / 2 });
 const STAGE_KEYS = {
   ' ': editor => editor.openPickerForSelection(editor.canvas.pointer ?? middleOf(editor.canvas)),
-  Enter: editor => editor.focusPanel(), l: editor => editor.focusField('wf-link-out'),
+  Enter: editor => editor.focusPanel(), o: editor => editor.toggleSelectedTeam(), l: editor => editor.focusField('wf-link-out'),
   Delete: editor => editor.deleteSelection(), Backspace: editor => editor.deleteSelection(), Escape: editor => editor.escape()
 };
 
@@ -592,8 +687,15 @@ const CLICKS = {
   'edit-link': (editor, { from, to }) => editor.edit({ edge: { from, to } }),
   'add-after': (editor, { id }) => editor.addAfter(id),
   remove: (editor, { id }) => editor.remove({ node: id }),
-  grow: (editor, { id }) => editor.growNode(id),
-  'drop-skill': (editor, { of, id }) => editor.dropSkill(of, id),
+  grow: (editor, at) => editor.growNode(at),
+  'drop-skill': (editor, at) => editor.dropSkill(at),
+  'open-team': (editor, { id }) => editor.toggleTeam(id),
+  role: (editor, { id, role }) => editor.showRole(id, role),
+  'edit-role': (editor, { id, role }) => editor.editRole(id, role),
+  'back-to-team': (editor, { id }) => editor.backToTeam(id),
+  count: (editor, at) => editor.count(at),
+  'add-member': (editor, { id }) => editor.addMember(id),
+  'drop-member': (editor, at) => editor.dropMember(at),
   add: editor => editor.openPickerForSelection(middleOf(editor.canvas)),
   save: editor => editor.save(),
   theirs: editor => editor.run(store => model.openWorkflow(store, store.id)),
@@ -615,6 +717,19 @@ const moveEnd = (editor, end, id) => {
   const next = { ...edge, [end]: id };
   editor.apply(link(editor.graph(), edge, next), { edge: next }, linked(editor, next));
 };
+const typeInWorker = (editor, { of, role = '' }, patch) => {
+  const node = nodeOf(editor.graph(), of);
+  const typed = withWorker(node, role, { ...workerOf(node, role), ...patch });
+  editor.change(updateNode(editor.graph(), of, typed), `${Object.keys(patch)}:${of}:${role}`, 'inspector');
+};
+const typeInTeam = (editor, of, patch) =>
+  editor.change(updateNode(editor.graph(), of, { team: { ...nodeOf(editor.graph(), of).team, ...patch } }), `${Object.keys(patch)}:${of}`, 'inspector');
+const END_WORDS = { all: 'All reports go on.', one: '1 teammate combines the reports.' };
+const RANGE = 2;
+const toggleRange = (team, role) => {
+  const { count, up_to } = team.members[role];
+  return setRange(team, role, up_to ? 0 : Math.min(count + RANGE, MOST_MEMBERS - high(team) + count));
+};
 const mateIn = (editor, worker, slot) => slot === 'alt' ? secondOf(editor.store.choices, worker) : worker.teammate;
 const pickModel = (editor, value, { slot }) => worker => chooseModel(editor.store.choices.get(mateIn(editor, worker, slot)), worker, slot, value);
 const pickEffort = (value, { slot }) => worker => ({ worker: chooseEffort(worker, slot, value), notice: value ? `The effort is now ${value}.` : 'The effort is the default again.' });
@@ -630,7 +745,15 @@ const FIELDS = {
   },
   name: (editor, value) => typeInto(editor, { name: value }, 'name'),
   description: (editor, value) => typeInto(editor, { description: value }, 'description'),
-  instructions: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { instructions: value }), `instructions:${of}`, 'inspector'),
+  instructions: (editor, value, { of, role }) => typeInWorker(editor, { of, role }, { instructions: value }),
+  goal: (editor, value, { of }) => typeInTeam(editor, of, { goal: value }),
+  'plan-text': (editor, value, { of }) => typeInTeam(editor, of, { planner: { by: 'orchestrator', prompt: value } }),
+  way: (editor, value, { of }) => editor.editTeamAndSay(of, team => setWay(team, value)),
+  planner: (editor, value, { of }) => editor.editTeamAndSay(of, team => setPlanner(team, value, team.members[0]?.teammate ?? '')),
+  end: (editor, value, { of }) => editor.editTeam(of, team => setCombine(team, value === 'one' && combinerFor(editor.store.parts, team)), END_WORDS[value]),
+  'at-least': (editor, value, { of }) => editor.editTeam(of, team => setAtLeast(team, Number(value)), Number(value) ? `The team goes on with at least ${value}.` : 'The team waits for all.'),
+  range: (editor, value, { of, role }) => editor.editTeam(of, team => toggleRange(team, Number(role)), ''),
+  'up-to': (editor, value, { of, role }) => editor.editTeam(of, team => setRange(team, Number(role), Number(value)), `At most ${value}.`),
   prompt: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { orchestrator: { prompt: value } }), `prompt:${of}`, 'inspector'),
   teammate: (editor, value, at) => editor.editWorker(at, pickTeammate(editor, value, at)),
   mate: (editor, value, at) => editor.editWorker(at, pickSecond(value)),

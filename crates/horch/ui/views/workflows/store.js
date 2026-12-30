@@ -15,7 +15,7 @@ const YOURS = 'yours';
 export const createStore = () => ({
   ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), choices: new Map(), request: null, search: '', ranked: [], selection: null, viewport: null,
   source: YOURS, id: '', saved: { graph: null, revision: null, problems: [], hints: [] }, history: startHistory(emptyGraph()),
-  status: 'idle', message: '', field: '', notice: '', incoming: null, opened: false, turn: 0, isListOpen: false, isAboutOpen: false
+  status: 'idle', message: '', field: '', notice: '', incoming: null, opened: false, turn: 0, isListOpen: false, isAboutOpen: false, openTeams: new Set()
 });
 
 export const graphOf = store => store.history.present;
@@ -53,7 +53,7 @@ export function change(store, graph, group) {
 
 function show(store, { id, source, ...saved }) {
   Object.assign(store, {
-    id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, notice: '', opened: true, isListOpen: false, isAboutOpen: !id
+    id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, notice: '', opened: true, isListOpen: false, isAboutOpen: !id, openTeams: new Set()
   });
 }
 
@@ -127,9 +127,9 @@ async function openFirst(store, signal) {
 }
 
 function showAgain(store, body) {
-  const { viewport, selection, isListOpen, isAboutOpen } = store;
+  const { viewport, selection, isListOpen, isAboutOpen, openTeams } = store;
   show(store, opened(store.id, body));
-  Object.assign(store, { viewport, selection, isListOpen, isAboutOpen });
+  Object.assign(store, { viewport, selection, isListOpen, isAboutOpen, openTeams });
 }
 
 const showOrLeave = (store, body) => body ? showAgain(store, body) : startNew(store);
@@ -185,10 +185,20 @@ const brokenRule = store => nameRule(refusedName(store)) || emptyRule(store);
 const present = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 const skillsOnDisk = skills => skills?.length > 1 ? { skills } : {};
 const placeOnDisk = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
+const filledSkills = skills => skills?.length ? skills : undefined;
+const memberOnDisk = ({ teammate, count, up_to, skills, runs_on }) => ({ teammate, count, ...present({ up_to, skills: filledSkills(skills), runs_on }) });
+const PLANNER_KEYS = { orchestrator: ['prompt'], nobody: [], lead: ['teammate', 'skills', 'instructions', 'runs_on', 'fallback'] };
+const WORKER_KEYS = PLANNER_KEYS.lead;
+const picked = (worker, keys) => present(Object.fromEntries(keys.map(key => [key, key === 'skills' ? filledSkills(worker.skills) : worker[key]])));
+const plannerOnDisk = planner => ({ by: planner.by, ...picked(planner, PLANNER_KEYS[planner.by]) });
+const teamOnDisk = ({ goal, members, way, planner, at_least, combine }) => ({
+  goal, members: members.map(memberOnDisk), way, planner: plannerOnDisk(planner), ...present({ at_least, combine: combine && picked(combine, WORKER_KEYS) })
+});
 const WORK_ON_DISK = {
   step: ({ skill, skills, teammate, phase, instructions, runs_on, fallback }) =>
     ({ skill, ...skillsOnDisk(skills), teammate, ...present({ phase, instructions, runs_on, fallback }) }),
-  orchestrator: ({ orchestrator: { prompt } }) => ({ orchestrator: { prompt } })
+  orchestrator: ({ orchestrator: { prompt } }) => ({ orchestrator: { prompt } }),
+  team: ({ team }) => ({ team: teamOnDisk(team) })
 };
 const workOnDisk = node => WORK_ON_DISK[kindOf(node)](node);
 const onDisk = node => ({ id: node.id, ...workOnDisk(node), ...placeOnDisk(node) });

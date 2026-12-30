@@ -10,7 +10,8 @@ const START_LIMIT = 10;
 const SIDE_WORDS = { in: 'before', out: 'after' };
 export const pickerLabel = near => near ? `Add ${SIDE_WORDS[near.side]} ${near.name}` : 'Add to the workflow';
 const KINDS = [
-  { kind: 'orchestrator', id: 'Orchestrator', text: 'Reads the reports and decides, with your prompt.', words: 'orchestrator decide decision hub prompt', place: null }
+  { kind: 'orchestrator', id: 'Orchestrator', text: 'Reads the reports and decides, with your prompt.', words: 'orchestrator decide decision hub prompt', place: null },
+  { kind: 'team', id: 'Team', text: 'Several teammates work on 1 goal at the same time.', words: 'team swarm fan out fan-out parallel group crew', place: null }
 ];
 const hasWord = ({ words }) => word => words.includes(word);
 export const fixedRows = text => KINDS.filter(row => text.toLowerCase().split(/\s+/).every(hasWord(row)));

@@ -49,13 +49,13 @@ function effortFor(choices, runs, wanted) {
 }
 
 const DEFAULT_MODEL = { harness: undefined, model: undefined, approved: undefined };
-const NAMED = { run: 'The step', alt: 'The second choice' };
+const nameOf = (worker, slot) => slot === 'alt' ? 'The second choice' : worker.teammate;
 export function chooseModel(choices, worker, slot, value) {
-  if (!value) return { worker: patchRuns(worker, slot, DEFAULT_MODEL), notice: `${NAMED[slot]} uses the default model again.` };
+  if (!value) return { worker: patchRuns(worker, slot, DEFAULT_MODEL), notice: `${nameOf(worker, slot)} uses the default model again.` };
   const wanted = splitValue(value);
   const { effort, notice } = effortFor(choices, runsIn(worker, slot), wanted);
   const approved = Boolean(modelOf(choices, wanted)?.needs_approval);
-  return { worker: patchRuns(worker, slot, { ...wanted, effort, approved }), notice: notice || `${NAMED[slot]} runs on ${modelText(wanted)}.` };
+  return { worker: patchRuns(worker, slot, { ...wanted, effort, approved }), notice: notice || `${nameOf(worker, slot)} runs on ${modelText(wanted)}.` };
 }
 
 export const chooseEffort = (worker, slot, effort) => patchRuns(worker, slot, { effort });

@@ -11,7 +11,7 @@ const memberAt = index => ({
   read: node => node.team?.members[index],
   write: (node, worker) => ({ ...node, team: { ...node.team, members: replaceAt(node.team.members, index, worker) } })
 });
-const FIXED = { '': STEP, lead: teamPart('planner'), combine: teamPart('combine') };
+const FIXED = { '': STEP, planner: teamPart('planner'), combine: teamPart('combine') };
 const placeOf = role => FIXED[role] ?? memberAt(Number(role));
 
 export const workerOf = (node, role = '') => placeOf(role).read(node);

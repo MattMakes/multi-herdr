@@ -23,9 +23,10 @@ const tagRow = (tags = []) => tags.length ? `<span class="cv-tags">${tags.map(ta
 
 const shapeOf = ({ shape }) => shape ? ` cv-node-${shape}` : '';
 const kindMark = ({ icon }) => icon ? `<span class="cv-kind">${iconMarkup(icon)}</span>` : '';
+const smallNote = ({ note }) => note ? `<small>${esc(note)}</small>` : '';
 const nodeCard = node =>
   `<div class="cv-node ${node.color}${shapeOf(node)}${node.isAlert ? ' is-alert' : ''}" id="cv-node-${esc(node.id)}" data-node="${esc(node.id)}" role="group" tabindex="-1" aria-label="${esc(node.label)}">
-<div class="cv-head">${kindMark(node)}<strong title="${esc(node.title)}">${esc(node.title)}</strong>${node.marks.map(mark).join('')}</div>
+<div class="cv-head">${kindMark(node)}<strong title="${esc(node.title)}">${esc(node.title)}</strong>${smallNote(node)}${node.marks.map(mark).join('')}${node.tool ?? ''}</div>
 <div class="cv-ports">${port('in', node.ports.in)}${tagRow(node.tags)}${port('out', node.ports.out)}</div>
 <div class="cv-foot">${node.foot}</div></div>`;
 

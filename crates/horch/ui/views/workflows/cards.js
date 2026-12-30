@@ -1,10 +1,12 @@
 import { esc } from '../../format.js';
 import { sourcesOf, targetsOf } from '../../canvas/layout.js';
+import { spread } from '../../canvas/spread.js';
 import { nodeOf } from './graph.js';
 import { kindOf, sizeOf, skillsOf, titleOf } from './kinds.js';
 import { knownLink } from './links.js';
 import { linkedTeammates, skillColor } from './parts.js';
 import { runsText } from './runs-panel.js';
+import { teamLook, teamPorts, teamWords } from './team-cards.js';
 
 export const numbered = node => `${titleOf(node)} (${node.id})`;
 const closed = text => /[.!?]$/.test(text) ? text : `${text}.`;
@@ -53,7 +55,8 @@ const promptText = ({ orchestrator: { prompt } }) => prompt.trim() ? `prompt: ${
 const runsPhrase = (view, node) => runsText(view, node) ? [`runs on ${runsText(view, node)}`] : [];
 const WORK_LINES = {
   step: (view, node) => [`teammate ${node.teammate || 'missing'}`, ...runsPhrase(view, node), `skills ${skillText(node)}`],
-  orchestrator: (view, node) => [promptText(node)]
+  orchestrator: (view, node) => [promptText(node)],
+  team: (view, node) => teamWords(view, node)
 };
 export const workLines = (view, node) => WORK_LINES[kindOf(node)](view, node);
 
@@ -69,7 +72,8 @@ const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
 export const plannedTeams = (graph, { id }) => targetsOf(graph, id).map(target => nodeOf(graph, target)).filter(node => node.team?.planner.by === 'orchestrator');
 const PORT_WORDS = {
   step: () => ['After', 'Report'],
-  orchestrator: (graph, node) => ['Reports', plannedTeams(graph, node).length ? 'Tasks' : 'Decision']
+  orchestrator: (graph, node) => ['Reports', plannedTeams(graph, node).length ? 'Tasks' : 'Decision'],
+  team: (graph, node) => teamPorts(graph, node)
 };
 function portsOf(graph, node) {
   const [before, after] = PORT_WORDS[kindOf(node)](graph, node);
@@ -81,11 +85,12 @@ const runsLine = text => text ? `<p class="cv-line cv-runs" title="${esc(text)}"
 
 const isProblem = mark => mark.kind === 'problem';
 const tagOf = fact => ({ kind: fact.kind, word: fact.word, text: factLine(fact) });
-const clampedText = (text, none) => text.trim() ? `<p class="cv-text" title="${esc(text)}">${esc(text)}</p>` : `<p class="cv-text cv-empty">${none}</p>`;
+export const textOr = (text, none) => text.trim() ? `<p class="cv-text" title="${esc(text)}">${esc(text)}</p>` : `<p class="cv-text cv-empty">${none}</p>`;
 const colorOf = (view, node) => kindOf(node) === 'step' ? skillColor(view.parts, skillsOf(node)[0]) : `cv-color-${kindOf(node)}`;
 const LOOKS = {
   step: (view, node) => ({ foot: skillLine(node) + teammateLine(view, node) + runsLine(runsText(view, node)) }),
-  orchestrator: (view, { orchestrator }) => ({ icon: 'orchestrator', foot: clampedText(orchestrator.prompt, 'No prompt yet') })
+  orchestrator: (view, { orchestrator }) => ({ icon: 'orchestrator', foot: textOr(orchestrator.prompt, 'No prompt yet') }),
+  team: (view, node) => teamLook(view, node)
 };
 function cardOf(view, node) {
   const marks = marksOf(view, node);
@@ -104,7 +109,8 @@ export const linkText = (view, edge) => firstLink(view, nodeOf(view.graph, edge.
 const wireOf = view => edge => ({ ...edge, color: colorOf(view, nodeOf(view.graph, edge.from)), tip: linkText(view, edge) });
 
 const EMPTY_HINTS = { true: 'Add a step to start: choose “Add” above.', false: 'This workflow has no node.' };
+export const cardsOf = view => view.graph.nodes.map(node => cardOf(view, node));
 export const canvasModel = view => ({
-  nodes: view.graph.nodes.map(node => cardOf(view, node)), wires: view.graph.edges.map(wireOf(view)), isEditable: view.isEditable,
+  nodes: spread(cardsOf(view)), wires: view.graph.edges.map(wireOf(view)), isEditable: view.isEditable,
   hint: view.graph.nodes.length ? '' : EMPTY_HINTS[view.isEditable]
 });
