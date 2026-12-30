@@ -208,7 +208,7 @@ const keepFailure = store => error => Object.assign(store, failure(store, error)
 async function send(store, revision) {
   const graph = graphOf(store);
   const file = fileOf(graph, store.id || slugOf(graph.name));
-  store.status = 'saving';
+  Object.assign(store, { status: 'saving', notice: '' });
   await store.ctx.api.saveWorkflow({ graph: file, revision }).then(keepAnswer(store, store.saved, graph), keepFailure(store));
   const isSaved = store.status === 'idle';
   await (isSaved && refreshList(store));

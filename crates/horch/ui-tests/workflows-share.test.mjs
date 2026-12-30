@@ -71,6 +71,15 @@ test('a saved copy keeps the link to its original and sends no text of the origi
   assert.equal(graph.nodes[1].phase, '02');
 });
 
+test('a save that runs takes away the advice to save first', async () => {
+  const { store } = await storeWith();
+  change(store, { ...graphOf(store), description: 'Changed.' });
+  store.notice = 'Save first.';
+  const saving = save(store);
+  assert.equal(textOf(stateMarkup(viewOf(store))).trim(), 'Saving…');
+  await saving;
+});
+
 test('a fresh copy has no places and gets a layout like a built-in workflow', async () => {
   const { store } = await storeWith();
   const [first, second] = graphOf(store).nodes;
