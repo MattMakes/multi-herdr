@@ -171,9 +171,9 @@ def guarded_locks(own: Path, job: fire.Job) -> list:
 
 def take_over_locks(own: Path, claim: dict) -> list:
     require_no_script(own.parent, claim)
-    engine = own.with_name("engine")
-    held_engine = runfolder.read_json(engine).get("id") == claim["id"]
-    return [lock for lock in [own] + [engine] * held_engine if took_over(lock, claim)]
+    engines = [own.with_name(f"engine-{name}") for name in sorted(runfolder.ENGINES)]
+    held = [lock for lock in engines if runfolder.read_json(lock).get("id") == claim["id"]]
+    return [lock for lock in [own, *held] if took_over(lock, claim)]
 
 
 def require_no_script(folder: Path, claim: dict) -> None:

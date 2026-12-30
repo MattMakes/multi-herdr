@@ -132,9 +132,13 @@ HUNG_STOP_SECS = 60
 CODEX_QUESTIONS = (
     "Will you sign in to Codex, or should I switch the three reviews to Claude?",
     "Will you sign in with `! codex login`, or should I switch the three reviews to Claude?",
+    "Do you want to sign in to Codex now, or should I start the 3 reviewers for `T-5` on Claude past the pace limit?",
+    "Can you sign in to Codex now?",
+    "Will you renew the Codex sign-in first?",
+    "Will you run `codex login` now?",
 )
 SWITCH_REVIEWS = "Switch them to Claude."
-OTHER_QUESTIONS = ("Should I switch the model to Claude?", "Is Codex signed in?")
+OTHER_QUESTIONS = ("Should I switch the model to Claude?", "Should Codex review the second ticket too?")
 TRUST_QUESTION = "Trust this folder?"
 TRUST_SCREEN = f"{TRUST_QUESTION}\n\n\u276f No, exit\n  Yes, I trust this folder"
 UNSTARTED_CLAUDE = """#!{python}
@@ -288,9 +292,9 @@ def roomy_quota() -> dict:
     return quota_of(claude=window(0.1, 3.5), codex=window(0.1, 3.5))
 
 
-def fast_quota() -> dict:
+def full_quota() -> dict:
     pools = ("claude", "codex", "google", "opencode-zen", "local")
-    return quota_of(**{pool: window(0.5, 6) for pool in pools})
+    return quota_of(**{pool: window(0.99, 3) for pool in pools})
 
 
 def write_home(home: Path) -> None:
@@ -392,7 +396,7 @@ def check_processes(case: Case, foreign: subprocess.Popen) -> None:
 
 def typed_lines(case: Case) -> list:
     calls = jsonl(case.folder / "fake.log")
-    return [call["argv"][3] for call in calls if call.get("argv", [])[:2] == ["pane", "run"]]
+    return [call["typed"] for call in calls if call.get("argv", [])[:2] == ["pane", "run"]]
 
 
 def check_long_launch(case: Case) -> None:
@@ -407,9 +411,9 @@ def check_long_launch(case: Case) -> None:
 def check_limits(case: Case) -> None:
     state = Path(json.loads((case.base / "fire.json").read_text())["state"])
     policy = json.loads((state / "policy.json").read_text())
-    rows = ("| auto_spawn_max_load_factor of the fire | 4 |", "| auto_spawn_max_pace of the fire | 3 |")
+    rows = ("| auto_spawn_max_load_factor of the fire | 4 |", "| auto_spawn_max_pace of the fire | 1000 |")
     text = case.evidence.read_text()
-    said = policy == {"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 3} and all(row in text for row in rows)
+    said = policy == {"auto_spawn_max_load_factor": 4, "auto_spawn_max_pace": 1000} and all(row in text for row in rows)
     check("the fire sets its spawn limits in its own state root and says them", said, report_of(case))
 
 
@@ -666,14 +670,14 @@ def check_extra_question(case: Case, text: str, shown: str) -> None:
 
 
 def quota_case(base: Path) -> Case:
-    return change_plan(Case(base, "f", "none"), "none", quota=fast_quota())
+    return change_plan(Case(base, "f", "none"), "none", quota=full_quota())
 
 
 def check_held_at_start(case: Case) -> None:
-    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    write(case.folder / "quota.json", json.dumps(full_quota()))
     code = case.fire(limit=QUOTA_LIMIT)
-    said = [part for part in ("held by quota", "pace 3.5x", "3x") if part not in case.output]
-    check("a fire does not start above the pace limit", code == 5 and not said, f"{code} {said} {case.output[-2000:]}")
+    said = [part for part in ("held by quota", "7d used 99%") if part not in case.output]
+    check("a fire does not start on a Claude pool that is used up", code == 5 and not said, f"{code} {said} {case.output[-2000:]}")
     idle = not case.log("stub.log") and not case.evidence.exists()
     check("a held fire starts no orchestrator and writes no record", idle, report_of(case))
 
@@ -697,7 +701,7 @@ def fire_past_the_load_guard(case: Case) -> int:
 def check_quota(case: Case) -> None:
     code = fire_past_the_load_guard(case)
     said = case.evidence.is_file() and case.evidence.read_text().rstrip().endswith("Verdict: held by quota")
-    check("a fire held by the pace guard ends as held by quota", code == 5 and said, report_of(case))
+    check("a fire whose pools fill up ends as held by quota", code == 5 and said, report_of(case))
     done = case.script("--verify", WORKFLOW, "--trial")
     check("--verify does not accept a held fire", done.returncode == 5, done.stdout + done.stderr)
 
@@ -769,6 +773,13 @@ def check_codex(case: Case) -> None:
     check("the player answers the Codex sign-in question", typed.count(SWITCH_REVIEWS) == 1, str(typed))
     said = code == 0 and "\nCodex: not available\n" in case.record()
     check("a fire without a Codex login says so and passes", said, f"exit {code} {report_of(case)}")
+    off = pools_off(Path(json.loads((case.base / "fire.json").read_text())["state"]))
+    check("a fire without a Codex login turns the Codex pool off in its own state", off == ["codex"], str(off))
+
+
+def pools_off(state: Path) -> list:
+    path = state / "telemetry/quota-overrides.json"
+    return [held["pool"] for held in json.loads(path.read_text())["state_overrides"]] if path.is_file() else []
 
 
 def idle_case(base: Path) -> Case:
@@ -1082,6 +1093,89 @@ def check_permitted_question(folder: Path) -> None:
     check("the evidence says which phase rule permits a question", result == "pass" and said, f"{result}: {detail}")
 
 
+CHOICE_QUESTION = "Which do you want for the skill: 1 (keep), 2 (change) or 3 (drop)?"
+EARLY_CHOICE_QUESTION = (
+    "Does the evaluation show a benefit that is worth the cost of the skill: "
+    "1 (yes, if it passes the new test), 2 (yes, as it is) or 3 (no, drop it)?"
+)
+CHOSEN = (["My choice: keep."], [(CHOICE_QUESTION, ["05"], "keep")], "")
+
+
+def unchosen(question: str) -> tuple:
+    return [], [(question, None, None)], question
+
+
+CHOICE_CASES = (
+    ("the script answers keep to the declared choice of the phase that asks",
+     ("05", "running", True), CHOICE_QUESTION, CHOSEN),
+    ("another question stays unnamed while the phase asks",
+     ("05", "running", True), EXTRA_QUESTION, unchosen(EXTRA_QUESTION)),
+    ("a question that names only a part of the choice gets no answer",
+     ("05", "running", True), EARLY_CHOICE_QUESTION, unchosen(EARLY_CHOICE_QUESTION)),
+    ("the declared choice gets no answer before a worker asks",
+     ("05", "running", False), CHOICE_QUESTION, unchosen(CHOICE_QUESTION)),
+    ("the declared choice gets no answer when a worker of another phase asks",
+     ("04", "running", True), CHOICE_QUESTION, unchosen(CHOICE_QUESTION)),
+    ("the declared choice gets no answer after its task ended",
+     ("05", "done", True), CHOICE_QUESTION, unchosen(CHOICE_QUESTION)),
+)
+
+
+def import_skill_phases() -> list:
+    listed = read_yaml((ROOT / "workflows/wf-import-skill/workflow.yaml").read_text())["phases"]
+    return phase_rows(listed, [{"id": phase["id"]} for phase in listed])
+
+
+def add_worker_task(ledger_path: Path, phase: str, status: str, asks: bool) -> None:
+    task = ("asking", 5, status, f"wf-import-skill/{phase}")
+    event = (at(QUESTION_AT), "worker", "question", "QUESTION: keep, change or drop?", "asking")
+    events = [event] if asks else []
+    ledger = sqlite3.connect(ledger_path)
+    with contextlib.closing(ledger), ledger:
+        ledger.execute("INSERT INTO tasks (task_id, seq, status, phase) VALUES (?, ?, ?, ?)", task)
+        ledger.executemany("INSERT INTO events (at, actor, kind, text, task_id) VALUES (?, ?, ?, ?, ?)", events)
+
+
+def logged_questions(folder: Path) -> list:
+    rows = [row for row in jsonl(folder / "operator.jsonl") if row["kind"] == "unnamed-question"]
+    return [(row["text"], row.get("permitted_by"), row.get("chose")) for row in rows]
+
+
+def check_choice_answer(folder: Path, case: str, worker_task: tuple, question: str, wanted: tuple) -> None:
+    player = gate_player(folder, [], held=0, asked="")
+    player.script = Script({**player.script.spec, "phases": import_skill_phases()}, folder, "", Pace())
+    add_worker_task(player.run.ledger, *worker_task)
+    player.listen(f"The reviewer asks.\n\n{question}")
+    found = (player.host.sent, logged_questions(folder), player.memory.awaited)
+    check(case, found == wanted, str(found))
+
+
+def chosen_run(folder: Path) -> Facts:
+    facts = judged_run(folder, tasks=[("t1", "queued", at(0), None)])
+    ruling = {"permitted_by": ["05"], "chose": "keep", "against": ["change", "drop"]}
+    facts.operator = [{**entry, "text": CHOICE_QUESTION, **ruling} for entry in facts.operator]
+    return facts
+
+
+def check_chosen_question(folder: Path) -> None:
+    facts = chosen_run(folder)
+    result, detail = rule_operator(facts)
+    ruled = "no fault, phase 05 declares it, and the script chose keep against a proposed change or drop"
+    said = lists_ruling(facts, f"{ruled}: {CHOICE_QUESTION}")
+    check("the evidence says that the script chose keep against a proposed change", result == "pass" and said,
+          f"{result}: {detail}: {run_rows(facts)}")
+    check_question_beside_choice(facts)
+
+
+def check_question_beside_choice(facts: Facts) -> None:
+    other = {"time": at(31), "kind": "unnamed-question", "text": EXTRA_QUESTION}
+    facts.operator = [*facts.operator, other]
+    result, detail = rule_operator(facts)
+    only_the_other = EXTRA_QUESTION in detail and CHOICE_QUESTION not in detail
+    check("another unnamed question beside the choice still fails rule 5", result == "fail" and only_the_other,
+          f"{result}: {detail}")
+
+
 APPROVAL_PHASES = {
     "wf-web-app": ["09", "13"],
     "wf-create-app": ["14", "16"],
@@ -1107,6 +1201,8 @@ def check_questions(base: Path) -> None:
         check_heard(*case)
     check_numbered(base, "rule-question", RULE_CASES, check_rule_answer)
     check_permitted_question(base / "permitted")
+    check_numbered(base, "choice", CHOICE_CASES, check_choice_answer)
+    check_chosen_question(base / "chosen")
     check_approval_rules()
 
 
@@ -1126,7 +1222,8 @@ INSERT INTO runs (run_id) VALUES ('r1');
 CREATE TABLE tasks (task_id TEXT, seq INTEGER, status TEXT, held_reason TEXT, phase TEXT, run_id TEXT DEFAULT 'r1');
 CREATE TABLE task_deps (task_id TEXT, blocked_by TEXT);
 CREATE TABLE task_gates (task_id TEXT, ready_at TEXT, answer TEXT);
-CREATE TABLE events (event_id INTEGER PRIMARY KEY, at TEXT, actor TEXT, kind TEXT, text TEXT);
+CREATE TABLE events (event_id INTEGER PRIMARY KEY, at TEXT, actor TEXT, kind TEXT, text TEXT,
+  task_id TEXT);
 """
 HELD_QUESTION = "Confirm the claims?"
 QUESTION_LINE = f"[horch] QUESTION: T-2 waits at an operator gate: {HELD_QUESTION}. Its blockers are done."
@@ -1174,6 +1271,11 @@ HEARD_GATE_CASES = (
     ("a reworded question after the QUESTION belongs to the 1 held gate", EARLIER_TURN + ANSWERING_TURN, 1, BOOKED),
     ("a reworded question beside 2 held gates is unnamed", EARLIER_TURN + ANSWERING_TURN, 2, UNNAMED),
     ("a question before the QUESTION is unnamed", EARLY_QUESTION, 1, UNNAMED),
+)
+EARLY_GATE_CASES = (
+    ("a gate question asked before its [horch] line arrived is no fault", 12, REWORDED, True),
+    ("another subject asked before the [horch] line arrived is a fault", 12, "Which colour do you want?", False),
+    ("a gate question asked before the hold is a fault", 2, REWORDED, False),
 )
 
 
@@ -1225,6 +1327,23 @@ def check_gate_question(folder: Path, case: str, entries: list, held: int, wante
     check(case, found == wanted, str(found))
 
 
+def early_gate_facts(folder: Path, second: int, asked: str) -> SimpleNamespace:
+    player = gate_player(folder, [])
+    with contextlib.closing(sqlite3.connect(player.run.ledger)) as ledger:
+        ledger.execute("CREATE TABLE task_waits (reason TEXT, cause_ref TEXT)")
+    operator = [
+        {"time": at(second), "kind": "unnamed-question", "text": asked},
+        {"time": at(20), "kind": "gate-question", "task": "T-2", "text": REWORDED},
+    ]
+    return SimpleNamespace(operator=operator, spec=player.script.spec, ledger=player.ledger, tasks=[], events=[])
+
+
+def check_early_gate_question(folder: Path, case: str, second: int, asked: str, excused: bool) -> None:
+    facts = early_gate_facts(folder, second, asked)
+    found = [bool(excuse) for _, excuse in evidence.unnamed_questions(facts)]
+    check(case, found == [excused], str(found))
+
+
 def check_ended_worker(folder: Path) -> None:
     ended = subprocess.Popen([sys.executable, "-c", ""])
     ended.wait()
@@ -1240,6 +1359,7 @@ def check_ended_worker(folder: Path) -> None:
 def check_gate_cases(base: Path) -> None:
     check_numbered(base, "gate", GATE_CASES, check_gate_reply)
     check_numbered(base, "gate-question", HEARD_GATE_CASES, check_gate_question)
+    check_numbered(base, "early-gate-question", EARLY_GATE_CASES, check_early_gate_question)
 
 
 LONG_COMMAND = "cargo test --workspace"
@@ -1474,6 +1594,30 @@ def check_resumed_work(world: World) -> None:
     check("a worker that works again ends the wait for the question", not player.memory.awaited, player.memory.awaited)
 
 
+def asked_during_work(world: World) -> Player:
+    player = world.player(AskingPane("idle"))
+    player.listen(EXTRA_QUESTION)
+    player.waited_too_long()
+    return player
+
+
+def check_still_open_question(world: World) -> None:
+    player = asked_during_work(world)
+    held = contextlib.ExitStack()
+    held.enter_context(no_worker_at_work(world))
+    with held:
+        ends = stalled_for(player, 301)
+    check("a question asked while a worker works ends the fire when no work starts after it", ends)
+
+
+def check_question_passed_by_new_work(world: World) -> None:
+    player = asked_during_work(world)
+    world.horch("ledger", "add", "--file", str(world.run.base / "01-build.md"), "--primary", "sonnet")
+    world.sql("UPDATE tasks SET status = 'running' WHERE seq = 2")
+    player.waited_too_long()
+    check("new work after a question ends the wait for it", not player.memory.awaited, player.memory.awaited)
+
+
 def check_long_wait_row(folder: Path, entries: list) -> None:
     facts = judged_run(folder)
     facts.operator.extend(entries)
@@ -1504,6 +1648,8 @@ def check_world(world: World, quiet: subprocess.Popen) -> None:
     check_orchestrator_command(world, orchestrator)
     check_transcript_growth(world, worker)
     check_resumed_work(world)
+    check_still_open_question(world)
+    check_question_passed_by_new_work(world)
 
 
 def check_stuck_rule(folder: Path) -> None:
@@ -1566,18 +1712,35 @@ def refusal_of(lock) -> str:
     return ""
 
 
+def scratch_places(folder: Path) -> Places:
+    return Places(root=ROOT, main=ROOT, fixtures=folder, scratch=folder, evidence=folder, stubbed=True)
+
+
+ENGINE_CASES = (
+    ("a second fire of the same engine is refused", ["godot"], True),
+    ("a fire of another engine runs beside it", ["xcode"], False),
+    ("a fire with no engine runs beside it", ["cargo"], False),
+    ("a fire that gets 1 of its 2 engines is refused", ["blender", "godot"], True),
+    ("a refused fire holds none of its engines", ["blender"], False),
+)
+
+
+def refusals_of_next_fires(places: Places) -> list:
+    return [refusal_of(engine(places, "wf-next", "next.md", toolchain)) for _, toolchain, _ in ENGINE_CASES]
+
+
 def check_one_engine(folder: Path) -> None:
-    places = Places(root=ROOT, main=ROOT, fixtures=folder, scratch=folder, evidence=folder, stubbed=True)
+    places = scratch_places(folder)
     with engine(places, "wf-first", "first.md", ["godot"]):
-        second = refusal_of(engine(places, "wf-second", "second.md", ["xcode"]))
-        plain = refusal_of(engine(places, "wf-third", "third.md", ["cargo"]))
-    after = refusal_of(engine(places, "wf-second", "second.md", ["xcode"]))
-    ok = "wf-first" in second and not plain and not after
-    check("1 fire with an engine toolchain runs at a time", ok, f"{second!r} {plain!r} {after!r}")
+        faults = refusals_of_next_fires(places)
+    for (case, _, refused), fault in zip(ENGINE_CASES, faults):
+        check(case, "wf-first" in fault if refused else not fault, fault)
+    after = refusal_of(engine(places, "wf-next", "next.md", ["godot"]))
+    check("an engine is free again after its fire", not after, after)
 
 
 def check_old_holders(folder: Path) -> None:
-    places = Places(root=ROOT, main=ROOT, fixtures=folder, scratch=folder, evidence=folder, stubbed=True)
+    places = scratch_places(folder)
     for number, held in enumerate(OLD_HOLDERS, 1):
         hold_slot(folder, number, held, f"{held}.md")
     found = ports_beside(places, 2)
@@ -1722,7 +1885,7 @@ def check_quota_after_wait(case: Case) -> None:
     set_load(case.folder / "load", HIGH_LOAD)
     process = case.start(WORKFLOW, "--trial", "--limit", QUOTA_LIMIT)
     line = process.stdout.readline()
-    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    write(case.folder / "quota.json", json.dumps(full_quota()))
     set_load(case.folder / "load", LOW_LOAD)
     done = finished(process)
     held = done.returncode == HELD_EXIT and "held by quota" in done.stdout and not case.log("stub.log")
@@ -1928,6 +2091,23 @@ def check_codex_pool(folder: Path, pools: str, wanted: bool) -> None:
     check(f"Codex is available for the pools {pools}: {wanted}", found is wanted, str(found))
 
 
+def signed_out_quota() -> dict:
+    quota = quota_of(claude=window(0.88, 3), codex=window(0.03, 6))
+    quota["pools"]["codex"]["error"] = "account/rateLimits/read error: 401 Unauthorized token_expired"
+    return quota
+
+
+def check_signed_out_codex_is_off(folder: Path) -> None:
+    cli = quota_cli(folder, signed_out_quota())
+    stage = fire.Stage(RunFolder(base=folder, state=folder / "state", session="unit"), cli.env, {})
+    write(stage.run.horch, f'#!/bin/sh\nexec "{ROOT / "target/debug/horch"}" "$@"\n', 0o755)
+    before = quota.answer(cli, "route", "codex-reviewer")["model"]
+    available = fire.codex_for_the_fire(stage)
+    after = quota.answer(cli, "route", "codex-reviewer")["model"]
+    moved = before.startswith("codex ") and after.startswith("claude ") and not available
+    check("a fire without a Codex login moves a reviewer to Claude while Claude is tight", moved, f"{before} -> {after}")
+
+
 def command_calls(stage: fire.Stage) -> list:
     asked = Cli(stage.run.horch, stage.env)
     return [
@@ -1970,7 +2150,7 @@ def make_ported_fixture(root: Path) -> None:
 def held_in_third_slot(case: Case) -> tuple:
     for number in (1, 2):
         hold_slot(case.folder / "scratch", number, HOLDERS[number], f"{HOLDERS[number]}.md")
-    write(case.folder / "quota.json", json.dumps(fast_quota()))
+    write(case.folder / "quota.json", json.dumps(full_quota()))
     code = case.fire(limit=QUOTA_LIMIT)
     return code, [run / "project" for run in runs_of(case)]
 
@@ -2031,13 +2211,22 @@ def check_refusals(base: Path) -> None:
     check_marks_are_environment_only(base)
     check_remote(Case(base, "d", "yes", fixture="remote"))
     check_slots(base)
-    check_built_before_copy(base / "build-first")
-    check_copy_past_a_second_build(base / "build-twice")
-    check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
+    check_builds(base)
+    check_codex_login(base)
     check_hanging_calls(base / "hanging")
     check_shared_record(Case(base, "v", "none"))
     check_quota_after_wait(Case(base, "w", "none"))
     check_signal_in_cleanup(Case(base, "g", "none"))
+
+
+def check_builds(base: Path) -> None:
+    check_built_before_copy(base / "build-first")
+    check_copy_past_a_second_build(base / "build-twice")
+
+
+def check_codex_login(base: Path) -> None:
+    check_numbered(base, "codex-pool", POOL_CASES, check_codex_pool)
+    check_signed_out_codex_is_off(base / "codex-off")
 
 
 def check_slots(base: Path) -> None:
@@ -2622,6 +2811,12 @@ def check_claude_hold(folder: Path, case: str, persona: str, quota: dict, said: 
     check(case, ok, repr(found))
 
 
+def check_no_pace_holds_a_fire(folder: Path) -> None:
+    new_week = quota_of(claude=window(0.5, 6.99))
+    found = claude_hold(quota_cli(folder, new_week), quota_spec("sonnet"), runfolder.PACE_LIMIT)
+    check("the pace limit of a fire holds no fire at the start of a week", not found, found)
+
+
 def check_numbered(base: Path, name: str, cases: tuple, check_one) -> None:
     folders = [base / f"{name}-{number}" for number in range(len(cases))]
     pairs = zip(folders, cases)
@@ -2637,6 +2832,7 @@ def check_review_verdicts(base: Path) -> None:
 
 def check_run_rules(base: Path) -> None:
     check_numbered(base, "quota", QUOTA_CASES, check_claude_hold)
+    check_no_pace_holds_a_fire(base / "pace")
     check_numbered(base, "workflow", WORKFLOW_CASES, check_rule_workflow)
     check_extra_task_is_no_phase(base / "no-phase")
     check_review_verdicts(base)
@@ -2701,7 +2897,7 @@ def working_ledger(folder: Path, numbers: tuple, status: str, events: tuple) -> 
 
 
 def check_working(folder: Path, case: str, expected: bool, ran: tuple) -> None:
-    found = working_ledger(folder, *ran).is_working()
+    found = bool(working_ledger(folder, *ran).at_work())
     check(case, found == expected, str(found))
 
 

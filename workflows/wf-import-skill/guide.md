@@ -30,7 +30,7 @@ The workflow does not copy the source, run it, or install it on your computer. I
 
 **Repository.** Start in a multi-herdr checkout with a clean main branch. The checks must pass now.
 
-**Check command.** Each phase that changes files runs the check of the repository. Do not use the complete gate (`just gate`) for the phases: it fails on a new skill that has no evaluation record, and phase 04 writes that record. Use the command in "Start", and use the gate as the check of the run.
+**Check command.** Each phase that changes files runs the command in "Start". It tests what an imported skill can break: the build, the prompt oracles, and each test of `horch-core` and `horch` that names a skill, a teammate, the roster, the catalog or a briefing. Do not use `cargo test --workspace` for the phases: on a busy computer it needs more than the 20 minutes that a check gets. Do not use the complete gate (`just gate`) for the phases: it fails on a new skill that has no evaluation record, and phase 04 writes that record. Use the gate as the check of the run, which runs every test at the end.
 
 **Toolchain.** The host needs `python3` 3.11 or later and `cargo`. `horch workflow check wf-import-skill --tools` looks for both, but not for the version of Python. The gate needs `just`. The check of phase 01 needs `codex` when it runs in the sandbox. Phase 04 needs `git` and Claude Code with your claude.ai login. It runs on macOS, and on Linux with `bubblewrap` and `socat`. No phase uses an API key.
 
@@ -45,7 +45,7 @@ The workflow does not copy the source, run it, or install it on your computer. I
 **Start.** This command writes `MAP.md`, `request.md` and the tickets, and starts nothing:
 
 ```
-horch workflow plan wf-import-skill --request '<the source and what you want it for>' --answer source='<address or path>' --answer attach_to=none --check 'cargo build --workspace --bins --locked && cargo test --workspace --locked && cargo clippy --workspace --bins --release --locked -- -D warnings' --out ai_docs/plans/my-import/
+horch workflow plan wf-import-skill --request '<the source and what you want it for>' --answer source='<address or path>' --answer attach_to=none --check 'cargo build --workspace --bins --locked && cargo test -p horch-core --locked --test baseline_oracles && cargo test -p horch-core -p horch --locked -- skill teammate roster catalog briefing baseline_cli::' --out ai_docs/plans/my-import/
 ```
 
 Replace `my-import` with a short name for the run. To see the plan and write nothing, add `--dry-run`. Then tell the orchestrator to do these 2 things:

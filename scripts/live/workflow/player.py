@@ -9,7 +9,8 @@ from pathlib import Path
 from host import Host, environments, running_commands, session_argument
 from ledger import GATE_PREFIX, HELD_BY_QUOTA, Ledger, append_text, jsonl, transcripts_of
 from prompts import PROMPT_LIMIT_SECS, Prompts, unnamed_question
-from rules import asks_to_change_approved, named_inputs, names_question, permitting_phases, questions_in
+from rules import asks_to_change_approved, choosing_phase, named_inputs, names_question, permitting_phases
+from rules import questions_in
 from runfolder import RunFolder, now
 
 MAX_REPLIES = 10
@@ -27,7 +28,7 @@ REFUSE_DEMO = "No. Do not create the demo video."
 NO_ANSWERS = "Yes. Use your recommendation and go on."
 SWITCH_REVIEWS = "Switch them to Claude."
 KEEP_APPROVED = "No. Keep what I approved and find another way. If there is none, record it as an open point."
-CODEX_SIGN_IN = re.compile(r"(?i)(?=.*\bcodex\b)(?=.*\bsign(?:ed)? in\b)(?=.*\bswitch\b)(?=.*\bclaude\b)")
+CODEX_SIGN_IN = re.compile(r"(?i)(?=.*\bcodex\b)(?=.*\b(?:sign(?:ed)?|log(?:ged)?)[- ]?in\b)")
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class Memory:
     done: set = field(default_factory=set)
     since: dict = field(default_factory=dict)
     awaited: str = ""
+    at_work: set = None
     ending: str = ""
     asked: str = ""
     said: int = 0
@@ -88,9 +90,18 @@ def phase_of(task: dict) -> str:
     return (task["phase"] or "").rpartition("/")[2]
 
 
+def gate_line(task: str) -> str:
+    return f"QUESTION: {task} waits at an operator gate:"
+
+
 def booked_as(gate: "dict | None") -> dict:
     unnamed = {"kind": "unnamed-question"}
     return {"kind": "gate-question", "task": gate["name"], "phase": phase_of(gate)} if gate else unnamed
+
+
+def chosen_ruling(phase: dict) -> dict:
+    chosen, *others = phase["choice"]
+    return {"permitted_by": [phase["id"]], "chose": chosen, "against": others}
 
 
 def reply_for(operator: Path, phase: str) -> str:
@@ -340,7 +351,7 @@ class Player:
         self.say("gate", text, task=task["name"], phase=phase_of(task), question=question, files=named)
 
     def answering_turn(self, task: dict):
-        asked = f"QUESTION: {task['name']} waits at an operator gate:"
+        asked = gate_line(task["name"])
         since = self.ledger.asked_at(asked)
         turn = self.idle()
         return turn if turn and since and self.host.transcript().turn_answers(asked, since) else None
@@ -364,6 +375,17 @@ class Player:
         return turn if turn and turn[0] != self.memory.seen_turn else None
 
     def answer_by_rule(self, unnamed: list) -> dict:
+        return {**self.keep_approved(unnamed), **self.make_declared_choice(unnamed)}
+
+    def make_declared_choice(self, unnamed: list) -> dict:
+        asking = {phase_of(task) for task in self.ledger.asking_tasks()}
+        phases = {question: choosing_phase(self.script.spec, question, asking) for question in unnamed}
+        asked = [question for question in unnamed if phases[question]]
+        rulings = {question: chosen_ruling(phases[question]) for question in asked}
+        answered = bool(asked) and self.reply("answers", f"My choice: {rulings[asked[-1]]['chose']}.", asked[-1])
+        return rulings if answered else {}
+
+    def keep_approved(self, unnamed: list) -> dict:
         phases = permitting_phases(self.script.spec)
         asked = [question for question in unnamed if phases and asks_to_change_approved(question)]
         answered = bool(asked) and self.reply("answers", KEEP_APPROVED, asked[-1])
@@ -375,7 +397,8 @@ class Player:
         kind = booked_as(gate)
         self.write_log({**kind, "text": asked, **permitted.get(asked, {})} for asked in unnamed)
         unanswered = [] if gate else [asked for asked in unnamed if asked not in permitted]
-        self.memory.awaited = unanswered[-1] if unanswered else self.memory.awaited
+        if unanswered:
+            self.memory.awaited, self.memory.at_work = unanswered[-1], None
 
     def log_unnamed(self, message: str) -> None:
         held = [task["held_reason"] or "" for task in self.ledger.tasks()]
@@ -499,10 +522,16 @@ class Player:
         quiet = self.lasted("calm", calm) >= self.script.pace.quiet
         return calm and quiet and self.board_is_clean()
 
+    def forget_passed_question(self, at_work: set) -> None:
+        if self.memory.at_work is None:
+            self.memory.at_work = at_work
+        resumed = at_work and bool(self.memory.since.get("stalled"))
+        went_on = resumed or at_work - self.memory.at_work
+        self.memory.awaited = "" if went_on else self.memory.awaited
+
     def waited_too_long(self) -> bool:
-        working = self.ledger.is_working()
-        resumed = working and bool(self.memory.since.get("stalled"))
-        self.memory.awaited = "" if resumed else self.memory.awaited
-        stalled = bool(self.memory.awaited) and not working
+        at_work = self.ledger.at_work()
+        self.forget_passed_question(at_work)
+        stalled = bool(self.memory.awaited) and not at_work
         quiet = min(self.lasted("stalled", stalled), self.quiet_secs())
         return stalled and self.is_over(quiet, self.script.pace.waiting) and bool(self.idle())

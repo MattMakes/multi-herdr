@@ -16,6 +16,7 @@ OPEN_ASKS = (
     "SELECT worker_id FROM events WHERE actor = 'worker' AND kind IN ('question', 'blocked') AND mail_id <> '' "
     "AND mail_id NOT IN (SELECT mail_id FROM events WHERE kind = 'answered' AND mail_id <> '')"
 )
+TASK_QUESTIONS = "SELECT task_id FROM events WHERE actor = 'worker' AND kind = 'question'"
 NEWEST_HOLDS = (
     "SELECT 'T-' || tasks.seq AS name, cause_ref, started_at FROM task_waits JOIN tasks USING (task_id) "
     "WHERE reason = 'held' AND sub_reason = 'operator_hold' AND ended_at IS NULL ORDER BY started_at DESC"
@@ -112,12 +113,16 @@ class Ledger:
     def asking_workers(self) -> set:
         return {row["worker_id"] for row in self.rows(OPEN_ASKS)}
 
-    def is_working(self) -> bool:
+    def asking_tasks(self) -> list:
+        asked = {row["task_id"] for row in self.rows(TASK_QUESTIONS)}
+        return [task for task in self.tasks() if task["task_id"] in asked and task["status"] not in FINISHED]
+
+    def at_work(self) -> set:
         asking, live = self.asking_workers(), self.live_fire_workers()
-        busy = any(worker["worker_id"] not in asking for worker in live)
+        busy = {worker["worker_id"] for worker in live if worker["worker_id"] not in asking}
         stopped = {("running", worker["task_id"]) for worker in live if worker["worker_id"] in asking}
-        tasks = self.tasks()
-        return busy or any(task["status"] in AT_WORK and (task["status"], task["task_id"]) not in stopped for task in tasks)
+        going = [task for task in self.tasks() if task["status"] in AT_WORK]
+        return busy | {task["task_id"] for task in going if (task["status"], task["task_id"]) not in stopped}
 
     def is_finished(self) -> bool:
         tasks = self.tasks()

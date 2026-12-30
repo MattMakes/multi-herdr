@@ -32,7 +32,8 @@ class IgnoredFolders(unittest.TestCase):
                 path.write_text("x", encoding="utf-8")
             (experiments / ".gitignore").write_text(ignore_lines(), encoding="utf-8")
             subprocess.run(["git", "init", "-q", holder], check=True)
-            command = ["git", "-C", experiments, "ls-files", "--others", "--exclude-standard"]
+            only_these_lines = "--exclude-per-directory=.gitignore"
+            command = ["git", "-C", experiments, "ls-files", "--others", only_these_lines]
             seen = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         self.assertEqual(sorted(seen.splitlines()), sorted(COMMITTED))
 

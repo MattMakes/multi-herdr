@@ -10,6 +10,7 @@ from host import limited_run
 UI_PROP_TESTER = "ui-prop-tester"
 PLANNED_KEYS = ("primary", "fallback", "fan_out", "skills", "artifacts", "gate", "step")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
+DECLARED_CHOICE = re.compile(r'QUESTION with the line "([^"?]+)\?"')
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,11 @@ def asks_before_approved_changes(rule: str) -> bool:
     return any("lowers security" in sentence and "send a QUESTION" in sentence for sentence in sentences)
 
 
+def declared_choice(rule: str) -> list:
+    found = DECLARED_CHOICE.search(" ".join(rule.split()))
+    return re.split(r", | or ", found[1].lower()) if found else []
+
+
 def skip_reason(phase: dict) -> str:
     when = phase.get("when")
     return f"skip: the condition '{when}' is false" if when else "skip: not included"
@@ -76,6 +82,7 @@ def phase_row(phase: dict, active: dict) -> dict:
         "active": bool(found),
         "reason": "active" if found else skip_reason(phase),
         "approval_rule": asks_before_approved_changes(phase.get("rule", "")),
+        "choice": declared_choice(phase.get("rule", "")),
         **{key: (found or {}).get(key) for key in PLANNED_KEYS},
     }
 
