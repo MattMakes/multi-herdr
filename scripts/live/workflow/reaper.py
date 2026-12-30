@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import os
 import signal
 import subprocess
@@ -23,7 +24,11 @@ def nothing_left_running(base: Path):
 def end_processes_of(base: Path) -> None:
     signal_processes_of(base, signal.SIGTERM)
     wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS)
-    wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
+    wait_until(functools.partial(kill_finds_nothing, base), host.STOP_WAIT_SECS)
+
+
+def kill_finds_nothing(base: Path) -> bool:
+    return not signal_processes_of(base, signal.SIGKILL)
 
 
 def signal_processes_of(base: Path, sent: int) -> list:
