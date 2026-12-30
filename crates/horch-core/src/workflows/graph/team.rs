@@ -8,6 +8,29 @@ use crate::workflows::work::{landed, Work};
 const ORCHESTRATOR: &str = "orchestrator";
 const TEAM: &str = "team";
 
+const MAX_TITLE: usize = 70;
+const CUT: &str = "...";
+
+fn title_of(kind: &str, text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or_default();
+    let line = line.trim_start_matches(['#', '>', '-', '*', ' ']);
+    let plain = line.replace(['|', '`', '[', ']', '{', '}'], " ");
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    if words.is_empty() {
+        return kind.to_string();
+    }
+    let title = format!("{kind}: {}", words.join(" ").trim_end_matches('.'));
+    if title.chars().count() <= MAX_TITLE {
+        return title;
+    }
+    let head: String = title.chars().take(MAX_TITLE - CUT.len()).collect();
+    let at_a_word = head
+        .rfind(' ')
+        .filter(|end| *end > kind.len() + 1)
+        .map_or(head.as_str(), |end| &head[..end]);
+    format!("{at_a_word}{CUT}")
+}
+
 pub(super) fn count_of_phases(node: &Node) -> u32 {
     let helpers = node.team.iter().flat_map(TeamNode::helpers).count();
     1 + u32::try_from(helpers).unwrap_or_default()
@@ -107,7 +130,7 @@ impl Compiler<'_> {
     pub(super) fn decision(&self, node: &Node, step: &Decision) -> Phase {
         let phase = self.blank(node, 0, self.place_of(node), Work::Decide);
         Phase {
-            title: format!("Decide {}", node.id),
+            title: title_of("Orchestrator", &step.prompt),
             goal: self.with_quote("Make a decision.", &step.prompt),
             rule: "Read each input of this ticket. Then write the decision and its reasons to a file, because the next steps read only that file.".into(),
             done_when: "The ledger has the file with the decision.".into(),
@@ -155,7 +178,7 @@ impl Compiler<'_> {
             quote(&team.goal)
         );
         Phase {
-            title: format!("Plan {} by {}", node.id, lead.teammate),
+            title: title_of("Plan", &team.goal),
             goal: with_instructions(goal, &lead.instructions),
             rule: format!("Read each report that step 1 names before you start. Write `{folder}MAP.md` and 1 ticket for each part of the work. The primary of each ticket is a member of the team, and each member has the number of tickets that the team permits. 2 tickets that can run together own no common file. A member sees only its own ticket, so the ticket has all that it needs."),
             done_when: format!("The check of `{folder}MAP.md` passes, and its tickets reach the goal together."),
@@ -167,7 +190,7 @@ impl Compiler<'_> {
 
     fn work_of_a_team(&self, node: &Node, team: &TeamNode, at: usize, place: Place) -> Phase {
         let phase = self.blank(node, at, place, team.as_work());
-        let title = format!("Team {}", node.id);
+        let title = title_of("Team", &team.goal);
         let goal = self.with_quote(team.way_text(), &team.goal);
         if team.is_reports_only() {
             let report = report_of_a_member(node);
@@ -218,7 +241,7 @@ impl Compiler<'_> {
             None => String::new(),
         };
         Phase {
-            title: format!("Combine {} by {}", node.id, helper.teammate),
+            title: title_of("Combine", &team.goal),
             goal: with_instructions(goal, &helper.instructions),
             rule: format!("Read the work of each member that step 1 names. Say where the members agree, where they do not, and what the next steps need to know.{some_can_lack}"),
             done_when: format!("`{report}` has the result of the whole team."),

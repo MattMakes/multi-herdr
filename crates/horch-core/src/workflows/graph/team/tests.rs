@@ -120,6 +120,82 @@ fn a_team_has_1_place_in_the_flow_and_its_phases_name_their_node() {
     assert_eq!(plan.tickets[4].inputs, [combined]);
 }
 
+fn titles_of(graph: &Graph) -> Vec<String> {
+    let plan = planned(graph);
+    plan.tickets.iter().map(|t| t.title.clone()).collect()
+}
+
+fn with_prompt(prompt: &str) -> Graph {
+    let mut graph = everything();
+    graph.nodes[1].orchestrator.as_mut().unwrap().prompt = prompt.into();
+    graph
+}
+
+fn title_with_prompt(prompt: &str) -> String {
+    titles_of(&with_prompt(prompt)).swap_remove(1)
+}
+
+#[test]
+fn a_title_says_the_kind_and_the_first_line_of_the_text_and_no_internal_id() {
+    assert_eq!(
+        title_with_prompt("\nPick 1 design.\nGive your reasons."),
+        "Orchestrator: Pick 1 design"
+    );
+    let mut graph = everything();
+    for node in &mut graph.nodes {
+        if let Some(team) = &mut node.team {
+            team.goal = "Build it.\nWith tests.".into();
+        }
+    }
+    let lead = Helper {
+        teammate: "opus".into(),
+        ..Helper::default()
+    };
+    team_at(&mut graph, 3).planner = Planner::Lead(Box::new(lead));
+    let titles = titles_of(&graph);
+    for kind in ["Plan", "Team", "Combine"] {
+        let title = format!("{kind}: Build it");
+        assert!(titles.contains(&title), "{title} is not in {titles:?}");
+    }
+}
+
+#[test]
+fn a_long_title_is_cut_at_a_word() {
+    let title = title_with_prompt(&"compare each design with the request ".repeat(5));
+    assert_eq!(
+        title,
+        "Orchestrator: compare each design with the request compare each..."
+    );
+    let one_word = title_with_prompt(&"é".repeat(200));
+    assert_eq!(one_word.chars().count(), MAX_TITLE);
+    assert!(one_word.starts_with("Orchestrator: éé") && one_word.ends_with("é..."));
+}
+
+#[test]
+fn a_title_keeps_no_character_that_changes_a_row_of_the_map() {
+    assert_eq!(
+        title_with_prompt("## Pick `a` | [b](c.md) of {slug}"),
+        "Orchestrator: Pick a b (c.md) of slug"
+    );
+    assert_eq!(title_with_prompt("|"), "Orchestrator");
+}
+
+#[test]
+fn steps_with_the_same_prompt_have_different_ticket_files() {
+    let mut graph = with_prompt("Pick 1.");
+    let mut second = graph.nodes[1].clone();
+    second.id = "again".into();
+    graph.nodes.push(second);
+    let plan = planned(&graph);
+    let same = plan
+        .tickets
+        .iter()
+        .filter(|t| t.title == "Orchestrator: Pick 1");
+    let files: Vec<String> = same.map(|t| t.ticket_name()).collect();
+    assert_eq!(files.len(), 2);
+    assert_ne!(files[0], files[1]);
+}
+
 #[test]
 fn a_lead_writes_the_map_that_its_team_works_on() {
     let mut graph = everything();

@@ -590,7 +590,12 @@ fn a_choice_an_orchestrator_step_and_a_team_go_from_the_import_to_the_queue() {
         .collect();
     let ids = ["01", "02", "03", "04", "05"].map(|id| format!("pick-a-design/{id}"));
     assert_eq!(phases, ids, "{status}");
-    has(&status_of(&w, path, &[]), "Team try");
+    let status = status_of(&w, path, &[]);
+    has(
+        &status,
+        "Orchestrator: Pick 1 of the designs in the report.",
+    );
+    has(&status, "Team: Find what breaks the chosen design");
 }
 
 fn approved_fable() -> Graph {
