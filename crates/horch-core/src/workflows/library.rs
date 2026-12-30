@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::catalog::{LoadError, WorkflowCatalog};
-use super::graph::{Graph, Problem};
+use super::graph::{not_proven, Graph, Problem};
 use super::named::{copy_name, NamedWorkflows, StoreError, Stored};
 use super::schema::{Phase, Workflow};
 use super::share;
@@ -39,6 +39,8 @@ pub struct Row {
     pub source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fork_of: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_fired: bool,
     pub nodes: usize,
     pub skills: BTreeSet<String>,
     pub teammates: BTreeSet<String>,
@@ -97,7 +99,10 @@ impl Library {
                 revision: self.built_in.revision(id)?,
                 graph: Some(graph_of_a_built_in(&workflow)),
                 problems: self.problems_of_a_built_in(id),
-                hints: Vec::new(),
+                hints: match workflow.not_fired {
+                    true => vec![Problem::of_graph(not_proven(id))],
+                    false => Vec::new(),
+                },
             });
         }
         let stored = self.named.read(id)?;
@@ -115,6 +120,7 @@ impl Library {
         let graph = stored.readable_graph().unwrap_or_default();
         Row {
             source: YOURS,
+            not_fired: graph.original().is_some_and(|w| w.not_fired),
             name: stored.label().to_string(),
             nodes: graph.nodes.len(),
             skills: graph.nodes.iter().flat_map(|n| n.all_skills()).collect(),
@@ -135,6 +141,7 @@ impl Library {
             description: workflow.intent.clone(),
             source: BUILT_IN,
             fork_of: None,
+            not_fired: workflow.not_fired,
             nodes: phases.len(),
             skills: phases.iter().flat_map(|p| p.skills.clone()).collect(),
             teammates: phases.iter().map(|p| p.teammate.primary.clone()).collect(),

@@ -1,4 +1,4 @@
-import { LIMITS, emptyGraph, slugOf } from './graph.js';
+import { SLUG_LENGTH, emptyGraph, slugOf } from './graph.js';
 import { record, startHistory } from './history.js';
 import { placed } from '../../canvas/layout.js';
 import { EMPTY_PARTS, skillOf } from './parts.js';
@@ -162,13 +162,14 @@ const NAME_RULES = [
 ];
 export const nameRefusal = (store, name, id = '') => NAME_RULES.find(([applies]) => applies(name, store, id))?.[1] ?? '';
 
-const COPY_ROOM = 9;
-const numberedCopy = stem => (_, index) => index ? `${stem} ${index + 1}` : stem;
-const isFree = store => name => !nameRefusal(store, name);
+const copyEnding = number => number === 1 ? ' copy' : ` copy ${number}`;
+const withEnding = (name, ending) => `${[...name].slice(0, SLUG_LENGTH - ending.length).join('').trimEnd()}${ending}`;
+const hasFreeId = (store, name) => store.list.every(({ id }) => id !== slugOf(name));
+const isFree = store => name => !nameRefusal(store, name) && hasFreeId(store, name);
+const NAMES_OF_A_WORKFLOW = 2;
 export function copyName(store, name) {
-  const stem = `${name.trim().slice(0, LIMITS.name - COPY_ROOM)} copy`;
-  const names = Array.from({ length: store.list.length + 1 }, numberedCopy(stem));
-  return names.find(isFree(store)) ?? stem;
+  const names = Array.from({ length: NAMES_OF_A_WORKFLOW * store.list.length + 1 }, (_, index) => withEnding(name.trim(), copyEnding(index + 1)));
+  return names.find(isFree(store)) ?? names[0];
 }
 
 const refusedName = store => nameRefusal(store, graphOf(store).name, store.id);

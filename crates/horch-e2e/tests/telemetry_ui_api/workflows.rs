@@ -342,6 +342,32 @@ fn a_copy_of_a_built_in_workflow_is_exported_and_imported_with_its_phases() {
 }
 
 #[test]
+fn a_lost_approval_and_an_unproven_original_are_named_in_each_answer() {
+    let desk = Desk::open("twf-lost");
+    let forked = desk.fork("wf-unreal-game", "My arena").json();
+    let has_hint = |answer: &Value, words: &str| {
+        let hints = answer["hints"].as_array().unwrap();
+        let found = hints
+            .iter()
+            .any(|h| h["text"].as_str().unwrap().contains(words));
+        assert!(found, "no '{words}' in {answer}");
+    };
+    has_hint(&forked, "not proven by a live test");
+    let list = ok(&desk.s, "/api/workflows");
+    assert_eq!(row(&list, "my-arena").unwrap()["not_fired"], true);
+    assert_eq!(row(&list, BUG_FIX).unwrap()["not_fired"], Value::Null);
+
+    desk.fork(BUG_FIX, "My fix");
+    let mut file: Value = serde_json::from_str(&desk.export("my-fix").body).unwrap();
+    let links = file["edges"].as_array_mut().unwrap();
+    links.retain(|link| link["from"] != "05");
+    let lost = "no longer wait for the approval and the review of phase 05 (";
+    has_hint(&desk.check(&file.to_string()).json(), lost);
+    has_hint(&desk.import(&file.to_string(), "Second").json(), lost);
+    has_hint(&ok(&desk.s, "/api/workflows/second"), lost);
+}
+
+#[test]
 fn an_export_is_a_download_with_a_safe_file_name() {
     let desk = Desk::open("twf-export");
     let port = desk.s.port;

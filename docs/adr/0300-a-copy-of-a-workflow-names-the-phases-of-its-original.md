@@ -25,12 +25,21 @@ a rule in horch reaches each copy.
 - A phase that the person deletes acts as `--skip`: the phases after it read
   what it read. A hint names each gate, final review, hook and question that
   falls away with it.
+- A changed link can take an approval or a review away from a phase. horch
+  compares what each phase waits for, directly and through others, in the
+  original and in the copy. A hint names each approval and review that no longer
+  stands before a phase, and each phase that a review no longer waits for. It is
+  no problem, because the person can want it.
+- A copy of a workflow with `not_fired` keeps that mark. The original is hidden
+  in the list, but a person made the copy, so the copy is listed with the words
+  "not proven by a live test".
 - A copy made with a newer horch can name a workflow or a phase that this horch
   does not have. It is then a draft with a problem, and no run uses it.
 - An import reads the same form as a save: it refuses an unknown key, so a file
   with `checks` or `hooks` is refused. A save and an import have the same size
   limit, which comes from the limits of the graph, and both refuse a character
-  that a person cannot see. So each saved workflow can be exported and imported.
+  that a person cannot see. U+FE0F is accepted only after an emoji or in a key
+  such as 1️⃣, where it changes what a person sees. So each saved workflow can be exported and imported.
 - An import replaces no workflow. The preview shows the instructions, because
   agents follow them and the check cannot judge them.
 - `tasks.phase` of a copy starts with the id of the copy. The claim follows

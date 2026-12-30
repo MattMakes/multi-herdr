@@ -137,7 +137,7 @@ fn report(saved: &SavedGraph) {
     output::println(&next);
 }
 
-fn findings(problems: &[Problem], hints: &[Problem]) -> String {
+pub(super) fn findings(problems: &[Problem], hints: &[Problem]) -> String {
     let lines = |label: &str, found: &[Problem]| -> String {
         let line = |problem: &Problem| format!("{label}: {problem}\n");
         found.iter().map(line).collect()
@@ -148,9 +148,9 @@ fn findings(problems: &[Problem], hints: &[Problem]) -> String {
 fn preview(checked: &ImportCheck) -> String {
     let graph = &checked.graph;
     let mut out = format!(
-        "# {}\n\n{}\n\n",
+        "# {}\n\n{}\n",
         text_at(graph, "name"),
-        text_at(graph, "description")
+        marked(text_at(graph, "description"))
     );
     if let Some(original) = graph["fork_of"].as_str() {
         out.push_str(&format!(
@@ -191,14 +191,16 @@ fn node_text(graph: &Value, node: &Value) -> String {
     match node["instructions"].as_str() {
         Some(instructions) => {
             out.push_str("- Instructions:\n");
-            for line in instructions.lines() {
-                out.push_str(format!("  > {line}").trim_end());
-                out.push('\n');
-            }
+            out.push_str(&marked(instructions));
         }
         None => out.push_str("- Instructions: none\n"),
     }
     out + "\n"
+}
+
+fn marked(text: &str) -> String {
+    let line = |line: &str| format!("{}\n", format!("  > {line}").trim_end());
+    text.lines().map(line).collect()
 }
 
 fn text_at<'a>(value: &'a Value, key: &str) -> &'a str {

@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 use super::graph::{Graph, GraphError, Problem, MAX_FILE_BYTES};
 
 const PLACEHOLDER_ID: &str = "imported";
+const COLOR_FORM: char = '\u{FE0F}';
+const KEY_CAP: char = '\u{20E3}';
 const FILE_ENDING: &str = ".workflow.json";
 
 pub(super) fn file_name(id: &str) -> String {
@@ -51,7 +53,7 @@ fn require_size(text: &str) -> Result<(), GraphError> {
 
 fn find_hidden_characters(value: &Value, place: &str, found: &mut Vec<Problem>) {
     let mut report = |text: &str, place: &str| {
-        if let Some(hidden) = text.chars().find(|c| is_hidden(*c)) {
+        if let Some(hidden) = hidden_character(text) {
             let code = u32::from(hidden);
             let place = place.escape_debug();
             found.push(Problem::of_graph(format!(
@@ -83,6 +85,44 @@ fn find_hidden_characters(value: &Value, place: &str, found: &mut Vec<Problem>) 
     }
 }
 
+fn hidden_character(text: &str) -> Option<char> {
+    let mut before = None;
+    let mut left = text.chars().peekable();
+    while let Some(c) = left.next() {
+        let is_a_key =
+            matches!(before, Some('0'..='9' | '#' | '*')) && left.peek() == Some(&KEY_CAP);
+        let is_color = c == COLOR_FORM && (is_a_key || before.is_some_and(is_emoji));
+        if is_hidden(c) && !is_color {
+            return Some(c);
+        }
+        before = Some(c);
+    }
+    None
+}
+
+fn is_emoji(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x00A9
+            | 0x00AE
+            | 0x203C
+            | 0x2049
+            | 0x2122
+            | 0x2139
+            | 0x2190..=0x21FF
+            | 0x2300..=0x23FF
+            | 0x24C2
+            | 0x25A0..=0x27BF
+            | 0x2934..=0x2935
+            | 0x2B00..=0x2BFF
+            | 0x3030
+            | 0x303D
+            | 0x3297
+            | 0x3299
+            | 0x1F000..=0x1FAFF
+    )
+}
+
 fn is_hidden(c: char) -> bool {
     let is_control = c.is_control() && !matches!(c, '\n' | '\t');
     is_control
@@ -98,7 +138,9 @@ fn is_hidden(c: char) -> bool {
                 | 0x200E..=0x200F
                 | 0x2028..=0x202E
                 | 0x2060..=0x206F
+                | 0x2800
                 | 0x3164
+                | 0xFE00..=0xFE0F
                 | 0xFEFF
                 | 0xFFA0
                 | 0xFFF0..=0xFFFB
@@ -132,7 +174,19 @@ mod tests {
 
     #[test]
     fn a_character_that_nobody_sees_is_refused_with_its_place() {
-        for hidden in ["\u{1b}[2J", "\u{202e}", "\u{200b}", "\u{e0041}", "\r"] {
+        for hidden in [
+            "\u{1b}[2J",
+            "\u{202e}",
+            "\u{200b}",
+            "\u{e0041}",
+            "\r",
+            "\u{2800}",
+            "\u{fe00}",
+            "\u{fe0e}",
+            "\u{fe0f}",
+            "❤\u{fe0f}\u{fe0f}",
+            "1\u{fe0f}",
+        ] {
             let said =
                 refusal(|file| file["nodes"][1]["instructions"] = json!(format!("a{hidden}")));
             assert!(said.contains("nodes[1].instructions"), "{said}");
@@ -145,7 +199,7 @@ mod tests {
     #[test]
     fn text_of_other_languages_and_line_breaks_are_read() {
         let mut graph = pair();
-        graph.nodes[0].instructions = "Zeile 1\n\tمرحبا 👩‍💻 日本語".into();
+        graph.nodes[0].instructions = "Zeile 1\n\tمرحبا 👩‍💻 日本語 ❤️ ⚠️ 🏳️‍🌈 ☁️ ©️ 1️⃣ #️⃣".into();
         let text = serde_json::to_string(&graph).unwrap();
         let read = read(&text, None).unwrap();
         assert_eq!(read.nodes, graph.nodes);

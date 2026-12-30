@@ -1390,7 +1390,8 @@ skills with no path between them run in parallel. The file is
 projects. The commands above take its id or its name:
 `horch workflow plan "Ship a feature" --request @request.txt --out <dir>`.
 `list` shows it with the source `yours`. It leaves out a workflow with a
-problem, and `horch workflow check` prints the problem.
+problem, and `horch workflow check` prints the problem. `list --json` also has
+these drafts, with `"state": "draft"`.
 
 **Copy, change and share a workflow.**
 
@@ -1403,6 +1404,11 @@ problem, and `horch workflow check` prints the problem.
   `horch workflow save my-fix.json --revision <revision>` replaces the workflow.
   `horch workflow show my-fix --json` prints the revision, the problems and what
   a deleted phase takes away.
+- A changed link can let a phase start before an approval or a review. horch
+  allows it, and names the approval or review and each such phase at the save,
+  at the import, in `show` and in the page.
+- A copy of a workflow that never ran for real says "not proven by a live test"
+  in `list`, `search`, `show` and the page.
 - `horch workflow import their.json` shows the instructions in the file, checks
   it and adds it. `--dry-run` saves nothing. A file cannot bring a command, a
   check or a hook, and an import never replaces a workflow. Read the

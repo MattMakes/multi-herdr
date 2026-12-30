@@ -11,6 +11,7 @@ use super::text::slug;
 mod compile;
 mod copy;
 mod hints;
+pub use copy::{not_proven, NOT_PROVEN};
 #[cfg(test)]
 pub(super) mod tests;
 

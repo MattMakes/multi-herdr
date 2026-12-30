@@ -15,6 +15,7 @@ use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
 use horch_core::workflows::answers::{self, Answers};
 use horch_core::workflows::catalog::{spec_path, WorkflowCatalog};
+use horch_core::workflows::graph::{Graph, NOT_PROVEN};
 use horch_core::workflows::library::{Library as SharedLibrary, BUILT_IN, YOURS};
 use horch_core::workflows::named::{is_same_name, NamedWorkflows, Stored};
 use horch_core::workflows::plan::{self, PhaseProgress, Plan, PlanOptions};
@@ -28,7 +29,7 @@ use horch_core::workspace::paneshell::shell_word;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::workflow_share;
+use super::workflow_share::{self, findings};
 use crate::output;
 
 #[derive(clap::Subcommand)]
@@ -393,13 +394,13 @@ impl Library {
         }
     }
 
-    fn offered(&self) -> Result<Offer> {
+    fn offered(&self) -> Result<Offer<'_>> {
         let mut offer = Offer::default();
         for entry in self.every() {
             match (&entry, self.load_entry(&entry)) {
-                (_, Ok(workflow)) if workflow.not_fired => {}
+                (Entry::BuiltIn(_), Ok(workflow)) if workflow.not_fired => {}
                 (_, Ok(workflow)) => offer.workflows.push((entry.source(), workflow)),
-                (Entry::Yours(_), Err(_)) => offer.drafts += 1,
+                (Entry::Yours(stored), Err(_)) => offer.drafts.push(stored),
                 (Entry::BuiltIn(_), Err(error)) => return Err(error),
             }
         }
@@ -431,17 +432,17 @@ impl Entry<'_> {
 }
 
 #[derive(Default)]
-struct Offer {
+struct Offer<'a> {
     workflows: Vec<(&'static str, Workflow)>,
-    drafts: usize,
+    drafts: Vec<&'a Stored>,
 }
 
-impl Offer {
+impl Offer<'_> {
     fn report_drafts(&self) {
-        if self.drafts > 0 {
+        if !self.drafts.is_empty() {
             eprintln!(
                 "{} of your workflows left out, because they have problems. Run horch workflow check",
-                self.drafts
+                self.drafts.len()
             );
         }
     }
@@ -502,6 +503,9 @@ struct Listing {
     id: String,
     name: String,
     source: &'static str,
+    state: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    not_fired: bool,
     category: String,
     phases: usize,
     gates: usize,
@@ -515,6 +519,8 @@ impl Listing {
         Listing {
             name: workflow.title,
             source,
+            state: "ready",
+            not_fired: workflow.not_fired,
             phases: workflow.phases.len(),
             gates: workflow.phases.iter().filter(|p| p.gate.is_some()).count(),
             web: web_text(&workflow.web),
@@ -549,8 +555,25 @@ impl Listing {
             self.gates.to_string(),
             self.web.clone(),
             tools_text(&self.toolchain),
-            self.summary.clone(),
+            with_proof(self.not_fired, &self.summary),
         ]
+    }
+}
+
+fn row_of_a_draft(library: &Library, stored: &Stored) -> Value {
+    let row = library.shared.row(stored);
+    let (phases, summary) = (row.nodes, row.description.replace('\n', " "));
+    let mut row = json!(row);
+    row["state"] = "draft".into();
+    row["phases"] = phases.into();
+    row["summary"] = summary.into();
+    row
+}
+
+fn with_proof(not_fired: bool, text: &str) -> String {
+    match not_fired {
+        true => format!("({NOT_PROVEN}) {text}"),
+        false => text.to_string(),
     }
 }
 
@@ -575,13 +598,12 @@ fn when_text(when: Option<&String>) -> String {
 
 fn list(library: &Library, json: bool) -> Result<()> {
     let offer = library.offered()?;
+    if json {
+        return print_json(&json_rows(library, offer)?);
+    }
     offer.report_drafts();
     let mut rows: Vec<Listing> = offer.workflows.into_iter().map(Listing::of).collect();
     rows.sort_by_key(|row| row.source != YOURS);
-    if json {
-        let rows: Result<Vec<Value>> = rows.iter().map(|row| row.complete(library)).collect();
-        return print_json(&rows?);
-    }
     if rows.is_empty() {
         output::println("0 workflows.");
         return Ok(());
@@ -603,6 +625,19 @@ fn list(library: &Library, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn json_rows(library: &Library, offer: Offer) -> Result<Vec<Value>> {
+    let drafts = offer.drafts.iter();
+    let mut rows: Vec<Value> = drafts.map(|draft| row_of_a_draft(library, draft)).collect();
+    for workflow in offer.workflows {
+        rows.push(Listing::of(workflow).complete(library)?);
+    }
+    rows.sort_by_key(|row| match row["source"] == YOURS {
+        true => (false, row["id"].as_str().map(str::to_string)),
+        false => (true, None),
+    });
+    Ok(rows)
+}
+
 #[derive(Serialize)]
 pub(super) struct Found {
     kind: &'static str,
@@ -612,13 +647,16 @@ pub(super) struct Found {
     pub(super) score: f64,
     reason: String,
     summary: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    not_fired: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
 
 impl Found {
     pub(super) fn reason_and_note(&self) -> String {
-        let parts = [Some(self.reason.as_str()), self.note.as_deref()];
+        let proof = self.not_fired.then_some(NOT_PROVEN);
+        let parts = [Some(self.reason.as_str()), proof, self.note.as_deref()];
         let parts: Vec<&str> = parts.into_iter().flatten().collect();
         parts.join("; ")
     }
@@ -659,6 +697,7 @@ fn ranked(library: &Library, offer: Offer, words: &str) -> Vec<Found> {
                 source,
                 score: hit.score,
                 reason: hit.reason,
+                not_fired: workflow.not_fired,
                 summary: workflow.intent.replace('\n', " "),
             })
         })
@@ -689,7 +728,8 @@ fn search(library: &Library, words: &str, json: bool) -> Result<()> {
         .to_vec()];
     table.extend(found.into_iter().map(|hit| {
         let score = format!("{:.3}", hit.score);
-        vec![hit.id, hit.source.into(), score, hit.name, hit.summary]
+        let summary = with_proof(hit.not_fired, &hit.summary);
+        vec![hit.id, hit.source.into(), score, hit.name, summary]
     }));
     output::print(&aligned(&table));
     Ok(())
@@ -701,21 +741,42 @@ fn show(library: &Library, given: &str, yaml: bool) -> Result<()> {
         output::print(library.file(&entry)?);
         return Ok(());
     }
-    let id = entry.id();
     let workflow = library.load_entry(&entry)?;
     let steps = library.shared.built_in.final_steps()?;
-    let guide = match library.shared.built_in.guide(id) {
-        Some(guide) => guide.trim_end().to_string(),
-        None => format!("# {}\n\n{}", workflow.title, workflow.intent),
-    };
+    let head = head_text(library, &entry, &workflow)?;
     output::print(&format!(
-        "{guide}\n\n{}\n{}\n{}\n{}",
+        "{head}\n{}\n{}\n{}\n{}",
         questions_text(&workflow.questions),
         phases_text(&workflow.phases),
         final_steps_text(&workflow, &steps),
         toolchain_text(&workflow, &steps),
     ));
     Ok(())
+}
+
+fn head_text(library: &Library, entry: &Entry, workflow: &Workflow) -> Result<String> {
+    let shared = &library.shared;
+    let hints = match findings(&[], &shared.detail(entry.id())?.hints) {
+        hints if hints.is_empty() => hints,
+        hints => format!("\n{hints}"),
+    };
+    let guide_of = |id: &str| shared.built_in.guide(id).map(str::trim_end);
+    if let Some(guide) = guide_of(entry.id()) {
+        return Ok(format!("{guide}\n{hints}"));
+    }
+    let own = format!("# {}\n\n{}\n", workflow.title, workflow.intent);
+    let original = match entry {
+        Entry::BuiltIn(_) => None,
+        Entry::Yours(stored) => stored.graph.as_ref().ok().and_then(Graph::original),
+    };
+    let Some(original) = original else {
+        return Ok(own + &hints);
+    };
+    let (id, title) = (&original.id, &original.title);
+    let guide = guide_of(id).unwrap_or(&original.intent);
+    Ok(format!(
+        "{own}\nA copy of {id} ({title}).\n{hints}\nThe guide of the original does not know the changes of this copy:\n\n{guide}\n"
+    ))
 }
 
 fn questions_text(questions: &[Question]) -> String {

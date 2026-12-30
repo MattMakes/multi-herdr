@@ -15,6 +15,8 @@ use crate::workflows::validate::{problems_of_a_copy, used_questions, Surrounding
 
 mod waits;
 
+pub const NOT_PROVEN: &str = "not proven by a live test";
+
 #[cfg(test)]
 mod tests;
 
@@ -120,7 +122,6 @@ impl Graph {
             title: self.name.clone(),
             intent: self.description.clone(),
             triggers,
-            not_fired: false,
             deliverables: dedup(phases.iter().flat_map(Phase::outputs).collect()),
             phases,
             ..original.clone()
@@ -227,6 +228,10 @@ impl Graph {
                 "{id} has changed since this copy. The copy uses the present text of its phases"
             )));
         }
+        if original.not_fired {
+            let text = format!("its original {}", not_proven(&original.id));
+            found.push(Problem::of_graph(text));
+        }
         let absent = self.left_out(original);
         let lost = waits::lost_waits(original, &workflow);
         found.extend(lost.into_iter().map(Problem::of_graph));
@@ -268,6 +273,10 @@ impl Graph {
             .map(|node| Problem::of_node(&node.id, text.clone()))
             .collect()
     }
+}
+
+pub fn not_proven(id: &str) -> String {
+    format!("{id} is {NOT_PROVEN}")
 }
 
 fn node_of(phase: &Phase) -> Node {

@@ -4,7 +4,7 @@ export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, descripti
 
 export const emptyGraph = () => ({ version: 1, id: '', name: '', description: '', nodes: [], edges: [] });
 
-const SLUG_LENGTH = 63;
+export const SLUG_LENGTH = 63;
 export const slugOf = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim().replaceAll(' ', '-').slice(0, SLUG_LENGTH);
 
 const idNumber = node => Number(/^n(\d+)$/.exec(node.id)?.[1] ?? 0);

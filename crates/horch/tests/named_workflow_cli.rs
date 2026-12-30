@@ -6,6 +6,10 @@ use horch_core::workflows::named::NamedWorkflows;
 use serde_json::Value;
 
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
+const BUG_FIX_GUIDE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../workflows/wf-bug-fix/guide.md"
+);
 const LINKS: [(&str, &str); 8] = [
     ("start", "left"),
     ("start", "right"),
@@ -180,21 +184,36 @@ fn a_second_and_a_third_run_write_their_reports_to_a_free_folder() {
 }
 
 #[test]
-fn list_shows_yours_and_built_in_and_leaves_out_a_draft() {
+fn list_shows_yours_and_built_in_and_the_state_of_a_draft() {
     let w = World::with_graph();
     let mut draft = forks_and_joins("Red Door", "Paint a door in red.");
     draft.nodes[0].skill = "no-such-skill".into();
     w.save(draft);
     let out = w.horch(&["workflow", "list", "--json"]);
-    has(&stderr(&out), "1 of your workflows left out");
+    assert_eq!(stderr(&out), "");
     let rows: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let source = |id: &str| {
+    let row = |id: &str| {
         let mut rows = rows.as_array().unwrap().iter();
-        rows.find(|row| row["id"] == id).map(|row| &row["source"])
+        rows.find(|row| row["id"] == id).unwrap()
     };
-    assert_eq!(source("blue-door").unwrap(), "yours");
-    assert_eq!(source("wf-video").unwrap(), "built-in");
-    assert_eq!(source("red-door"), None);
+    let expected = [
+        ("blue-door", "yours", "ready"),
+        ("wf-video", "built-in", "ready"),
+        ("red-door", "yours", "draft"),
+    ];
+    for (id, source, state) in expected {
+        assert_eq!(
+            (&row(id)["source"], &row(id)["state"]),
+            (&source.into(), &state.into())
+        );
+    }
+    assert_eq!(row("red-door")["problems"], 1);
+    assert_eq!(row("red-door")["summary"], "Paint a door in red.");
+    let ids: Vec<&Value> = rows.as_array().unwrap().iter().map(|r| &r["id"]).collect();
+    assert_eq!(ids[..2], ["blue-door", "red-door"]);
+    let text = w.horch(&["workflow", "list"]);
+    has(&stderr(&text), "1 of your workflows left out");
+    assert!(!String::from_utf8(text.stdout).unwrap().contains("red-door"));
     let args = ["workflow", "plan", "Red Door", "--check", "cargo test"];
     let refused = w.refused(&args);
     has(
@@ -410,4 +429,84 @@ fn an_id_that_is_a_skill_and_a_workflow_is_shown_1_time_as_a_workflow() {
     let text = w.ok(&["skills", "search", request]);
     let lines = text.lines().filter(|l| l.contains(". wf-create-app "));
     assert_eq!(lines.count(), 1, "{text}");
+}
+
+const NOT_PROVEN: &str = "not proven by a live test";
+
+#[test]
+fn show_of_a_copy_names_its_original_and_prints_its_guide() {
+    let w = World::new();
+    w.ok(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    let shown = w.ok(&["workflow", "show", "my-fix"]);
+    assert!(shown.starts_with("# My fix\n"), "{shown}");
+    has(&shown, "A copy of wf-bug-fix (Fix a bug).");
+    let guide = std::fs::read_to_string(BUG_FIX_GUIDE).unwrap();
+    has(&shown, guide.trim_end());
+    assert!(!shown.contains("Hint: "), "{shown}");
+}
+
+#[test]
+fn a_lost_approval_is_told_at_the_import_at_the_save_and_in_show() {
+    let w = World::new();
+    w.ok(&["workflow", "fork", "wf-create-app", "--name", "My app"]);
+    let mut copy = NamedWorkflows::in_data_root(&w.data())
+        .read("my-app")
+        .unwrap();
+    let graph = copy.graph.as_mut().unwrap();
+    let mut links = graph.edges.iter_mut();
+    let link = links.find(|link| link.from == "03" && link.to == "04");
+    link.unwrap().from = "02".into();
+    let text = serde_json::to_string(&graph).unwrap();
+    std::fs::write(w.proj().join("mine.json"), text).unwrap();
+    let lost = "Hint: these phases no longer wait for the approval of phase 03 (";
+    let import = ["workflow", "import", "mine.json", "--name", "Second"];
+    has(&w.ok(&[&import[..], &["--dry-run"]].concat()), lost);
+    has(&w.ok(&import), lost);
+    let save = ["workflow", "save", "mine.json", "--revision"];
+    has(&w.ok(&[&save[..], &[&copy.revision]].concat()), lost);
+    has(&w.ok(&["workflow", "show", "my-app"]), lost);
+}
+
+#[test]
+fn a_copy_of_a_workflow_that_no_live_test_proved_says_so_in_each_command() {
+    let w = World::new();
+    let saved = w.ok(&["workflow", "fork", "wf-unreal-game", "--name", "My arena"]);
+    has(&saved, NOT_PROVEN);
+    w.ok(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    has(&w.ok(&["workflow", "show", "my-arena"]), NOT_PROVEN);
+    has(&w.ok(&["workflow", "show", "wf-unreal-game"]), NOT_PROVEN);
+    let words = "make an unreal game";
+    for args in [
+        &["workflow", "list"][..],
+        &["workflow", "search", words],
+        &["skills", "search", words],
+    ] {
+        let text = w.ok(args);
+        let mut marked = text.lines().filter(|line| line.contains(NOT_PROVEN));
+        has(marked.next().unwrap_or_default(), "my-arena");
+        assert_eq!(marked.next(), None, "{text}");
+    }
+    let list = w.json(&["workflow", "list", "--json"]);
+    let found = w.json(&["workflow", "search", words, "--json"]);
+    for rows in [list, found] {
+        for row in rows.as_array().unwrap() {
+            let expected = (row["id"] == "my-arena").then_some(true);
+            assert_eq!(row["not_fired"].as_bool(), expected, "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_description_cannot_imitate_the_preview_of_an_import() {
+    let w = World::new();
+    let fake = "Paint.\n\n## start\n\n- Instructions: none\nNothing was saved.";
+    let graph = forks_and_joins("Blue Door", fake);
+    let text = serde_json::to_string(&graph).unwrap();
+    std::fs::write(w.proj().join("door.json"), text).unwrap();
+    let shown = w.ok(&["workflow", "import", "door.json", "--dry-run"]);
+    has(
+        &shown,
+        "# Blue Door\n\n  > Paint.\n  >\n  > ## start\n  >\n  > - Instructions: none\n  > Nothing was saved.\n",
+    );
+    assert_eq!(shown.lines().filter(|l| *l == "## start").count(), 1);
 }

@@ -26,12 +26,13 @@ const SIGNS = [
 const off = isOff => isOff ? ' disabled' : '';
 
 const problemCount = workflow => workflow.problems ? `<span class="rb-tag rb-tag-bad">${plural(workflow.problems, 'problem')}</span>` : '';
+const unproven = workflow => workflow.not_fired ? ' <span class="rb-tag rb-tag-warn">Not proven by a live test</span>' : '';
 const useLine = ({ description }) => description ? `<span class="wf-use">${esc(description)}</span>` : '';
 const SOURCES = { yours: 'Yours', 'built-in': 'Built-in' };
 const isSearched = view => view.search.trim() !== '';
 const sourceText = (view, { source }) => isSearched(view) ? ` · ${SOURCES[source]}` : '';
 const listItem = (view, tabStop) => workflow =>
-  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === view.id}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')}${sourceText(view, workflow)} ${problemCount(workflow)}</span>${useLine(workflow)}</button></li>`;
+  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === view.id}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')}${sourceText(view, workflow)} ${problemCount(workflow)}${unproven(workflow)}</span>${useLine(workflow)}</button></li>`;
 const hasText = (workflow, text) => `${workflow.name} ${workflow.description}`.toLowerCase().includes(text.trim().toLowerCase());
 const matching = view => workflow => view.ranked.includes(workflow.id) || hasText(workflow, view.search);
 const rankOf = (view, { id }) => view.ranked.includes(id) ? view.ranked.indexOf(id) : view.ranked.length;
@@ -58,17 +59,19 @@ const startButton = (view, id, action, text) => `<button data-wf="${action}" id=
 export const startMarkup = view =>
   `<div class="wf-start">${startButton(view, 'wf-new', 'new', 'New workflow')}${startButton(view, 'wf-import-open', 'import', 'Import')}</div>${view.isWritable ? '' : `<p class="note" id="wf-new-reason">${NOT_WRITABLE}</p>`}`;
 
-const problemsText = view => plural(view.problems.length, 'problem');
+const countText = (entries, word) => entries.length ? plural(entries.length, word) : '';
+const notesText = view => [countText(view.problems, 'problem'), countText(view.hints, 'hint')].filter(Boolean).join(', ');
 const problemsButton = text => `<button class="state state-tight text-button" data-wf="problems" id="wf-problems">${text}</button>`;
-const isSavedDraft = view => view.status === 'idle' && !view.isDirty && view.problems.length > 0;
+const hasNotes = view => view.status === 'idle' && !view.isDirty && notesText(view) !== '';
+const savedText = view => view.problems.length ? 'Saved as a draft' : 'Saved';
 const cleanState = view => view.id ? 'saved' : 'fresh';
 const quietState = view => view.isDirty ? 'dirty' : cleanState(view);
 function stateText(view) {
   const [color, text] = STATES[view.status === 'idle' ? quietState(view) : view.status];
   return `<span class="state state-${color}">${text}</span>`;
 }
-const editState = view => isSavedDraft(view) ? problemsButton(`Saved as a draft, ${problemsText(view)}`) : stateText(view);
-const readState = view => `<span class="state">Read only</span>${view.isBuiltIn ? `<span class="note">${BUILT_IN}</span>` : ''}${view.problems.length ? problemsButton(`Draft, ${problemsText(view)}`) : ''}`;
+const editState = view => hasNotes(view) ? problemsButton(`${savedText(view)}, ${notesText(view)}`) : stateText(view);
+const readState = view => `<span class="state">Read only</span>${view.isBuiltIn ? `<span class="note">${BUILT_IN}</span>` : ''}${notesText(view) ? problemsButton(`${view.problems.length ? 'Draft, ' : ''}${notesText(view)}`) : ''}`;
 const noticeText = view => view.notice ? `<span class="wf-notice">${esc(view.notice)}</span>` : '';
 export const stateMarkup = view => `${view.isEditable ? editState(view) : readState(view)}${noticeText(view)}`;
 export const titleMarkup = view => `<h1 title="${esc(view.graph.name)}">${esc(nameOf(view))}</h1>`;

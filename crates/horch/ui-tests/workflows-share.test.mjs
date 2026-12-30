@@ -4,7 +4,7 @@ import { ApiError, createApi } from '../ui/api.js';
 import { canvasModel, offersAll, teammateChoices } from '../ui/views/workflows/cards.js';
 import { NODE_H, placed } from '../ui/canvas/layout.js';
 import { worldMarkup } from '../ui/canvas/markup.js';
-import { setSkills } from '../ui/views/workflows/graph.js';
+import { setSkills, slugOf } from '../ui/views/workflows/graph.js';
 import { noteOf, rowId, startOf, withoutRepeats } from '../ui/views/workflows/picker.js';
 import { KEYS_MARKUP, inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
 import { copyDialog, jsonDialog, leftToRight, previewMarkup, refusalMarkup } from '../ui/views/workflows/share-panels.js';
@@ -96,6 +96,45 @@ test('a copy gets a free name', async () => {
 test('a copy of a workflow with the longest name still fits the limit of a name', async () => {
   const { store } = await storeWith();
   assert.ok(copyName(store, 'n'.repeat(80)).length <= 80);
+});
+
+test('a suggested name gives an id that no other workflow has, also when the names are long', async () => {
+  const { store } = await storeWith();
+  const long = 'n'.repeat(80);
+  const first = copyName(store, long);
+  store.list.push({ ...COPY_ROW, id: slugOf(first), name: first });
+  const second = copyName(store, long);
+  assert.equal(first, `${'n'.repeat(58)} copy`);
+  assert.equal(second, `${'n'.repeat(56)} copy 2`);
+});
+
+test('a suggested name never cuts a sign in 2 parts', async () => {
+  const { store } = await storeWith();
+  assert.ok(copyName(store, `ab${'😀'.repeat(70)}`).isWellFormed());
+});
+
+test('a copy of a workflow that no live test proved says so in the list and in the search', async () => {
+  const { store } = await storeWith();
+  store.list = [{ ...COPY_ROW, not_fired: true }, { ...COPY_ROW, id: 'other', name: 'Other fix' }];
+  for (const search of ['', 'fix']) {
+    store.search = search;
+    const marks = listMarkup(viewOf(store)).match(/Not proven by a live test/g);
+    assert.equal(marks?.length, 1);
+  }
+});
+
+test('the state line names the hints of the last save, so that a lost approval is not silent', async () => {
+  const { store } = await storeWith();
+  const stateWith = (problems, hints) => {
+    store.saved = { ...store.saved, problems, hints };
+    return stateMarkup(viewOf(store));
+  };
+  const lost = { node: null, text: 'these phases no longer wait for the approval of phase 03 (Verdict): 04 (Build)' };
+  assert.doesNotMatch(stateWith([], []), /<button/);
+  assert.match(stateWith([], [lost]), /<button[^>]*data-wf="problems"[^>]*>Saved, 1 hint</);
+  assert.match(stateWith([{ node: null, text: 'x' }], [lost, lost]), />Saved as a draft, 1 problem, 2 hints</);
+  store.source = 'built-in';
+  assert.match(stateWith([], [lost]), /<button[^>]*data-wf="problems"[^>]*>1 hint</);
 });
 
 test('the copy dialog is filled with the free name and says that the original stays', () => {

@@ -13,3 +13,6 @@
   shows the best match first.
 - A screen reader or an agent reads each node with its links, teammate and
   skills, and hears each change of the graph.
+- After a save, the state line shows the number of hints and opens them. A hint
+  names each approval and review that a changed link takes away.
+- The list marks a copy of a workflow that no live test proved.

@@ -371,7 +371,8 @@ fn list_json_has_the_web_condition_and_the_tools() {
             "gates": 2,
             "web": "web_ui = yes",
             "toolchain": [],
-            "summary": "Find and fix the hotspots of a project."
+            "summary": "Find and fix the hotspots of a project.",
+            "state": "ready"
         }])
     );
 }
@@ -381,7 +382,9 @@ fn a_workflow_that_never_ran_is_hidden_from_list_only() {
     let text = changed(WORKFLOW, "version: 1\n", "version: 1\nnot_fired: true\n");
     let w = World::with_workflow(&text);
     assert_eq!(w.ok(&["list"]), "0 workflows.\n");
-    has(&w.ok(&["show", "wf-fixture"]), "# Fix the hotspots");
+    let shown = w.ok(&["show", "wf-fixture"]);
+    has(&shown, "# Fix the hotspots");
+    has(&shown, "Hint: wf-fixture is not proven by a live test");
     assert_eq!(w.ok(&["check"]), "1 workflows, 0 problems.\n");
     w.ok(&plan_args(&[]));
 }

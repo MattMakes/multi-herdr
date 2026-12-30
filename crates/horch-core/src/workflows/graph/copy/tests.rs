@@ -96,11 +96,17 @@ fn an_unedited_copy_of_each_built_in_workflow_gives_the_plan_of_the_original() {
 }
 
 #[test]
-fn an_unedited_copy_of_each_built_in_workflow_has_no_problem_and_no_hint() {
+fn an_unedited_copy_of_each_built_in_workflow_has_no_problem_and_only_the_hint_of_an_unproven_one()
+{
     for id in built_in().ids() {
         let copy = copy_of(&id);
         assert_eq!(copy.problems(&around()), [], "{id}");
-        assert_eq!(copy.hints(&around()), [], "{id}");
+        let hints = texts(&copy.hints(&around()));
+        let expected = match original(&id).not_fired {
+            true => format!("its original {id} is not proven by a live test\n"),
+            false => String::new(),
+        };
+        assert_eq!(hints, expected, "{id}");
     }
 }
 
