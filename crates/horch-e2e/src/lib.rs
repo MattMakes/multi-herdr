@@ -121,6 +121,54 @@ pub fn hang() -> ! {
     }
 }
 
+fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let read = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    read.map(|entry| entry.path())
+}
+
+const LAUNCH_FILE_PREFIX: &str = ".launch-";
+
+fn file_name_text(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+pub fn launch_files(registry: &Path) -> Vec<PathBuf> {
+    entries(registry)
+        .filter(|path| file_name_text(path).starts_with(LAUNCH_FILE_PREFIX))
+        .collect()
+}
+
+pub fn all_launch_files(state: &Path) -> Vec<PathBuf> {
+    entries(state)
+        .flat_map(|registry| launch_files(&registry))
+        .collect()
+}
+
+pub fn launched_command(typed: &str) -> String {
+    let Some(name) = launch_file_name(typed) else {
+        return typed.to_string();
+    };
+    read_launch_file(&name).unwrap_or_else(|| {
+        eprintln!("fake: cannot find or read the launch file {name}");
+        typed.to_string()
+    })
+}
+
+fn launch_file_name(typed: &str) -> Option<String> {
+    let (_, rest) = typed.split_once(&format!("/{LAUNCH_FILE_PREFIX}"))?;
+    let id = rest.split(['\'', ' ']).next().unwrap_or_default();
+    Some(format!("{LAUNCH_FILE_PREFIX}{id}"))
+}
+
+fn read_launch_file(name: &str) -> Option<String> {
+    let state = std::env::var_os("HORCH_STATE_DIR")?;
+    let file = all_launch_files(Path::new(&state))
+        .into_iter()
+        .find(|file| file_name_text(file) == name)?;
+    std::fs::read_to_string(file).ok()
+}
+
 pub fn read_log(path: &Path) -> Vec<Value> {
     std::fs::read_to_string(path)
         .unwrap_or_default()

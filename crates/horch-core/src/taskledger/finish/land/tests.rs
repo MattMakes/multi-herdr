@@ -316,6 +316,7 @@ fn a_group_close_waits_for_the_fix_that_blocks_1_member() {
         seq: 1,
         default_check: None,
         part: Part::Close(vec![closing(&task), closing(&member)]),
+        passed_check: &Default::default(),
     };
     let stopped = waits_for_fix(&w.store, &cx).unwrap().unwrap();
     assert!(stopped.note.contains(&fix.short()), "{}", stopped.note);
@@ -872,6 +873,39 @@ fn conflicting_free_change_on_the_run_branch(w: &World, file: &str) -> String {
 }
 
 #[test]
+fn an_update_that_git_refuses_names_the_error_of_git_and_no_move() {
+    let mut w = World::new("true");
+    let before = run_tip(&w);
+    let lock = format!(".git/refs/heads/{RUN_BRANCH}.lock");
+    std::fs::write(w.root.join(lock), "").unwrap();
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &before);
+    assert!(note.contains("cannot lock ref"), "{note}");
+    assert!(!note.contains("moved during the land"), "{note}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_branch_that_moves_at_the_update_is_reported_as_moved() {
+    let mut w = World::new("true");
+    let before = run_tip(&w);
+    let mv = format!(
+        "git update-ref refs/heads/{RUN_BRANCH} \
+         $(git commit-tree -p {RUN_BRANCH} -m moved '{RUN_BRANCH}^{{tree}}')"
+    );
+    w.tools.git = git_that_first(&w, "update-ref", &mv);
+
+    let r = w.finish();
+
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, "not landed", "{note}");
+    assert!(note.contains("moved during the land"), "{note}");
+    assert_ne!(run_tip(&w), before);
+}
+
+#[test]
 fn a_commit_made_while_the_land_undoes_its_rebase_stays_on_the_branch() {
     let mut w = World::new("false");
     let moved = w.move_run_branch();
@@ -1052,4 +1086,23 @@ fn a_broker_land_refuses_an_uncommitted_edit_that_lets_the_check_pass() {
     let note = assert_not_landed(&w, &r, &before);
     assert!(note.contains("changed these files: feature.txt."), "{note}");
     assert_eq!(read(&w.wt, FEATURE), "fixed\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broker_land_does_not_run_a_check_again_that_passed_on_the_same_code() {
+    let mut w = World::shaped(|_| {});
+    let runs = w._tmp.path().join("runs");
+    let check = format!("echo run >> '{}'", runs.display());
+    finish::set_default_check(w.store.conn(), &w.run.run_id, &check).unwrap();
+    w.set_steps(&[StepName::Check, StepName::Land]);
+    let _server = serve_broker(&mut w);
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(std::fs::read_to_string(runs).unwrap(), "run\n");
+    let (verdict, _) = land_note(&r);
+    assert!(verdict.contains("passed on the same code at "), "{verdict}");
+    assert_eq!(w.row().status, "landed");
 }

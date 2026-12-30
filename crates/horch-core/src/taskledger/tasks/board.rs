@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::{of_run, Task};
 use crate::taskledger::model::{TaskStatus, WorkerKind, WorkerStatus};
+use crate::taskledger::orchestrator_steps;
 use crate::taskledger::sql_words::TASKS_ENDED;
 use crate::taskledger::util;
 use crate::taskledger::workers;
@@ -19,6 +20,7 @@ pub enum Wait {
     Exclusive { running: String },
     FileHeld { path: String, by: String },
     SharedCheckout { running: String },
+    Orchestrator { next: String },
 }
 
 impl std::fmt::Display for Wait {
@@ -39,6 +41,9 @@ impl std::fmt::Display for Wait {
             Wait::FileHeld { path, by } => write!(f, "{path} is held by {by}"),
             Wait::SharedCheckout { running } => {
                 write!(f, "exclusive: shared checkout, waits for {running}")
+            }
+            Wait::Orchestrator { next } => {
+                write!(f, "a step of the orchestrator, no worker claims it. {next}")
             }
         }
     }
@@ -67,6 +72,10 @@ fn shared_checkout(t: &Task, work: &[&&Task]) -> Option<Wait> {
     work.iter()
         .find(|a| !a.uses_worktree())
         .map(|a| Wait::SharedCheckout { running: a.short() })
+}
+
+fn orchestrator(t: &Task) -> Option<Wait> {
+    orchestrator_steps::next_action(t).map(|next| Wait::Orchestrator { next })
 }
 
 impl Task {
@@ -132,7 +141,7 @@ impl Board {
     }
 
     fn wait(&self, t: &Task, active: &[&Task]) -> Option<Wait> {
-        self.blocked_by(t).or_else(|| {
+        self.blocked_by(t).or_else(|| orchestrator(t)).or_else(|| {
             let work: Vec<&&Task> = active.iter().filter(|a| !a.is_review()).collect();
             (!t.is_review())
                 .then(|| {

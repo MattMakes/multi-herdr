@@ -298,8 +298,7 @@ fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {
 
 fn fallback_choice(task: &Task) -> Option<String> {
     let fallback = task.fallback_persona.as_deref()?;
-    let in_use = task.claimable_by.as_deref() == Some(fallback);
-    (!in_use).then(|| {
+    task.has_unused_fallback().then(|| {
         format!(
             "move it to its fallback {fallback} (horch ledger fallback {} \"<reason>\"), ",
             task.short()

@@ -2,7 +2,9 @@ use rusqlite::params;
 
 use super::*;
 use crate::taskledger::model::{Actor, TaskKind};
-use crate::taskledger::tasks::tests::{claim_id, hire, queue, spawn_for, store_with_run};
+use crate::taskledger::tasks::tests::{
+    claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
+};
 use crate::taskledger::tasks::{add, NewTask};
 
 #[test]
@@ -50,6 +52,23 @@ fn trf_51_a_reserved_task_needs_no_extra_worker() {
         spawn_refusal(store.conn(), &run.run_id, &mine).unwrap(),
         None
     );
+}
+
+#[test]
+fn a_worker_on_the_default_covers_no_ticket_that_names_what_it_runs_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let on_codex = queue(&mut store, &run, "a", "dev", |n| {
+        n.ticket_snapshot = ticket_that_runs_on("primary harness `codex` model `sol`");
+    });
+    let stray = hire(&mut store, &run, "dev");
+    let plan = plan_workers(store.conn(), &run.run_id).unwrap();
+    assert_eq!(plan[0].spawn, 1, "{plan:?}");
+    let refusal = |worker: &str| spawn_refusal(store.conn(), &run.run_id, worker).unwrap();
+    assert!(refusal(&stray).is_some(), "it can claim nothing");
+    let aimed = spawn_for(&mut store, &run, "dev", Some(&on_codex.task_id));
+    let refusal = spawn_refusal(store.conn(), &run.run_id, &aimed).unwrap();
+    assert_eq!(refusal, None);
 }
 
 #[test]

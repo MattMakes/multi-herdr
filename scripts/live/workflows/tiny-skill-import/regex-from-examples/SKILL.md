@@ -1,6 +1,7 @@
 ---
 name: regex-from-examples
 description: Build a regular expression from example strings. Use this whenever somebody gives you strings that should match and strings that should not, and wants a pattern.
+license: MIT
 ---
 
 # Regex From Examples

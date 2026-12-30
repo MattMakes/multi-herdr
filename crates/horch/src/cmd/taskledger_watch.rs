@@ -14,9 +14,7 @@ use horch_core::fsx::FileAtPath;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::review::store::active_reviews;
-use horch_core::roster::Roster;
 use horch_core::routing::policy::Policy;
-use horch_core::routing::quota::pool_for;
 use horch_core::routing::snapshot::{self, QuotaEnv};
 use horch_core::runtime::process::{self, PANE_IDENTITY_ENV};
 use horch_core::runtime::{machine, Backend, RuntimeContext};
@@ -318,10 +316,7 @@ fn auto_spawn_at(
         quota: &quota,
         roster: &roster,
     };
-    let spawner = CliSpawn {
-        ctx,
-        roster: &roster,
-    };
+    let spawner = CliSpawn { ctx };
     auto_spawn::reconcile_spawns(store, &run.run_id, &capacity, &spawner)
 }
 
@@ -369,7 +364,6 @@ fn reconcile_spans(
 
 struct CliSpawn<'a> {
     ctx: &'a RuntimeContext,
-    roster: &'a Roster,
 }
 
 fn output_within(
@@ -431,7 +425,7 @@ impl Spawner for CliSpawn<'_> {
                         reason: format!("reading the spawned worker: {e:#}"),
                     })
             }
-            ReviewSpawn::Refused(line) => self.refused(request.persona, &line),
+            ReviewSpawn::Refused(line) => refused(request.pool, &line),
             ReviewSpawn::Failed(reason) => failed_launch(self.ctx, request.run, reason),
         }
     }
@@ -470,19 +464,16 @@ impl CliSpawn<'_> {
             substituted_from: worker.substituted_from,
         })
     }
+}
 
-    fn refused(&self, persona: &str, line: &str) -> SpawnOutcome {
-        let pool = self.roster.get(persona).map_or("unknown", |t| {
-            pool_for(t.agent.as_str(), t.model.as_deref().unwrap_or_default())
-        });
-        let pools = line
-            .split_once("cannot start. ")
-            .and_then(|(_, rest)| rest.split_once(" Options:"))
-            .map_or(line, |(pools, _)| pools);
-        SpawnOutcome::Refused {
-            pool: pool.into(),
-            reason: pools.into(),
-        }
+fn refused(pool: &str, line: &str) -> SpawnOutcome {
+    let pools = line
+        .split_once("cannot start. ")
+        .and_then(|(_, rest)| rest.split_once(" Options:"))
+        .map_or(line, |(pools, _)| pools);
+    SpawnOutcome::Refused {
+        pool: pool.into(),
+        reason: pools.into(),
     }
 }
 
@@ -1409,6 +1400,7 @@ mod reconcile_tests {
             run: &run,
             task_id: &task.task_id,
             persona: "dev",
+            pool: "claude",
         };
         let command = spawn_command(&ctx, Path::new("/horch"), &request);
         let argv: Vec<_> = command.get_args().collect();
@@ -1475,16 +1467,10 @@ mod reconcile_tests {
     }
 
     #[test]
-    fn a_refused_spawn_names_the_pool_of_the_persona_and_its_state() {
-        let (_dir, ctx, _store, _run) = world();
-        let roster = Roster::builtin().unwrap();
-        let spawner = CliSpawn {
-            ctx: &ctx,
-            roster: &roster,
-        };
+    fn a_refused_spawn_names_the_pool_of_its_request_and_its_state() {
         let line = "REFUSED: opus cannot start. claude exhausted (7d 100%). Options: wait, --force, or choose a teammate yourself.";
         assert_eq!(
-            spawner.refused("opus", line),
+            refused("claude", line),
             SpawnOutcome::Refused {
                 pool: "claude".into(),
                 reason: "claude exhausted (7d 100%).".into()
@@ -1496,15 +1482,12 @@ mod reconcile_tests {
     fn a_spawn_without_a_worker_row_for_the_task_is_an_error() {
         let (_dir, ctx, store, run) = world();
         let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
-        let roster = Roster::default();
-        let spawner = CliSpawn {
-            ctx: &ctx,
-            roster: &roster,
-        };
+        let spawner = CliSpawn { ctx: &ctx };
         let request = SpawnRequest {
             run: &run,
             task_id: &task.task_id,
             persona: "dev",
+            pool: "claude",
         };
         let e = spawner.recorded(&request, "dev-1".into()).unwrap_err();
         assert!(e.to_string().contains("no worker for the task"), "{e:#}");

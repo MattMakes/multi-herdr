@@ -36,7 +36,13 @@ done
 [ -x "$cached" ]
 "#;
 
-pub static TOOLS: [Tool; 12] = [
+const METAL_TOOLCHAIN: &str = "metal-toolchain";
+const METAL_TOOLCHAIN_INSTALL: &str = "xcodebuild -downloadComponent MetalToolchain";
+const METAL_TOOLCHAIN_PROBE: &str = r#"
+[ "$(uname -s)" != Darwin ] || ! "${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/usr/bin/xcodebuild" -showComponent MetalToolchain 2>/dev/null | grep -q '^Status: uninstalled'
+"#;
+
+pub static TOOLS: [Tool; 13] = [
     Tool {
         name: "node",
         programs: &["node", "npm", "npx"],
@@ -97,6 +103,11 @@ pub static TOOLS: [Tool; 12] = [
         programs: &[UI_PROP_TESTER],
         probe: UI_PROP_TESTER_PROBE,
     },
+    Tool {
+        name: METAL_TOOLCHAIN,
+        programs: &["xcodebuild"],
+        probe: METAL_TOOLCHAIN_PROBE,
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -111,6 +122,7 @@ pub fn of_phase(phase: &Phase) -> Option<String> {
 pub fn install_hint(name: &str) -> String {
     match name {
         UI_PROP_TESTER => format!(". Install it with: {UI_PROP_TESTER_INSTALL}"),
+        METAL_TOOLCHAIN => format!(". The operator installs it with: {METAL_TOOLCHAIN_INSTALL}"),
         _ => String::new(),
     }
 }
@@ -310,6 +322,57 @@ mod tests {
         for (name, host, is_there) in hosts {
             assert_eq!(host.probe_and_launcher(), (is_there, is_there), "{name}");
         }
+    }
+
+    #[cfg(unix)]
+    const SHOWS_UNINSTALLED: &str =
+        "#!/bin/sh\nprintf 'Build Version: 17F109\\nStatus: uninstalled\\n'\n";
+
+    #[cfg(unix)]
+    fn metal_probe_on(system: &str, xcodebuild: &str) -> (bool, String) {
+        let host = Host::new().with("DEVELOPER_DIR", "xcode");
+        let asked = host.path("asked");
+        host.program("bin/uname", &format!("#!/bin/sh\necho {system}\n"));
+        let logs = format!("#!/bin/sh\necho \"$*\" >>'{}'\n", asked.display());
+        let body = xcodebuild.trim_start_matches("#!/bin/sh\n");
+        host.program("xcode/usr/bin/xcodebuild", &format!("{logs}{body}"));
+        let probe = find("metal-toolchain").unwrap().probe;
+        let passes = host.passes(probe_command("metal-toolchain", probe));
+        (passes, std::fs::read_to_string(asked).unwrap_or_default())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mac_whose_xcode_has_no_metal_toolchain_fails_the_probe() {
+        assert!(!metal_probe_on("Darwin", SHOWS_UNINSTALLED).0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mac_whose_xcode_has_the_metal_toolchain_passes_the_probe() {
+        let installed = "#!/bin/sh\necho 'Status: installed'\n";
+        assert!(metal_probe_on("Darwin", installed).0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_xcode_that_cannot_show_a_component_passes_the_metal_probe() {
+        let too_old = "#!/bin/sh\nexit 64\n";
+        assert!(metal_probe_on("Darwin", too_old).0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_system_passes_the_metal_probe_and_asks_no_xcode() {
+        let found = metal_probe_on("Linux", SHOWS_UNINSTALLED);
+        assert_eq!(found, (true, String::new()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_metal_probe_only_asks_xcode_to_show_the_component() {
+        let asked = metal_probe_on("Darwin", SHOWS_UNINSTALLED).1;
+        assert_eq!(asked, "-showComponent MetalToolchain\n");
     }
 
     #[test]

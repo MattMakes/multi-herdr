@@ -216,6 +216,15 @@ fn a_deleted_phase_is_told_and_its_readers_read_what_it_read() {
     assert_eq!(ticket(&plan, "03").inputs, ["docs/bug/01-repro.md"]);
 }
 
+#[test]
+fn the_hooks_of_a_deleted_phase_are_told_by_their_ids() {
+    let mut phase = original(BUG_FIX).phases.remove(0);
+    let hooks = r#"{ "post_claim": [{ "id": "greet", "run": ["echo", "hello"] }] }"#;
+    phase.hooks = serde_json::from_str(hooks).unwrap();
+    let said = what_falls_away(&phase, &original(BUG_FIX));
+    assert!(said.contains("Its hooks do not run: greet"), "{said}");
+}
+
 fn bridge(copy: &mut Graph, node: &str) {
     let ends = |copy: &Graph, is_into: bool| -> Vec<String> {
         let edges = copy.edges.iter().filter(|e| match is_into {

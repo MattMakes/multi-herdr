@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use clap::Args;
 use horch::project::project_facts;
 use horch_core::digest;
+use horch_core::routing::runs_on::{Computer, ThisComputer};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
@@ -28,9 +29,11 @@ use serde::Serialize;
 use tempfile::TempDir;
 
 use super::queue_cmd::{
-    cwd_or_root, record_shortlist, record_ticket, warn_missing_reviews, warn_no_review_for,
+    cwd_or_root, note_unshown_approvals, record_shortlist, record_ticket, warn_missing_reviews,
+    warn_no_review_for,
 };
 use super::{exit_of, json, project_root, resolve_run, RunArg};
+use crate::cmd::agentlist::cached_view;
 use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{load_roster_unwarned, taskledger_wake};
 use crate::output;
@@ -384,6 +387,7 @@ pub(super) fn add_map(
         output::println(line);
     }
     print_queued(&source.path, &added, &report);
+    note_unshown_approvals(&added);
     warn_missing_reviews(&run, &added);
     for line in isolated.iter().chain(&expanded) {
         output::println(line);
@@ -480,7 +484,15 @@ fn print_queued(path: &Path, added: &[Task], report: &ParallelismReport) {
 pub(super) fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
     let roster = load_roster_unwarned(ctx, None)?;
-    map::Selector::new(catalog, roster, Some(project_facts(root)))
+    let selector = map::Selector::new(catalog, roster, Some(project_facts(root)))?;
+    Ok(selector.on(this_computer(ctx)))
+}
+
+pub(super) fn this_computer(ctx: &RuntimeContext) -> ThisComputer {
+    let ctx = ctx.clone();
+    ThisComputer::new(Box::new(move || {
+        Computer::read(&ctx, cached_view(&ctx).as_ref())
+    }))
 }
 
 fn warn_default_categories(ctx: &RuntimeContext, catalog: &SkillCatalog, items: &[map::MapItem]) {

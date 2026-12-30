@@ -40,6 +40,20 @@ use crate::cmd::taskledger_claim::run_to_change;
 use crate::cmd::{context, load_roster_unwarned, messaging, skillscmd};
 use crate::output;
 
+const WORK_BETWEEN_GATES: &str = r#"Between 2 gates, do not wait for the operator. This wins over each line of the ticket that tells you to ask, to send a QUESTION or to wait.
+1. When a choice is open, take the option that keeps what the operator has now: each function, result, approved text, limit and security control. Add no dependency and no outside service that nobody approved. Then do the rest of the work.
+2. Write the choice, the option that you took and your recommendation as a fact under "Open points" in your output file, before its last line. With no output file, write it in your done summary. Never write that someone must ask.
+3. In a review, write a finding that no fix can close as an open line with what closes it, and give the negative verdict. Never accept it, and ask nobody to accept it.
+4. Send a QUESTION and wait only in these cases:
+   - only the operator has a fact that the work needs
+   - an answer in this ticket is wrong and switches a phase
+   - the ticket orders an approval by the operator
+   - the step deletes data, costs money, publishes or installs something, or needs a login or a decision about a licence
+   - you found a security hole, and a landing would publish it
+   - no option keeps what the operator has
+5. Send a question that the orchestrator can answer, for example 2 files that do not agree, to the orchestrator.
+"#;
+
 #[derive(Subcommand)]
 pub enum WorkerCommand {
     /// Insert a worker row and print its id.
@@ -535,6 +549,7 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
     render_gate_releases(&delivery.gate_releases, &mut out);
     if let Some(p) = &t.phase {
         out.push_str(&format!("Phase: {p}.\n"));
+        out.push_str(WORK_BETWEEN_GATES);
     }
     if !c.own.is_empty() {
         out.push_str(&format!("Own: {}\n", c.own.join(", ")));

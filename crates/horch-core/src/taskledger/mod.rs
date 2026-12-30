@@ -18,6 +18,7 @@ pub mod map;
 pub mod model;
 pub mod orchestrator;
 pub mod orchestrator_heartbeat;
+pub(crate) mod orchestrator_steps;
 pub mod outbox;
 pub mod presence;
 pub mod prestage;

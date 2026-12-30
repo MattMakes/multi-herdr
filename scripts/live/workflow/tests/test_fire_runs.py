@@ -60,7 +60,7 @@ class FireRunsTest(unittest.TestCase):
         self.assertTrue(self.after_the_restart().is_finished())
 
     def test_a_live_worker_of_another_run_is_no_work_of_the_fire(self):
-        self.assertFalse(self.after_the_restart(workers=(STEWARD_WORKER,)).is_working())
+        self.assertEqual(self.after_the_restart(workers=(STEWARD_WORKER,)).at_work(), set())
 
     def test_a_live_worker_of_another_run_does_not_hide_a_quota_hold(self):
         ledger = self.after_the_restart(workers=(STEWARD_WORKER,), task_waits=(QUOTA_HOLD,))

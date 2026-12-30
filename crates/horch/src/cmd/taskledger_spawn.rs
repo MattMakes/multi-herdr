@@ -306,6 +306,12 @@ fn ensure_replaceable(store: &Store, args: &SpawnArgs, run: &Run) -> Result<()> 
 }
 
 impl LedgerSpawn {
+    pub fn reserve_choice(&self) -> Result<Option<Task>> {
+        self.store
+            .borrow_mut()
+            .immediate(|tx| tasks::reserve_for_choice(tx, &self.worker_id))
+    }
+
     pub fn spawned(&self, role: &str, harness: &str, model: &str, effort: Option<&str>) {
         let r = self
             .store
@@ -514,7 +520,7 @@ fn fallback_task(conn: &Connection, worker: &Worker) -> Result<Option<Task>> {
     let task = task_id.map(|id| tasks::get(conn, &id)).transpose()?;
     Ok(task.filter(|t| {
         t.status == TaskStatus::Queued.as_str()
-            && t.fallback_reason.is_some()
+            && t.is_on_fallback()
             && t.claimable_by == worker.persona
             && t.primary_persona != worker.persona
     }))
@@ -1248,6 +1254,24 @@ mod spawn_provenance_tests {
                 .unwrap()
         }
 
+        fn task_on_the_same_teammate_with_another_model(&mut self) -> Task {
+            let mut new = NewTask::work("alpha", "tickets/a.md", "opus");
+            new.fallback = Some("opus".into());
+            new.ticket_snapshot = Some(
+                "# 01: A\n\n<!-- horch-ticket: 1 -->\n\
+                 **Persona:** primary `opus`, fallback `opus`\n\
+                 **Runs on:** fallback model `sonnet`\n"
+                    .into(),
+            );
+            let run = self.run.clone();
+            self.store
+                .immediate(|tx| {
+                    let task = tasks::add(tx, &run, &new, Actor::Orchestrator)?;
+                    tasks::fallback(tx, &task, "opus is slow")
+                })
+                .unwrap()
+        }
+
         fn worker(&mut self, persona: &str, target: Option<&Task>) -> String {
             let new = NewWorker {
                 run_id: self.run.run_id.clone(),
@@ -1528,6 +1552,15 @@ mod spawn_provenance_tests {
                 ("sonnet".into(), None)
             ]
         );
+    }
+
+    #[test]
+    fn the_same_teammate_on_another_model_is_no_substitution() {
+        let mut w = World::new();
+        let task = w.task_on_the_same_teammate_with_another_model();
+        let worker = w.worker("opus", Some(&task));
+        w.spawn_of(&worker).record_substitution(None);
+        assert_eq!(w.substitution(&worker), [None, None, None]);
     }
 
     #[test]

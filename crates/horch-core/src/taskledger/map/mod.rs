@@ -1,5 +1,6 @@
 pub mod own;
 pub mod report;
+pub mod runs_on;
 pub mod workflow_fields;
 
 use std::collections::BTreeMap;
@@ -9,6 +10,7 @@ use anyhow::{bail, Context, Result};
 use horch_marketplace::yaml;
 
 use self::report::ParallelismReport;
+use self::runs_on::RunsOn;
 use self::workflow_fields::LoopSpec;
 use super::contention::git_history::GodFileHistory;
 use super::contention::god_files::GodFileJudgement;
@@ -20,6 +22,7 @@ use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
 use crate::routing::eligible::trains_on_input;
+use crate::routing::runs_on::{Computer, ThisComputer};
 use crate::skill_graph::schema::{LogicGraph, LOGIC_FILE};
 use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
 use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
@@ -122,6 +125,7 @@ pub struct Selector {
     roster: Roster,
     searcher: Searcher,
     project: Option<ProjectFacts>,
+    computer: ThisComputer,
 }
 
 fn kind_phases(kind: WorkKind) -> &'static [Phase] {
@@ -177,7 +181,12 @@ impl Selector {
             roster,
             searcher,
             project,
+            computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
         })
+    }
+
+    pub fn on(self, computer: ThisComputer) -> Selector {
+        Selector { computer, ..self }
     }
 
     pub fn catalog(&self) -> &SkillCatalog {
@@ -512,6 +521,7 @@ pub struct TicketFacts {
     pub fan_out: Option<String>,
     pub team: Vec<String>,
     pub review_loop: Option<LoopSpec>,
+    pub runs_on: RunsOn,
 }
 
 impl TicketFacts {
@@ -607,6 +617,7 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         read_own_fields(&mut f, l, &lower);
     }
     workflow_fields::read(&mut f, text);
+    f.runs_on = runs_on::read(text);
     f
 }
 
@@ -626,8 +637,9 @@ fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
     }
 }
 
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "Persona",
+    runs_on::NAME,
     "Kind",
     "Category",
     "Review",
@@ -644,8 +656,8 @@ const FIELDS: [&str; 15] = [
     "Loop",
 ];
 const PERSONA: usize = 0;
-const KIND: usize = 1;
-const OWN: usize = 6;
+const KIND: usize = 2;
+const OWN: usize = 7;
 const CATEGORY_PREFIX: &str = "**category:**";
 
 fn category_problem(line: &str) -> Option<String> {
@@ -772,6 +784,7 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Own" => own::parse_own_line(line).err(),
         "Breaks down" => own::parse_breaks_down_line(line).err(),
         "Worktree" => own::parse_worktree_line(line).err(),
+        runs_on::NAME => runs_on::parse(line).err(),
         name if workflow_fields::NAMES.contains(&name) => workflow_fields::value_problem(line),
         _ => ticked_list(line).is_empty().then(|| {
             format!(
@@ -1245,6 +1258,10 @@ fn chosen_personas(
     if !unknown.is_empty() {
         return Err(unknown);
     }
+    let (roster, computer) = (&ctx.selector.roster, &ctx.selector.computer);
+    if let Some(problem) = runs_on::problem(text, &primary, fallback.as_deref(), roster, computer) {
+        return Err(vec![problem]);
+    }
     list.persona = Some(primary.clone());
     Ok((primary, fallback, list))
 }
@@ -1505,6 +1522,7 @@ pub fn check_with_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::HarnessKind;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::Store;
 
@@ -2199,6 +2217,32 @@ mod tests {
             &rust_ticket("**Persona:** primary `rust-developer`, fallback `opus`\n"),
         );
         assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
+    }
+
+    #[test]
+    fn a_map_with_a_choice_that_this_computer_cannot_start_is_refused_at_its_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let persona = "**Persona:** primary `rust-developer`, fallback `opus`\n";
+        let p = rust_map(
+            dir.path(),
+            &rust_ticket(&format!(
+                "{persona}**Runs on:** fallback harness `codex` model `sol`\n"
+            )),
+        );
+        assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
+        let without_codex =
+            selector_with(Roster::builtin().unwrap()).on(ThisComputer::new(Box::new(|| {
+                Computer {
+                    installed: vec![HarnessKind::Claude],
+                    listed: Vec::new(),
+                }
+            })));
+        let (_, problems) = super::check(&p, dir.path(), &without_codex).unwrap();
+        let texts: Vec<String> = problems.iter().map(Problem::to_string).collect();
+        assert_eq!(
+            texts,
+            ["tickets/a.md:5: Runs on, fallback opus: codex is not on this computer; install it, or choose another harness"]
+        );
     }
 
     #[test]

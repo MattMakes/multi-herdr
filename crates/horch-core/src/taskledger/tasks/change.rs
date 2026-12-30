@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -250,8 +251,7 @@ fn require_ticket_format(
 }
 
 fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String {
-    let on_fallback = task.claimable_by.is_some() && task.claimable_by == task.fallback_persona;
-    match fallback.filter(|_| on_fallback) {
+    match fallback.filter(|_| task.is_on_fallback()) {
         Some(f) => f.to_string(),
         None => primary.to_string(),
     }
@@ -427,7 +427,12 @@ pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
     }
     let max = runs::get(conn, &task.run_id)?.max_attempts;
     let failed = failed_attempts(conn, &task)?;
-    match next_try(&task, &failed, max) {
+    let claimed = claimed_after_the_move(conn, &task)?;
+    let is_of_this_try = |w: &Worker| {
+        w.persona == task.claimable_by && (!task.is_on_fallback() || claimed.contains(&w.worker_id))
+    };
+    let of_this_try: Vec<&Worker> = failed.iter().filter(|w| is_of_this_try(w)).collect();
+    match next_try(&task, failed.len(), &of_this_try, max) {
         NextTry::None => {
             hold_after_failures(conn, &task, &failed)?;
             return Ok(Requeue::Held);
@@ -447,28 +452,39 @@ enum NextTry {
     None,
 }
 
-fn next_try(task: &Task, failed: &[Worker], max_attempts: i64) -> NextTry {
-    if failed.len() as i64 >= max_attempts {
+fn next_try(task: &Task, failed: usize, of_this_try: &[&Worker], max_attempts: i64) -> NextTry {
+    if failed as i64 >= max_attempts {
         return NextTry::None;
     }
-    let of_persona: Vec<&Worker> = failed
-        .iter()
-        .filter(|w| w.persona == task.claimable_by)
-        .collect();
-    if of_persona.len() < TRIES_WITH_THE_SAME_PERSONA {
+    if of_this_try.len() < TRIES_WITH_THE_SAME_PERSONA {
         return NextTry::SamePersona;
     }
-    if task.fallback_persona.is_none() || task.fallback_persona == task.claimable_by {
+    if !task.has_unused_fallback() {
         return NextTry::None;
     }
     NextTry::Fallback {
         reason: format!(
             "{} attempts of {} failed: {}",
-            of_persona.len(),
+            of_this_try.len(),
             task.claimable_by.as_deref().unwrap_or("?"),
-            ends_of(of_persona).join("; ")
+            ends_of(of_this_try.iter().copied()).join("; ")
         ),
     }
+}
+
+fn claimed_after_the_move(conn: &Connection, task: &Task) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT worker_id FROM events
+         WHERE task_id = ?1 AND kind = {claimed} AND worker_id IS NOT NULL
+           AND event_id > (SELECT min(event_id) FROM events
+                           WHERE task_id = ?1 AND kind = {fallback})",
+        claimed = word(EventKind::Claimed),
+        fallback = word(EventKind::Fallback)
+    ))?;
+    let workers = stmt
+        .query_map([&task.task_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(workers)
 }
 
 fn failed_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
@@ -597,7 +613,9 @@ fn changed_since_last_attempt(conn: &Connection, task: &Task) -> Result<bool> {
     let Some(last) = attempts.last() else {
         return Ok(true);
     };
-    if last.persona != task.claimable_by {
+    let moved_since =
+        task.is_on_fallback() && !claimed_after_the_move(conn, task)?.contains(&last.worker_id);
+    if moved_since || last.persona != task.claimable_by {
         return Ok(true);
     }
     let sha_then = ticket_sha_before_refreshes(conn, task, last)?;
@@ -637,7 +655,7 @@ fn needs_a_change(task: &Task, reads_run_branch: bool) -> String {
     let fallback = task
         .fallback_persona
         .as_deref()
-        .filter(|f| task.claimable_by.as_deref() != Some(f));
+        .filter(|_| task.has_unused_fallback());
     let choices = [
         Some("find the cause: horch ledger add --file <ticket> --primary researcher".to_string()),
         ticket.map(|file| {

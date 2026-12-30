@@ -102,6 +102,12 @@ fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
         .with_context(|| format!("parsing {} debug models output", codex_bin.display()))
 }
 
+pub(crate) fn listed_models(codex_bin: &Path) -> Vec<String> {
+    model_catalog(codex_bin)
+        .map(|catalog| crate::roster::models::listed_slugs(&catalog))
+        .unwrap_or_default()
+}
+
 fn pin_multi_agent_v1(models: &mut [serde_json::Value]) {
     for model in models
         .iter_mut()

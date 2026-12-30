@@ -12,7 +12,7 @@ not_for:
   - { case: the engine is Godot, use: wf-godot-game }
   - { case: only 3D assets are needed, use: wf-blender-assets }
   - { case: the game does something wrong and gets no new feature, use: wf-bug-fix }
-toolchain: [unreal, xcode]
+toolchain: [unreal, xcode, metal-toolchain]
 web: false
 not_fired: true
 hooks:

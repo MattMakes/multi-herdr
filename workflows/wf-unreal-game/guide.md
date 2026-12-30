@@ -43,6 +43,12 @@ The command does not compare the version of the engine. When Xcode is installed 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 ```
 
+On a Mac, Unreal also needs the Metal Toolchain of Xcode. When `check --tools` names `metal-toolchain`, tell the operator before the first question. Only the operator installs it, with `DEVELOPER_DIR` set as above:
+
+```
+xcodebuild -downloadComponent MetalToolchain
+```
+
 For models from Blender, you also need Blender and `uvx`. For new sounds, you need `ffmpeg` and `python3`. `check --tools` does not look for these tools or for Git LFS.
 
 **Project.** The repository needs a `.uproject` file and 1 C++ module. For a new game, make a blank C++ project in the editor first. Do these 2 steps before its first commit:

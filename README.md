@@ -156,7 +156,9 @@ on your machine; layers 5 and 6 run on GitHub.
 ```
 
 - The check of a ledger task runs at `check`, at `recheck` and again inside
-  `land`, after the rebase. It is killed after 1200 s unless the task sets
+  `land`, after the rebase. When nothing changed since it passed, also during a
+  wait for a review, it does not run again, and the step says `passed on the
+  same code at <time>`. It is killed after 1200 s unless the task sets
   `--check-timeout`. A fix that a worker queued with `horch ledger debug` gets
   24 hours.
 - The check of a Codex pane or of a sandboxed Claude pane runs in the Codex

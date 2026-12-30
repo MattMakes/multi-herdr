@@ -455,6 +455,9 @@ pub fn render(r: &Report) -> String {
     if let Some(line) = missed_reviews(&r.run, r.tasks.iter().map(|l| &l.task)) {
         let _ = writeln!(out, "{line}");
     }
+    if let Some(note) = unshown_approvals(r.tasks.iter().map(|l| &l.task)) {
+        let _ = writeln!(out, "{note}");
+    }
     render_totals(&mut out, r);
     out
 }
@@ -478,6 +481,26 @@ pub fn missed_reviews<'a>(run: &Run, tasks: impl IntoIterator<Item = &'a Task>) 
         missed.len(),
         missed.join(", ")
     ))
+}
+
+pub fn unshown_approvals<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Option<String> {
+    let found: Vec<String> = tasks
+        .into_iter()
+        .filter(|t| {
+            !TaskStatus::parse(&t.status).is_ok_and(|s| sql_words::TASKS_ENDED.contains(&s))
+        })
+        .filter_map(|t| {
+            let models = t.approved_models();
+            (!models.is_empty()).then(|| format!("{} ({})", t.short(), models.join(", ")))
+        })
+        .collect();
+    (!found.is_empty()).then(|| {
+        format!(
+            "NOTE: a ticket says that the operator approved its model, but no workflow of the \
+             operator shows it: {}. Ask the operator.",
+            found.join(", ")
+        )
+    })
 }
 
 fn render_run(out: &mut String, run: &Run) {

@@ -576,7 +576,8 @@ fn when_text(when: Option<&String>) -> String {
 fn list(library: &Library, json: bool) -> Result<()> {
     let offer = library.offered()?;
     offer.report_drafts();
-    let rows: Vec<Listing> = offer.workflows.into_iter().map(Listing::of).collect();
+    let mut rows: Vec<Listing> = offer.workflows.into_iter().map(Listing::of).collect();
+    rows.sort_by_key(|row| row.source != YOURS);
     if json {
         let rows: Result<Vec<Value>> = rows.iter().map(|row| row.complete(library)).collect();
         return print_json(&rows?);

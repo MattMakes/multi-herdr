@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use super::*;
 use crate::taskledger::model::TaskKind;
 use crate::taskledger::runs::Run;
-use crate::taskledger::tasks::tests::{claim_id, hire, queue, spawn_for, store_with_run};
+use crate::taskledger::tasks::tests::{
+    claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
+};
 use crate::taskledger::tasks::{add, plan_workers, requeue, resolve, NewTask};
 use crate::taskledger::workers::NewWorker;
 use crate::taskledger::Store;
@@ -252,4 +254,116 @@ fn trf_37_handoff_refuses_a_missing_file_and_a_worker_with_no_running_task() {
     assert!(format!("{err:#}").contains("holds no task"), "{err:#}");
     store.immediate(|tx| handoff(tx, &w, &path)).unwrap();
     assert!(store.immediate(|tx| handoff(tx, &w, &path)).is_err());
+}
+
+fn queue_on_codex(store: &mut Store, run: &Run, title: &str) -> String {
+    let on_codex = ticket_that_runs_on("primary harness `codex` model `sol`");
+    let task = queue(store, run, title, "dev", |n| {
+        n.ticket_snapshot = on_codex.clone();
+    });
+    task.task_id
+}
+
+#[test]
+fn a_worker_on_the_default_never_claims_a_ticket_that_names_what_it_runs_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let on_codex = queue_on_codex(&mut store, &run, "a");
+    let plain = queue(&mut store, &run, "b", "dev", |_| {}).task_id;
+
+    let default = hire(&mut store, &run, "dev");
+    assert_eq!(claim_id(&mut store, &default), Some(plain));
+    let late = hire(&mut store, &run, "dev");
+    assert_eq!(claim_id(&mut store, &late), None);
+
+    let aimed = spawn_for(&mut store, &run, "dev", Some(&on_codex));
+    assert_eq!(claim_id(&mut store, &aimed), Some(on_codex));
+}
+
+#[test]
+fn a_worker_that_lost_its_target_claims_only_a_ticket_with_the_same_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let target = queue_on_codex(&mut store, &run, "a");
+    queue(&mut store, &run, "b", "dev", |_| {});
+    let same = queue_on_codex(&mut store, &run, "c");
+    let worker = spawn_for(&mut store, &run, "dev", Some(&target));
+    store
+        .conn()
+        .execute(
+            "UPDATE tasks SET held_reason = 'held' WHERE task_id = ?1",
+            [&target],
+        )
+        .unwrap();
+    assert_eq!(claim_id(&mut store, &worker), Some(same));
+}
+
+#[test]
+fn a_spawn_by_hand_reserves_the_ticket_with_a_choice_that_it_would_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    queue(&mut store, &run, "a", "dev", |_| {});
+    let on_codex = queue_on_codex(&mut store, &run, "b");
+    let mut reserved = || {
+        let worker = hire(&mut store, &run, "dev");
+        let task = store.immediate(|tx| reserve_for_choice(tx, &worker));
+        task.unwrap().map(|t| t.task_id)
+    };
+    assert_eq!(reserved(), None, "the first ticket runs on the default");
+    assert_eq!(reserved(), Some(on_codex));
+    assert_eq!(reserved(), None, "each ticket has a worker on its way");
+}
+
+fn worker_that_died_on_codex(store: &mut Store, run: &Run) -> (String, String) {
+    let on_codex = queue_on_codex(store, run, "a");
+    let worker = spawn_for(store, run, "dev", Some(&on_codex));
+    claim_id(store, &worker).unwrap();
+    store
+        .conn()
+        .execute(
+            "UPDATE workers SET status = ?2 WHERE worker_id = ?1",
+            params![worker, WorkerStatus::Incomplete.as_str()],
+        )
+        .unwrap();
+    store
+        .immediate(|tx| requeue(tx, &on_codex, "it died"))
+        .unwrap();
+    (on_codex, worker)
+}
+
+#[test]
+fn only_a_resumed_session_takes_over_a_ticket_with_a_choice_that_it_was_not_started_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (on_codex, first) = worker_that_died_on_codex(&mut store, &run);
+    let mut claims_with = |session: Option<&str>| {
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            previous_worker_id: Some(first.clone()),
+            resumed_from_session: session.map(str::to_string),
+            ..Default::default()
+        };
+        let next = store.immediate(|tx| workers::insert(tx, &new)).unwrap();
+        claim_id(&mut store, &next)
+    };
+    assert_eq!(claims_with(None), None);
+    assert_eq!(claims_with(Some("s-1")), Some(on_codex));
+}
+
+#[test]
+fn a_replacement_reserves_the_ticket_of_the_worker_that_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (on_codex, first) = worker_that_died_on_codex(&mut store, &run);
+    queue(&mut store, &run, "b", "dev", |n| n.priority = -5000);
+    let new = NewWorker {
+        run_id: run.run_id.clone(),
+        persona: "dev".into(),
+        previous_worker_id: Some(first),
+        ..Default::default()
+    };
+    let next = store.immediate(|tx| workers::insert(tx, &new)).unwrap();
+    let reserved = store.immediate(|tx| reserve_for_choice(tx, &next)).unwrap();
+    assert_eq!(reserved.map(|t| t.task_id), Some(on_codex));
 }
