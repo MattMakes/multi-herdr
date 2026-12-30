@@ -267,8 +267,6 @@ fn keep_landed_work() -> Value {
     json!({"pre_finish": [{"use": "keep-landed-work"}]})
 }
 
-const LAND_RUNS_THE_CHECK_AGAIN: &str = "check";
-
 const LEDGER_EVENTS: [HookEvent; 5] = [
     HookEvent::PostClaim,
     HookEvent::PreFinish,
@@ -312,7 +310,6 @@ fn a_task_runs_its_hooks_at_both_ends_and_after_the_check() {
         "pre_finish",
         "check",
         "post_check",
-        LAND_RUNS_THE_CHECK_AGAIN,
         "post_finish",
         "pre_done",
     ];
