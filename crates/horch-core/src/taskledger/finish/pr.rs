@@ -901,6 +901,7 @@ esac
         current: Task,
         sibling: Task,
         worker: Worker,
+        passed_check: crate::taskledger::finish::reuse::PassedCheck,
     }
 
     impl LongRun {
@@ -921,6 +922,7 @@ esac
                 current: titled("feature"),
                 sibling: titled("sibling"),
                 worker,
+                passed_check: Default::default(),
                 w,
             }
         }
@@ -938,6 +940,7 @@ esac
                 seq: 1,
                 default_check: None,
                 part: Part::Alone,
+                passed_check: &self.passed_check,
             }
         }
 

@@ -100,14 +100,18 @@ pub fn log_call(program: &str, argv: &[String]) {
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();
     env_keys.sort();
-    let line = json!({
+    let recorded: Vec<String> = argv.iter().map(|w| crate::launched_command(w)).collect();
+    let mut line = json!({
         "program": program,
         "pid": std::process::id(),
         "call_id": format!("{}-{nanos}", std::process::id()),
-        "argv": argv,
+        "argv": recorded,
         "host_env": host_env,
         "env_keys": env_keys,
     });
+    if let Some((typed, _)) = argv.iter().zip(&recorded).find(|(typed, ran)| typed != ran) {
+        line["typed"] = json!(typed);
+    }
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)

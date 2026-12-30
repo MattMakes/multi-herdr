@@ -12,6 +12,7 @@ pub mod land;
 pub mod locks;
 pub mod pr;
 pub mod prnote;
+mod reuse;
 
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -23,6 +24,7 @@ use serde::Serialize;
 use self::detach::Detached;
 use self::group::{Membership, Part};
 use self::hooks::LedgerHooks;
+use self::reuse::PassedCheck;
 use super::evidence::{self, NewRunFile};
 use super::git::Git;
 use super::loops;
@@ -193,6 +195,7 @@ pub struct Ctx<'a> {
     pub seq: i64,
     pub default_check: Option<String>,
     pub part: Part,
+    pub passed_check: &'a PassedCheck,
 }
 
 impl Ctx<'_> {
@@ -639,6 +642,7 @@ struct Attempt<'a> {
     membership: Option<Membership>,
     default_check: Option<String>,
     land_seq: Option<i64>,
+    passed_check: &'a PassedCheck,
 }
 
 fn land_seq(names: &[StepName]) -> Option<i64> {
@@ -669,7 +673,12 @@ fn require_worktree(conn: &Connection, task: &Task, wt: Option<&WorktreeRow>) ->
 }
 
 impl<'a> Attempt<'a> {
-    fn open(store: &Store, tools: &'a Tools, worker_id: &str) -> Result<Attempt<'a>> {
+    fn open(
+        store: &Store,
+        tools: &'a Tools,
+        worker_id: &str,
+        passed_check: &'a PassedCheck,
+    ) -> Result<Attempt<'a>> {
         let (w, task) = held_task(store.conn(), worker_id)?;
         if task.is_review() {
             bail!(
@@ -677,10 +686,16 @@ impl<'a> Attempt<'a> {
                 task.short()
             );
         }
-        Attempt::of(store, tools, w, task)
+        Attempt::of(store, tools, w, task, passed_check)
     }
 
-    fn of(store: &Store, tools: &'a Tools, w: Worker, task: Task) -> Result<Attempt<'a>> {
+    fn of(
+        store: &Store,
+        tools: &'a Tools,
+        w: Worker,
+        task: Task,
+        passed_check: &'a PassedCheck,
+    ) -> Result<Attempt<'a>> {
         let run = runs::get(store.conn(), &task.run_id)?;
         let names = run.steps()?;
         let root = PathBuf::from(&run.project_root);
@@ -704,6 +719,7 @@ impl<'a> Attempt<'a> {
             evidence_dir,
             wt,
             membership,
+            passed_check,
         })
     }
 
@@ -762,24 +778,43 @@ impl<'a> Attempt<'a> {
     }
 
     fn reopen_after_land(&self, store: &mut Store) -> Result<()> {
-        let (Some(w0), Some(rb), Some(ls)) =
+        let (Some(wt), Some(run_branch), Some(land_seq)) =
             (&self.wt, self.run.run_branch.as_deref(), self.land_seq)
         else {
             return Ok(());
         };
-        if !land::reopen_if_new_commits(store, &self.tools.git, &self.root, w0, rb)? {
+        if !self.has_commits_after_land(store, wt, run_branch)? {
             return Ok(());
         }
         store.immediate(|tx| {
             tx.execute(
                 &format!(
-                    "UPDATE task_steps SET status = {pending} WHERE task_id = ?1 AND worker_id = ?2 AND seq >= ?3",
+                    "UPDATE task_steps SET status = {pending}
+                     WHERE task_id = ?1 AND worker_id = ?2 AND (seq >= ?3 OR judged_rev IS NULL)",
                     pending = word(StepStatus::Pending)
                 ),
-                params![self.task.task_id, self.w.worker_id, ls],
+                params![self.task.task_id, self.w.worker_id, land_seq],
             )?;
             Ok(())
         })
+    }
+
+    fn has_commits_after_land(
+        &self,
+        store: &Store,
+        wt: &WorktreeRow,
+        run_branch: &str,
+    ) -> Result<bool> {
+        let git = &self.tools.git;
+        if land::is_landed(wt) {
+            return land::reopen_if_new_commits(store, git, &self.root, wt, run_branch);
+        }
+        let steps = steps_of(store.conn(), &self.task.task_id, &self.w.worker_id)?;
+        if self.land_that_is_through(&steps).is_none() {
+            return Ok(false);
+        }
+        let unlanded = land::unlanded_commits(git, &self.root, wt, run_branch)?;
+        Ok(!unlanded.is_empty())
     }
 
     fn still_passes(&self, store: &Store, seq: i64, name: StepName) -> Result<bool> {
@@ -852,19 +887,34 @@ impl<'a> Attempt<'a> {
         }
     }
 
+    fn task_with_its_check_now(&self, conn: &Connection, part: &Part) -> Result<Task> {
+        if matches!(part, Part::Close(_)) {
+            return Ok(self.task.clone());
+        }
+        let now = tasks::get(conn, &self.task.task_id)?;
+        Ok(Task {
+            land_check: now.land_check,
+            check_none: now.check_none,
+            ..self.task.clone()
+        })
+    }
+
     fn run_and_record(&self, store: &mut Store, seq: i64, name: StepName) -> Result<Outcome> {
+        let part = self.part(store, name)?;
+        let task = self.task_with_its_check_now(store.conn(), &part)?;
         let cx = Ctx {
             tools: self.tools,
             run: &self.run,
-            task: &self.task,
+            task: &task,
             worker: &self.w,
             worktree: live_worktree(store.conn(), &self.task)?,
             dir: self.dir.clone(),
             root: self.root.clone(),
             evidence_dir: self.evidence_dir.clone(),
             seq,
-            default_check: self.default_check.clone(),
-            part: self.part(store, name)?,
+            default_check: default_check(store.conn(), &self.run.run_id)?,
+            part,
+            passed_check: self.passed_check,
         };
         store.immediate(|tx| {
             tx.execute(
@@ -960,11 +1010,15 @@ impl Ran {
 }
 
 pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<FinishReport> {
+    let passed_check = PassedCheck::default();
     if let Some((worker, task)) = group::settled_member(store.conn(), worker_id)? {
-        let a = Attempt::of(store, tools, worker, task)?;
-        return Ran::default().report(store, &a);
+        if land::commits_after_finish(store, &tools.git, &worker, &task)?.is_none() {
+            let a = Attempt::of(store, tools, worker, task, &passed_check)?;
+            return Ran::default().report(store, &a);
+        }
+        group::reopen_landed_member(store, &worker, &task)?;
     }
-    let a = Attempt::open(store, tools, worker_id)?;
+    let a = Attempt::open(store, tools, worker_id, &passed_check)?;
     a.seed_steps(store)?;
     a.reopen_after_land(store)?;
     let is_member = a.membership.is_some();

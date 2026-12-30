@@ -9,6 +9,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 use horch_e2e::harness::{fixtures, wait_for_or, Harness};
+use horch_e2e::{all_launch_files, launch_files};
 
 const TERMINAL_LINE_BYTES: usize = 1024;
 
@@ -17,12 +18,16 @@ fn a_worker_starts_in_a_pane_whose_shell_reads_late() {
     for shell in shells() {
         let h = fleet("long-worker", "default");
         let typed = spawn_worker(&h);
-        assert_eq!(launch_files(&h, &typed).len(), 1);
+        assert_eq!(launch_files_of_workspace(&h, &typed).len(), 1);
         let pane = LatePane::open(&h, &typed, shell);
         pane.start_shell();
         let screen = pane.wait_for_end();
         assert_eq!(h.calls_of("claude").len(), 1, "{shell}: {screen}");
-        assert_eq!(launch_files(&h, &typed), Vec::<PathBuf>::new(), "{shell}");
+        assert_eq!(
+            launch_files_of_workspace(&h, &typed),
+            Vec::<PathBuf>::new(),
+            "{shell}"
+        );
     }
 }
 
@@ -33,19 +38,44 @@ fn an_orchestrator_starts_in_a_pane_whose_shell_reads_late() {
     let fleet = h.run(&["fleet", "opus", "--no-update", "--cwd", &project]);
     succeed(&fleet);
     let typed = typed_in_fleet(&h, &fleet);
-    assert_eq!(launch_files(&h, &typed).len(), 1);
+    assert_eq!(launch_files_of_workspace(&h, &typed).len(), 1);
     let pane = LatePane::open(&h, &typed, "/bin/sh");
     pane.start_shell();
     let screen = pane.wait_for_end();
     assert_eq!(h.calls_of("claude").len(), 1, "{screen}");
-    assert_eq!(launch_files(&h, &typed), Vec::<PathBuf>::new());
+    assert_eq!(launch_files_of_workspace(&h, &typed), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn each_pane_host_records_the_command_that_its_launch_file_holds() {
+    for backend in ["herdr", "hc"] {
+        let h = fleet("long-read", "default");
+        let project = h.project.to_string_lossy().into_owned();
+        succeed(&h.run(&[
+            "--backend",
+            backend,
+            "fleet",
+            "opus",
+            "--no-update",
+            "--cwd",
+            &project,
+        ]));
+        let filed = filed_launches(&h);
+        assert_eq!(filed.len(), 1, "{backend}: {filed:?}");
+        assert_eq!(recorded_launches(&h), filed, "{backend}");
+        let typed = typed_launches(&h);
+        assert!(
+            matches!(typed.as_slice(), [line] if line.contains("/.launch-")),
+            "{backend}: {typed:?}"
+        );
+    }
 }
 
 #[test]
 fn a_changed_launch_file_starts_nothing() {
     let h = fleet("long-changed", "default");
     let typed = spawn_worker(&h);
-    let files = launch_files(&h, &typed);
+    let files = launch_files_of_workspace(&h, &typed);
     let [file] = files.as_slice() else {
         panic!("1 launch file: {files:?}");
     };
@@ -133,22 +163,49 @@ fn typed_lines(h: &Harness) -> Vec<Typed> {
     let typed = |call: serde_json::Value| {
         Some(Typed {
             pane: call["argv"][2].as_str()?.to_string(),
-            typed: call["ran"].as_str()?.to_string(),
+            typed: call["typed"].as_str()?.to_string(),
         })
     };
     h.calls_of("herdr").into_iter().filter_map(typed).collect()
 }
 
-fn launch_files(h: &Harness, typed: &Typed) -> Vec<PathBuf> {
+fn launch_files_of_workspace(h: &Harness, typed: &Typed) -> Vec<PathBuf> {
     let (workspace, _) = typed.pane.split_once(':').unwrap();
     let registry = h.state.join(format!("herdr-orchestration-{workspace}"));
-    std::fs::read_dir(registry)
-        .unwrap()
-        .map(|file| file.unwrap().path())
-        .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            name.starts_with(".launch-")
-        })
+    launch_files(&registry)
+}
+
+fn recorded_launches(h: &Harness) -> Vec<String> {
+    launch_calls(h)
+        .iter()
+        .map(|call| last_word(call).to_string())
+        .collect()
+}
+
+fn typed_launches(h: &Harness) -> Vec<String> {
+    launch_calls(h)
+        .iter()
+        .filter_map(|call| call["typed"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn launch_calls(h: &Harness) -> Vec<serde_json::Value> {
+    let calls = h.calls_of("herdr").into_iter().chain(h.hc_calls());
+    calls
+        .filter(|call| last_word(call).contains("pane-launch"))
+        .collect()
+}
+
+fn last_word(call: &serde_json::Value) -> &str {
+    let last = call["argv"].as_array().and_then(|argv| argv.last());
+    last.and_then(serde_json::Value::as_str).unwrap_or_default()
+}
+
+fn filed_launches(h: &Harness) -> Vec<String> {
+    all_launch_files(&h.state)
+        .iter()
+        .map(|file| std::fs::read_to_string(file).unwrap())
+        .filter(|command| command.contains("pane-launch"))
         .collect()
 }
 

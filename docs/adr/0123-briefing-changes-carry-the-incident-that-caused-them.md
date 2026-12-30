@@ -216,9 +216,51 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   phase 04 while phase 03 still ran, in its own words. The question matched no
   gate, so both runs failed. A gate is now asked only when horch reports that
   it waits, in the words of the gate.
+- A point for a later gate (orchestrator briefing): in a live run of
+  `wf-redesign` (2026-12-29), the orchestrator sent a point to a later gate
+  and asked it in the chat too, 2 hours before that gate opened. No question
+  of the workflow named it, and 1 such question is enough to fail the run.
+- An open finding of a phase with a verdict (orchestrator briefing): in live
+  runs of `wf-refactor`, `wf-improve-app` (2026-12-29) and
+  `wf-remove-technical-debt` (2026-12-30), the orchestrator accepted a point
+  that the last review had to keep open. It did this in the ticket, in
+  `decisions.md` before that review ran, and in an answer to the reviewer, who
+  had recommended it. All 3 runs passed, although only the operator can decide
+  such a point.
+- Workflow list in its own call (orchestrator briefing): Claude Code keeps
+  only the first and the last 5,000 characters of a Bash call that fails, and
+  the workflows of the operator came last in the list. In measured runs
+  (2026-12-30) with 30 of them, 4 of 25 runs lost a part of the list. In 2 of
+  8 more runs, with a forced failure, the right workflow was hidden, and both
+  went the wrong way.
 - Workflow list before 1 ticket (orchestrator briefing): the briefing told the
   orchestrator to read the workflow list only for a request that needs more
   than 1 ticket. In measured runs (2026-12-29) of requests that a workflow
   fits, 17 of 30 runs went the right way. With this sentence, and 1 line in
   each of 3 skills, 27 of 30 did. The list is now read also before the
   orchestrator decides for 1 ticket or for an answer of its own.
+- A decision outside a gate (orchestrator briefing): in the fifth live run of
+  `wf-remove-technical-debt` (2026-12-29), the orchestrator put a question
+  about a debt item into a status report. The first rule against that covered
+  only a decision that blocks no task. In live runs of
+  `wf-remove-technical-debt`, `wf-redesign` and `wf-improve-app` with that
+  rule (2026-12-30), a worker or a reviewer sent a question for the operator.
+  The orchestrator passed it on as a choice that only the operator can make,
+  and in 2 of these 3 runs a task then waited for the answer. Each time an
+  option kept what the operator had. The operator of a long run is often away,
+  so such a question can stop the run for hours. The rule names each case that
+  still needs a question, because an audit of all 31 workflows (2026-12-30)
+  found that a shorter list blocks some of them: `wf-release-readiness` has no
+  gate, and its go verdict needs the approval of the operator.
+- Only the request and its files in a gate answer (orchestrator briefing): in a
+  live workflow run (2026-12-30), the orchestrator released the first gate with
+  a quote of the request and added a quote of the operator's answer to an
+  intake question. Neither the request nor a file that it names held that
+  second quote, so the run could not count the release as one in the words of
+  the request, and it failed. An answer that starts with "From the request:"
+  now quotes nothing else.
+- Copy and share a workflow (orchestrator briefing): horch got the commands
+  `fork`, `export`, `save` and `import` (2026-12-30). The briefing names them,
+  because an agent that does not know them would write a file in the data
+  folder by hand. It asks for the instructions of an imported file to be shown
+  first, because another person wrote them.

@@ -12,6 +12,8 @@ use horch_core::taskledger::finish::{CodexSandbox, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::telemetry::hook_runs::{read_all, HookOutcome, HookRun};
 use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workflows::graph::Graph;
+use horch_core::workflows::named::NamedWorkflows;
 use serde_json::{json, Value};
 
 use super::hook_ledger_cli::World;
@@ -148,6 +150,25 @@ fn a_claimed_phase_has_the_workflow_and_the_phase_level_in_its_task_file() {
 #[test]
 fn a_claimed_fan_out_ticket_has_the_levels_of_the_phase_that_it_came_from() {
     assert_both_levels_reach_the_task_file(&fan_out_world(), "T-2");
+}
+
+fn claimed_levels(workflow: &str) -> TaskLevels {
+    let world = queued(&ticket("A", &format!("**Phase:** `{workflow}/04`")));
+    let named = NamedWorkflows::in_data_root(&world.path("data/horch"));
+    let original = WorkflowCatalog::bundled().load(WORKFLOW).unwrap();
+    let copy = Graph::copy_of(&original, String::new(), "My refactor");
+    named.create(copy).unwrap();
+    world.launch(HarnessKind::Claude, json!({}));
+    let claimed = world.ok(&["ledger", "claim"]);
+    assert!(!claimed.contains("no hook ran"), "{claimed}");
+    task_file(&world).levels
+}
+
+#[test]
+fn a_claimed_task_of_a_copy_has_the_hooks_of_the_original() {
+    let levels = claimed_levels("my-refactor");
+    assert!(!levels.workflow.is_empty());
+    assert_eq!(levels, claimed_levels(WORKFLOW));
 }
 
 #[test]

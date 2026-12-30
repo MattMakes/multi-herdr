@@ -29,7 +29,7 @@ pub fn agent_list(ctx: &RuntimeContext, json: bool, no_probe: bool) -> Result<()
     Ok(())
 }
 
-fn cached_view(ctx: &RuntimeContext) -> Option<QuotaView> {
+pub(super) fn cached_view(ctx: &RuntimeContext) -> Option<QuotaView> {
     let root = ctx.paths.state_root.clone();
     let policy = super::quotacmd::load_policy(ctx, &root).ok()?;
     snapshot::obtain(

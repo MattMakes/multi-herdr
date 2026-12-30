@@ -6,7 +6,7 @@ use serde::Serialize;
 use super::graph::{
     assemble_checked, GraphState, LinkType, Origin, SkillGraph, SkillNode, TeammateNode,
 };
-use super::loader::{Inputs, SkillSource};
+use super::loader::{markdown_texts, Inputs, SkillSource};
 use super::render::one_line;
 use super::schema::{
     is_kebab_id, Category, LinkClass, LogicGraph, SkillKind, SourceRef, Step, LOGIC_FILE,
@@ -17,6 +17,7 @@ use super::search::findability::{Findability, Finder, Verdict};
 use super::search::Searcher;
 use super::SkillGraphValidationError;
 use crate::roster::Roster;
+use crate::skills::SkillCatalog;
 use crate::workflows::catalog::{final_path, guide_path, spec_path};
 use crate::workflows::validate::{self as workflow_rules, Problem, Surroundings};
 
@@ -161,7 +162,7 @@ pub fn check(inputs: &Inputs, targets: &Targets) -> CheckReport {
         problems.extend(workflow_problems(inputs, &roster, &source.id));
         if let Some(logic) = graph.skills.get(&source.id).and_then(|n| n.logic.as_ref()) {
             let phases = workflow_phase_skills(inputs, &source.id);
-            let c = logic_problems(logic, source, &known, &phases);
+            let c = logic_problems(logic, &inputs.catalog, source, &known, &phases);
             problems.extend(c.problems);
             logic_warnings.extend(c.warnings);
         }
@@ -475,21 +476,28 @@ fn heading_key(text: &str) -> String {
         .join(" ")
 }
 
-fn heading_keys(source: &SkillSource) -> BTreeMap<&str, BTreeSet<String>> {
-    source
-        .headings
-        .iter()
-        .map(|(file, headings)| {
-            (
-                file.as_str(),
-                headings.iter().map(|h| heading_key(h)).collect(),
-            )
+fn heading_keys<'a>(
+    catalog: &'a SkillCatalog,
+    source: &'a SkillSource,
+) -> BTreeMap<&'a str, BTreeSet<String>> {
+    markdown_texts(catalog, source)
+        .map(|(file, text)| (file, markdown_heading_keys(&text)))
+        .collect()
+}
+
+fn markdown_heading_keys(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.trim_start().strip_prefix('#')?;
+            let rest = rest.trim_start_matches('#');
+            (rest.is_empty() || rest.starts_with(' ')).then(|| heading_key(rest))
         })
         .collect()
 }
 
 fn logic_problems<'a>(
     logic: &LogicGraph,
+    catalog: &'a SkillCatalog,
     source: &'a SkillSource,
     known: &BTreeSet<&str>,
     phases: &BTreeSet<String>,
@@ -498,7 +506,7 @@ fn logic_problems<'a>(
     let mut c = LogicCheck {
         source,
         lines: Lines::new(text),
-        headings: heading_keys(source),
+        headings: heading_keys(catalog, source),
         problems: Vec::new(),
         warnings: Vec::new(),
     };

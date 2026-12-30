@@ -160,8 +160,9 @@ phases:
       Write the 3 options keep, change and drop with their evidence, and pick 1 for each skill.
       This rule wins over the skill decision-options, which writes no file and always waits for a choice.
       When your pick is keep, the yes at the gate is the choice of the operator. Ask nothing more.
-      When your pick is change or drop, commit the file, send the options to the orchestrator as a QUESTION for the operator, and do not finish before the reply, because the docs step starts when this phase ends.
-      After the reply keep, write the choice and its reason into the file, and finish.
+      When your pick is change or drop, commit the file, send the options to the orchestrator as a QUESTION with the line "Keep, change or drop?" for the operator, and do not finish before the reply, because the docs step starts when this phase ends.
+      Ask the orchestrator to end its question to the operator with that line, word for word.
+      After the reply keep, write the choice and its reason into the file, change each `- [ ]` line to `- [x]`, make the last line `Verdict: accept`, and finish.
       After the reply change, send the orchestrator the text of 2 tickets, because they get no rule of phases 02 to 04. Both tickets name the places that 01-report.md closes.
       The first corrects the skill, its source_digest and the oracle files that the correction explains, and it has a light review. The second runs after it and asks for a new measurement with the skill skill-comply:
       it repeats the options of 04-evaluation.md for the skill and its control, writes a new record, and writes the new numbers into 04-evaluation.md.

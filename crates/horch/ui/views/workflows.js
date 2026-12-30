@@ -1,4 +1,5 @@
 import { Editor, askToLeave } from './workflows/editor.js';
+import { checkLater, chooseFile, copyNow, importNow, keepName } from './workflows/share.js';
 import { createStore, discard, isDirty, loadStore, removeWorkflow, save } from './workflows/store.js';
 
 const HEAD = { title: 'Workflows', intro: 'Link skills into a named workflow. Then tell the orchestrator to run it by its name.' };
@@ -80,6 +81,11 @@ async function deleteNow(element) {
   await store.editor.run(removeWorkflow);
 }
 
+const SHARE_ACTIONS = {
+  'wf-copy-now': copyNow, 'wf-import-now': importNow, 'wf-import-file': chooseFile, 'wf-import-text': checkLater, 'wf-import-name': keepName
+};
+const withStore = ([name, run]) => [name, element => run(store, element)];
+
 export default {
   ...HEAD,
   load,
@@ -87,5 +93,5 @@ export default {
   live,
   unsaved: () => store.opened && isDirty(store),
   askToLeave: (ctx, go) => askToLeave(store, go),
-  actions: { 'wf-leave-save': saveAndLeave, 'wf-leave-discard': discardAndLeave, 'wf-delete-now': deleteNow }
+  actions: { ...Object.fromEntries(Object.entries(SHARE_ACTIONS).map(withStore)), 'wf-leave-save': saveAndLeave, 'wf-leave-discard': discardAndLeave, 'wf-delete-now': deleteNow }
 };

@@ -27,6 +27,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed category axis
 - [0227](0227-workflows-live-as-yaml-and-guides-in-workflows.md) Workflows live as YAML and guides in workflows/
 - [0292](0292-a-named-workflow-is-a-graph-file-of-the-operator.md) A named workflow is a graph file of the operator
+- [0300](0300-a-copy-of-a-workflow-names-the-phases-of-its-original.md) A copy of a workflow names the phases of its original
 - [0282](0282-every-skill-change-has-an-evaluation-record.md) Every skill change has an evaluation record
 - [0226](0226-code-standard-is-the-fleet-authority-for-code-rules-and-a-book-skill-loses-every-conflict.md) code-standard is the fleet authority for code rules, and a book skill loses every conflict
 - [0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index
@@ -153,6 +154,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0089](0089-ledger-git-calls-never-force.md) The ledger's git calls never force and never lose work
 - [0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md) A process that is older than the worktree does not keep it
 - [0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md) The finish pipeline keeps a passed step while its judged tree stands, and lands by fast-forward under a lock
+- [0299](0299-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md) A finish runs the check 1 time for each state of the code
 - [0086](0086-complexity-sweep-sends-each-language-to-a-tool-that-parses-it.md) The complexity sweep sends each language to a tool that parses it
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
 - [0234](0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md) A run has 1 pull request, and horch merges it only when the operator opted in
@@ -160,6 +162,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0238](0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md) Contention rules live in 1 module, and god-file evidence never refuses a map
 - [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
 - [0248](0248-a-task-changes-its-persona-after-2-failed-attempts-and-a-requeue-after-them-needs-a-change.md) A task changes its persona after 2 failed attempts, and a requeue after them needs a change
+- [0301](0301-a-ticket-says-what-its-teammates-run-on.md) A ticket says what its teammates run on
 - [0083](0083-a-watchdog-is-replaced-only-when-its-binary-changed-and-reads-the-on-screen-timer.md) A watchdog is replaced only when its binary changed, and it reads the agent's on-screen timer to see a long turn
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
 - [0281](0281-a-safeguard-stop-is-held-for-the-operator.md) A safeguard stop is held for the operator
@@ -167,6 +170,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0285](0285-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
 - [0286](0286-fan-out-phases-expand-with-add-map-into.md) Fan-out phases expand with add-map --into
 - [0287](0287-artifact-review-loops-advance-in-completion-transaction.md) Artifact review loops advance in the completion transaction
+- [0298](0298-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md) The claim tells a worker of a phase not to wait between 2 gates
 - [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
 - [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
 - [0232](0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md) Inter-agent messages and artifacts are durable task-ledger records

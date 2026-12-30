@@ -54,7 +54,7 @@ Without the flag, the scope is the whole repository, and each phase that changes
 2. **Pin and design at the same time (02, 03).** The tests record the old code and do not depend on the new shape, so neither needs the result of the other. They run at the same time only with `--scope`. The tests must exist before the first change, because after it nobody can record the old behaviour.
 3. **Change the area, then its callers (04, 05).** Phase 04 keeps the old entry points when files are split. The repository works after each phase, and the change of many callers stays a mechanical step with its own review.
 4. **Help the outside callers (06).** This phase needs the final entry points of phase 04. It writes a document and changes no code, so with `--scope` it can run next to phase 05.
-5. **Judge the result (07).** Green tests prove little when they cannot fail. The last phase puts small faults into the code, looks for a test that fails, and removes each fault. It also compares the code with each condition of the approved shape.
+5. **Judge the result (07).** Green tests prove little when they cannot fail. The last phase puts small faults into the code, looks for a test that fails, and removes each fault. A test that only stops with an error does not count, so the fault survives. It also compares the code with each condition of the approved shape.
 
 ## Questions and gates
 

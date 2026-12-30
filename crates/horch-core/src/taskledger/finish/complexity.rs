@@ -1091,6 +1091,7 @@ pub fn claimed_scope(conn: &Connection, tools: &Tools, worker_id: &str) -> Resul
         seq: 0,
         default_check: None,
         part,
+        passed_check: &Default::default(),
     };
     Ok(ClaimedScope {
         base: cx.diff_base()?,

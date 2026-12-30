@@ -5,8 +5,10 @@ use crate::taskledger::evidence;
 use crate::taskledger::finish::detach;
 use crate::taskledger::model::{StepName, StepStatus};
 use crate::taskledger::runs::Run;
-use crate::taskledger::tasks::tests::{claim_id, hire, queue, store_with_run};
-use crate::taskledger::tasks::{files, resolve};
+use crate::taskledger::tasks::tests::{
+    claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
+};
+use crate::taskledger::tasks::{add, files, resolve, NewTask};
 use crate::taskledger::Store;
 
 fn running_task(store: &mut Store, run: &Run) -> (Task, String) {
@@ -314,4 +316,85 @@ fn fu_a27_refresh_refuses_an_invalid_ticket_a_missing_file_and_a_running_task() 
         e.contains("is running") && e.contains("horch ledger stop"),
         "{e}"
     );
+}
+
+fn fail_attempt(store: &mut Store, run: &Run, task: &Task) {
+    let worker = spawn_for(store, run, "dev", Some(&task.task_id));
+    claim_id(store, &worker).unwrap();
+    store
+        .conn()
+        .execute(
+            "UPDATE workers SET status = 'incomplete', end_reason = 'died' WHERE worker_id = ?1",
+            [&worker],
+        )
+        .unwrap();
+    store
+        .immediate(|tx| requeue(tx, &task.task_id, "it died"))
+        .unwrap();
+}
+
+#[test]
+fn a_retry_keeps_the_choice_and_the_fallback_can_be_the_same_teammate_on_another_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = queue(&mut store, &run, "a", "dev", |n| {
+        n.fallback = Some("dev".into());
+        n.ticket_snapshot =
+            ticket_that_runs_on("primary harness `codex` model `sol`, fallback model `sonnet`");
+    });
+    let model = |store: &Store| {
+        let task = get(store.conn(), &task.task_id).unwrap();
+        task.run_choice().model.unwrap()
+    };
+    assert_eq!(model(&store), "sol");
+    fail_attempt(&mut store, &run, &task);
+    assert_eq!(model(&store), "sol");
+    fail_attempt(&mut store, &run, &task);
+    assert_eq!(model(&store), "sonnet");
+    let moved = get(store.conn(), &task.task_id).unwrap();
+    assert!(!moved.has_unused_fallback());
+    assert_eq!(moved.held_reason, None);
+}
+
+#[test]
+fn the_same_teammate_with_the_same_choice_is_no_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let mut new = NewTask::work("a", "tickets/a.md", "dev");
+    new.fallback = Some("dev".into());
+    for runs_on in [
+        None,
+        ticket_that_runs_on("primary model `sonnet`, fallback model `sonnet`"),
+    ] {
+        new.ticket_snapshot = runs_on;
+        let refused = store
+            .immediate(|tx| add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap_err();
+        assert!(refused.to_string().contains("Runs on"), "{refused:#}");
+    }
+}
+
+#[test]
+fn a_held_task_that_moves_to_the_same_teammate_on_another_model_can_be_queued_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = queue(&mut store, &run, "a", "dev", |n| {
+        n.fallback = Some("dev".into());
+        n.ticket_snapshot = ticket_that_runs_on("fallback model `sonnet`");
+    });
+    fail_attempt(&mut store, &run, &task);
+    store
+        .conn()
+        .execute("UPDATE tasks SET held_reason = '3 attempts failed'", [])
+        .unwrap();
+    let held = get(store.conn(), &task.task_id).unwrap();
+    let release = |store: &mut Store, task: &Task| {
+        store.immediate(|tx| requeue_by_operator(tx, task, "try again"))
+    };
+    let refused = format!("{:#}", release(&mut store, &held).unwrap_err());
+    assert!(refused.contains("horch ledger fallback T-1"), "{refused}");
+    let moved = store
+        .immediate(|tx| fallback(tx, &held, "codex is empty"))
+        .unwrap();
+    release(&mut store, &moved).unwrap();
 }

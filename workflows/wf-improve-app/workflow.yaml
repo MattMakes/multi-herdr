@@ -89,7 +89,7 @@ phases:
       Every finding cites user evidence or is marked as assumed; the job statement does not name the product.
       Give each comment or complaint a number, U1, U2 and so on, in the words of the user, because each later phase cites it. Do the same for each complaint in the request, with "request" as its source. Keep praise too, because a later change must not break what people like.
       Write no name, address or account of a user in the file, because horch can push it.
-      Compare the answers paywall and web_ui of this ticket with the code of the app. When 1 is wrong, send the right one as a QUESTION and do not finish before the reply, because it switches a phase or the demo on or off.
+      Compare the answers paywall and web_ui of this ticket with the code of the app. When 1 is wrong, write the right one in the file under "Choices for the release gate", with the phase or the demo that it switches on or off, and go on with the answer of the operator.
       Change no code. When docs/CUSTOMER.md exists already, keep each section that this run does not own.
     done_when: "`docs/CUSTOMER.md` holds the job statement, the 3 job sides with their gaps, the competing alternatives, and the numbered user evidence with its source."
   - id: "02"
@@ -170,17 +170,19 @@ phases:
     goal: Give each frequent interaction a clear trigger, rule, feedback and repeat behavior, and design every view state. Build the fixes in the code of the app.
     rule: >-
       Close each finding that docs/DESIGN.md gives to phase 05. Add nothing that no finding asks for.
-      When the orchestrator sends a decision of the operator to leave a finding, of any phase, write its id and the reason under "Left by the operator" in the report. Phases 06, 08 and 09 obey that list.
+      Keep each function of the app. Before you replace the code of an action, note each thing that the action does, also what no finding and no document names, for example the data that it reads again, and make the new code do each of them.
+      Only the operator can permit the loss of a function, and no document permits it, also not docs/CUSTOMER.md. When a way keeps the function, also with a new control or a new request, take that way and ask nothing, and write the choice, the way that you took and your recommendation under "Choices for the release gate" in the report. Send a QUESTION and do not finish before the reply only when no way keeps the function.
+      When the orchestrator sends a decision of the operator to leave a finding, of any phase, or to lose a function, write the id or the function and the reason under "Left by the operator" in the report. Phases 06, 08 and 09 obey that list.
       Each direct action shows a response on the control the user touched; the weight of the feedback matches the weight of the event.
       Design and build the states no data, waiting, partial, done and error for each view of the worst flow. Test a double press, a slow server and a failed save.
-      Give an action that destroys something a way back. Prefer undo, and ask before the action only when an undo is not possible.
+      Give an action that destroys something a way back. Prefer undo, and ask before the action only when an undo is not possible. What the action removed for good before this run, it still removes for good, when the way back ends or with a control of its own.
       Write a test for each changed behavior first, in the way of the repository, and see it fail. When the test tools of the repository cannot press a control, test what they reach, put the steps and the result of a check in the browser in the report, and add no tool. Keep each old test. When a finding makes an old expected value wrong, change it and list it with the finding.
       Prefer a change of the user interface. When a fix needs a new or changed answer of the server, keep the old answers as they are.
-      Use CSS or the animation functions of the platform, and keep an animation library that the app has. Send a QUESTION before you add a dependency.
+      Use CSS or the animation functions of the platform, and keep an animation library that the app has. Add no dependency. When only a dependency can close a finding, leave the finding and write the choice under "Choices for the release gate".
       Nothing moves for a person who asked the system for less motion, and no function waits for a motion.
       Keep a test that depends on time out of the check of the repository, because a busy host makes it fail.
       Write new text in plain words. Phase 06 can change it.
-    done_when: "`docs/design/05-microinteractions.md` lists each interaction with its finding, its states, its fix, and its test or its steps in the browser, \"Left by the operator\" lists each such decision or says none, each change has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
+    done_when: "`docs/design/05-microinteractions.md` lists each interaction with its finding, its states, its fix, and its test or its steps in the browser, \"Left by the operator\" lists each such decision or says none, \"Choices for the release gate\" lists each such choice or says none, each change has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
   - id: "06"
     title: In-app wording and sticky copy
     category: design
@@ -219,7 +221,7 @@ phases:
       Change no code. Phase 08 makes the changes that you decide, so give the exact old and new words and the file of each one.
       Decide each finding of docs/DESIGN.md that is about a prompt too.
       A scarcity, urgency or popularity claim that is not true today is removed or made true before release.
-      Say what proves each claim: a source in the repository or the answer of the operator. Ask the operator with 1 QUESTION for each claim that you cannot prove, with removal as your recommendation, and do not finish before the reply.
+      Say what proves each claim: a source in the repository or the answer of the operator. Keep a claim that you cannot prove and cannot show to be false, and list it under "Choices for the release gate" with removal as your recommendation.
       Count the steps to buy and the steps to cancel, downgrade and get the money back. A way out that is longer or less visible than the way in is a finding. Its decision gives the new way out: each screen, each control with its words, and the file.
       Change no price and no contract term. Buy nothing, and use no real account.
     done_when: "`docs/design/07-ethical-prompts.md` lists each prompt with its claims, their proof, the way out, and the decision: keep, remove, the new words or the new way out, with a success metric for each change."
@@ -239,6 +241,7 @@ phases:
       This ticket permits you to correct the code and to use the browser.
       When paywall is yes, first make each change that docs/design/07-ethical-prompts.md decides, with its exact words and its exact way out, and no other change of a prompt.
       Close each finding that docs/DESIGN.md gives to phase 08, except those under "Left by the operator" in docs/design/05-microinteractions.md.
+      Keep each function of the app, also what no finding and no document names. Only the operator can permit the loss of a function. When a way keeps it, also with a new control or a new request, take that way and ask nothing, and write the choice under "Choices for the release gate" in the report. Send a QUESTION and do not finish before the reply only when no way keeps it.
       Write a test for each changed behavior first, in the way of the repository, and see it fail. When the test tools cannot reach it, put the steps and the result of a check in the browser in the report.
       Record a baseline before each fix and the result after it. Browser screens use field data at the 75th percentile per device type; native screens use the platform's own measures (cold start, tap to response, dropped frames).
       When no field data exists, load each screen 5 times on this computer, give the median, and mark the value as a laboratory value.
@@ -278,13 +281,16 @@ phases:
       Read the history of each test file from that commit with git log -p too, because the diff shows a test that this run added as 1 addition and hides a later change of it.
       These are open findings and no others: a complaint of the user evidence or a finding of severity 3 or 4 that is still there, a task that a person cannot finish, a lost function, a weaker test without a reason, a failed check of the repository,
       a failure of WCAG 2.2 AA in the worst flow, a claim that is not true, a way out that is hidden, a change that the request forbids, a screen that was fast enough in docs/design/08-perf-a11y.md and is not any more, with paywall = yes a change that docs/design/07-ethical-prompts.md decided and nobody made, and a shipped change from phases 04 to 08 without a backlog row and its success metric.
-      A finding under "Left by the operator" in docs/design/05-microinteractions.md is not open. List it with its reason.
+      A finding or a lost function under "Left by the operator" in docs/design/05-microinteractions.md is not open. List it with its reason.
+      Nothing else closes a lost function: not what docs/CUSTOMER.md puts out of scope, and not a note, an answer or a decision of a worker or of the orchestrator.
+      What closes a lost function is work that gives the function back, also with a new control. Its line names no permission of the operator as a second way to close it, and you send no question about it.
+      Under "Choices for the release gate", list each choice that a report of an earlier phase has under that heading, and each that you see, with the option that the run took and your recommendation, or write none. A choice that keeps what the app had is not an open finding.
       Give the score of the skill as information. The verdict does not come from the score: it is PASS when no finding is open, and HOLD when 1 or more are open.
       Put the features to remove and each smaller wish under "Ideas for later", because the fix task must not remove a function without the operator.
       Put each step that you could not test, for example a real payment, under "Not tested", and not as an open finding.
       The fix task sees only the open lines. So each one names the screen, the element, the fault, the evidence and what closes it, and ends with "add a test for a changed behavior and a row in docs/EXPERIMENTS.md, and weaken no test".
       Try to refute each finding before you list it. Put each command and the shortest steps that show each fault in the report, because a new session does the next round. In a later round, walk the whole worst flow again, and repeat the speed commands and the accessibility checks of docs/design/08-perf-a11y.md on each changed screen.
-    done_when: "`docs/design/09-finish-gate.md` holds the result of each user complaint and of each finding, the result of `{repo_check}`, the score, \"Ideas for later\" and \"Not tested\". Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`. Write no `Decision:` line."
+    done_when: "`docs/design/09-finish-gate.md` holds the result of each user complaint and of each finding, the result of `{repo_check}`, the score, \"Choices for the release gate\", \"Ideas for later\" and \"Not tested\". Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`. Write no `Decision:` line."
   - id: "10"
     title: Release decision
     category: product
@@ -295,12 +301,13 @@ phases:
     artifact: docs/design/10-release.md
     edits: artifact
     checks: [artifacts]
-    gate: { ask: "Release now? Phase 09 must show PASS with no open blocker, and phase 07, if it ran, no false claim or dark pattern." }
+    gate: { ask: "Release now? Phase 09 must show PASS with no open blocker, and phase 07, if it ran, no false claim or dark pattern. Its report lists under Choices for the release gate what the run chose for you." }
     goal: Record the operator's release decision after the verdict exists.
     rule: >-
       Record the decision of the operator, and do not make another one. Copy the answer of the operator word for word.
       Release only on a PASS with every blocker closed. When the verdict is HOLD, the decision is "no release", unless the answer of the operator says to release with the open findings. A yes alone does not say that, because the question then also asks to continue. When the answer says it, list each accepted finding with its effect on the users.
       List what phase 09 did not test, because the operator decides without that proof.
+      Copy each line under "Choices for the release gate" of docs/design/09-finish-gate.md, because the operator can still change each choice.
       Change no code, and deploy or publish nothing. The operator releases the app.
     done_when: "`docs/design/10-release.md` holds the decision in the words of the operator, the verdict it rests on, the blockers that were closed, each finding that is still open, and what nobody tested."
 

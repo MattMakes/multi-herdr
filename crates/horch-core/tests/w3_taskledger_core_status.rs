@@ -150,6 +150,35 @@ fn an_empty_run_renders_no_tasks_and_is_complete() {
 }
 
 #[test]
+fn status_names_each_open_ticket_with_an_approval_that_no_workflow_shows() {
+    let (_d, mut s, run) = ledger();
+    let mut new = NewTask::work("a", "tickets/a.md", "sonnet");
+    new.ticket_snapshot = Some(
+        "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `sonnet`\n\
+         **Runs on:** primary model `fable` · **Approved:** `fable`\n**Kind:** docs\n"
+            .into(),
+    );
+    let task = s
+        .immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))
+        .unwrap();
+    add(&mut s, &run, "b");
+    let notes = |s: &Store| -> Vec<String> {
+        status::render(&status::report(s.conn(), &run).unwrap())
+            .lines()
+            .filter(|line| line.contains("approved"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(
+        notes(&s),
+        ["NOTE: a ticket says that the operator approved its model, but no workflow of the operator shows it: T-1 (fable). Ask the operator."]
+    );
+    s.immediate(|tx| tasks::cancel(tx, &task, "not needed"))
+        .unwrap();
+    assert_eq!(notes(&s), [""; 0]);
+}
+
+#[test]
 fn fu_a10_status_names_the_remote_of_a_run_that_has_one() {
     let (_d, store, run) = ledger();
     store

@@ -1,0 +1,1 @@
+- `wf-import-skill`: when the reviewer wants to change or drop a skill, the question to you now ends with "Keep, change or drop?". After your answer "keep", the decision file closes each open reason and ends in accept.

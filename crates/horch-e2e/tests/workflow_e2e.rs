@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
+use std::sync::Mutex;
 
 use horch_core::messaging::mail::Mail;
 use horch_core::skills::SkillCatalog;
@@ -1397,9 +1398,11 @@ fn write_the_accepting_reports(h: &Harness, workflow: &Workflow) {
 }
 
 fn walk(catalog: &WorkflowCatalog, id: &str) {
-    let workflow = catalog.load(id).unwrap();
-    let h = flow_world(id);
-    new_run(&h, "land,cleanup", &[]);
+    walk_as(&flow_world(id), &catalog.load(id).unwrap(), id);
+}
+
+fn walk_as(h: &Harness, workflow: &Workflow, id: &str) {
+    new_run(h, "land,cleanup", &[]);
     let mut args = vec![id, "--request", &workflow.fire.request];
     let answers: Vec<String> = workflow
         .fire
@@ -1408,22 +1411,36 @@ fn walk(catalog: &WorkflowCatalog, id: &str) {
         .map(|(question, answer)| format!("{question}={}", answer.0))
         .collect();
     args.extend(answers.iter().flat_map(|a| ["--answer", a.as_str()]));
-    let map = queue_plan(&h, &args);
+    let map = queue_plan(h, &args);
     assert!(map_rows(&map) >= 1, "{id}: {map}");
-    write_the_accepting_reports(&h, &workflow);
-    walk_to_the_last_ticket(&h, &workflow);
-    close_the_run(&h);
+    write_the_accepting_reports(h, workflow);
+    walk_to_the_last_ticket(h, workflow);
+    close_the_run(h);
+}
+
+#[test]
+fn a_copy_of_a_workflow_runs_from_claim_to_finish() {
+    let h = flow_world("copy-walk");
+    let original = WorkflowCatalog::bundled().load("wf-new-feature").unwrap();
+    ok(&h, &["workflow", "fork", &original.id, "--name", "Mine"]);
+    walk_as(&h, &original, "mine");
+    let sql = "SELECT count(*) FROM tasks WHERE status = 'done' AND phase LIKE 'mine/%'";
+    let done: i64 = ledger(&h).conn().query_row(sql, [], |r| r.get(0)).unwrap();
+    assert!(done > 1, "{done} tasks of the copy are done");
 }
 
 #[test]
 fn bundled_workflows() {
     let catalog = WorkflowCatalog::bundled();
-    for some in selected_workflows(&catalog).chunks(4) {
-        std::thread::scope(|scope| {
-            for id in some {
-                let catalog = &catalog;
-                scope.spawn(move || walk(catalog, id));
-            }
-        });
-    }
+    let waiting = Mutex::new(selected_workflows(&catalog).into_iter());
+    let next = || waiting.lock().unwrap().next();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(id) = next() {
+                    walk(&catalog, &id);
+                }
+            });
+        }
+    });
 }

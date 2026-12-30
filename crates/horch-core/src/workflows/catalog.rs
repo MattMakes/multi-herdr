@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use horch_marketplace::yaml;
 
 use super::schema::{FinalSteps, Workflow};
+use crate::digest::sha256_bytes;
 
 include!(concat!(env!("OUT_DIR"), "/bundled_workflows.rs"));
 
@@ -117,6 +118,10 @@ impl WorkflowCatalog {
     pub fn yaml(&self, id: &str) -> Result<&str, LoadError> {
         self.file(id, WORKFLOW_FILE)
             .ok_or_else(|| LoadError::NotAWorkflow { id: id.to_string() })
+    }
+
+    pub fn revision(&self, id: &str) -> Result<String, LoadError> {
+        Ok(sha256_bytes(self.yaml(id)?.as_bytes()).hex())
     }
 
     pub fn guide(&self, id: &str) -> Option<&str> {

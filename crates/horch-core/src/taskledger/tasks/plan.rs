@@ -9,12 +9,14 @@ use super::claim::reservations;
 use crate::taskledger::model::{WorkerKind, WorkerStatus};
 use crate::taskledger::runs;
 use crate::taskledger::util;
-use crate::taskledger::workers;
+use crate::taskledger::workers::{self, Worker};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PersonaPlan {
     pub persona: String,
     pub startable: i64,
+    #[serde(skip)]
+    with_a_choice: i64,
     pub on_the_way: i64,
     pub spawn: i64,
     pub replaces: Vec<String>,
@@ -34,17 +36,20 @@ fn plan_workers_except(
         .into_iter()
         .filter(|(_, task)| startable.iter().any(|t| &t.task_id == task))
         .collect();
-    let mut by: BTreeMap<String, (i64, Vec<String>)> = BTreeMap::new();
+    let mut by: BTreeMap<String, OpenTasks> = BTreeMap::new();
     for t in &startable {
         let Some(p) = &t.claimable_by else { continue };
         if reserved.values().any(|r| r == &t.task_id) {
             continue;
         }
-        let entry = by.entry(p.clone()).or_default();
-        entry.0 += 1;
+        let open = by.entry(p.clone()).or_default();
+        match t.run_choice().is_default() {
+            true => open.on_the_default += 1,
+            false => open.with_a_choice += 1,
+        }
         if let Some(last) = workers::attempts_at(conn, &t.task_id)?.last() {
             if last.status == WorkerStatus::Incomplete.as_str() {
-                entry.1.push(last.worker_id.clone());
+                open.replaces.push(last.worker_id.clone());
             }
         }
     }
@@ -52,26 +57,38 @@ fn plan_workers_except(
     let now = util::now();
     let roster = workers::of_run(conn, run_id)?;
     let mut out = Vec::new();
-    for (persona, (n, replaces)) in by {
+    for (persona, open) in by {
         let on_the_way = roster
             .iter()
             .filter(|w| {
-                w.kind == WorkerKind::Worker.as_str()
-                    && !reserved.contains_key(&w.worker_id)
-                    && w.persona.as_deref() == Some(persona.as_str())
-                    && matches!(w.status.as_str(), "spawning" | "starting" | "claiming")
-                    && !workers::is_stale(w, run.heartbeat_stale_s, &now)
+                !reserved.contains_key(&w.worker_id)
+                    && is_on_the_way(w, &persona, run.heartbeat_stale_s, &now)
             })
             .count() as i64;
         out.push(PersonaPlan {
-            spawn: (n - on_the_way).max(0),
+            spawn: open.with_a_choice + (open.on_the_default - on_the_way).max(0),
             persona,
-            startable: n,
+            startable: open.on_the_default + open.with_a_choice,
+            with_a_choice: open.with_a_choice,
             on_the_way,
-            replaces,
+            replaces: open.replaces,
         });
     }
     Ok(out)
+}
+
+#[derive(Default)]
+struct OpenTasks {
+    on_the_default: i64,
+    with_a_choice: i64,
+    replaces: Vec<String>,
+}
+
+pub(super) fn is_on_the_way(w: &Worker, persona: &str, stale_s: i64, now: &str) -> bool {
+    w.kind == WorkerKind::Worker.as_str()
+        && w.persona.as_deref() == Some(persona)
+        && matches!(w.status.as_str(), "spawning" | "starting" | "claiming")
+        && !workers::is_stale(w, stale_s, now)
 }
 
 pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result<Option<String>> {
@@ -81,12 +98,19 @@ pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result
     };
     let plan = plan_workers_except(conn, run_id, Some(worker_id))?;
     let line = plan.iter().find(|p| p.persona == persona);
-    let startable = line.map_or(0, |p| p.startable);
+    let has_a_choice = match &w.target_task_id {
+        Some(target) => !super::get(conn, target)?.run_choice().is_default(),
+        None => false,
+    };
     let mine = i64::from(matches!(
         w.status.as_str(),
         "spawning" | "starting" | "claiming"
     ));
-    let others = line.map_or(0, |p| (p.on_the_way - mine).max(0));
+    let (startable, others) = match line {
+        Some(p) if has_a_choice => (p.with_a_choice, 0),
+        Some(p) => (p.startable - p.with_a_choice, (p.on_the_way - mine).max(0)),
+        None => (0, 0),
+    };
     Ok((others >= startable).then(|| {
         format!(
             "persona {persona} has {startable} startable task(s), and {others} worker(s) \

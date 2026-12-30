@@ -1,6 +1,6 @@
 # Live check: Unreal Engine
 
-The installed UE 5.8 builds a hand-written blank C++ project with
+The installed UE 5.9 builds a hand-written blank C++ project with
 UnrealBuildTool, runs 1 automation test and 1 Python commandlet headless, and
 the Git LFS lockable setup behaves as the UE skills say. Items U-19, U-56.
 
@@ -10,9 +10,10 @@ the Git LFS lockable setup behaves as the UE skills say. Items U-19, U-56.
 scripts/live/unreal.sh
 ```
 
-It needs UE 5.8 at `/Users/Shared/Epic Games/UE_5.8` (set `UE_ENGINE` for
+It needs UE 5.9 at `/Users/Shared/Epic Games/UE_5.9` (set `UE_ENGINE` for
 another root), Xcode (UBT uses its Clang), `python3`, and `git-lfs` for the
-last step. No engine is `SKIP`. It starts no model session, so it costs no
+last step. It sets `DEVELOPER_DIR` to `/Applications/Xcode.app` when the shell
+does not, because UBT refuses the command line tools. No engine is `SKIP`. It starts no model session, so it costs no
 tokens. A cold editor-target build can take up to 60 minutes on a slow host;
 the script waits up to `UE_BUILD_TIMEOUT` seconds (default 3600). Each editor
 run waits up to `UE_EDITOR_TIMEOUT` seconds (default 1200). On this host the
@@ -80,3 +81,25 @@ Marks this host cannot clear (they stay "unverified on 5.8"):
 - `Linux/Build.sh` and the Linux `-Cmd` binary name: needs a Linux host.
 - The macOS and Linux `Install.ini` location for a registered source build:
   needs a source build; the installed engine has no `DesktopPlatformMac.cpp`.
+
+## 2026-12-29
+
+Host: macOS 26.5.1 (Darwin 25.5.0), 32 cores, Xcode 26.6 (Mac SDK 26.5, Apple
+clang 21.0.0), git-lfs 3.7.1. `xcode-select` names the command line tools, so
+the script sets `DEVELOPER_DIR`. All 9 steps pass on UE 5.9. The UE skills
+still state 5.8.
+
+| Step | Claim it proves | Tool version | Result | Evidence |
+|------|-----------------|--------------|--------|----------|
+| engine-version | The engine is UE 5.9. | UE 5.9.0 | PASS | `5.9.0 CL 61469031`. |
+| engine-layout | The install folder is `/Users/Shared/Epic Games/UE_5.9`, with `Engine/Build/BatchFiles/Mac/Build.sh` and `Engine/Binaries/Mac/UnrealEditor-Cmd`. | UE 5.9.0 | PASS | Both paths exist. |
+| project | A blank C++ project needs no template. | UE 5.9.0 | PASS | `BuildSettingsVersion.Latest` is `V8` and `EngineIncludeOrderVersion.Latest` is `Unreal5_9` (`Configuration/Rules/TargetRules.cs`). |
+| build | `Mac/Build.sh <Target> Mac Development -Project="<Proj>"` builds the editor target. | UE 5.9.0 | PASS | Exit 0, `Result: Succeeded`, 0 errors, 35 s. |
+| automation-list | `Automation List` lists the registered tests. | UE 5.9.0 | PASS | The log names `LiveUE.Smoke.Add`. Exit 0. |
+| automation-run | `Automation RunTest` with `-nullrhi` and `-ReportExportPath` writes a JSON report. | UE 5.9.0 | PASS | Exit 0. `index.json`: `succeeded=1 failed=0 notRun=0`. |
+| python-commandlet | `-run=pythonscript -script=<file>` runs editor Python headless. | UE 5.9.0 | PASS | Exit 0, 0 `LogPython: Error` lines, the marker is in the `-abslog` file only. 6 assets in `/Engine/BasicShapes`, `create_asset` with `None` saved `value=10`, `get_actor_label` returned `Live_01`. |
+| python-error-exit | An uncaught Python error gives a non-zero exit. | UE 5.9.0 | PASS | Exit 255, with `LogPython: Error` and `Traceback` lines. |
+| lfs-lockable | `lockable` puts `.uasset` in LFS and checks it out read-only. | git-lfs 3.7.1 | PASS | `filter: lfs`, `lockable: set`; a fresh checkout is read-only; `git lfs lock` with no remote fails with `missing protocol`. |
+
+The source claims of the `ubt-messages` row of 2026-10-06 were not read again
+on 5.9.

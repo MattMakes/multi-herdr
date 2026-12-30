@@ -1,1 +1,1 @@
-01=The evidence is docs/visits.csv: the last 200 visits. The source is the log of our own server.
+01=The evidence is docs/visits.csv: the last 200 visits. The source is the log of our own server. The main action opens https://tiny-notes.example/start, which this repository does not hold. That page works today and shows how to start.

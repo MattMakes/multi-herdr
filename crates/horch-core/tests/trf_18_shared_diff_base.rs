@@ -193,6 +193,7 @@ fn trf_18_the_diff_base_is_the_claim_commit() {
             seq: 1,
             default_check: None,
             part: finish::group::Part::Alone,
+            passed_check: &Default::default(),
         }
         .diff_base()
         .unwrap()
@@ -201,4 +202,19 @@ fn trf_18_the_diff_base_is_the_claim_commit() {
     let mut other = w.tools.clone();
     other.evidence_root = w.top.join("elsewhere");
     assert_eq!(cx(&other), RUN_BRANCH);
+}
+
+#[test]
+fn a_task_in_the_shared_checkout_runs_its_check_in_each_step() {
+    let mut w = World::new(&[StepName::Check, StepName::Recheck], "feature.txt");
+    let runs = w.top.join("runs");
+    let check = format!("echo run >> '{}'", runs.display());
+    let worker = workers::get(w.store.conn(), &w.worker).unwrap();
+    let task = tasks::get(w.store.conn(), worker.task_id.as_deref().unwrap()).unwrap();
+    finish::set_default_check(w.store.conn(), &task.run_id, &check).unwrap();
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(std::fs::read_to_string(runs).unwrap(), "run\nrun\n");
 }

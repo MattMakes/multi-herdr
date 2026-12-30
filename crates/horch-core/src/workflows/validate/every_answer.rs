@@ -115,11 +115,21 @@ impl<'a> View<'a> {
             .map(|input| ("inputs", input))
             .chain(map)
             .filter(|(_, path)| self.flow.writers_before(path, &phase.id).is_empty())
-            .map(|(key, path)| {
-                let text = format!("no phase before it in after writes '{path}'");
-                self.problem(phase, "V10", key, text)
-            })
+            .map(|(key, path)| self.problem(phase, "V10", key, self.no_writer_before(path)))
             .collect()
+    }
+
+    fn no_writer_before(&self, path: &str) -> String {
+        let has_writer = self.phases().any(|p| writes(p, path));
+        match self.subject.writer_left_out(path) {
+            Some(writer) if !has_writer => format!(
+                "the phase {} writes '{path}', and it is not in this copy: put that phase back, or delete this one too",
+                writer.id
+            ),
+            _ => format!(
+                "no phase before it writes '{path}': link the phase that writes it to this one"
+            ),
+        }
     }
 
     fn named_outputs(&self, question: &str) -> Vec<String> {
@@ -138,10 +148,11 @@ impl<'a> View<'a> {
             .named_outputs(&gate.ask)
             .into_iter()
             .filter(|path| self.flow.writers_before(path, &phase.id).is_empty())
+            .filter(|path| self.subject.writer_left_out(path).is_none())
             .map(|path| format!("the gate names {path}, which no phase before it writes"));
         let late_phases = named_phases(&gate.ask)
             .into_iter()
-            .filter(|id| !self.flow.is_before(id, &phase.id))
+            .filter(|id| !self.flow.is_before(id, &phase.id) && !self.subject.is_left_out(id))
             .map(|id| format!("the gate names phase {id}, which it does not wait for"));
         let mut found: Vec<Problem> = late_paths
             .chain(late_phases)
@@ -232,8 +243,9 @@ impl<'a> View<'a> {
 
     fn loop_without_fix(&self, phase: &Phase, active: &BTreeSet<&str>) -> Option<Problem> {
         let fix = &phase.review_loop.as_ref()?.fix;
+        let is_told_as_a_hint = fix.iter().any(|id| self.subject.is_left_out(id));
         let is_lost = !fix.is_empty() && !fix.iter().any(|id| active.contains(id.as_str()));
-        is_lost.then(|| {
+        (is_lost && !is_told_as_a_hint).then(|| {
             let text = "these answers leave no phase of loop.fix".to_string();
             self.problem(phase, "V16", "loop.fix", text)
         })

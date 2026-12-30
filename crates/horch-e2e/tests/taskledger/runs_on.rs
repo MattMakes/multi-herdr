@@ -1,0 +1,111 @@
+use std::process::Output;
+
+use horch_core::runtime::machine::{self, Known};
+use horch_e2e::harness::{wait_for, Harness};
+
+use super::support::*;
+
+const RUNS_ON: &str =
+    "primary harness `codex` model `gpt-6.2-sol` effort `high`, fallback model `sonnet`";
+
+fn add(h: &Harness, runs_on: &str) -> Output {
+    let body = format!(
+        "# 01: A\n\n<!-- horch-ticket: 1 -->\n\
+         **Persona:** primary `opus`, fallback `opus` · **Parallel:** yes\n\
+         **Runs on:** {runs_on}\n**Kind:** docs\n**Own:** `docs/a.md`\n"
+    );
+    let file = ticket(h, "01-a", &body);
+    let file = file.to_string_lossy();
+    h.run(&[
+        "ledger",
+        "add",
+        "--file",
+        &file,
+        "--primary",
+        "opus",
+        "--fallback",
+        "opus",
+    ])
+}
+
+fn run_with_a_ticket_on(name: &str, runs_on: &str) -> Harness {
+    let h = fleet(name, "exec,stay");
+    ok(&h, &["ledger", "run", "new", "alpha"]);
+    let added = add(&h, runs_on);
+    assert!(added.status.success(), "{}", text(&added));
+    h
+}
+
+fn assert_agent_starts(h: &Harness, fake: &str, words: &[&str]) {
+    wait_for(&format!("{fake} with {words:?}"), || {
+        h.calls_of(fake).into_iter().find(|call| {
+            let argv = call["argv"].to_string();
+            words.iter().all(|word| argv.contains(word))
+        })
+    });
+}
+
+#[test]
+fn a_spawn_by_hand_starts_the_harness_the_model_and_the_effort_of_the_ticket() {
+    let h = run_with_a_ticket_on("tl-on-hand", RUNS_ON);
+    let spawned = h.run(&spawn_args("w1:p1", &["opus"]));
+    assert!(spawned.status.success(), "{}", text(&spawned));
+    let said = text(&spawned);
+    assert!(
+        said.contains("NOTE: opus runs on codex for T-1, without: "),
+        "{said}"
+    );
+    assert_agent_starts(&h, "codex", &["gpt-6.2-sol", "reasoning_effort", "high"]);
+    assert_eq!(h.calls_of("claude").len(), 0, "claude does not start");
+}
+
+#[test]
+fn the_watchdog_spawns_what_the_ticket_names_and_then_its_fallback() {
+    let mut h = run_with_a_ticket_on("tl-on-auto", RUNS_ON);
+    let mut idle = machine::probe(&h.root, &Default::default(), None);
+    (idle.cpus, idle.load_average_1m) = (Known::Known(16), Some(0.0));
+    let file = h.root.join("machine.json");
+    std::fs::write(&file, serde_json::to_string(&idle).unwrap()).unwrap();
+    h.set("HORCH_MACHINE_FILE", file.to_string_lossy());
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+
+    ok(&h, &["ledger", "watch", "--once", "--force"]);
+    assert_agent_starts(&h, "codex", &["gpt-6.2-sol", "reasoning_effort", "high"]);
+
+    ok(&h, &["ledger", "stop", "opus-1", "codex is slow"]);
+    ok(&h, &["ledger", "fallback", "T-1", "codex is slow"]);
+    ok(&h, &["ledger", "watch", "--once", "--force"]);
+    assert_agent_starts(&h, "claude", &["--model", "sonnet"]);
+    let events = ok(&h, &["ledger", "events"]);
+    assert!(!events.contains("substitutes for"), "{events}");
+}
+
+#[test]
+fn a_ticket_that_cannot_spawn_is_refused_when_it_is_queued() {
+    let h = fleet("tl-on-bad", "exec,stay");
+    ok(&h, &["ledger", "run", "new", "alpha"]);
+    refused(
+        &add(&h, "primary model `opus-9`"),
+        "tickets/01-a.md:5: Runs on, primary opus: claude has no model 'opus-9'",
+    );
+    std::fs::remove_file(h.bin.join("codex")).unwrap();
+    refused(
+        &add(&h, RUNS_ON),
+        "codex is not on this computer; install it, or choose another harness",
+    );
+}
+
+#[test]
+fn a_spawn_with_an_approval_that_no_workflow_shows_says_so() {
+    let h = run_with_a_ticket_on(
+        "tl-on-appr",
+        "primary model `fable`, fallback model `sonnet` · **Approved:** `fable`",
+    );
+    let note = "no workflow of the operator shows it: T-1 (fable)";
+    let status = out(&h.run(&["ledger", "status"]));
+    assert!(status.contains(note), "{status}");
+    let spawned = h.run(&spawn_args("w1:p1", &["opus"]));
+    assert!(text(&spawned).contains(note), "{}", text(&spawned));
+}

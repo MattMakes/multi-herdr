@@ -1267,6 +1267,83 @@ topics:
         assert_eq!(skills_of(cache.refresh(&loc, &[record])), ["tdd"]);
     }
 
+    fn append(path: &std::path::Path, text: &str) {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn only_the_new_lines_of_a_transcript_that_grows_are_read() {
+        let sid = "77777777-7777-4777-8777-777777777777";
+        let (_home, loc, record) = transcript_world(sid);
+        let records = [record];
+        let path = transcript_path(&loc, sid);
+        std::fs::write(&path, skill_call("2026-12-01T10:00:00Z", "tdd")).unwrap();
+        let mut cache = TranscriptLoads::default();
+        assert_eq!(skills_of(cache.refresh(&loc, &records)), ["tdd"]);
+
+        std::fs::write(&path, skill_call("2026-12-01T10:00:00Z", "abc")).unwrap();
+        append(
+            &path,
+            &skill_call("2026-12-01T10:05:00Z", "check").replace("tu-m1", "tu-m2"),
+        );
+        assert_eq!(
+            skills_of(cache.refresh(&loc, &records)),
+            ["tdd", "check"],
+            "the old line now says abc, and nothing may read it a second time"
+        );
+    }
+
+    #[test]
+    fn a_repeated_call_in_a_transcript_that_grows_counts_1_time() {
+        let sid = "66666666-6666-4666-8666-666666666666";
+        let (_home, loc, record) = transcript_world(sid);
+        let records = [record];
+        let path = transcript_path(&loc, sid);
+        let call = skill_call("2026-12-01T10:00:00Z", "tdd");
+        std::fs::write(&path, &call).unwrap();
+        let mut cache = TranscriptLoads::default();
+        cache.refresh(&loc, &records);
+        append(&path, &call);
+        assert_eq!(skills_of(cache.refresh(&loc, &records)), ["tdd"]);
+    }
+
+    #[test]
+    fn a_record_that_moves_to_another_session_shows_the_loads_of_that_session() {
+        let old = "44444444-4444-4444-8444-444444444444";
+        let new = "33333333-3333-4333-8333-333333333333";
+        let (_home, loc, mut record) = transcript_world(old);
+        std::fs::write(
+            transcript_path(&loc, old),
+            skill_call("2026-12-01T10:00:00Z", "tdd"),
+        )
+        .unwrap();
+        let mut cache = TranscriptLoads::default();
+        cache.refresh(&loc, std::slice::from_ref(&record));
+        std::fs::write(
+            transcript_path(&loc, new),
+            skill_call("2026-12-01T11:00:00Z", "check"),
+        )
+        .unwrap();
+        record.session_id = Some(new.into());
+        assert_eq!(skills_of(cache.refresh(&loc, &[record])), ["check"]);
+    }
+
+    #[test]
+    fn a_transcript_that_shrank_is_read_from_its_start() {
+        let sid = "55555555-5555-4555-8555-555555555555";
+        let (_home, loc, record) = transcript_world(sid);
+        let records = [record];
+        let path = transcript_path(&loc, sid);
+        let first = skill_call("2026-12-01T10:00:00Z", "tdd");
+        std::fs::write(&path, first.clone() + &first.replace("tu-m1", "tu-m2")).unwrap();
+        let mut cache = TranscriptLoads::default();
+        assert_eq!(skills_of(cache.refresh(&loc, &records)), ["tdd", "tdd"]);
+        std::fs::write(&path, skill_call("2026-12-01T11:00:00Z", "check")).unwrap();
+        assert_eq!(skills_of(cache.refresh(&loc, &records)), ["check"]);
+    }
+
     #[test]
     fn a_session_without_a_transcript_is_read_again_only_when_its_record_changes() {
         let sid = "99999999-9999-4999-8999-999999999999";

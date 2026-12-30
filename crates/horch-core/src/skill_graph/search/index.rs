@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::super::graph::{SkillGraph, TeammateLink, TeammateNode};
 use super::super::loader::Inputs;
@@ -234,13 +234,11 @@ pub(super) fn teammate_docs(graph: &SkillGraph) -> BTreeMap<String, Vec<Cue>> {
 }
 
 pub(super) fn vocabulary<'d>(docs: impl IntoIterator<Item = &'d Vec<Cue>>) -> BTreeSet<String> {
-    let mut words: Vec<&String> = docs
+    let words: HashSet<&String> = docs
         .into_iter()
         .flatten()
         .flat_map(|c| c.terms.iter().chain(&c.phrase))
         .collect();
-    words.sort_unstable();
-    words.dedup();
     words.into_iter().cloned().collect()
 }
 

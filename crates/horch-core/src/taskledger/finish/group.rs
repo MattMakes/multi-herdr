@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
 use super::clean_copy::{judge_copy, CopyOf, Source};
+use super::reuse::PassedCheck;
 use super::{
     check, land, pr, record, record_output, steps_of, through, Attempt, Completed, Ctx, Outcome,
     Ran, Tools, WorktreeRow, WORKTREE_COLUMNS,
@@ -62,12 +63,22 @@ pub fn land_group(
     run_id: &str,
     group: &str,
 ) -> Result<GroupLand> {
+    close(store, tools, run_id, group, &PassedCheck::default())
+}
+
+fn close(
+    store: &mut Store,
+    tools: &Tools,
+    run_id: &str,
+    group: &str,
+    passed_check: &PassedCheck,
+) -> Result<GroupLand> {
     let _lock = close_lock(tools, run_id, group)?;
     let run = runs::get(store.conn(), run_id)?;
     let members = group_members(store.conn(), run_id, group)?;
     let (task, worker) = closer(store.conn(), &run, group, &members)?;
     let landing = with_closer(members, &task.task_id);
-    let mut attempt = Attempt::of(store, tools, worker, task)?;
+    let mut attempt = Attempt::of(store, tools, worker, task, passed_check)?;
     attempt.task = with_group_check(&attempt, &landing)?;
     reopen_deferred_steps(store, &attempt)?;
     attempt.reopen_after_land(store)?;
@@ -253,7 +264,8 @@ pub(super) fn leave_or_close(store: &mut Store, attempt: &Attempt<'_>) -> Result
         return Ok(ran);
     }
     let group = group_of(&attempt.task)?;
-    match land_group(store, attempt.tools, &attempt.run.run_id, group) {
+    let run_id = &attempt.run.run_id;
+    match close(store, attempt.tools, run_id, group, attempt.passed_check) {
         Ok(landed) => ran.hooks = landed.hooks,
         Err(e) => {
             let stopped = e.downcast::<GroupStopped>()?;
@@ -670,13 +682,14 @@ fn run_grouped_check(cx: &Ctx<'_>, work: &MemberWork) -> Result<Outcome> {
     let tree = Some(work.tree.clone());
     let log = |what: &str| cx.evidence_dir.join(format!("{}-check{what}.log", cx.seq));
     let in_place = log("");
-    let Some(red) = check::check_in(cx, &cx.dir, &in_place)? else {
-        return Ok(check::check_outcome(cmd, in_place, None).judged(tree));
-    };
+    let shared = check::check_in(cx, &cx.dir, &in_place)?;
+    if shared.is_green() {
+        return Ok(check::check_outcome(cmd, in_place, shared).judged(tree));
+    }
     let clean = log("-clean-head");
     let on_clean_head = |dir: &Path| check::check_in(cx, dir, &clean);
     let outcome = match on_clean_copy(cx, work, on_clean_head)? {
-        Some((None, sibling)) => Outcome::pass(
+        Some((alone, sibling)) if alone.is_green() => Outcome::pass(
             "exit 0",
             Some(clean),
             &format!(
@@ -684,8 +697,8 @@ fn run_grouped_check(cx: &Ctx<'_>, work: &MemberWork) -> Result<Outcome> {
                 sibling.trim()
             ),
         ),
-        Some((red, _)) => blamed(cx, work, check::check_outcome(cmd, clean, red))?,
-        None => blamed(cx, work, check::check_outcome(cmd, in_place, Some(red)))?,
+        Some((alone, _)) => blamed(cx, work, check::check_outcome(cmd, clean, alone))?,
+        None => blamed(cx, work, check::check_outcome(cmd, in_place, shared))?,
     };
     Ok(outcome.judged(tree))
 }
@@ -723,8 +736,8 @@ fn passes_alone(cx: &Ctx<'_>, work: &MemberWork) -> Result<bool> {
     let of = CopyOf::OwnCommits;
     let source = work.source(&cx.tools.git, cx.run, &cx.dir, of)?;
     let log = cx.evidence_dir.join(format!("{}-check-alone.log", cx.seq));
-    let red = judge_copy(cx, of, &source, |dir| check::check_in(cx, dir, &log))?;
-    Ok(matches!(red, Some(None)))
+    let alone = judge_copy(cx, of, &source, |dir| check::check_in(cx, dir, &log))?;
+    Ok(alone.is_some_and(|result| result.is_green()))
 }
 
 fn mark_member_ready(store: &mut Store, attempt: &Attempt<'_>) -> Result<bool> {
@@ -850,6 +863,56 @@ fn mark_member_landed(tx: &Connection, member: &GroupMember, group: &str) -> Res
         [&task.task_id],
     )?;
     event(tx, task, worker, EventKind::Done, &text)
+}
+
+pub(super) fn landed_worktree(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRow>> {
+    let landed = membership(conn, task_id)?.filter(|m| m.is(GroupMemberStatus::Landed));
+    Ok(landed.map(|m| m.worktree))
+}
+
+pub(super) fn without_siblings(
+    conn: &Connection,
+    git: &Git,
+    root: &Path,
+    task: &Task,
+    commits: Vec<String>,
+) -> Result<Vec<String>> {
+    let members = group_members(conn, &task.run_id, group_of(task)?)?;
+    let mut mine = Vec::new();
+    for sha in commits {
+        let paths = touched_paths(git, root, &sha)?;
+        let commit = BranchCommit { sha, paths };
+        if author(&commit, &members).is_none_or(|by| by.task_id == task.task_id) {
+            mine.push(commit.sha);
+        }
+    }
+    Ok(mine)
+}
+
+pub(super) fn reopen_landed_member(store: &mut Store, worker: &Worker, task: &Task) -> Result<()> {
+    store.immediate(|tx| {
+        tx.execute(
+            &format!(
+                "UPDATE tasks SET status = {landing}, current_worker_id = ?2, updated_at = ?3,
+                    finished_at = NULL
+                 WHERE task_id = ?1 AND status = {done}",
+                landing = word(TaskStatus::Landing),
+                done = word(TaskStatus::Done)
+            ),
+            params![task.task_id, worker.worker_id, util::now()],
+        )?;
+        tx.execute(
+            &format!(
+                "UPDATE worktree_group_tasks SET member_status = {active}, ready_at = NULL
+                 WHERE task_id = ?1 AND member_status = {landed}",
+                active = word(GroupMemberStatus::Active),
+                landed = word(GroupMemberStatus::Landed)
+            ),
+            [&task.task_id],
+        )?;
+        let text = format!("{} has new commits after its group landed", task.short());
+        event(tx, task, &worker.worker_id, EventKind::Note, &text)
+    })
 }
 
 pub(super) fn settled_member(conn: &Connection, worker_id: &str) -> Result<Option<(Worker, Task)>> {

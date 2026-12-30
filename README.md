@@ -156,7 +156,9 @@ on your machine; layers 5 and 6 run on GitHub.
 ```
 
 - The check of a ledger task runs at `check`, at `recheck` and again inside
-  `land`, after the rebase. It is killed after 1200 s unless the task sets
+  `land`, after the rebase. When nothing changed since it passed, also during a
+  wait for a review, it does not run again, and the step says `passed on the
+  same code at <time>`. It is killed after 1200 s unless the task sets
   `--check-timeout`. A fix that a worker queued with `horch ledger debug` gets
   24 hours.
 - The check of a Codex pane or of a sandboxed Claude pane runs in the Codex
@@ -1389,6 +1391,22 @@ projects. The commands above take its id or its name:
 `horch workflow plan "Ship a feature" --request @request.txt --out <dir>`.
 `list` shows it with the source `yours`. It leaves out a workflow with a
 problem, and `horch workflow check` prints the problem.
+
+**Copy, change and share a workflow.**
+
+- `horch workflow fork wf-bug-fix --name "My fix"` makes a copy that you can
+  change. It keeps the gates, checks, reviews, loops and hooks of the original,
+  and an unchanged copy gives the same plan. The copy names its original and
+  takes these rules from horch each time, so an update of horch updates them.
+- `horch workflow export my-fix --out my-fix.json` writes its file. Change the
+  skills, the teammates, the instructions, the nodes and the links in it. Then
+  `horch workflow save my-fix.json --revision <revision>` replaces the workflow.
+  `horch workflow show my-fix --json` prints the revision, the problems and what
+  a deleted phase takes away.
+- `horch workflow import their.json` shows the instructions in the file, checks
+  it and adds it. `--dry-run` saves nothing. A file cannot bring a command, a
+  check or a hook, and an import never replaces a workflow. Read the
+  instructions before you run it, because agents follow them.
 
 **What happens in the run.**
 

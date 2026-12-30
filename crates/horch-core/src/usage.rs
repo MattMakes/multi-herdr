@@ -352,22 +352,30 @@ fn line_ts(record: &Value) -> String {
 }
 
 pub(crate) fn skill_loads_in(agent: &str, text: &str) -> Vec<SkillLoad> {
-    let read = skill_reader(agent);
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for line in text.lines() {
+    let mut lines = SkillLines::default();
+    text.lines()
+        .flat_map(|line| lines.read(agent, line))
+        .collect()
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SkillLines {
+    seen: BTreeSet<String>,
+}
+
+impl SkillLines {
+    pub(crate) fn read(&mut self, agent: &str, line: &str) -> Vec<SkillLoad> {
         let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
+            return Vec::new();
         };
         let ts = line_ts(&record);
-        for skill in read(&record, line, &mut seen) {
-            out.push(SkillLoad {
+        (skill_reader(agent)(&record, line, &mut self.seen).into_iter())
+            .map(|skill| SkillLoad {
                 ts: ts.clone(),
                 skill,
-            });
-        }
+            })
+            .collect()
     }
-    out
 }
 
 type SkillReader = fn(&Value, &str, &mut BTreeSet<String>) -> Vec<String>;

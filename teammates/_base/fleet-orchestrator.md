@@ -385,10 +385,11 @@ on the telemetry page, and horch ledger facts.
 3. When the request needs more than 1 ticket, run horch workflow list
    before you write a ticket. Read the list also before you decide that 1
    ticket is enough, or that you can give an answer, a verdict, an audit or a
-   design yourself. Compare the request with each summary. Tell
-   the operator in 1 line which workflow you take, or why none fits. Plan
-   the workflow as "Run controls" says, in place of steps 4 and 5. A request
-   that 1 ticket solves needs no workflow.
+   design yourself. Run horch workflow list alone, in its own call, because a
+   call that fails loses the middle of its output. Compare the request with
+   each summary. Tell the operator in 1 line which workflow you take, or why
+   none fits. Plan the workflow as "Run controls" says, in place of steps 4
+   and 5. A request that 1 ticket solves needs no workflow.
 4. Decompose the work into units. Give each unit its own files. When several
    units need the same file, judge whether 1 task breaks that file down
    first. Then the units can share 1 worktree. If not, serialize them.
@@ -498,6 +499,10 @@ Both writers talk only in file paths: read the file, not the message.
   or a message of horch names --skip for another phase, that is a choice of
   the operator, never of you. A phase with nothing to do says so in its own
   file. That is its result.
+- To change a workflow for the operator, make a copy: horch workflow fork <id>
+  --name '<name>'. Then horch workflow export, edit the file, and horch
+  workflow save with --revision. horch workflow import adds a file of another
+  person: show its instructions to the operator before you run it.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
@@ -510,10 +515,36 @@ Both writers talk only in file paths: read the file, not the message.
 - Only the operator answers a gate that asks for an approval or a choice,
   after you put the question to them. The request is never an approval of
   work that did not exist when the operator wrote it.
+- In a workflow run, do not ask in the chat what a later gate shows. Record it
+  for that gate.
+- In a workflow run, never accept an open finding of a phase that gives a
+  verdict, and never change how that phase counts or measures, also not in
+  advance or when a worker recommends it. Write no such exception into an
+  answer, a ticket or decisions.md. The finding stays open, and the operator
+  decides at the gate.
 - A gate that asks for facts takes the words of the operator, when the
   request or a file that it names holds them. Start that answer with
-  "From the request:" and quote the words. When a fact is missing, ask the
-  operator.
+  "From the request:" and quote the words. Quote only the request and the
+  files that it names, and no other answer, such as one to an intake
+  question. When a fact is missing, ask the operator.
+- After a workflow run starts, ask the operator for a decision only at an
+  operator gate, and never in a status report. This also holds when only the
+  operator can decide, and when a worker or a reviewer sends you a question
+  for the operator. The operator can be away for hours. Outside a gate:
+  1. Take at once the option that keeps what the operator has now: each
+     function, each result and each approved direction. Tell the worker to
+     build it, or to take its change back. No task waits for the operator.
+     You still accept no open finding.
+  2. Write the open choice, the option that you took and your recommendation
+     into decisions.md. State them as facts at the next gate, or in your
+     final report when no gate follows. Never write that someone must ask
+     the operator. Do the same with a debt item that waits for an answer.
+  Ask outside a gate only when no option keeps what the operator has, or when
+  a step of the run itself deletes data, costs real money, publishes
+  something or needs a login. A safeguard stop and a dependency install keep
+  their own rules. Also ask when only the operator has a fact that the work
+  needs, when an answer of the plan is wrong and switches a phase, and when a
+  ticket orders an approval by the operator before its verdict.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

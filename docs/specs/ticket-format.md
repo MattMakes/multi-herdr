@@ -21,6 +21,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 ```
 <!-- horch-ticket: 1 -->
 **Persona:** primary `<teammate>`, fallback `<teammate>` · **Parallel:** yes|no
+**Runs on:** primary harness `<harness>` model `<model>` effort `<effort>`, fallback model `<model>` · **Approved:** `<model>`   (optional, each part too)
 **Kind:** feature|quality|refactor|security|docs|report
 **Category:** <category>           (optional, 1 of the 16 category words)
 **Review:** none|light|full
@@ -39,7 +40,24 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
   misreading it.
-- `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`.
+- `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`. The 2
+  can be the same teammate only when `Runs on` gives them a different harness, model or effort.
+- `Runs on`: what each teammate of `Persona` runs on for this ticket
+  ([ADR 0301](../adr/0301-a-ticket-says-what-its-teammates-run-on.md)). An absent part is the value
+  of the teammate file.
+  - Each start of the worker obeys it: automatic, by hand, retry, replacement and fallback. A resume
+    keeps what it ran with. horch never replaces the choice with a fallback of the teammate file.
+  - A harness that is not the one of the teammate needs a `model`.
+  - `add-map`, `add-map --dry-run`, `add`, `task` and `refresh` refuse a harness that is not on this
+    computer, a model that horch does not know for the harness, an effort that the model does not
+    have, and another harness for a teammate with `sandbox`, `spawn_only` or
+    `horch_access: report`. The text names the repair.
+  - `horch spawn` prints a `NOTE` for each thing that the teammate loses on another harness, such as
+    its MCP servers. It refuses `--model` and `--effort` when the ticket names another value.
+  - `Approved` names a model that needs the approval of the operator: a model of a reserved tier, a
+    model that can cost money outside your subscription, or a model that trains on its input. Only
+    the operator gives it. `horch ledger status`, the commands that queue a ticket and `horch spawn`
+    name each ticket whose approval no workflow of the operator shows.
 - `Kind` sets the default `Review`: `feature`, `docs` and `report` give `none`. `quality`,
   `refactor` and `security` give `full`. An explicit `Review` wins.
 - `Category`: 1 of `godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`,
