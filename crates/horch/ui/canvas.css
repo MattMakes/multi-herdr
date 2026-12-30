@@ -35,6 +35,7 @@
 .cv-node:has(select) .cv-port { cursor: crosshair }
 .cv-node:has(select) .cv-port i::after { content: ""; position: absolute; inset: -12px }
 .cv-node:has(select) .cv-port:hover i, .is-target .cv-port i { border-color: var(--ink) }
+.cv-facts { display: flex; align-items: center; gap: var(--s1); color: var(--ink) }
 .is-linking, .is-linking .cv-node { cursor: crosshair }
 .cv-line, .cv-field > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cv-line { margin-top: -4px; padding: 0 var(--s3); font-size: var(--sm); color: var(--muted) }

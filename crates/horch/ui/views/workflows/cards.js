@@ -6,9 +6,26 @@ import { linkedTeammates, skillColor } from './parts.js';
 
 export const skillsOf = node => node.skills ?? [node.skill];
 export const titleOf = node => node.title ?? node.skill;
+export const numbered = node => `${titleOf(node)} (${node.id})`;
 const closed = text => /[.!?]$/.test(text) ? text : `${text}.`;
 export const sentence = text => closed(text.charAt(0).toUpperCase() + text.slice(1));
 export const plural = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`;
+
+const REVIEW_TEXTS = { light: 'Light, 1 round', full: 'Full, at most 3 rounds' };
+const GATE_WITHOUT_TEXT = 'the orchestrator asks you before the work goes on';
+const FACTS = [
+  { kind: 'gate', heading: 'Waits for your approval', textOf: ({ gate }) => gate && (gate.ask || GATE_WITHOUT_TEXT) },
+  { kind: 'review', heading: 'Review', textOf: ({ review }) => REVIEW_TEXTS[review] },
+  { kind: 'condition', heading: 'Runs only when', textOf: ({ when }) => when }
+];
+const factIn = node => ({ kind, heading, textOf }) => ({ kind, heading, text: textOf(node) });
+export const factsOf = node => FACTS.map(factIn(node)).filter(fact => fact.text);
+export const factLine = ({ heading, text }) => `${heading}: ${text}`;
+
+export const namesOf = (graph, ids) => ids.map(id => numbered(nodeOf(graph, id))).join(', ');
+export const afterText = (graph, { id }) => sourcesOf(graph, id).length ? `starts after ${namesOf(graph, sourcesOf(graph, id))}` : 'starts at once';
+export const nextText = (graph, { id }) => targetsOf(graph, id).length ? `leads to ${namesOf(graph, targetsOf(graph, id))}` : 'leads to no node';
+export const skillText = node => skillsOf(node).join(', ') || 'no skill';
 
 const option = selected => name => `<option value="${esc(name)}"${name === selected ? ' selected' : ''}>${esc(name)}</option>`;
 export const options = (names, selected) => names.map(option(selected)).join('');
@@ -16,31 +33,36 @@ export const options = (names, selected) => names.map(option(selected)).join('')
 const cardChoices = (view, node) => [...new Set([node.teammate, ...linkedTeammates(view.parts, view.known, node.skill)])].filter(Boolean);
 export const chooseFirst = node => node.teammate ? '' : '<option value="" selected>Choose</option>';
 const teammatePicker = (view, node) =>
-  `<label class="cv-field" for="wf-mate-${esc(node.id)}">Teammate<select id="wf-mate-${esc(node.id)}" data-field="teammate" data-of="${esc(node.id)}">${chooseFirst(node)}${options(cardChoices(view, node), node.teammate)}</select></label>`;
+  `<label class="cv-field" for="wf-mate-${esc(node.id)}">Teammate<select id="wf-mate-${esc(node.id)}" data-field="teammate" data-of="${esc(node.id)}" aria-label="Teammate of ${esc(numbered(node))}">${chooseFirst(node)}${options(cardChoices(view, node), node.teammate)}</select></label>`;
 const plainTeammate = node => `<p class="cv-field">Teammate<span title="${esc(node.teammate)}">${esc(node.teammate)}</span></p>`;
-const skillLine = node => node.title ? `<p class="cv-line" title="${esc(skillsOf(node).join(', '))}">${esc(skillsOf(node).join(', ') || 'No skill')}</p>` : '';
+const hasSkillLine = node => Boolean(node.title) || skillsOf(node).length > 1;
+const skillLine = node => hasSkillLine(node) ? `<p class="cv-line" title="${esc(skillText(node))}">${esc(skillText(node))}</p>` : '';
 
 const textsFor = (entries, node) => entries.filter(entry => entry.node === node.id).map(entry => sentence(entry.text));
 const markOf = (kind, texts) => texts.length ? [{ kind, text: texts.join(' ') }] : [];
+const addedText = (view, node) => view.isBuiltIn ? '' : node.instructions;
 
-const labelOf = (graph, node) => [
-  titleOf(node), node.teammate || 'no teammate', `starts after ${plural(sourcesOf(graph, node.id).length, 'node')}`, `leads to ${plural(targetsOf(graph, node.id).length, 'node')}`
-].join(', ');
+const labelOf = (view, node) => [
+  numbered(node), `teammate ${node.teammate || 'missing'}`, `skills ${skillText(node)}`, afterText(view.graph, node), nextText(view.graph, node),
+  ...factsOf(node).map(factLine), ...textsFor(view.problems, node).map(text => `Problem: ${text}`)
+].join('; ');
 
 const marksOf = (view, node) => [
-  ...markOf('note', node.instructions ? ['Has instructions'] : []), ...markOf('hint', textsFor(view.hints, node)), ...markOf('problem', textsFor(view.problems, node))
+  ...markOf('note', addedText(view, node) ? ['Has instructions'] : []), ...markOf('hint', textsFor(view.hints, node)), ...markOf('problem', textsFor(view.problems, node))
 ];
 const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
 const portsOf = (graph, { id }) => ({ in: portOf('After', sourcesOf(graph, id)), out: portOf('Report', targetsOf(graph, id)) });
 const teammateLine = (view, node) => view.isEditable ? teammatePicker(view, node) : plainTeammate(node);
 
 const isProblem = mark => mark.kind === 'problem';
+const factMark = fact => ({ kind: fact.kind, text: factLine(fact) });
 function cardOf(view, node) {
   const marks = marksOf(view, node);
   return {
-    id: node.id, x: node.x, y: node.y, title: titleOf(node), label: labelOf(view.graph, node), color: skillColor(view.parts, skillsOf(node)[0]),
+    id: node.id, x: node.x, y: node.y, title: titleOf(node), label: labelOf(view, node), color: skillColor(view.parts, skillsOf(node)[0]),
     isAlert: marks.some(isProblem),
     marks,
+    facts: factsOf(node).map(factMark),
     ports: portsOf(view.graph, node),
     foot: skillLine(node) + teammateLine(view, node)
   };

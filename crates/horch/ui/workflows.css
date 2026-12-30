@@ -7,6 +7,11 @@
 .wf-main [data-region=banner]:empty { display: none }
 .wf-stage { flex: 1; min-height: 0 }
 .wf-bar { min-height: var(--target); row-gap: var(--s2) }
+.wf-title { min-width: 0; max-width: 100% }
+.wf-notice { color: var(--ink); font-size: var(--sm) }
+.wf-start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) }
+.wf-start + .note { margin-top: var(--s2) }
+.wf-use { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--xs); line-height: 1.4; color: var(--muted) }
 .wf-bar h1 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lg); line-height: 1.5 }
 .wf-bar .lineup { margin-inline-start: auto; gap: var(--s2) }
 .wf-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-width: 0 }
@@ -32,7 +37,30 @@
 .wf-entries .flow-list { margin-top: var(--s2) }
 .wf-entries .flow-list li { grid-template-columns: minmax(0, 1fr); gap: 0 }
 .wf-hints { display: grid; gap: var(--s2) }
-.wf-outline { margin: 0; padding-inline-start: var(--s6); font-size: var(--sm) }
+.wf-skills { display: grid; gap: var(--s2) }
+.wf-skills h3 { margin: 0 }
+.wf-skills > button { justify-self: start }
+.wf-skill-line, .wf-text-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4) }
+.wf-text-tools { justify-content: start }
+.wf-sign h3 { display: flex; align-items: center; gap: var(--s1) }
+.wf-sign svg, .wf-sign-key svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.wf-sign-key { display: grid; place-items: center }
+.wf-outline { font-size: var(--sm) }
+.wf-outline ol { display: grid; gap: var(--s4); margin: 0; padding-inline-start: var(--s6) }
+.wf-outline h3 { margin-block: var(--s4) var(--s2); font-size: var(--sm); color: var(--muted) }
+.wf-outline p { overflow-wrap: anywhere }
+
+.wf-drop { padding: var(--s3); border: 1px dashed var(--input); border-radius: var(--radius) }
+.is-dropping .wf-drop { border-color: var(--accent); background: var(--control) }
+.wf-drop input { width: 100%; padding: 0; border: 0; background: var(--clear); line-height: var(--target) }
+.wf-drop input::file-selector-button { min-height: var(--target); margin-inline-end: var(--s3); padding: 0 var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; cursor: pointer }
+#wf-import-text, .wf-json { width: 100%; font: var(--sm)/1.5 var(--mono) }
+#wf-import-status:empty, #wf-import-result:empty { display: none }
+.wf-preview, .wf-refusal, .wf-draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); overflow-wrap: anywhere }
+.wf-warning { color: var(--tight); font-weight: 600 }
+.wf-preview-nodes { display: grid; gap: var(--s4); margin: 0; padding-inline-start: var(--s6) }
+.wf-their-text { margin-top: var(--s2); padding: var(--s2) var(--s3); border-inline-start: 3px solid var(--tight); background: var(--control); white-space: pre-wrap }
+.wf-problem-list { display: grid; gap: var(--s1); margin: 0; padding-inline-start: var(--s6) }
 
 .wf-picker { position: absolute; z-index: var(--floating); width: min(360px, calc(100% - 16px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding: var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--raised); cursor: default }
 .wf-picker input { width: 100% }

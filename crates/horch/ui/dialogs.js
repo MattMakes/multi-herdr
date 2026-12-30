@@ -96,6 +96,7 @@ export class Dialogs {
 
   openModal(html) {
     this.show(this.modal, html);
+    this.modal.setAttribute('aria-label', this.modal.querySelector('h2')?.textContent ?? 'Dialog');
     this.modal.querySelector('input,select,textarea,button')?.focus();
     return this.modal;
   }

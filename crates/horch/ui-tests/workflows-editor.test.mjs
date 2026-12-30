@@ -8,7 +8,7 @@ import { canvasModel } from '../ui/views/workflows/cards.js';
 import { addNode, addPicked, connect, emptyGraph } from '../ui/views/workflows/graph.js';
 import { startHistory } from '../ui/views/workflows/history.js';
 import { knownLink, suggestionGroups } from '../ui/views/workflows/links.js';
-import { inspectorMarkup, listMarkup, outlineMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
+import { inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, titleMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
 import { linkedTeammates } from '../ui/views/workflows/parts.js';
 import { hitRow, optionMarkup, pickerLabel } from '../ui/views/workflows/picker.js';
 import { change, createStore, discard, graphOf, hintsOf, isDirty, loadStore, openWorkflow, overwrite, problemsOf, save, startNew, viewOf } from '../ui/views/workflows/store.js';
@@ -60,7 +60,7 @@ const readsOf = routes => ({
 function contextWith(changes = {}, storage = new Memory()) {
   const routes = { ...ROUTES, ...changes };
   const sent = [];
-  return { api: { ...readsOf(routes), canWrite: yes, saveWorkflow: recordSave.bind(null, sent, routes.save) }, storage, sent };
+  return { api: { ...readsOf(routes), canWrite: yes, saveWorkflow: recordSave.bind(null, sent, routes.save) }, state: { workflow: '' }, showWorkflow() {}, storage, sent };
 }
 
 async function storeWith(ctx) {
@@ -187,7 +187,7 @@ const panelFor = view => selection => inspectorMarkup({ ...view, selection });
 test('no text of a graph becomes markup', () => {
   const view = hostileView();
   const panels = [null, { node: 'n1' }, { edge: { from: 'n1', to: 'n2' } }].map(panelFor(view));
-  const markup = [worldMarkup(canvasModel(view)), listMarkup(view), toolbarMarkup(view), outlineMarkup(view), ...panels].join('');
+  const markup = [worldMarkup(canvasModel(view)), listMarkup(view), titleMarkup(view), toolbarMarkup(view), outlineMarkup(view), ...panels].join('');
   assert.doesNotMatch(markup, /<img/);
   assert.match(markup, /&lt;img/);
 });
@@ -216,22 +216,22 @@ const NO_DESCRIPTION = { node: null, text: 'it has no description: say in 1 or 2
 test('a saved workflow that the orchestrator cannot find says that it is a draft with a problem', async () => {
   const { store } = await storeWithGraph({ save: always({ ...SAVED, problems: [NO_DESCRIPTION] }) });
   await save(store);
-  const toolbar = toolbarMarkup(viewOf(store));
-  assert.match(toolbar, /<button[^>]*data-wf="problems"[^>]*>Saved as a draft, 1 problem</);
-  assert.doesNotMatch(toolbar, /state-ok/);
+  const state = stateMarkup(viewOf(store));
+  assert.match(state, /<button[^>]*data-wf="problems"[^>]*>Saved as a draft, 1 problem</);
+  assert.doesNotMatch(state, /state-ok/);
 });
 
 const storeFromDisk = problems => storeWith(contextWith({ list: [ROW], disk: { ...ON_DISK, problems } }));
 
 test('a draft with problems says so in a page that only reads', async () => {
   const store = await storeFromDisk([NO_DESCRIPTION, NO_DESCRIPTION]);
-  assert.match(toolbarMarkup({ ...viewOf(store), isEditable: false, isWritable: false }), /Draft, 2 problems/);
+  assert.match(stateMarkup({ ...viewOf(store), isEditable: false, isWritable: false }), /Draft, 2 problems/);
 });
 
 test('a saved workflow without a problem says Saved', async () => {
   const { store } = await storeWithGraph();
   await save(store);
-  assert.match(toolbarMarkup(viewOf(store)), /state-ok[^>]*>Saved</);
+  assert.match(stateMarkup(viewOf(store)), /state-ok[^>]*>Saved</);
 });
 
 test('the field for the use of a workflow says that it is required', async () => {
@@ -264,8 +264,8 @@ test('a skill for a wire into a node links before the node, and a skill with no 
 });
 
 test('the picker names the node that the new skill follows', () => {
-  assert.equal(pickerLabel({ skill: 'debug', side: 'out' }), 'Add a skill after debug');
-  assert.equal(pickerLabel({ skill: 'debug', side: 'in' }), 'Add a skill before debug');
+  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'out' }), 'Add a skill after debug (n1)');
+  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'in' }), 'Add a skill before debug (n1)');
   assert.equal(pickerLabel(null), 'Add a skill');
 });
 
