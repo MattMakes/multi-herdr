@@ -464,6 +464,15 @@ pub fn files(conn: &Connection, task_id: &str, mode: FileMode) -> Result<Vec<Str
     Ok(rows)
 }
 
+pub(super) fn changed_files(conn: &Connection, task_id: &str) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT path FROM task_changed_files WHERE task_id = ?1 ORDER BY path")?;
+    let rows = stmt
+        .query_map([task_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(rows)
+}
+
 pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<Task> {
     validate(new)?;
     let blockers: Vec<Task> = new

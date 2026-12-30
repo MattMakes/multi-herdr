@@ -283,6 +283,7 @@ impl<'a> Round<'a> {
         };
         let mut own = BTreeSet::new();
         for task in phases.iter().flatten() {
+            own.extend(tasks::changed_files(self.conn, &task.task_id)?);
             if facts_of(task).fan_out.is_none() {
                 own.extend(tasks::files(self.conn, &task.task_id, FileMode::Own)?);
             }
@@ -340,6 +341,19 @@ impl<'a> Round<'a> {
         record_round(self.conn, &next.task_id, &self.fix, self.max_rounds, round)?;
         Ok(next)
     }
+}
+
+pub(super) fn fix_before_review(conn: &Connection, task_id: &str) -> Result<Option<String>> {
+    optional(conn.query_row(
+        "SELECT fix.task_id FROM task_loops
+         JOIN tasks review ON review.task_id = task_loops.review_task_id
+         JOIN task_deps ON task_deps.task_id = review.task_id
+         JOIN tasks fix ON fix.task_id = task_deps.blocked_by AND fix.seq < review.seq
+         WHERE review.task_id = ?1 AND task_loops.round > 1
+         ORDER BY fix.seq DESC LIMIT 1",
+        [task_id],
+        |r| r.get(0),
+    ))
 }
 
 fn report_copy(review_task_id: &str) -> PathBuf {
@@ -578,6 +592,18 @@ mod tests {
                 .unwrap();
         }
 
+        fn changed(&self, task: &Task, paths: &[&str]) {
+            for path in paths {
+                self.store
+                    .conn()
+                    .execute(
+                        "INSERT INTO task_changed_files (task_id, worker_id, path) VALUES (?1, 'w', ?2)",
+                        [task.task_id.as_str(), path],
+                    )
+                    .unwrap();
+            }
+        }
+
         fn claim(&mut self, key: &str) -> String {
             let task = self.task(key);
             let new = NewWorker {
@@ -792,6 +818,28 @@ mod tests {
         assert_eq!(fix.primary_persona.as_deref(), Some("lead"));
         let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
         assert_eq!(own, ["src/a.rs", "src/b.rs"]);
+    }
+
+    #[test]
+    fn the_fix_owns_the_document_and_each_source_file_that_its_phase_changed() {
+        let mut w = World::empty();
+        let build = w.add("build", |new| {
+            new.phase = Some("wf-a/04".into());
+            new.own = vec!["docs/report.md".into()];
+        });
+        let other = w.add("other", |new| new.phase = Some("wf-a/02".into()));
+        w.changed(&build, &["docs/report.md", "src/app.mjs"]);
+        w.changed(&other, &["src/other.mjs"]);
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.ticket_snapshot = Some(ticket("**Loop:** fix `04` · max 2"));
+        });
+        w.review("T-3", &changes(1)).unwrap();
+        let fix = w.task("T-4");
+        let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
+        assert_eq!(own, ["docs/report.md", "src/app.mjs"]);
+        assert_eq!(facts_of(&fix).own, own);
     }
 
     #[test]

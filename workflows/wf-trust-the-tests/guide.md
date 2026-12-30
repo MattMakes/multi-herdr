@@ -75,7 +75,7 @@ The run has 6 questions, and each one needs an answer. Write "none" or "not know
 - `flaky_tests`: a flaky test makes the mutation result wrong, so name each one that you know.
 - `floor`: the lowest result that you accept. When you have no number, use "0 survivors that are a missing assertion". A percentage alone is a weak floor, because some mutants change nothing that a test can see.
 
-No phase waits at a gate before it starts. When the floor is met and no weak test is left, nobody asks you, and you see the result in the pull request. When the first measurement finds a weak test, horch repairs it first. Phase 04 asks you about the measured result in 2 cases: the floor is not met and no repair is open, or a weak test is left after the second round. Look at these points before you answer:
+No phase waits at a gate before it starts. When the floor is met and no weak test is left, nobody asks you, and you see the result in the pull request. When the first measurement finds a weak test, horch repairs it first. Phase 04 itself never waits for you. When the floor is not met or a weak test is left after the last round, horch asks you if the run continues. Look at these points before you answer:
 
 - Is the scope of the 2 runs the same?
 - Can you live with each fault that the suite still misses?

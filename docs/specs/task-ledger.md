@@ -653,7 +653,9 @@ Older migrations hold 2 more tables:
    attempts: their `summary`, `transcript_path` and the worktree they left.
    The snapshot is the ticket; the file is context only, and can differ.
    When the last attempt ended `handed_off`, the claim prints
-   `PRIOR WORK: read <path> first` before the snapshot.
+   `PRIOR WORK: read <path> first` before the snapshot. For a task with a
+   phase, the claim also prints what to do with an open choice between 2
+   gates ([ADR 0298](../adr/0298-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
 5. **Handoff:** `horch ledger handoff <path>` (worker, path must exist).
    In 1 transaction the worker ends `incomplete` with `end_reason =
    handed_off` and `handoff_path`; the task returns to `queued` first in
@@ -1261,10 +1263,12 @@ A ticket with `Loop` is a review whose report ends with `Verdict: accept` or
 `not-run`, or with a verdict that disagrees with its open findings (lines that
 start with `- [ ]`). On `changes`, the transaction that marks the review done
 queues a fix task and a new review, and each task that waited for the review
-also waits for the new one. The loop stops at `max` rounds, or when a round has
+also waits for the new one. The fix task owns the `Own` paths of its fix phases
+and each file that their tasks changed. The loop stops at `max` rounds, or when a round has
 no fewer open findings than the round before it. The waiting tasks then go on
 the hold `gate: Phase <id> still asks for changes after <n> rounds.
-Continue?`, which has no default.
+Continue?`, which has no default. When no waiting task can take the question,
+the fix task gets it, and the claim of the next review also shows the answer.
 
 ### 5.6 Done and "is the run done?"
 

@@ -77,6 +77,7 @@ There is 1 gate, before the migration: you approve the model after the critique.
 
 - the last line of the critique;
 - each decision that rests on an assumption;
+- the section "Open points", when the model record has one. It names a better kind of database with its reasons;
 - with live data, the rule that makes each new value from the old one, and the rule for the way back;
 - the 3 later changes.
 
@@ -85,12 +86,12 @@ This gate has no default answer, so the run waits for you.
 ## When it goes wrong
 
 - **`plan` refuses because it finds no stack check:** pass `--check` with the test command of the repository.
-- **The model phase says that another kind of database fits better:** the worker writes no model and asks the orchestrator. Decide the kind. To change it, tell the orchestrator the other `model_kind`. It cancels the tasks that wait, plans again into a new folder, and queues the new map. The first phase runs again.
+- **The model phase says that another kind of database fits better:** the worker writes the model of the kind that you chose, and names the better kind under "Open points" of the model record. Decide the kind at the gate. A yes keeps the kind that you chose. To change it, do not say yes, and tell the orchestrator the other `model_kind`. It cancels the tasks that wait, plans again into a new folder, and queues the new map. The first phase runs again. The worker asks before the gate only when your kind cannot serve an access pattern at all.
 - **An answer is wrong:** the first phase compares your 2 answers with the repository and its data, and asks before it goes on. Correct the answer in the same way.
 - **The critique still asks for changes after 2 rounds:** horch asks "Continue?" and the question of the gate together, as 1 question. Read the open lines `- [ ]` first. A yes approves the model with these findings, and horch queues no more fix. To close them, do not say yes. Most often a rule of the data is not decided yet. Decide it, and tell the orchestrator to queue a fix and a new critique.
 - **You do not approve the model:** say what is wrong. The orchestrator queues a correction of the model. The migration stays on hold until you say yes.
-- **The approved model is wrong, and a later phase finds it:** the worker asks and does not change the model. The orchestrator queues a correction of the model. Approve it again before the migration changes.
-- **Some rows do not fit the new shape:** the worker asks before it changes or drops the value of a user. Choose to convert, to keep the row aside, or to stop.
+- **The approved model is wrong, and a later phase finds it:** the worker does not change the model. The migration phase asks you when the model does not work, and the rehearsal writes the fault as an open line `- [ ]`. The orchestrator queues a correction of the model. Approve it again before the migration changes.
+- **Some rows do not fit the new shape:** the worker keeps the old value of the user, and names the step and its recommendation under "Open points" in `06-migration.md`. Choose to convert, to keep the row aside, or to stop.
 - **The rehearsal fails:** horch queues a fix of the migration and then a new rehearsal. It stops after 3 rehearsals, or earlier when a round does not close findings, and asks you. A yes starts the docs step with the findings still open, and queues no fix. For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new rehearsal. Do not run the runbook on live data before the last line of `07-rehearsal.md` is `Verdict: accept`.
 - **The live migration fails:** stop, and follow the way back of that step in the runbook. Do not write a new command during the fault.
 

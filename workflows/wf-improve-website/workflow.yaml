@@ -185,9 +185,9 @@ phases:
     checks: [repo, artifacts]
     goal: Make the core message concrete and easy to remember, and back each claim with a source. The code review must compare each claim on the page with its source.
     rule: >-
-      A claim without a source is cut or replaced. No invented proof, urgency or scarcity.
+      Cut or replace each claim without a source, except a claim that the operator supplied. No invented proof, urgency or scarcity.
       Keep word for word each claim that the request or the list of what must stay in docs/WEBSITE.md protects.
-      Send a QUESTION before you cut a claim that the operator supplied.
+      Keep a claim of the operator that has no source, and list it under "Open points" with your recommendation. Phase 09 shows this list at its gate.
       When the check of the repository holds a text that you change or cut, also in a list of claims that it reads, change the expected text in the same commit, keep the test, and list it in the report.
       Keep the pitch and the 1 call to action of phase 05, and the layout and the type scale. Build no new section.
       Look at the page at 390, 768 and 1440 px after the last change, because a new text can break a line or move the target action off the first screen.
@@ -259,6 +259,8 @@ phases:
       These are open findings: a step of the flow that a visitor cannot finish or can finish wrongly, a target action that is not the clear focal point, a second main action,
       a claim with no source, a lost item of the list of what must stay, an issue of 02-heuristics.md rated 3 or 4 that is still there, a failure of WCAG 2.2 AA, horizontal scroll from 320 to 1440 px,
       a page with no title or description, a page that is slower or heavier than before without a reason, a failed check, and a check that became weaker. An expected text that changed with the page, and that a report lists, is not weaker.
+      A claim of the operator with no source that 07-copy-claims.md lists under "Open points" is no open finding. Name each one under "## Sign-off" as a plain item with the words "no source, for the release gate", because phase 09 shows it to the operator at its gate.
+      When you find proof that such a claim is false, it is an open finding, with the proof.
       Another idea goes to the table "Ideas for later" with its metric, because only a test with visitors can decide it.
       Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION for the operator before you write the verdict, because a fix round cannot decide that.
       Only the operator can accept a finding. Without their words it stays an open line, and no answer of the orchestrator and no line of decisions.md closes it.
@@ -277,7 +279,7 @@ phases:
     artifact: docs/web/09-release.md
     edits: artifact
     checks: [artifacts]
-    gate: { ask: "Release now? Phase 08 must show PASS with no open blocker." }
+    gate: { ask: "Release now? Phase 08 must show PASS with no open blocker. The report 07-copy-claims.md lists the claims without a source." }
     goal: Record the operator's release decision after the verdict exists, and say how to see if the change worked.
     rule: >-
       Release only on a PASS with every blocker closed. A HOLD or an open blocker means no release until the blocking phase is fixed and phase 08 runs again, also when the operator answered yes to a question about more rounds.

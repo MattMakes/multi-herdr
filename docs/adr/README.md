@@ -167,6 +167,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0285](0285-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
 - [0286](0286-fan-out-phases-expand-with-add-map-into.md) Fan-out phases expand with add-map --into
 - [0287](0287-artifact-review-loops-advance-in-completion-transaction.md) Artifact review loops advance in the completion transaction
+- [0298](0298-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md) The claim tells a worker of a phase not to wait between 2 gates
 - [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
 - [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
 - [0232](0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md) Inter-agent messages and artifacts are durable task-ledger records
