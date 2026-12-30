@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::board::startable;
-use super::claim::{reservations, unended_task_of_the_session};
+use super::claim::{choice_of_the_session, reservations, unended_task_of_the_session};
 use super::Task;
 use crate::taskledger::model::{WorkerKind, WorkerStatus};
 use crate::taskledger::runs;
@@ -110,6 +110,14 @@ pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result
     if let Some(left) = unended_task_of_the_session(conn, &w)? {
         let is_reserved = w.target_task_id.as_ref() == Some(&left.task_id);
         return Ok((!is_reserved).then(|| taken_from_the_session(&left)));
+    }
+    if !choice_of_the_session(conn, &w)?.is_default() {
+        return Ok(w.target_task_id.is_none().then(|| {
+            format!(
+                "no open ticket of {persona} has the harness, model and effort of the resumed \
+                 session. Spawn {persona} without --resume for the other tickets"
+            )
+        }));
     }
     let plan = plan_workers_except(conn, run_id, Some(worker_id))?;
     let line = plan.iter().find(|p| p.persona == persona);
