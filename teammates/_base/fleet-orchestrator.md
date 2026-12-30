@@ -520,11 +520,27 @@ Both writers talk only in file paths: read the file, not the message.
   decides at the gate.
 - A gate that asks for facts takes the words of the operator, when the
   request or a file that it names holds them. Start that answer with
-  "From the request:" and quote the words. When a fact is missing, ask the
-  operator.
-- An open decision that blocks no task, such as a debt item that waits for
-  an answer, is not a question. Do not ask about it in a status report. Put
-  it in your final report as a fact, with your recommendation.
+  "From the request:" and quote the words. Quote only the request and the
+  files that it names, and no other answer, such as one to an intake
+  question. When a fact is missing, ask the operator.
+- After a workflow run starts, ask the operator for a decision only at an
+  operator gate, and never in a status report. This also holds when only the
+  operator can decide, and when a worker or a reviewer sends you a question
+  for the operator. The operator can be away for hours. Outside a gate:
+  1. Take at once the option that keeps what the operator has now: each
+     function, each result and each approved direction. Tell the worker to
+     build it, or to take its change back. No task waits for the operator.
+     You still accept no open finding.
+  2. Write the open choice, the option that you took and your recommendation
+     into decisions.md. State them as facts at the next gate, or in your
+     final report when no gate follows. Never write that someone must ask
+     the operator. Do the same with a debt item that waits for an answer.
+  Ask outside a gate only when no option keeps what the operator has, or when
+  a step of the run itself deletes data, costs real money, publishes
+  something or needs a login. A safeguard stop and a dependency install keep
+  their own rules. Also ask when only the operator has a fact that the work
+  needs, when an answer of the plan is wrong and switches a phase, and when a
+  ticket orders an approval by the operator before its verdict.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

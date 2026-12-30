@@ -102,16 +102,17 @@ The run stops at these gates:
    git show fleet/my-app-run:docs/design/09-finish-gate.md
    ```
 
-   Look at "Not tested" too, for example a real payment. With `paywall=yes`, `docs/design/07-ethical-prompts.md` lists what was wrong, and the report of phase 09 says if it is gone. Your answer goes into `docs/design/10-release.md` word for word. The gate has no default answer.
+   Look at "Choices for the release gate", which lists what the run chose for you, and at "Not tested", for example a real payment. With `paywall=yes`, `docs/design/07-ethical-prompts.md` lists what was wrong, and the report of phase 09 says if it is gone. Your answer goes into `docs/design/10-release.md` word for word. The gate has no default answer.
 3. **Before the demo**, only with `web_ui=yes`: "Create a demo video of the changes?" With no answer in 30 seconds, the answer is yes. A no cancels only the video.
 
 ## When it goes wrong
 
 - **`plan` says that the repository has no stack check.** Pass `--check`, as in "Before you start".
 - **You have no user evidence.** Keep the first gate closed and talk to 3 to 5 users first. When you say yes without evidence, the run works from assumptions and marks each one as assumed.
-- **The first worker says that an answer is wrong.** It compares `paywall` and `web_ui` with the code. Tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans again into a new folder, and queues the new map.
-- **A worker asks if a claim is true.** Only you know, for example, if an offer ends on that date. When you cannot prove the claim, let the worker remove it.
+- **An answer about the paywall or the web interface is wrong.** The first worker compares `paywall` and `web_ui` with the code, writes what is wrong under "Choices for the release gate" in `docs/CUSTOMER.md`, and goes on with your answer. To change the plan, tell the orchestrator the right answer. It cancels the tasks of the old plan that are not done, plans again into a new folder, and queues the new map.
+- **A claim has no proof.** Only you know, for example, if an offer ends on that date. The run keeps the claim and lists it for the release question, with removal as its recommendation. A claim that is false today is removed or made true.
 - **You disagree with a fault in the list.** When phase 04 is done, `docs/DESIGN.md` is on the run branch. Tell the orchestrator which fault to leave and why, before phase 05 is done. The worker of phase 05 writes your decision down, and the later phases and the final review obey it.
+- **A change can cost a function.** The run keeps each function of your application, also one that no document names. When it can keep one, for example with a second control, it does that and does not stop to ask you. It lists the choice for the release question. A worker asks only when no way keeps the function. Only you can permit a loss. When you say yes before phase 05 is done, the worker writes your decision down, and the final review obeys it. Without that record, the final review keeps the lost function open until a fix brings it back.
 - **An old test fails.** The worker changes an expected value only when a fault of the list makes it wrong, and lists the change. Phase 09 looks for a weaker test, also in the tests that the run added.
 - **The final review says `HOLD`.** horch queues a fix and a new review. It stops after 3 reviews, or earlier when a round does not close findings, and asks "Continue?" together with the release question. Read the open lines `- [ ]` first. A yes starts phase 10 and queues no fix, and phase 10 then records "no release". To release with the open findings, say so in the answer, for example "yes, release with the open findings". For 1 more fix, do not say yes: tell the orchestrator to queue a fix and a new review.
 - **You do not want to release yet.** Do not say yes at the release gate. Phase 10, the docs and the pull request wait. Tell the orchestrator what must change.

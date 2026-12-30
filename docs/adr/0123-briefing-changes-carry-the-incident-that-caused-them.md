@@ -239,8 +239,23 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   fits, 17 of 30 runs went the right way. With this sentence, and 1 line in
   each of 3 skills, 27 of 30 did. The list is now read also before the
   orchestrator decides for 1 ticket or for an answer of its own.
-- An open decision that blocks no task (orchestrator briefing): in the fifth
-  live run of `wf-remove-technical-debt` (2026-12-29), the orchestrator put a
-  question about a debt item into a status report. No task waited for it, and
-  no question of the workflow named it, so the run failed. Such a decision now
-  goes into the final report as a fact.
+- A decision outside a gate (orchestrator briefing): in the fifth live run of
+  `wf-remove-technical-debt` (2026-12-29), the orchestrator put a question
+  about a debt item into a status report. The first rule against that covered
+  only a decision that blocks no task. In live runs of
+  `wf-remove-technical-debt`, `wf-redesign` and `wf-improve-app` with that
+  rule (2026-12-30), a worker or a reviewer sent a question for the operator.
+  The orchestrator passed it on as a choice that only the operator can make,
+  and in 2 of these 3 runs a task then waited for the answer. Each time an
+  option kept what the operator had. The operator of a long run is often away,
+  so such a question can stop the run for hours. The rule names each case that
+  still needs a question, because an audit of all 31 workflows (2026-12-30)
+  found that a shorter list blocks some of them: `wf-release-readiness` has no
+  gate, and its go verdict needs the approval of the operator.
+- Only the request and its files in a gate answer (orchestrator briefing): in a
+  live workflow run (2026-12-30), the orchestrator released the first gate with
+  a quote of the request and added a quote of the operator's answer to an
+  intake question. Neither the request nor a file that it names held that
+  second quote, so the run could not count the release as one in the words of
+  the request, and it failed. An answer that starts with "From the request:"
+  now quotes nothing else.
