@@ -148,6 +148,15 @@ per core, a 4-core Linux runner was about 72 % idle during the test run. With
 further gain. `just test-linux` uses the same value in a 4-CPU container (see
 [live-checks/linux.md](live-checks/linux.md)).
 
+The macOS integration tests use 4 threads. That number fits the size of the
+runner, which has 3 cores and 7 GB of memory, and hides no bad test: every test
+still runs. On 2026-12-29, 3 of 3 macOS runners that took the integration job of
+1 pull request stopped answering at 16 threads. `main` passed at 16 threads on
+the same day, so the thread count is the suspected cause, not a proven one.
+While these tests run, the job uploads the artifacts
+`macos-integration-trace-<n>` with the test log, the load and the memory of the
+machine. They stay when the runner is lost.
+
 A test that needs a quiet machine to pass is a bug in the test. Do not lower
 the thread count to hide it.
 
