@@ -312,7 +312,7 @@ fn open_points(node: &Node, original: &Workflow) -> Vec<Problem> {
     if let Some(id) = node.phase.as_ref().filter(|id| !is_known(id)) {
         let (id, original) = (id.escape_debug(), &original.id);
         texts.push(format!(
-            "it is the phase '{id}' of {original}, which this horch does not have: delete the node, or make a new copy of {original}"
+            "it is the phase '{id}' of {original}, which this horch does not have: delete the step, or make a new copy of {original}"
         ));
     }
     let has_a_choice = !choice_of(&node.runs_on, &node.fallback).is_default();

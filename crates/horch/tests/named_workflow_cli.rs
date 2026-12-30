@@ -218,7 +218,7 @@ fn list_shows_yours_and_built_in_and_the_state_of_a_draft() {
     let refused = w.refused(&args);
     has(
         &refused,
-        "red-door: node start: 'no-such-skill' is not in the skill catalog",
+        "red-door: step start: 'no-such-skill' is not in the skill catalog",
     );
 }
 
@@ -572,13 +572,13 @@ fn a_choice_an_orchestrator_step_and_a_team_go_from_the_import_to_the_queue() {
         "- Instructions of opus:\n  > Name the 3 worst faults.",
         "- Prompt of the plan:\n  > Give each member files",
         "planned by nobody, so it writes reports only",
-        "Hint: node try: reports only",
+        "Hint: step try: reports only",
         "To run it: horch workflow plan pick-a-design",
     ] {
         has(&shown, part);
     }
     let checked = passed(&w, path, &["workflow", "check", "pick-a-design"]);
-    has(&checked, "Hint: node try: reports only");
+    has(&checked, "Hint: step try: reports only");
     plan_and_queue(&w, path, "pick-a-design");
     let status = status_of(&w, path, &["--json"]);
     let status: Value = serde_json::from_str(&status).unwrap();
@@ -634,7 +634,7 @@ fn an_approval_of_the_operator_is_known_to_the_status_and_no_fleet_pane_adds_one
     assert_eq!(added.status.code(), Some(1));
     has(
         &stderr(&added),
-        "node start: only the operator approves a model, and this is a fleet pane",
+        "step start: only the operator approves a model, and this is a fleet pane",
     );
     let by_the_operator = save(&[], &approved);
     assert!(

@@ -265,7 +265,7 @@ fn a_fleet_pane_keeps_an_approval_of_the_operator_and_adds_none() {
     assert!(moved
         .unwrap_err()
         .to_string()
-        .starts_with("node b: only the operator"));
+        .starts_with("step b: only the operator"));
     let mut without = file;
     without.nodes[0].runs_on.approved = false;
     let draft = library

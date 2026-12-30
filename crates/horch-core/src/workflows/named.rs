@@ -88,7 +88,7 @@ impl fmt::Display for StoreError {
             ),
             StoreError::NotApprovedByTheOperator { nodes } => write!(
                 f,
-                "node {}: only the operator approves a model, and this is a fleet pane: remove approved, or ask the operator to approve it in the page",
+                "step {}: only the operator approves a model, and this is a fleet pane: remove approved, or ask the operator to approve it in the page",
                 nodes.join(", ")
             ),
             StoreError::Refused { .. } => f.write_str("the workflow cannot be saved"),
