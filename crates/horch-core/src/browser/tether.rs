@@ -262,7 +262,11 @@ mod tests {
         }
 
         fn send(&mut self, command: &Value) {
-            write_frame(&mut self.0, command.to_string().as_bytes(), Some([1, 2, 3, 4]));
+            write_frame(
+                &mut self.0,
+                command.to_string().as_bytes(),
+                Some([1, 2, 3, 4]),
+            );
         }
 
         fn reply(&mut self) -> Value {
