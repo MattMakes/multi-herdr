@@ -22,12 +22,6 @@ def nothing_left_running(base: Path) -> contextlib.ExitStack:
     return cleanup
 
 
-def reap_outside_the_process_tree(base: Path) -> int:
-    if os.fork():
-        return 0
-    return reap(base)
-
-
 def end_processes_of(base: Path) -> None:
     signal_processes_of(base, signal.SIGTERM)
     wait_until(functools.partial(nothing_runs_under, base), host.STOP_WAIT_SECS)
@@ -55,10 +49,12 @@ def processes_under(base: Path) -> list:
 
 
 def reap(base: Path) -> int:
+    if os.fork():
+        return 0
     sys.stdin.read()
     end_processes_of(base)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(reap_outside_the_process_tree(Path(sys.argv[1])))
+    sys.exit(reap(Path(sys.argv[1])))
