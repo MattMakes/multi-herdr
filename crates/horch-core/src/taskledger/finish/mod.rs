@@ -762,24 +762,43 @@ impl<'a> Attempt<'a> {
     }
 
     fn reopen_after_land(&self, store: &mut Store) -> Result<()> {
-        let (Some(w0), Some(rb), Some(ls)) =
+        let (Some(wt), Some(run_branch), Some(land_seq)) =
             (&self.wt, self.run.run_branch.as_deref(), self.land_seq)
         else {
             return Ok(());
         };
-        if !land::reopen_if_new_commits(store, &self.tools.git, &self.root, w0, rb)? {
+        if !self.has_commits_after_land(store, wt, run_branch)? {
             return Ok(());
         }
         store.immediate(|tx| {
             tx.execute(
                 &format!(
-                    "UPDATE task_steps SET status = {pending} WHERE task_id = ?1 AND worker_id = ?2 AND seq >= ?3",
+                    "UPDATE task_steps SET status = {pending}
+                     WHERE task_id = ?1 AND worker_id = ?2 AND (seq >= ?3 OR judged_rev IS NULL)",
                     pending = word(StepStatus::Pending)
                 ),
-                params![self.task.task_id, self.w.worker_id, ls],
+                params![self.task.task_id, self.w.worker_id, land_seq],
             )?;
             Ok(())
         })
+    }
+
+    fn has_commits_after_land(
+        &self,
+        store: &Store,
+        wt: &WorktreeRow,
+        run_branch: &str,
+    ) -> Result<bool> {
+        let git = &self.tools.git;
+        if land::is_landed(wt) {
+            return land::reopen_if_new_commits(store, git, &self.root, wt, run_branch);
+        }
+        let steps = steps_of(store.conn(), &self.task.task_id, &self.w.worker_id)?;
+        if self.land_that_is_through(&steps).is_none() {
+            return Ok(false);
+        }
+        let unlanded = land::unlanded_commits(git, &self.root, wt, run_branch)?;
+        Ok(!unlanded.is_empty())
     }
 
     fn still_passes(&self, store: &Store, seq: i64, name: StepName) -> Result<bool> {
@@ -961,8 +980,11 @@ impl Ran {
 
 pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<FinishReport> {
     if let Some((worker, task)) = group::settled_member(store.conn(), worker_id)? {
-        let a = Attempt::of(store, tools, worker, task)?;
-        return Ran::default().report(store, &a);
+        if land::commits_after_finish(store, &tools.git, &worker, &task)?.is_none() {
+            let a = Attempt::of(store, tools, worker, task)?;
+            return Ran::default().report(store, &a);
+        }
+        group::reopen_landed_member(store, &worker, &task)?;
     }
     let a = Attempt::open(store, tools, worker_id)?;
     a.seed_steps(store)?;

@@ -1058,6 +1058,11 @@ folder is gone. It never judges the main checkout for a worktree task.
 `unlanded`, and tells the orchestrator. The task is parked (held with
 `held_reason = unlanded`) with its worktree: its dependents stay blocked
 on it, and `horch ledger requeue` resumes it on the same worktree.
+`done` also refuses while the worktree has commits after the land that are not
+on the run branch, and the next `finish` lands them. A member of a shared
+worktree may close before its group lands, because the group land checks and
+lands every commit of the branch; after the group landed, `done` refuses the
+late commits of that member too.
 
 A worker in shared mode (no worktree) runs the same steps; `land` is a
 pathspec commit plus push, and `cleanup` is `not_applicable`.

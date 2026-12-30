@@ -4,21 +4,22 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
 use super::check::{check_command, check_in, require_clean, CHECK_TIMEOUT};
-use super::group::Part;
+use super::group::{self, Part};
 use super::locks::{
     broker_lock, land_lock_noted, lock_stale_age, write_note_keeping_waits, LAND_LOCK, PUSH_LOCK,
 };
-use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
+use super::{all_through, cleaned_worktree, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{Broker, Reply, Request};
 use crate::taskledger::debug;
 use crate::taskledger::evidence::write_log;
 use crate::taskledger::git::{Git, Out};
-use crate::taskledger::model::{Actor, EventKind, WorktreeStatus};
-use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
+use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
+use crate::taskledger::runs;
+use crate::taskledger::sql_words::{word, WORKTREES_HELD, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
-use crate::taskledger::workers;
+use crate::taskledger::workers::{self, Worker};
 use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
 use crate::workspace::paneshell::shell_word;
@@ -114,7 +115,7 @@ fn unlanded_work_of_a_gone_worktree(
     Ok(Some(Outcome::fail("not landed", None, &why)))
 }
 
-fn unlanded_commits(
+pub(super) fn unlanded_commits(
     git: &Git,
     root: &Path,
     wt: &WorktreeRow,
@@ -1094,6 +1095,94 @@ pub(crate) fn reopen_if_new_commits(
         Some(&format!("{} commits after the land", new.len())),
     )?;
     Ok(true)
+}
+
+pub(super) fn refuse_commits_after_finish(
+    store: &Store,
+    git: &Git,
+    worker: &Worker,
+    task: &Task,
+) -> Result<()> {
+    let Some(late) = commits_after_finish(store, git, worker, task)? else {
+        return Ok(());
+    };
+    let commits = if late.count == 1 { "commit" } else { "commits" };
+    bail!(
+        "{} is not finished: {} {commits} in the worktree {} did not land on {}. \
+         Run horch ledger finish to land the work. \
+         Only if the work truly cannot land: horch ledger done --unlanded \"<reason>\" \"<summary>\"",
+        task.short(),
+        late.count,
+        late.worktree,
+        late.run_branch
+    );
+}
+
+pub(super) struct LateCommits {
+    count: usize,
+    worktree: String,
+    run_branch: String,
+}
+
+pub(super) fn commits_after_finish(
+    store: &Store,
+    git: &Git,
+    worker: &Worker,
+    task: &Task,
+) -> Result<Option<LateCommits>> {
+    let conn = store.conn();
+    let run = runs::get(conn, &task.run_id)?;
+    let has_landed = run.steps()?.contains(&StepName::Land)
+        && all_through(conn, &run, &task.task_id, &worker.worker_id)?;
+    if !has_landed {
+        return Ok(None);
+    }
+    let wt = if task.is_grouped_worktree() {
+        group::landed_worktree(conn, &task.task_id)?
+    } else {
+        worktree_of(conn, &task.task_id)?
+    };
+    let is_held = |wt: &WorktreeRow| WORKTREES_HELD.iter().any(|s| s.as_str() == wt.status);
+    let (Some(run_branch), Some(wt)) = (run.run_branch.as_deref(), wt.filter(is_held)) else {
+        return Ok(None);
+    };
+    let root = Path::new(&run.project_root);
+    let mut late = commits_after_land(git, root, &wt, run_branch)
+        .with_context(|| format!("listing the commits of {} after its land", wt.branch))?;
+    if task.is_grouped_worktree() {
+        late = group::without_siblings(conn, git, root, task, late)?;
+    }
+    Ok((!late.is_empty()).then(|| LateCommits {
+        count: late.len(),
+        worktree: wt.path,
+        run_branch: run_branch.to_string(),
+    }))
+}
+
+fn commits_after_land(
+    git: &Git,
+    root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+) -> Result<Vec<String>> {
+    if worktree_ops::branch_tip(git, root, &wt.branch)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let both_sides = format!("{run_branch}...{}", wt.branch);
+    let landed = wt.landed_commit.as_deref().map(|c| format!("^{c}"));
+    let mut args = vec!["rev-list", "--cherry-pick", "--right-only", &both_sides];
+    args.extend(landed.as_deref());
+    let late = git.run(root, &args)?;
+    if late.is_empty() || adds_nothing(git, root, &wt.branch, run_branch)? {
+        return Ok(Vec::new());
+    }
+    Ok(late.lines().map(str::to_string).collect())
+}
+
+fn adds_nothing(git: &Git, root: &Path, branch: &str, run_branch: &str) -> Result<bool> {
+    let merged = git.try_run(root, &["merge-tree", "--write-tree", run_branch, branch])?;
+    let tree = git.run(root, &["rev-parse", &format!("{run_branch}^{{tree}}")])?;
+    Ok(merged.ok && merged.stdout.trim() == tree)
 }
 
 pub(super) fn remote_has(

@@ -2,6 +2,8 @@
 mod code_sweep;
 #[path = "w3_finish_steps/complexity.rs"]
 mod complexity;
+#[path = "w3_finish_steps/done_after_land.rs"]
+mod done_after_land;
 #[path = "w3_finish_steps/land.rs"]
 mod land;
 #[path = "w3_finish_steps/pr.rs"]

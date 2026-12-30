@@ -852,6 +852,56 @@ fn mark_member_landed(tx: &Connection, member: &GroupMember, group: &str) -> Res
     event(tx, task, worker, EventKind::Done, &text)
 }
 
+pub(super) fn landed_worktree(conn: &Connection, task_id: &str) -> Result<Option<WorktreeRow>> {
+    let landed = membership(conn, task_id)?.filter(|m| m.is(GroupMemberStatus::Landed));
+    Ok(landed.map(|m| m.worktree))
+}
+
+pub(super) fn without_siblings(
+    conn: &Connection,
+    git: &Git,
+    root: &Path,
+    task: &Task,
+    commits: Vec<String>,
+) -> Result<Vec<String>> {
+    let members = group_members(conn, &task.run_id, group_of(task)?)?;
+    let mut mine = Vec::new();
+    for sha in commits {
+        let paths = touched_paths(git, root, &sha)?;
+        let commit = BranchCommit { sha, paths };
+        if author(&commit, &members).is_none_or(|by| by.task_id == task.task_id) {
+            mine.push(commit.sha);
+        }
+    }
+    Ok(mine)
+}
+
+pub(super) fn reopen_landed_member(store: &mut Store, worker: &Worker, task: &Task) -> Result<()> {
+    store.immediate(|tx| {
+        tx.execute(
+            &format!(
+                "UPDATE tasks SET status = {landing}, current_worker_id = ?2, updated_at = ?3,
+                    finished_at = NULL
+                 WHERE task_id = ?1 AND status = {done}",
+                landing = word(TaskStatus::Landing),
+                done = word(TaskStatus::Done)
+            ),
+            params![task.task_id, worker.worker_id, util::now()],
+        )?;
+        tx.execute(
+            &format!(
+                "UPDATE worktree_group_tasks SET member_status = {active}, ready_at = NULL
+                 WHERE task_id = ?1 AND member_status = {landed}",
+                active = word(GroupMemberStatus::Active),
+                landed = word(GroupMemberStatus::Landed)
+            ),
+            [&task.task_id],
+        )?;
+        let text = format!("{} has new commits after its group landed", task.short());
+        event(tx, task, &worker.worker_id, EventKind::Note, &text)
+    })
+}
+
 pub(super) fn settled_member(conn: &Connection, worker_id: &str) -> Result<Option<(Worker, Task)>> {
     let worker = workers::get(conn, worker_id)?;
     let Some(task_id) = &worker.task_id else {

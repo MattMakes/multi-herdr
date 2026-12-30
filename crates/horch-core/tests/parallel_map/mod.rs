@@ -7,6 +7,7 @@ mod report_and_proof;
 mod shared_worktree_broker;
 mod shared_worktree_commit;
 mod shared_worktree_finish;
+mod shared_worktree_late_commits;
 mod shared_worktree_schema;
 
 use std::path::{Path, PathBuf};

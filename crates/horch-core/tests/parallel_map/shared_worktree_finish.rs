@@ -217,7 +217,7 @@ impl World {
         self.finish(member)
     }
 
-    fn land_group(&mut self) -> anyhow::Result<group::GroupLand> {
+    pub(super) fn land_group(&mut self) -> anyhow::Result<group::GroupLand> {
         group::land_group(&mut self.store, &self.tools, &self.run.run_id, GROUP)
     }
 

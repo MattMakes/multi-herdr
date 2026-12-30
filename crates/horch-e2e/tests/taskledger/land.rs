@@ -213,6 +213,120 @@ fn a_commit_after_the_land_is_checked_and_reviewed_again() {
 }
 
 #[test]
+fn a_commit_in_a_second_worktree_after_the_land_goes_through_every_step() {
+    let h = finish_world("tl-second-worktree");
+    let steps = "check,code-sweep,land,pr,cleanup";
+    let (w, first) = claimed_with_commit(&h, steps, Some("true"), "a.txt");
+    pr_note(&h, &w);
+    let (_, r) = finish_json(&h, &w);
+    review_all(&h, r["queued_reviews"].as_array().unwrap().len(), CLEAN);
+    let (code, r) = finish_json(&h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    assert!(!first.exists(), "cleanup removed the first worktree");
+
+    let made = ok_as(&h, &w, &["ledger", "worktree", "new", "more"]);
+    let second = PathBuf::from(made.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
+    commit_file(&h, &second, "b.txt");
+    let (code, r) = finish_json(&h, &w);
+    assert_eq!(code, Some(1), "the new commit has no review: {r}");
+    assert_eq!(r["stopped_at"], "code-sweep", "{r}");
+    review_all_as(
+        &h,
+        "codex-reviewer-light",
+        r["queued_reviews"].as_array().unwrap().len(),
+        CLEAN,
+    );
+    let (code, r) = finish_json(&h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    for step in r["steps"].as_array().unwrap() {
+        assert!(step["rounds"].as_i64().unwrap() > 1, "ran again: {step}");
+    }
+    let remote = h.root.join("remote.git");
+    assert_eq!(git_in(&h, &remote, &["show", "fleet/alpha:b.txt"]), "b.txt");
+    assert!(!second.exists(), "cleanup removed the second worktree");
+}
+
+#[test]
+fn done_refuses_a_commit_after_a_passed_finish_until_the_next_finish_lands_it() {
+    let h = finish_world("tl-done-late-commit");
+    let (w, path) = claimed_with_commit(&h, "check,land", Some("true"), "a.txt");
+    let (code, r) = finish_json(&h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    commit_file(&h, &path, "b.txt");
+
+    let refused = as_worker(&h, &w, &["ledger", "done", "all done"]);
+
+    let said = text(&refused);
+    assert!(!refused.status.success(), "{said}");
+    assert!(said.contains("1 commit "), "{said}");
+    assert!(said.contains(&*path.to_string_lossy()), "{said}");
+    assert!(said.contains("Run horch ledger finish"), "{said}");
+    let (code, r) = finish_json(&h, &w);
+    assert_eq!(code, Some(0), "{r}");
+    ok_as(&h, &w, &["ledger", "done", "all done"]);
+    let remote = h.root.join("remote.git");
+    assert_eq!(git_in(&h, &remote, &["show", "fleet/alpha:b.txt"]), "b.txt");
+}
+
+fn joined_group_member(h: &Harness, file: &str) -> (String, PathBuf) {
+    let w = worker_new(h, "opus");
+    ok_as(h, &w, &["ledger", "claim"]);
+    let made = ok_as(h, &w, &["ledger", "worktree", "new", "pair"]);
+    let path = PathBuf::from(made.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
+    commit_file(h, &path, file);
+    (w, path)
+}
+
+fn queue_a_group_of_2(h: &Harness) {
+    let map = "# Map\n\n| # | Title | Blocked by | Wave |\n|---|---|---|---|\n\
+         | 01 | [A](a.md) | | 1 |\n| 02 | [B](b.md) | | 1 |\n";
+    let map_file = ticket(h, "MAP", map);
+    for name in ["a", "b"] {
+        let body = format!(
+            "# Write {name}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`\n\
+             **Kind:** feature\n**Category:** rust\n**Check:** `true`\n\
+             **Own:** `{name}.txt`\n**Worktree:** pair\n\n## Goal\n\nWrite {name}.\n"
+        );
+        ticket(h, name, &body);
+    }
+    let steps = ["--steps", "check,land"];
+    ok(
+        h,
+        &[&["ledger", "run", "new", "alpha"][..], &steps].concat(),
+    );
+    ok(h, &["ledger", "add-map", &map_file.to_string_lossy()]);
+}
+
+#[test]
+fn done_refuses_the_last_member_of_a_group_with_a_commit_after_the_group_landed() {
+    let h = finish_world("tl-group-late-commit");
+    queue_a_group_of_2(&h);
+    let (first, path) = joined_group_member(&h, "a.txt");
+    let (last, _) = joined_group_member(&h, "b.txt");
+    for member in [&first, &last] {
+        let (code, r) = finish_json(&h, member);
+        assert_eq!(code, Some(0), "{r}");
+    }
+    std::fs::write(path.join("b.txt"), "late\n").unwrap();
+    git_in(
+        &h,
+        &path,
+        &["commit", "--quiet", "--no-gpg-sign", "-am", "late"],
+    );
+
+    let refused = as_worker(&h, &last, &["ledger", "done", "all done"]);
+
+    let said = text(&refused);
+    assert!(!refused.status.success(), "{said}");
+    assert!(said.contains("1 commit in the worktree"), "{said}");
+    let (code, r) = finish_json(&h, &last);
+    assert_eq!(code, Some(0), "{r}");
+    let remote = h.root.join("remote.git");
+    assert_eq!(git_in(&h, &remote, &["show", "fleet/alpha:b.txt"]), "late");
+    ok_as(&h, &last, &["ledger", "done", "all done"]);
+}
+
+#[test]
 fn a_landed_worktree_with_no_new_commit_passes_land_without_a_push() {
     let h = finish_world("tl-landed-again");
     let (w, path) = claimed_with_commit(&h, "land,cleanup", None, "a.txt");
