@@ -24,7 +24,7 @@ const RANK_WAIT_MS = 150;
 const PHONE = '(max-width: 540px)';
 const SHELL = `<aside class="rb-picker" aria-label="Workflows"><div data-region="chooser"></div><div class="stack wf-list-body" id="wf-list-body"><div class="stack" data-region="start"></div><label for="wf-filter">Search workflows<input id="wf-filter" type="search" data-field="search" autocomplete="off"></label><div class="stack" data-region="list" role="group" aria-label="Workflows. The arrow keys go from one to the next."></div></div></aside>
 <section class="rb-main wf-main" aria-label="Editor"><div class="rb-bar wf-bar"><div class="wf-title" data-region="title"></div><div class="wf-state" role="status" data-region="state"></div><div class="lineup" role="group" aria-label="Actions of the workflow" data-region="toolbar"></div></div><div data-region="banner"></div>
-<div class="wf-stage" role="application" aria-label="Workflow canvas. The nodes and links are also a text list below."></div><div class="wf-marks-place" role="group" aria-label="Selected steps" data-region="marks"></div></section>
+<div class="wf-stage" role="application" aria-label="Workflow canvas. The steps and links are also a text list below."></div><div class="wf-marks-place" role="group" aria-label="Selected steps" data-region="marks"></div></section>
 <aside class="card wf-inspector" aria-label="Details" data-region="inspector"></aside>
 <div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary id="wf-outline-toggle">Steps and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary id="wf-keys-toggle">Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
 

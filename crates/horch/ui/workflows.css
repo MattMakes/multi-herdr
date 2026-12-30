@@ -180,7 +180,7 @@
 @media (max-width: 540px) {
   .wf-main { height: auto; min-height: 0 }
   .wf-stage { flex: none; height: 460px }
-  .wf-marks-place { position: static; max-width: none }
+  .wf-marks-place { position: sticky; max-width: none }
   .wf-bar .lineup { margin-inline-start: 0 }
   .wf-bar .lineup button { padding-inline: var(--s2) }
   .wf-texts { grid-template-columns: minmax(0, 1fr) }
