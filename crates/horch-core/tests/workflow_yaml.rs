@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use horch_core::roster::Roster;
-use horch_core::routing::runs_on::{Computer, ThisComputer};
+use horch_core::routing::runs_on::Computer;
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map::{self, Selector};
@@ -111,7 +111,13 @@ fn write(plan: &Plan, dir: &Path) -> std::path::PathBuf {
 #[test]
 fn every_rendered_map_passes_the_map_check() {
     let roster = Roster::builtin().unwrap();
-    let selector = Selector::new(skills().clone(), roster, None).unwrap();
+    let selector = Selector::new(
+        skills().clone(),
+        roster,
+        None,
+        Computer::with_every_harness(),
+    )
+    .unwrap();
     for plan in plans() {
         let dir = tempfile::tempdir().unwrap();
         let path = write(&plan, dir.path());
@@ -234,7 +240,7 @@ fn assert_the_verdict_is_asked_without_a_fix_phase(
 fn each_bundled_workflow_is_valid() {
     let catalog = WorkflowCatalog::bundled();
     let roster = Roster::builtin().unwrap();
-    let computer = ThisComputer::new(Box::new(Computer::with_every_harness));
+    let computer = Computer::with_every_harness();
     let around = Surroundings {
         roster: &roster,
         skills: skills(),

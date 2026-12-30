@@ -1,3 +1,4 @@
+use crate::routing::runs_on::Computer;
 use std::path::Path;
 
 use crate::harness::HarnessKind;
@@ -22,8 +23,7 @@ thread_local! {
     static SELECTOR: Selector = Selector::new(
         SkillCatalog::bundled().unwrap(),
         Roster::builtin().unwrap(),
-        None,
-    )
+        None, Computer::with_every_harness())
     .unwrap();
 }
 

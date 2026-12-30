@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -676,4 +677,101 @@ fn a_second_run_of_a_team_does_not_take_the_reports_of_the_first_one() {
     plan_and_queue(&w, path, "pick-a-design");
     let map = std::fs::read_to_string(w.proj().join("plan/MAP.md")).unwrap();
     has(&map, "Answers: slug=pick-a-design-2");
+}
+
+const HARNESSES: [&str; 6] = ["claude", "codex", "opencode", "pi", "prime", "antigravity"];
+
+fn with_models_that_no_teammate_names(w: &World) -> [(String, String); 2] {
+    let path = with_a_claude(w);
+    let bin = w.tmp.path().join("bin");
+    for name in ["opencode", "pi", "prime-agent", "agy"] {
+        std::fs::copy(bin.join("claude"), bin.join(name)).unwrap();
+    }
+    let listing = r#"{"models":[{"slug":"gpt-7-new","visibility":"list"}]}"#;
+    let codex = format!("#!/bin/sh\necho '{listing}'\n");
+    std::fs::write(bin.join("codex"), codex).unwrap();
+    let quota = serde_json::json!({ "schema": 1, "written_at": "2026-09-28T17:55:00Z", "pools": {
+        "google": { "state": "ok", "models": ["gemini-9-new"] },
+        "local": { "state": "ok", "models": ["llama-9-new"] },
+    } });
+    let file = w.tmp.path().join("quota.json");
+    std::fs::write(&file, quota.to_string()).unwrap();
+    let file = file.display().to_string();
+    [("PATH".into(), path), ("HORCH_QUOTA_FILE".into(), file)]
+}
+
+fn a_step_for_each_offer(choices: &[Value]) -> Vec<Node> {
+    let mut steps = Vec::new();
+    for choice in choices {
+        for harness in choice["harnesses"].as_array().unwrap() {
+            let models = harness["models"].as_array().unwrap().iter();
+            for model in models.filter(|_| harness["problem"].is_null()) {
+                let runs_on = serde_json::json!({
+                    "harness": harness["harness"],
+                    "model": model["model"],
+                    "approved": !model["needs_approval"].is_null(),
+                });
+                steps.push(Node {
+                    id: format!("s{}", steps.len()),
+                    skill: "tdd".into(),
+                    teammate: choice["teammate"].as_str().unwrap().into(),
+                    runs_on: serde_json::from_value(runs_on).unwrap(),
+                    ..Node::default()
+                });
+            }
+        }
+    }
+    steps
+}
+
+fn assert_each_harness_offers_its_new_model(steps: &[Node]) {
+    let harnesses = steps.iter().filter_map(|s| s.runs_on.harness.as_deref());
+    let harnesses: BTreeSet<&str> = harnesses.collect();
+    assert_eq!(harnesses, BTreeSet::from(HARNESSES));
+    for model in ["gpt-7-new", "gemini-9-new", "ollama/llama-9-new"] {
+        let is_offered = |s: &Node| s.runs_on.model.as_deref() == Some(model);
+        assert!(steps.iter().any(is_offered), "{model}");
+    }
+}
+
+#[test]
+fn each_model_that_the_choices_offer_passes_the_save_and_the_written_plan() {
+    let w = World::new();
+    let env = with_models_that_no_teammate_names(&w);
+    let env = env
+        .each_ref()
+        .map(|(key, value)| (key.as_str(), value.as_str()));
+    let ok = |args: &[&str]| {
+        let out = run_with(&w, &env, args);
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let choices = ["opus", "prime"].map(|teammate| {
+        let shown = ok(&["workflow", "choices", teammate, "--json"]);
+        serde_json::from_str(&shown).unwrap()
+    });
+    let steps = a_step_for_each_offer(&choices);
+    assert_each_harness_offers_its_new_model(&steps);
+    std::fs::write(w.proj().join("request.txt"), "Try it.").unwrap();
+    for (at, part) in steps.chunks(60).enumerate() {
+        let (name, file, out) = (
+            format!("offers-{at}"),
+            format!("offers-{at}.json"),
+            format!("plan-{at}"),
+        );
+        let mut graph = forks_and_joins(&name, "Try each model.");
+        (graph.nodes, graph.edges) = (part.to_vec(), Vec::new());
+        w.save(graph);
+        ok(&["workflow", "export", &name, "--out", &file]);
+        let shown = ok(&["workflow", "show", &name, "--json"]);
+        let shown: Value = serde_json::from_str(&shown).unwrap();
+        assert_eq!(shown["problems"], serde_json::json!([]));
+        let revision = shown["revision"].as_str().unwrap();
+        ok(&["workflow", "save", &file, "--revision", revision]);
+        let plan = ["workflow", "plan", &name, "--check", "true"];
+        ok(&[&plan[..], &["--dry-run"]].concat());
+        let written = ["--request", "@request.txt", "--out", &out];
+        ok(&[&plan[..], &written].concat());
+        ok(&["ledger", "add-map", "--dry-run", &format!("{out}/MAP.md")]);
+    }
 }

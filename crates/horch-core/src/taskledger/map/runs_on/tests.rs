@@ -14,7 +14,7 @@ fn ticket(line: &str) -> String {
 }
 
 fn everything() -> ThisComputer {
-    ThisComputer::new(Box::new(Computer::with_every_harness))
+    Computer::with_every_harness()
 }
 
 fn problem_of(line: &str) -> Option<(usize, String)> {

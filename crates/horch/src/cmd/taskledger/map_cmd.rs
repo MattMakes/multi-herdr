@@ -488,8 +488,8 @@ fn print_queued(path: &Path, added: &[Task], report: &ParallelismReport) {
 pub(super) fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selector> {
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
     let roster = load_roster_unwarned(ctx, None)?;
-    let selector = map::Selector::new(catalog, roster, Some(project_facts(root)))?;
-    Ok(selector.on(this_computer(ctx)))
+    let computer = this_computer(ctx);
+    map::Selector::new(catalog, roster, Some(project_facts(root)), computer)
 }
 
 pub(in crate::cmd) fn this_computer(ctx: &RuntimeContext) -> ThisComputer {
