@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OpenFlags, Transaction};
 
 use super::evidence;
@@ -85,6 +85,7 @@ impl StepBack {
         if live.is_empty() {
             record_move(&tx, schema::VERSION, TO_VERSION, &[])?;
             tx.pragma_update(None, "user_version", TO_VERSION)?;
+            tx.pragma_update(None, "application_id", schema::NO_FLOOR)?;
             tx.commit()?;
             std::thread::sleep(procid::START_CLOCK_PAUSE);
         }
@@ -209,14 +210,9 @@ fn blocked_update(ledger: &Path) -> Result<Option<String>> {
     let conn = Connection::open_with_flags(ledger, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     let from = version_of(&conn)?;
-    if from == 0 || from >= schema::VERSION {
+    let Some(processes) = locked_out(&conn, from)? else {
         return Ok(None);
-    }
-    let live = recorded_live(&conn)?;
-    if live.is_empty() {
-        return Ok(None);
-    }
-    let processes: Vec<String> = live.iter().map(LiveProcess::line).collect();
+    };
     Ok(Some(format!(
         "the update waits. It changes the task ledger {ledger} from schema version {from} to {to}, \
          and these processes of running fleets still use the old schema:\n{processes}\n\
@@ -226,8 +222,38 @@ fn blocked_update(ledger: &Path) -> Result<Option<String>> {
          {ALLOW_MIGRATE_ENV}=1 skips this check.",
         ledger = ledger.display(),
         to = schema::VERSION,
-        processes = processes.join("\n"),
     )))
+}
+
+fn locked_out(conn: &Connection, from: i64) -> Result<Option<String>> {
+    if !schema::locks_its_users_out(conn, from)? {
+        return Ok(None);
+    }
+    let lines: Vec<String> = recorded_live(conn)?.iter().map(LiveProcess::line).collect();
+    Ok((!lines.is_empty()).then(|| lines.join("\n")))
+}
+
+pub(super) fn refuse_a_lockout(conn: &Connection, ledger: &Path, from: i64) -> Result<()> {
+    let Some(processes) = locked_out(conn, from)? else {
+        return Ok(());
+    };
+    bail!(
+        "this horch does not migrate the task ledger {ledger} from schema version {from} to {to} \
+         now: these processes of running fleets could not use the ledger after that.\n{processes}\n\
+         Run the command again when they have ended, \
+         or set {ALLOW_MIGRATE_ENV}=1 to migrate the ledger now.",
+        ledger = ledger.display(),
+        to = schema::VERSION,
+    )
+}
+
+pub fn is_idle(ledger: &Path) -> Result<bool> {
+    if !ledger.exists() {
+        return Ok(true);
+    }
+    let conn = Connection::open_with_flags(ledger, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(recorded_live(&conn)?.is_empty())
 }
 
 impl LiveProcess {
@@ -420,7 +446,7 @@ mod tests {
     use crate::taskledger::Store;
 
     const TO_A_REAL_VERSION_15: &str = "DROP TABLE task_loops; DROP TABLE task_gates;
-        DROP TABLE schema_moves; PRAGMA user_version = 15;";
+        DROP TABLE schema_moves; PRAGMA user_version = 15; PRAGMA application_id = 0;";
 
     struct World {
         dir: tempfile::TempDir,
@@ -601,10 +627,27 @@ mod tests {
         let (pid, started) = this_process();
         w.add_worker(&w.run, pid, started);
         w.make_it_version_15();
-        Store::open(&w.ledger()).unwrap();
+        schema::migrate(&mut w.conn()).unwrap();
 
         assert_eq!(w.apply(), Vec::<String>::new());
 
+        assert_eq!(w.version(), TO_VERSION);
+    }
+
+    #[test]
+    fn an_upgrade_after_a_step_back_waits_for_the_workers_of_the_old_horch() {
+        let w = World::new();
+        assert_eq!(w.apply(), Vec::<String>::new());
+        let (pid, started) = this_process();
+        w.add_worker(&w.run, pid, started);
+        w.conn()
+            .execute("UPDATE schema_moves SET at_us = 1", [])
+            .unwrap();
+
+        let refused = format!("{:#}", Store::open(&w.ledger()).err().unwrap());
+
+        assert!(refused.contains("worker dev-1 of run alpha"), "{refused}");
+        assert!(update_refusal(&w.ledger()).unwrap().is_some());
         assert_eq!(w.version(), TO_VERSION);
     }
 

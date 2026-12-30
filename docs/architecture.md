@@ -103,7 +103,7 @@ in `harness/capabilities.rs`.
 | `delivery_probe.rs` | the delivery checks of `horch fleet` and `horch doctor` |
 | `doctor.rs` | `horch doctor` |
 | `hookcmd.rs` | `horch hook run` (the native hook command of a pane), `list`, `off` and `on` |
-| `install.rs` | `horch install` (copies `horch`, and deletes a retired `multi-herdr-dataset`) |
+| `install.rs` | `horch install` (keeps the build in its version folder, copies `horch` to the bin folder unless that would lock a running fleet out of the task ledger, and deletes a retired `multi-herdr-dataset`) |
 | `layoutcmd.rs` | `horch layout` |
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
@@ -117,7 +117,7 @@ in `harness/capabilities.rs`.
 | `review/` | `horch review`, `review check`, `review answer`; `server.rs` serves the local review page on `127.0.0.1` (routes, the Host, Origin and token checks, drafts, questions, submit), `assets.rs` embeds `crates/horch/review-ui/` |
 | `route.rs` | `horch route` |
 | `rulescmd.rs` | `horch rules`: `list`, `show`, `check`, `match`, `brief`, `add`, `edit`, `archive`, `restore`, `remove`, `sync`, `import-lessons`, `pending`, `approve`, `decline` and `evaluate` over the language rule stores. The command gathers facts (files, diffs, the run) and `langrules` decides |
-| `selfupdate.rs` | `horch self-update`, and the stale-version warning at boot |
+| `selfupdate.rs` | `horch self-update`, the stale-version warning at boot, and the restart of a fleet start on the kept copy of its build |
 | `skillscmd.rs` | `horch skills` |
 | `smoke.rs` | `horch smoke messaging`, `fleet`, `tile` |
 | `spawn.rs` | `horch spawn` |
@@ -135,6 +135,7 @@ in `harness/capabilities.rs`.
 | `tilecmd.rs` | `horch tile` |
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
+| `versions.rs` | the folder of each installed build under `<data root>/versions/`: its name, the kept copy of the running build, the bin folder it was installed to, and the removal of unused folders |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
 | `workflow.rs` | `horch workflow list`, `search`, `show`, `check` and `plan` over the workflows of `workflows/` and the named workflows of the operator, or over the ones of `--dir`. The command gathers facts and `horch_core::workflows` decides |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |

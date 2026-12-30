@@ -40,6 +40,7 @@ pub mod telemetry;
 pub mod tilecmd;
 pub mod update;
 pub mod usagecmd;
+pub mod versions;
 pub mod worker;
 pub mod workflow;
 pub mod worktree;

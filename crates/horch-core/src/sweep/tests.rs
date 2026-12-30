@@ -901,7 +901,9 @@ fn fu_a19_an_incomplete_worker_keeps_its_handoff_folder() {
 fn ledger_of_a_newer_schema(ledger: &Path) {
     let conn = rusqlite::Connection::open(ledger).unwrap();
     let newer = crate::taskledger::schema::VERSION + 1;
-    conn.pragma_update(None, "user_version", newer).unwrap();
+    for header in ["user_version", "application_id"] {
+        conn.pragma_update(None, header, newer).unwrap();
+    }
 }
 
 fn damaged_ledger(ledger: &Path) {

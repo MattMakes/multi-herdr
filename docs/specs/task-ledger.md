@@ -58,8 +58,10 @@ One SQLite file for every project on the machine:
   a started worker or the result of a long check when they give up.
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
-- `PRAGMA user_version` holds the schema version. horch migrates forward
-  on open. `horch ledger step-back` sets it 1 version back and keeps every
+- `PRAGMA user_version` holds the schema version, and `PRAGMA application_id`
+  the lowest schema version of a horch that can use the file
+  ([ADR 0297](../adr/0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md)).
+  horch migrates forward on open. `horch ledger step-back` sets it 1 version back and keeps every
   row ([ADR 0274](../adr/0274-the-ledger-can-go-1-schema-back.md)).
 
 All timestamps are RFC 3339 UTC text, taken from the writer's clock at the

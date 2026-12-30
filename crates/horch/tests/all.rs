@@ -36,6 +36,8 @@ mod hook_ledger_cli;
 mod hook_run_exit;
 #[path = "hook_workflow_cli.rs"]
 mod hook_workflow_cli;
+#[path = "install_cli.rs"]
+mod install_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]

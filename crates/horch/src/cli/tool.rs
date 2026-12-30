@@ -124,7 +124,7 @@ impl ToolCommand {
     pub(crate) fn dispatch(self, ctx: &mut Ctx) -> Result<ExitCode> {
         match self {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
-            ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
+            ToolCommand::Install { dir } => cmd::install::install(ctx, dir.as_deref()),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
             ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),

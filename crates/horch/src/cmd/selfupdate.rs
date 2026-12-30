@@ -298,13 +298,19 @@ fn install_and_restart(ctx: &RuntimeContext, notice: &str) {
     );
     let installed = fetch_latest(ctx, FETCH_TIMEOUT)
         .and_then(|release| release.context("the release went away"))
-        .and_then(|release| install_release(ctx, &release, &dir).map(|()| release));
+        .and_then(|release| install_release(ctx, &release, &dir).map(|placed| (release, placed)));
     match installed {
-        Ok(release) => {
+        Ok((release, Placed::InUse)) => {
             eprintln!("horch: updated v{CURRENT} -> {}; restarting", release.tag);
-            let error = restart(&dir);
+            let error = restart(&dir.join(super::install::exe_name("horch")));
             eprintln!(
                 "horch: NOTE: cannot start the new horch ({error}); continuing on v{CURRENT}"
+            );
+        }
+        Ok((release, Placed::Kept)) => {
+            eprintln!(
+                "horch: NOTE: {} is not in use yet; continuing on v{CURRENT}",
+                release.tag
             );
         }
         Err(error) => {
@@ -313,10 +319,24 @@ fn install_and_restart(ctx: &RuntimeContext, notice: &str) {
     }
 }
 
-fn restart(dir: &Path) -> std::io::Error {
+pub fn run_kept_copy(ctx: &RuntimeContext) {
+    if let Some(copy) = super::versions::kept_copy(ctx) {
+        let error = restart(&copy);
+        eprintln!(
+            "horch: NOTE: cannot start the kept copy {} ({error}); the fleet runs from {}",
+            copy.display(),
+            ctx.bins
+                .current_exe
+                .as_deref()
+                .unwrap_or(Path::new("horch"))
+                .display()
+        );
+    }
+}
+
+fn restart(exe: &Path) -> std::io::Error {
     use std::io::Write;
-    let exe = dir.join(format!("horch{}", std::env::consts::EXE_SUFFIX));
-    let mut cmd = Command::new(&exe);
+    let mut cmd = Command::new(exe);
     cmd.args(std::env::args_os().skip(1)).env(UPDATED_ENV, "1");
     let _ = std::io::stdout().flush();
     #[cfg(unix)]
@@ -334,13 +354,23 @@ fn restart(dir: &Path) -> std::io::Error {
 }
 
 fn target_dir(ctx: &RuntimeContext) -> Result<PathBuf> {
-    match &ctx.settings.self_update_dir {
-        Some(dir) => Ok(dir.clone()),
-        None => install_dir(
-            ctx.bins.current_exe.as_deref(),
-            &super::install::default_dir(ctx),
-        ),
+    let default = super::install::default_dir(ctx);
+    let exe = ctx.bins.current_exe.as_deref();
+    let of_kept = |exe: &Path| {
+        super::versions::holds(ctx, exe)
+            .then(|| super::versions::bin_dir(ctx, exe).unwrap_or_else(|| default.clone()))
+    };
+    match (&ctx.settings.self_update_dir, exe.and_then(of_kept)) {
+        (Some(dir), _) => Ok(dir.clone()),
+        (None, Some(dir)) => Ok(dir),
+        (None, None) => install_dir(exe, &default),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placed {
+    InUse,
+    Kept,
 }
 
 pub fn self_update(ctx: &RuntimeContext, check: bool) -> Result<ExitCode> {
@@ -355,14 +385,15 @@ pub fn self_update(ctx: &RuntimeContext, check: bool) -> Result<ExitCode> {
             "multi-herdr {} is out (you have v{CURRENT}): {}",
             release.tag, release.html_url
         );
+    } else if install_release(ctx, &release, &target_dir(ctx)?)? == Placed::Kept {
+        return Ok(ExitCode::from(horch::exit::REFUSED));
     } else {
-        install_release(ctx, &release, &target_dir(ctx)?)?;
         println!("updated horch v{CURRENT} -> {}", release.tag);
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn install_release(ctx: &RuntimeContext, release: &Release, dir: &Path) -> Result<()> {
+fn install_release(ctx: &RuntimeContext, release: &Release, dir: &Path) -> Result<Placed> {
     let name = archive_name(&release.tag, TARGET);
     let archive = verified_archive(release, &name)?;
     let tmp = tempfile::tempdir().context("cannot make a temp dir")?;
@@ -384,6 +415,9 @@ fn install_release(ctx: &RuntimeContext, release: &Release, dir: &Path) -> Resul
         .arg(dir)
         .status()
         .with_context(|| format!("cannot run {}", new_horch.display()))?;
+    if status.code() == Some(i32::from(horch::exit::REFUSED)) {
+        return Ok(Placed::Kept);
+    }
     if !status.success() {
         bail!(
             "the new horch install exited with {}",
@@ -391,7 +425,7 @@ fn install_release(ctx: &RuntimeContext, release: &Release, dir: &Path) -> Resul
         );
     }
     let _ = std::fs::remove_file(cache_path(&ctx.paths.state_root));
-    Ok(())
+    Ok(Placed::InUse)
 }
 
 fn verified_archive(release: &Release, name: &str) -> Result<Vec<u8>> {
@@ -623,6 +657,29 @@ mod tests {
         assert!(err.contains("source build"), "{err}");
         assert!(err.contains("git pull"), "{err}");
         assert!(err.contains("just install"), "{err}");
+    }
+
+    #[test]
+    fn target_dir_of_a_kept_copy_is_the_folder_it_was_installed_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let env = horch_core::runtime::MapEnv::new("/")
+            .with("HOME", &root.join("home").to_string_lossy())
+            .with("XDG_DATA_HOME", &root.join("data").to_string_lossy());
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
+        let kept = super::super::versions::root(&ctx).join("0.0.1-0");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(kept.join("horch"), "").unwrap();
+        ctx.bins.current_exe = Some(kept.join("horch"));
+        assert_eq!(
+            target_dir(&ctx).unwrap(),
+            super::super::install::default_dir(&ctx),
+            "a kept copy with no recorded folder updates the default folder"
+        );
+
+        super::super::versions::record_bin_dir(&kept, &root.join("bin")).unwrap();
+
+        assert_eq!(target_dir(&ctx).unwrap(), root.join("bin"));
     }
 
     #[test]

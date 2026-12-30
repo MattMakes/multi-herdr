@@ -240,6 +240,16 @@ update by hand with `horch self-update`. A horch run from a cargo `target/`
 folder gets a notice instead. A `just install` copy is updated like a release
 one, but only when a release is newer than its version.
 
+An update does not disturb a fleet that runs. `horch install` keeps each
+build in its own folder under `~/.local/share/horch/versions/`, and a fleet
+runs every horch command from the folder of the build that started it, so 2
+fleets can run 2 versions side by side. An older horch keeps using the task
+ledger after a newer one changed it, unless the change is one that it cannot
+work with. Such a release is kept but not put in use while a worker, a finish
+run or a watchdog of a fleet runs: the install names them and exits with 3, and the next
+fleet start with no fleet running puts it in use.
+`HORCH_ALLOW_LEDGER_MIGRATE=1` installs it at once.
+
 If you download an archive in a browser on macOS, clear the quarantine flag
 before you run it: `xattr -d com.apple.quarantine horch herdr-install`.
 

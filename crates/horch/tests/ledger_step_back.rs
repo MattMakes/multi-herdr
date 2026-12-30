@@ -14,7 +14,7 @@ use horch_core::taskledger::{schema, step_back, Store};
 use rusqlite::{params, Connection};
 
 const TO_A_REAL_VERSION_15: &str = "DROP TABLE task_loops; DROP TABLE task_gates;
-    DROP TABLE schema_moves; PRAGMA user_version = 15;";
+    DROP TABLE schema_moves; PRAGMA user_version = 15; PRAGMA application_id = 0;";
 
 struct World {
     _tmp: tempfile::TempDir,
