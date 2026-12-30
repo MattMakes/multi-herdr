@@ -340,12 +340,16 @@ fn playwright_child_gets_cdp_endpoint_and_isolated() {
 }
 
 #[test]
-fn chrome_devtools_child_gets_ws_endpoint() {
-    assert_child(
-        "chrome-devtools",
-        "chrome-devtools-mcp@1.17.0",
-        "chrome-devtools-mcp --wsEndpoint WS_URL",
-    );
+fn chrome_devtools_child_gets_a_url_that_reaches_chrome_through_horch() {
+    let (chrome, _world, args) = launch_args("chrome-devtools");
+    let script = args.last().unwrap();
+    let url = script
+        .strip_prefix("cd \"$HORCH_MCP_DIR\" && exec chrome-devtools-mcp --wsEndpoint ")
+        .unwrap_or_else(|| panic!("{script}"));
+    assert_eq!(args[2], "--package=chrome-devtools-mcp@1.17.0");
+    assert!(url.starts_with("ws://127.0.0.1:"), "{url}");
+    assert!(url.ends_with(WS_PATH), "{url}");
+    assert_ne!(url, chrome.ws_url());
 }
 
 fn on_path(name: &str) -> Option<PathBuf> {

@@ -12,8 +12,9 @@ const REQUEST_ID: u64 = 1;
 const KEY: &str = "dGhlIHNhbXBsZSBub25jZQ==";
 const ACCEPT: &str = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
 
+pub(super) const FINAL: u8 = 0x80;
 const CONTINUATION: u8 = 0x0;
-const TEXT: u8 = 0x1;
+pub(super) const TEXT: u8 = 0x1;
 const CLOSE: u8 = 0x8;
 const PING: u8 = 0x9;
 const PONG: u8 = 0xA;
@@ -29,6 +30,26 @@ pub fn call(devtools: &DevTools, method: &str, timeout: Duration) -> Result<Valu
             return result.ok_or_else(|| invalid("Chrome refused the command"));
         }
     }
+}
+
+pub(super) fn masked_frame(first: u8, body: &[u8]) -> Vec<u8> {
+    let random = crate::random::bytes();
+    let mask = &random[..4];
+    let mut frame = vec![first];
+    match u16::try_from(body.len()) {
+        Ok(len @ 0..=125) => frame.push(0x80 | len.to_be_bytes()[1]),
+        Ok(len) => {
+            frame.push(0x80 | 126);
+            frame.extend(len.to_be_bytes());
+        }
+        Err(_) => {
+            frame.push(0x80 | 127);
+            frame.extend((body.len() as u64).to_be_bytes());
+        }
+    }
+    frame.extend(mask);
+    frame.extend(body.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
+    frame
 }
 
 struct Socket {
@@ -109,14 +130,7 @@ impl Socket {
     }
 
     fn send(&mut self, body: &[u8]) -> Result<()> {
-        let short = u8::try_from(body.len()).ok().filter(|len| *len <= 125);
-        let len = short.ok_or_else(|| invalid("the command is too long"))?;
-        let random = crate::random::bytes();
-        let mask = &random[..4];
-        let mut frame = vec![0x80 | TEXT, 0x80 | len];
-        frame.extend(mask);
-        frame.extend(body.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
-        self.stream.write_all(&frame)
+        self.stream.write_all(&masked_frame(FINAL | TEXT, body))
     }
 
     fn message(&mut self) -> Result<Vec<u8>> {

@@ -32,6 +32,7 @@ from host import environments, wait_until
 from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
+from reaper import nothing_left_running
 from rules import named_inputs, questions_in, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, engine, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows, read_yaml, spec_of
@@ -2044,7 +2045,7 @@ mkdir -p target/debug
 mkdir target/first 2>/dev/null || exit 0
 rm -f "target/debug/$4"
 : > target/removed
-until [ -e target/release ]; do sleep 0.05; done
+until [ -e target/release ] || ! kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
 echo built > "target/debug/$4"
 """
 SECOND_START_SECS = 5
@@ -3145,7 +3146,8 @@ def main() -> int:
     started = time.monotonic()
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
-    run_cases(base)
+    with nothing_left_running(base):
+        run_cases(base)
     print(f"self-test: {len(failures)} failures in {time.monotonic() - started:.0f} s")
     if failures:
         print(f"kept: {base}")
