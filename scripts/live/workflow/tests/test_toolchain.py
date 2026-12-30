@@ -8,10 +8,12 @@ from unittest import mock
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from runfolder import absent_program
+from runfolder import Busy, Places, absent_program, engine
 
 UNINSTALLED = "#!/bin/sh\necho 'Status: uninstalled'\n"
 INSTALLED = "#!/bin/sh\necho 'Status: installed'\n"
+UNREAL_GAME = ["unreal", "xcode", "metal-toolchain"]
+APPLE_APP = ["xcode"]
 
 
 class MetalToolchainTest(unittest.TestCase):
@@ -42,6 +44,34 @@ class MetalToolchainTest(unittest.TestCase):
 
     def test_another_system_needs_no_metal_toolchain(self):
         self.assertEqual(self.absent_on("Linux", UNINSTALLED), "")
+
+
+class EngineLockTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.places = Places(root=root, main=root, fixtures=root, scratch=root, evidence=root, stubbed=True)
+
+    def refusal_beside(self, first: list, second: list) -> str:
+        with engine(self.places, "wf-first", "first.md", first):
+            try:
+                with engine(self.places, "wf-second", "second.md", second):
+                    return ""
+            except Busy as fault:
+                return str(fault)
+
+    def test_an_unreal_fire_starts_beside_an_apple_fire(self):
+        self.assertEqual(self.refusal_beside(APPLE_APP, UNREAL_GAME), "")
+
+    def test_an_apple_fire_starts_beside_an_unreal_fire(self):
+        self.assertEqual(self.refusal_beside(UNREAL_GAME, APPLE_APP), "")
+
+    def test_2_unreal_fires_exclude_each_other(self):
+        self.assertIn("unreal engine lock", self.refusal_beside(UNREAL_GAME, UNREAL_GAME))
+
+    def test_2_apple_fires_exclude_each_other(self):
+        self.assertIn("xcode engine lock", self.refusal_beside(APPLE_APP, APPLE_APP))
 
 
 if __name__ == "__main__":
