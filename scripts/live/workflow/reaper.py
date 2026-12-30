@@ -16,6 +16,7 @@ def nothing_left_running(base: Path) -> contextlib.ExitStack:
     command = [sys.executable, "-B", __file__, str(base)]
     pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
     reaper = subprocess.Popen(command, start_new_session=True, **pipes)
+    reaper.wait()
     os.environ[MARK] = str(base)
     cleanup = contextlib.ExitStack()
     cleanup.callback(reaper.communicate)
