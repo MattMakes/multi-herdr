@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::Computer;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::contention::git_history::GodFileHistory;
 use horch_core::taskledger::contention::god_files::{GitSignal, GitSourceStatus};
@@ -51,6 +52,7 @@ fn bundled_selector() -> &'static Selector {
             SkillCatalog::bundled().unwrap(),
             Roster::builtin().unwrap(),
             None,
+            Computer::with_every_harness(),
         )
         .unwrap()
     })

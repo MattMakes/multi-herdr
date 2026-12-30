@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::skill_graph::bundled_searcher;
 use horch_core::roster::{ProjectFacts, Roster};
+use horch_core::routing::runs_on::Computer;
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
 use horch_core::skill_graph::search::{rank_workflows, SearchRequest, SearchedWorkflow, Searcher};
 use horch_core::skill_graph::Category;
@@ -464,6 +465,7 @@ fn selector_for(project: &str) -> Selector {
         SkillCatalog::bundled().unwrap(),
         Roster::builtin().unwrap(),
         Some(project_facts(project)),
+        Computer::with_every_harness(),
     )
     .unwrap()
 }

@@ -155,12 +155,12 @@ const NO_READING: &str = "no quota reading has them; run horch quota --refresh";
 pub type ThisComputer = LazyLock<Computer, Box<dyn FnOnce() -> Computer + Send>>;
 
 impl Computer {
-    pub fn with_every_harness() -> Computer {
-        Computer {
+    pub fn with_every_harness() -> ThisComputer {
+        ThisComputer::new(Box::new(|| Computer {
             installed: HarnessKind::ALL.to_vec(),
             listed: Vec::new(),
             unlisted: Vec::new(),
-        }
+        }))
     }
 
     pub fn read(ctx: &RuntimeContext, view: Option<&QuotaView>) -> Computer {

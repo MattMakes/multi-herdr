@@ -1,5 +1,5 @@
 use super::*;
-use crate::routing::runs_on::{Computer, ThisComputer};
+use crate::routing::runs_on::Computer;
 use crate::taskledger::teams::Way;
 use crate::workflows::graph::tests::{graph, node, pair};
 use crate::workflows::graph::{
@@ -17,7 +17,7 @@ fn library() -> (tempfile::TempDir, Library) {
         named: NamedWorkflows::in_data_root(dir.path()),
         skills: skills().clone(),
         roster: roster().clone(),
-        computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
+        computer: Computer::with_every_harness(),
     };
     (dir, library)
 }

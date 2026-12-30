@@ -1242,6 +1242,7 @@ impl Planning<'_> {
             self.library.shared.skills.clone(),
             self.library.shared.roster.clone(),
             Some(horch::project::project_facts(&self.repo)),
+            this_computer(self.ctx),
         )?;
         let (_, problems) = map::check(&map_path, &self.repo, &selector)?;
         if !problems.is_empty() {
@@ -1615,7 +1616,7 @@ fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {
 mod tests {
     use super::*;
     use horch_core::roster::Roster;
-    use horch_core::routing::runs_on::{Computer, ThisComputer};
+    use horch_core::routing::runs_on::Computer;
 
     fn library(names: &[&str]) -> Library {
         let dir = tempfile::tempdir().unwrap();
@@ -1634,7 +1635,7 @@ mod tests {
                 named: store,
                 skills: SkillCatalog::bundled().unwrap(),
                 roster: Roster::builtin().unwrap(),
-                computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
+                computer: Computer::with_every_harness(),
             },
         }
     }
