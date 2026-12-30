@@ -26,10 +26,9 @@ export const noteOf = answer => answer.error ?? countOf(answer.hits);
 const rowsOf = group => group.rows;
 export const rowId = ({ kind, place, id }) => `wf-option-${place ?? kind}-${id}`;
 const isFirstOf = (row, index, all) => all.findIndex(other => rowId(other) === rowId(row)) === index;
-export function withoutRepeats(groups) {
-  const kept = new Set(groups.flatMap(rowsOf).filter(isFirstOf));
-  return groups.map(group => ({ ...group, rows: group.rows.filter(row => kept.has(row)) })).filter(({ rows }) => rows.length);
-}
+const onlyRowsIn = kept => ({ title, rows }) => ({ title, rows: rows.filter(kept.has, kept) });
+const hasRows = ({ rows }) => rows.length > 0;
+export const withoutRepeats = groups => groups.map(onlyRowsIn(new Set(groups.flatMap(rowsOf).filter(isFirstOf)))).filter(hasRows);
 
 const colorOf = (parts, row) => row.kind === 'skill' ? skillColor(parts, row.id) : 'cv-plain';
 const kindBadge = row => row.kind === 'teammate' ? '<span class="badge">teammate</span>' : '';

@@ -248,10 +248,8 @@ test('the text to copy by hand holds no character that turns it around', () => {
 });
 
 const emptyField = { value: '', setSelectionRange() {} };
-const dialogInto = opened => markup => {
-  opened.push(textOf(markup));
-  return { querySelector: () => emptyField };
-};
+const emptyDialog = { querySelector: () => emptyField };
+const dialogInto = opened => markup => opened.push(textOf(markup)) && emptyDialog;
 async function copyWith(copyLater) {
   const { store, ctx } = await storeWith({ api: { exportWorkflow: always({ text: '{"a":1}' }) } });
   const [opened, told] = [[], []];
@@ -427,15 +425,20 @@ test('a closed teammate list says how to load the other teammates', async () => 
   assert.doesNotMatch(teammateChoices(viewOf(store), manyNodes[0]), hint);
 });
 
+const viewWith = count => ({ graph: { nodes: manyNodes.slice(0, count) } });
+
 test('a graph of 20 nodes fills each teammate list, and a larger one only on demand', () => {
-  const viewWith = count => ({ graph: { nodes: manyNodes.slice(0, count) } });
-  assert.deepEqual([20, 21].map(viewWith).map(offersAll), [true, false]);
+  assert.equal(offersAll(viewWith(20)), true);
+  assert.equal(offersAll(viewWith(21)), false);
 });
 
+const groupWith = (title, place) => ({ title, rows: [{ kind: 'skill', id: 'tdd', place }] });
+
 test('a row of the skill search has the same id in each list, and is there 1 time', () => {
-  const row = { kind: 'skill', id: 'tdd', place: 'in' };
-  const groups = withoutRepeats([{ title: 'A', rows: [row] }, { title: 'B', rows: [{ ...row }] }, { title: 'C', rows: [{ ...row, place: null }] }]);
-  assert.deepEqual(groups.map(({ title, rows }) => [title, rows.map(rowId)]), [['A', ['wf-option-in-tdd']], ['C', ['wf-option-skill-tdd']]]);
+  const [first, last, ...others] = withoutRepeats([groupWith('A', 'in'), groupWith('B', 'in'), groupWith('C', null)]);
+  assert.deepEqual([first.title, rowId(first.rows[0])], ['A', 'wf-option-in-tdd']);
+  assert.deepEqual([last.title, rowId(last.rows[0])], ['C', 'wf-option-skill-tdd']);
+  assert.deepEqual(others, []);
 });
 
 const manySkills = Array.from({ length: 30 }, (_, index) => ({ id: `s${index}`, description: '' }));
