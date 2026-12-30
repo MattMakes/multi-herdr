@@ -42,12 +42,14 @@ const teamText = node => [doneText(node), crewText(node)].filter(Boolean).join('
 const NAMES = { orchestrator: 'Orchestrator', team: 'Team' };
 const isTitleOf = ({ title }) => skill => title.startsWith(`${skill} by `);
 const titleSkill = node => node.skills.find(isTitleOf(node));
-const named = node => ({ ...node, title: NAMES[node.kind] ?? titleSkill(node) ?? node.title });
+const textAfter = ({ title }, name) => title.startsWith(`${name}: `) ? title.slice(name.length + 2) : '';
+const named = node => ({ ...node, title: NAMES[node.kind] ?? titleSkill(node) ?? node.title, text: textAfter(node, NAMES[node.kind]) });
 const isNotTitle = ({ title }) => skill => skill !== title;
-const whoWorks = node => isOrchestrator(node) ? 'The orchestrator does this step' : [teammateOf(node), ...node.skills.filter(isNotTitle(node))].join(' · ');
+const whoWorks = node => isOrchestrator(node) ? node.text || 'The orchestrator does this step' : [teammateOf(node), ...node.skills.filter(isNotTitle(node))].join(' · ');
 const workText = node => isTeam(node) ? teamText(node) : whoWorks(node);
 const memberMark = member => `<span class="rb-member ${stateClass(member)}">${stateIcon(member)}</span>`;
-const teamLines = node => `<p class="rb-members">${node.members.map(memberMark).join('')}<span>${doneText(node)}</span></p><p class="cv-text rb-crew-text">${crewText(node)}</p>`;
+const goalLine = ({ text }) => text ? `<p class="cv-line" title="${esc(text)}">${esc(text)}</p>` : '';
+const teamLines = node => `${goalLine(node)}<p class="rb-members">${node.members.map(memberMark).join('')}<span>${doneText(node)}</span></p><p class="cv-text rb-crew-text">${crewText(node)}</p>`;
 const workLine = node => `<p class="cv-line" title="${esc(workText(node))}">${esc(workText(node))}</p>`;
 const taskLink = node => isTeam(node) ? taskButton(node.task) : taskButton(node.task) + moreTasks(node);
 const footOf = node =>
@@ -58,9 +60,10 @@ const marksOf = node => [
   ...node.failure ? [{ kind: 'problem', text: `Failed: ${node.failure}` }] : []
 ];
 const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
-const whoText = node => isTeam(node) ? teamText(node) : teammateOf(node);
+const goalAnd = (node, text) => node.text ? [node.text, text] : [text];
+const whoText = node => goalAnd(node, isTeam(node) ? teamText(node) : teammateOf(node)).join(', ');
 const labelOf = (graph, node) => [node.title, stateText(node), whoText(node), `starts after ${plural(sourcesOf(graph, node.id).length, 'step')}`, `Enter opens ${node.task}`].join(', ');
-const TEAM_H = 196;
+const TEAM_H = 216;
 const LOOKS = { team: { shape: 'team', icon: 'team', h: TEAM_H }, orchestrator: { shape: 'orchestrator', icon: 'orchestrator' } };
 const lookOf = node => LOOKS[node.kind] ?? {};
 const withHeight = node => ({ ...node, h: lookOf(node).h });
@@ -128,7 +131,7 @@ const membersOf = node => node.members ?? [];
 const isNoMemberTask = node => task => !membersOf(node).some(member => member.task === task);
 const ownFailure = node => membersOf(node).some(member => member.failure === node.failure) ? null : node.failure;
 const phaseItem = graph => node =>
-  `<li><div class="rb-phase-line"><strong>${esc(node.title)}</strong>${stateMark(node)}<span class="rb-phase-tasks">${node.tasks.filter(isNoMemberTask(node)).map(listButton(node)).join('')}</span></div><span class="meta">${esc(workText(node))}</span><span class="meta">${esc(startText(graph, node))}</span>${detail('Gate', node.gate)}${detail('Failed', ownFailure(node))}${memberList(node)}</li>`;
+  `<li><div class="rb-phase-line"><strong>${esc(node.title)}</strong>${stateMark(node)}<span class="rb-phase-tasks">${node.tasks.filter(isNoMemberTask(node)).map(listButton(node)).join('')}</span></div>${isTeam(node) && node.text ? `<span class="meta">${esc(node.text)}</span>` : ''}<span class="meta">${esc(workText(node))}</span><span class="meta">${esc(startText(graph, node))}</span>${detail('Gate', node.gate)}${detail('Failed', ownFailure(node))}${memberList(node)}</li>`;
 
 const note = state => state.as_of ? `<p class="note">${esc(NOW_ONLY)}</p>` : '';
 const withNames = graph => ({ ...graph, nodes: graph.nodes.map(named) });

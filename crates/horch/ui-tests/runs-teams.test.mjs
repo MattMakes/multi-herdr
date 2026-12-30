@@ -92,6 +92,16 @@ test('no title of an orchestrator step or a team is an internal id', () => {
   assert.match(listIn(markup), /Starts after step 1, Orchestrator</);
 });
 
+test('an orchestrator step shows its prompt, and a team its goal', () => {
+  const decide = { ...DECIDE, title: 'Orchestrator: Pick 1 of the designs' };
+  const markup = rendered(graphOf([decide, { ...WORK, title: 'Team: Find: what breaks' }]));
+  const { nodes } = modelIn(markup);
+  assert.deepEqual(nodes.map(node => node.title), ['Orchestrator', 'Team']);
+  assert.deepEqual(nodes.map(lineOf), ['Pick 1 of the designs', 'Find: what breaks']);
+  assert.match(nodes[1].label, /Find: what breaks/);
+  assert.match(listIn(markup), />Pick 1 of the designs<[\s\S]*>Find: what breaks</);
+});
+
 const lineOf = card => /<p class="cv-line"[^>]*>([^<]*)</.exec(card.foot)[1];
 const skillCard = fields => modelIn(rendered(graphOf([phase(1, 'queued', fields)]))).nodes[0];
 test('a skill step has the skill as its title and the teammate below', () => {
