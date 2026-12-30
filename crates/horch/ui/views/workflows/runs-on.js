@@ -22,7 +22,8 @@ export function effective(choices, runs) {
   return { harness: own.harness ?? base.harness, model: own.model ?? defaultModel(base, own), effort: own.effort ?? base.effort };
 }
 const nextWord = (_, letter) => ` ${letter.toUpperCase()}`;
-export const modelName = (id = '') => id.includes('/') ? id : title(id.replace(/^gpt-/, 'GPT-').replace(/-([a-z])/g, nextWord));
+const readable = id => id.replace(/^claude-/, '').replace(/^gpt-/, 'GPT-').replace(/(\d)-(?=\d{1,2}(?:-|$))/g, '$1.').replace(/([a-z])-(?=\d)/g, '$1 ').replace(/-([a-z])/g, nextWord);
+export const modelName = (id = '') => id.includes('/') ? id : title(readable(id));
 export const modelText = ({ harness, model }) => [title(harness), modelName(model)].filter(Boolean).join(' · ');
 export const chosenText = (choices, runs) => {
   const now = effective(choices, runs);

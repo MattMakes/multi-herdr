@@ -38,7 +38,7 @@ fn require_visible(file: &Value) -> Result<(), GraphError> {
     }
 }
 
-fn require_size(text: &str) -> Result<(), GraphError> {
+pub(super) fn require_size(text: &str) -> Result<(), GraphError> {
     if text.len() <= MAX_FILE_BYTES {
         return Ok(());
     }

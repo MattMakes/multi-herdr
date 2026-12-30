@@ -12,7 +12,7 @@ use super::model::{HeldReason, SkillStepReport, TaskStatus, WorkerStatus, Worktr
 use super::runs::Run;
 use super::sql_words;
 use super::store::optional;
-use super::tasks::{self, Task};
+use super::tasks::{self, approval::ShownApprovals, Task};
 use super::util;
 use super::workers::{self, Worker};
 
@@ -62,6 +62,8 @@ pub struct Report {
     pub parked: Parked,
     pub orchestrator: Option<String>,
     pub seat: Option<String>,
+    #[serde(skip)]
+    pub shown_approvals: ShownApprovals,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -439,6 +441,7 @@ pub fn report_for(conn: &Connection, run: &Run, current: Option<&ExeIdentity>) -
         parked: Parked::of(conn, &run.run_id, &now)?,
         orchestrator: super::orchestrator::status_line(conn, &run.run_id)?,
         seat: None,
+        shown_approvals: ShownApprovals::default(),
     })
 }
 
@@ -455,7 +458,7 @@ pub fn render(r: &Report) -> String {
     if let Some(line) = missed_reviews(&r.run, r.tasks.iter().map(|l| &l.task)) {
         let _ = writeln!(out, "{line}");
     }
-    if let Some(note) = unshown_approvals(r.tasks.iter().map(|l| &l.task)) {
+    if let Some(note) = unshown_approvals(r.tasks.iter().map(|l| &l.task), &r.shown_approvals) {
         let _ = writeln!(out, "{note}");
     }
     render_totals(&mut out, r);
@@ -483,14 +486,17 @@ pub fn missed_reviews<'a>(run: &Run, tasks: impl IntoIterator<Item = &'a Task>) 
     ))
 }
 
-pub fn unshown_approvals<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> Option<String> {
+pub fn unshown_approvals<'a>(
+    tasks: impl IntoIterator<Item = &'a Task>,
+    shown: &ShownApprovals,
+) -> Option<String> {
     let found: Vec<String> = tasks
         .into_iter()
         .filter(|t| {
             !TaskStatus::parse(&t.status).is_ok_and(|s| sql_words::TASKS_ENDED.contains(&s))
         })
         .filter_map(|t| {
-            let models = t.approved_models();
+            let models = t.models_with_an_unshown_approval(shown);
             (!models.is_empty()).then(|| format!("{} ({})", t.short(), models.join(", ")))
         })
         .collect();

@@ -54,12 +54,8 @@ function reservedState(place, choices, now, runs) {
   return runs?.model && model?.needs_approval ? approvalState(place, now, runs) + when(costsMoney(model), warning(MONEY)) : '';
 }
 
-const lossText = ({ harness }) => text => {
-  const [what, ...parts] = text.split(': ');
-  const names = parts.join(': ');
-  return warning(`${title(harness)} runs this teammate without its ${what}${names === 'all' || !names ? '' : `: ${names}`}.`);
-};
-const harnessState = entry => entry ? when(entry.problem, error(`${title(entry.harness)}: ${sentence(entry.problem ?? '')}`)) + entry.falls_away.map(lossText(entry)).join('') : '';
+const lossText = ({ harness, falls_away }) => when(falls_away.length > 0, warning(`Without on ${title(harness)}: ${falls_away.join(', ')}.`));
+const harnessState = entry => entry ? when(entry.problem, error(`${title(entry.harness)}: ${sentence(entry.problem ?? '')}`)) + lossText(entry) : '';
 const goneState = (choices, now) => when(!isListed(choices, now) && isGone(choices, now) && !harnessOf(choices, now)?.problem,
   error(`This computer has no “${modelText(now)}”. Choose another model.`));
 const ownState = (place, choices, now, runs) => runs?.harness || runs?.model

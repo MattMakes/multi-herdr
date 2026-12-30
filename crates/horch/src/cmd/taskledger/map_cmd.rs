@@ -391,7 +391,7 @@ pub(super) fn add_map(
         output::println(line);
     }
     print_queued(&source.path, &added, &report);
-    note_choices(&added, selector.roster());
+    note_choices(ctx, &added, selector.roster());
     warn_missing_reviews(&run, &added);
     for line in isolated.iter().chain(&expanded) {
         output::println(line);
@@ -492,7 +492,7 @@ pub(super) fn selector(ctx: &RuntimeContext, root: &Path) -> Result<map::Selecto
     Ok(selector.on(this_computer(ctx)))
 }
 
-pub(super) fn this_computer(ctx: &RuntimeContext) -> ThisComputer {
+pub(in crate::cmd) fn this_computer(ctx: &RuntimeContext) -> ThisComputer {
     let ctx = ctx.clone();
     ThisComputer::new(Box::new(move || {
         Computer::read(&ctx, cached_view(&ctx).as_ref())

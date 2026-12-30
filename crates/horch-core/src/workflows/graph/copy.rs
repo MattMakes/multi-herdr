@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use super::compile::{choices_to_make, quoted, Compiler};
+use super::compile::{choice_of, choices_to_make, quoted, Compiler};
 use super::{Edge, Graph, Node, Problem};
 use crate::roster::hooks::HookMap;
 use crate::workflows::catalog::{LoadError, WorkflowCatalog};
 use crate::workflows::flow::Flow;
 use crate::workflows::schema::{
-    FinalSteps, Phase, Question, Teammates, Workflow, FORMAT_VERSION, PRIVATE_QUESTION,
+    Edits, FinalSteps, Phase, Question, Workflow, FORMAT_VERSION, PRIVATE_QUESTION,
 };
 use crate::workflows::slug::QUESTION as FOLDER_QUESTION;
 use crate::workflows::text::{dedup, named_phases, names_path};
@@ -107,11 +107,12 @@ impl Graph {
         let order = self.order().unwrap_or_default();
         let phases: Vec<Phase> = order
             .iter()
-            .filter_map(|node| match &node.phase {
-                None => Some(compiler.new_phase(node)),
+            .flat_map(|node| match &node.phase {
+                None => compiler.new_phases(node),
                 Some(id) => {
-                    let phase = original.phases.iter().find(|p| p.id == *id)?;
-                    Some(self.edited(phase, node, original, &compiler))
+                    let phase = original.phases.iter().find(|p| p.id == *id);
+                    let edited = phase.map(|p| self.edited(p, node, original, &compiler));
+                    edited.into_iter().collect()
                 }
             })
             .collect();
@@ -138,7 +139,7 @@ impl Graph {
         compiler: &Compiler,
     ) -> Phase {
         let sources = self.links_into(&node.id);
-        let number = |id: &&str| compiler.number(id);
+        let number = |id: &&str| compiler.last_number(id);
         let mut inputs = self.kept_inputs(phase, original);
         for source in self
             .nodes
@@ -146,18 +147,20 @@ impl Graph {
             .filter(|n| sources.contains(&n.id.as_str()))
         {
             let is_new_link = !compiler
-                .number(&source.id)
+                .last_number(&source.id)
                 .is_some_and(|id| phase.after.contains(&id));
             if is_new_link {
                 inputs.extend(compiler.outputs(source));
             }
         }
         Phase {
-            teammate: teammates_of(phase, node, compiler),
+            teammate: compiler.teammates_of_a_step(node),
             skills: node.all_skills(),
             after: sources.iter().filter_map(number).collect(),
             inputs: dedup(inputs),
             rule: rule_of(phase, node),
+            runs_on: choice_of(&node.runs_on, &node.fallback),
+            node: Some(node.id.clone()),
             ..phase.clone()
         }
     }
@@ -262,7 +265,7 @@ impl Graph {
         };
         let compiler = Compiler::of(self, Some(original), around);
         let is_unread = |node: &&Node| {
-            let number = compiler.number(&node.id);
+            let number = compiler.last_number(&node.id);
             node.phase.is_none() && number.is_some_and(|id| !flow.is_before(&id, review))
         };
         let unread = self.nodes.iter().filter(is_unread);
@@ -312,19 +315,14 @@ fn open_points(node: &Node, original: &Workflow) -> Vec<Problem> {
             "it is the phase '{id}' of {original}, which this horch does not have: delete the node, or make a new copy of {original}"
         ));
     }
+    let has_a_choice = !choice_of(&node.runs_on, &node.fallback).is_default();
+    let mut phases = original.phases.iter();
+    let is_a_map = phases.any(|p| node.phase.as_ref() == Some(&p.id) && p.edits == Edits::Map);
+    if is_a_map && has_a_choice {
+        texts.push("a map of tickets comes in the place of this phase, so its choice of a harness, model or effort has no effect: remove runs_on".into());
+    }
     let of_node = |text| Problem::of_node(&node.id, text);
     texts.into_iter().map(of_node).collect()
-}
-
-fn teammates_of(phase: &Phase, node: &Node, compiler: &Compiler) -> Teammates {
-    if node.teammate == phase.teammate.primary {
-        return phase.teammate.clone();
-    }
-    let needed: &[&str] = match phase.edits.changes_the_product() {
-        true => &["Edit"],
-        false => &[],
-    };
-    compiler.teammates(&node.teammate, needed)
 }
 
 fn rule_of(phase: &Phase, node: &Node) -> String {

@@ -638,3 +638,81 @@ fn the_skill_route_gives_the_type_the_target_and_the_reason_of_each_link() {
         assert!(link["when"].is_array(), "{link}");
     }
 }
+
+fn everything() -> Value {
+    let step = json!({
+        "id": "read", "skill": "evidence-investigation", "teammate": "researcher",
+        "runs_on": { "effort": "high" },
+        "fallback": { "teammate": "codex-sol", "runs_on": { "effort": "medium" } },
+    });
+    let decision = json!({ "id": "choose", "orchestrator": { "prompt": "Pick 1 design." } });
+    let team = json!({ "id": "try", "team": {
+        "goal": "Find what breaks it.",
+        "members": [{ "teammate": "researcher", "count": 3 }],
+        "way": "same",
+        "planner": { "by": "nobody" },
+    } });
+    let links = json!([{ "from": "read", "to": "choose" }, { "from": "choose", "to": "try" }]);
+    with(
+        with(graph(), "nodes", json!([step, decision, team])),
+        "edges",
+        links,
+    )
+}
+
+#[test]
+fn a_choice_a_decision_and_a_team_are_saved_and_come_back() {
+    let desk = Desk::open("twf-everything");
+    let saved = desk.saved(&everything());
+    let mut got = ok(&desk.s, "/api/workflows/ship-a-feature");
+    let team = got["graph"]["nodes"][2].as_object_mut().unwrap();
+    assert_eq!(team.remove("reports_only"), Some(json!(true)));
+    assert_eq!(got["graph"]["nodes"], everything()["nodes"]);
+    let list = ok(&desk.s, "/api/workflows");
+    let row = row(&list, "ship-a-feature").unwrap();
+    assert_eq!(row["teammates"], json!(["codex-sol", "researcher"]));
+    let mut wrong = with(everything(), "id", saved["id"].clone());
+    wrong["nodes"][1]["skill"] = json!("tdd");
+    let refused = desk.save(&wrong, saved["revision"].as_str());
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    let problem = &refused.json()["problems"][0];
+    assert_eq!(problem["node"], "choose");
+    let text = "it is an orchestrator step, so it has no skill: remove skill";
+    assert_eq!(problem["text"], text);
+}
+
+#[test]
+fn the_page_can_approve_a_model_and_a_copy_loses_the_approval() {
+    let desk = Desk::open("twf-approve");
+    let mut approved = graph();
+    approved["nodes"][0]["runs_on"] =
+        json!({ "effort": "high", "model": "fable", "approved": true });
+    let saved = desk.saved(&approved);
+    let file = desk.export(saved["id"].as_str().unwrap());
+    assert!(file.body.contains("\"approved\": true"), "{}", file.body);
+    let copy = desk.fork("ship-a-feature", "Copy");
+    assert_eq!(copy.status, 200, "{}", copy.body);
+    let hint = &copy.json()["hints"][0];
+    assert_eq!(hint["node"], "n1");
+    let said = hint["text"].as_str().unwrap();
+    assert!(
+        said.starts_with("the approval of the model fable"),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_choices_of_a_teammate_come_from_1_route() {
+    let desk = Desk::open("twf-choices");
+    let got = ok(&desk.s, "/api/workflow-parts/choices?teammate=opus");
+    assert_eq!(got["teammate"], "opus");
+    assert_eq!(got["default"]["harness"], "claude");
+    let harnesses = got["harnesses"].as_array().unwrap();
+    let keys = ["harness", "problem", "models", "unlisted", "falls_away"];
+    assert!(harnesses
+        .iter()
+        .all(|h| keys.iter().all(|key| h.get(key).is_some())));
+    let choices = |query: &str| get(desk.s.port, &format!("/api/workflow-parts/choices{query}"));
+    assert_refused(&choices(""), 400, "missing teammate");
+    assert_refused(&choices("?teammate=no-one"), 404, "not in the roster");
+}

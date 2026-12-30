@@ -14,6 +14,8 @@ use super::slug as folder_name;
 use super::text::{dedup, named_phases, names_path, normalize, slug};
 use super::toolchain;
 use super::when::WhenError;
+use super::work::Work;
+use crate::taskledger::map::runs_on::RunsOn;
 
 mod earlier_reports;
 mod progress;
@@ -165,9 +167,20 @@ pub struct PlannedPhase {
     pub parallel: bool,
     pub own: Vec<String>,
     pub wave: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    #[serde(skip)]
+    pub runs_on: RunsOn,
+    #[serde(skip)]
+    pub work: Work,
 }
 
 impl PlannedPhase {
+    pub(super) fn written_paths(&self) -> Vec<String> {
+        self.work
+            .written_paths(&self.artifacts, self.fan_out.as_ref())
+    }
+
     pub fn ticket_name(&self) -> String {
         format!("{}-{}.md", self.id, slug(&self.title))
     }
@@ -498,6 +511,9 @@ impl Planner<'_> {
             parallel,
             own,
             wave: 0,
+            node: phase.node.clone(),
+            runs_on: phase.runs_on.clone(),
+            work: phase.work.clone(),
         })
     }
 

@@ -151,7 +151,7 @@ fn problem(spot: &Spot, text: String) -> Problem {
 mod tests {
     use crate::roster::Roster;
     use crate::workflows::catalog::FINAL_FILE;
-    use crate::workflows::testkit::{example_catalog, roster, skills, EXAMPLE};
+    use crate::workflows::testkit::{computer, example_catalog, roster, skills, EXAMPLE};
     use crate::workflows::validate::tests::{assert_found, planted, planted_in, problems_of};
     use crate::workflows::validate::{check, Problem, Surroundings};
 
@@ -256,6 +256,7 @@ mod tests {
         let around = Surroundings {
             roster,
             skills: skills(),
+            computer: computer(),
         };
         check(&catalog, EXAMPLE, &around)
     }

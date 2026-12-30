@@ -510,3 +510,170 @@ fn a_description_cannot_imitate_the_preview_of_an_import() {
     );
     assert_eq!(shown.lines().filter(|l| *l == "## start").count(), 1);
 }
+
+const EVERYTHING: &str = include_str!("../../horch-core/src/workflows/testdata/everything.json");
+
+fn with_a_claude(w: &World) -> String {
+    let bin = w.tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for harness in ["claude", "codex"] {
+        let program = bin.join(harness);
+        std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+        let mut mode = std::fs::metadata(&program).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+        std::fs::set_permissions(&program, mode).unwrap();
+    }
+    format!("{}:{PATH}", bin.display())
+}
+
+fn run_with(w: &World, env: &[(&str, &str)], args: &[&str]) -> Output {
+    let mut command = w.command(env!("CARGO_BIN_EXE_horch"));
+    command.envs(env.iter().copied()).args(args);
+    command.output().unwrap()
+}
+
+fn passed(w: &World, path: &str, args: &[&str]) -> String {
+    let out = run_with(w, &[("PATH", path)], args);
+    assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn status_of(w: &World, path: &str, args: &[&str]) -> String {
+    let out = run_with(
+        w,
+        &[("PATH", path)],
+        &[&["ledger", "status"], args].concat(),
+    );
+    assert_eq!(stderr(&out), "");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn plan_and_queue(w: &World, path: &str, id: &str) {
+    std::fs::write(w.proj().join("request.txt"), "Pick it.").unwrap();
+    let plan = ["workflow", "plan", id, "--check", "cargo test"];
+    let request = ["--request", "@request.txt", "--out", "plan"];
+    passed(w, path, &[&plan[..], &request].concat());
+    passed(w, path, &["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    passed(w, path, &["ledger", "run", "new", "pick"]);
+    passed(w, path, &["ledger", "add-map", "plan/MAP.md"]);
+}
+
+#[test]
+fn a_choice_an_orchestrator_step_and_a_team_go_from_the_import_to_the_queue() {
+    let w = World::new();
+    let path = &with_a_claude(&w);
+    std::fs::write(w.proj().join("pick.json"), EVERYTHING).unwrap();
+    let shown = passed(&w, path, &["workflow", "import", "pick.json"]);
+    for part in [
+        "- Runs on: effort high\n- Fallback: codex-sol\n- Fallback runs on: effort medium\n",
+        "- Prompt:\n  > Pick 1 of the designs in the report.",
+        "- Goal:\n  > Find what breaks the chosen design.",
+        "- Member, 2 to 4 x: backend-developer\n- Skills: tdd\n",
+        "- Instructions of opus:\n  > Name the 3 worst faults.",
+        "- Prompt of the plan:\n  > Give each member files",
+        "planned by nobody, so it writes reports only",
+        "Hint: node try: reports only",
+        "To run it: horch workflow plan pick-a-design",
+    ] {
+        has(&shown, part);
+    }
+    let checked = passed(&w, path, &["workflow", "check", "pick-a-design"]);
+    has(&checked, "Hint: node try: reports only");
+    plan_and_queue(&w, path, "pick-a-design");
+    let status = status_of(&w, path, &["--json"]);
+    let status: Value = serde_json::from_str(&status).unwrap();
+    let tasks = status["tasks"].as_array().unwrap();
+    let phases: Vec<&str> = tasks
+        .iter()
+        .filter_map(|t| t["task"]["phase"].as_str())
+        .collect();
+    let ids = ["01", "02", "03", "04", "05"].map(|id| format!("pick-a-design/{id}"));
+    assert_eq!(phases, ids, "{status}");
+    has(&status_of(&w, path, &[]), "Team try");
+}
+
+fn approved_fable() -> Graph {
+    let mut graph = forks_and_joins("Blue Door", "Paint a door in blue.");
+    let text = r#"{"model": "fable", "approved": true}"#;
+    graph.nodes[0].runs_on = serde_json::from_str(text).unwrap();
+    graph
+}
+
+#[test]
+fn an_approval_of_the_operator_is_known_to_the_status_and_no_fleet_pane_adds_one() {
+    let w = World::new();
+    let path = &with_a_claude(&w);
+    w.save(approved_fable());
+    plan_and_queue(&w, path, "blue-door");
+    let note = "no workflow of the operator shows it";
+    let status = status_of(&w, path, &[]);
+    assert!(!status.contains(note), "{status}");
+
+    passed(
+        &w,
+        path,
+        &["workflow", "export", "blue-door", "--out", "door.json"],
+    );
+    let file = w.proj().join("door.json");
+    let approved = std::fs::read_to_string(&file).unwrap();
+    let save = |env: &[(&str, &str)], text: &str| {
+        std::fs::write(&file, text).unwrap();
+        let shown = w.json(&["workflow", "show", "blue-door", "--json"]);
+        let revision = shown["revision"].as_str().unwrap().to_string();
+        let args = ["workflow", "save", "door.json", "--revision", &revision];
+        run_with(&w, &[&[("PATH", path.as_str())], env].concat(), &args)
+    };
+    let worker = [("HORCH_ROLE", "rust-developer-1")];
+    let kept = save(&worker, &approved);
+    assert!(kept.status.success(), "{}", stderr(&kept));
+    let without = approved.replace("\"approved\": true", "\"approved\": false");
+    let taken = save(&worker, &without);
+    assert!(taken.status.success(), "{}", stderr(&taken));
+    has(&status_of(&w, path, &[]), note);
+    let added = save(&worker, &approved);
+    assert_eq!(added.status.code(), Some(1));
+    has(
+        &stderr(&added),
+        "node start: only the operator approves a model, and this is a fleet pane",
+    );
+    let by_the_operator = save(&[], &approved);
+    assert!(
+        by_the_operator.status.success(),
+        "{}",
+        stderr(&by_the_operator)
+    );
+}
+
+#[test]
+fn the_choices_of_a_teammate_name_the_repair_of_each_harness_that_is_not_there() {
+    let w = World::new();
+    let shown = w.json(&["workflow", "choices", "opus", "--json"]);
+    let harnesses = shown["harnesses"].as_array().unwrap();
+    let prime = harnesses.iter().find(|h| h["harness"] == "prime").unwrap();
+    has(
+        prime["problem"].as_str().unwrap(),
+        "prime is not on this computer; install it",
+    );
+    has(
+        &w.ok(&["workflow", "choices", "opus"]),
+        "opus: harness claude, model opus",
+    );
+    has(
+        &w.refused(&["workflow", "choices", "no-one"]),
+        "not in the roster",
+    );
+}
+
+#[test]
+fn a_second_run_of_a_team_does_not_take_the_reports_of_the_first_one() {
+    let w = World::new();
+    let path = &with_a_claude(&w);
+    std::fs::write(w.proj().join("pick.json"), EVERYTHING).unwrap();
+    passed(&w, path, &["workflow", "import", "pick.json"]);
+    let old = w.proj().join("ai_docs/plans/pick-a-design");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("try-2.md"), "An old report.").unwrap();
+    plan_and_queue(&w, path, "pick-a-design");
+    let map = std::fs::read_to_string(w.proj().join("plan/MAP.md")).unwrap();
+    has(&map, "Answers: slug=pick-a-design-2");
+}

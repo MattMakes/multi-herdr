@@ -4,7 +4,9 @@ use std::fmt;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::work::Work;
 use crate::roster::hooks::HookMap;
+use crate::taskledger::map::runs_on::RunsOn;
 
 pub const FORMAT_VERSION: u32 = 1;
 pub const DEMO_STEP: &str = "demo";
@@ -195,19 +197,12 @@ pub struct Phase {
     pub goal: String,
     pub rule: String,
     pub done_when: String,
-}
-
-impl Phase {
-    pub fn outputs(&self) -> Vec<String> {
-        match self.edits {
-            Edits::Map => vec![landed(&self.id)],
-            Edits::Artifact | Edits::Scope => self.artifact.clone(),
-        }
-    }
-}
-
-pub fn landed(phase: &str) -> String {
-    format!("landed/{phase}")
+    #[serde(skip)]
+    pub runs_on: RunsOn,
+    #[serde(skip)]
+    pub work: Work,
+    #[serde(skip)]
+    pub node: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,6 +345,9 @@ impl TryFrom<FinalStepForm> for FinalStep {
                 rule: form.rule.ok_or_else(|| missing("rule"))?,
                 done_when: form.done_when.ok_or_else(|| missing("done_when"))?,
                 title: form.title,
+                runs_on: RunsOn::default(),
+                work: Work::Step,
+                node: None,
             },
         })))
     }

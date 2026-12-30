@@ -1,9 +1,15 @@
+use std::fmt;
 use std::ops::RangeInclusive;
 
 use anyhow::{anyhow, Result};
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
-use super::map::{self, runs_on::parse_seat, team_fields};
+use super::map::{
+    self,
+    runs_on::{parse_seat, seat_text},
+    team_fields,
+};
 use super::tasks::{self, Task};
 use crate::routing::runs_on::RunChoice;
 
@@ -18,7 +24,7 @@ pub use view::{view, view_for_member, TeamView};
 
 pub const MOST_MEMBERS: usize = 12;
 
-pub(super) const MEMBER_NUMBER: &str = "{member}";
+pub(crate) const MEMBER_NUMBER: &str = "{member}";
 
 const MEMBER: &str = "Member";
 const TEAMWORK: &str = "Teamwork";
@@ -34,7 +40,8 @@ pub struct Member {
     pub skills: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Way {
     #[default]
     Split,
@@ -152,6 +159,23 @@ fn not_a_member(value: &str) -> String {
     )
 }
 
+impl fmt::Display for Member {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} x `{}`", self.count_text(), self.persona)?;
+        if !self.choice.is_default() {
+            write!(f, " ·{}", seat_text(&self.choice))?;
+        }
+        if let Some(model) = self.choice.model.iter().find(|_| self.choice.is_approved) {
+            write!(f, " · **Approved:** `{model}`")?;
+        }
+        if !self.skills.is_empty() {
+            let skills: Vec<String> = self.skills.iter().map(|s| format!("`{s}`")).collect();
+            write!(f, " · skills {}", skills.join(", "))?;
+        }
+        Ok(())
+    }
+}
+
 impl Member {
     pub(super) fn is_a_range(&self) -> bool {
         self.count.start() != self.count.end()
@@ -239,6 +263,16 @@ impl Way {
 }
 
 impl Team {
+    pub fn lines(&self) -> Vec<String> {
+        let members = self.members.iter().map(|m| format!("**{MEMBER}:** {m}"));
+        let at_least = self
+            .at_least
+            .map_or(String::new(), |least| format!(" · at least {least}"));
+        members
+            .chain([format!("**{TEAMWORK}:** {}{at_least}", self.way.word())])
+            .collect()
+    }
+
     pub fn personas(&self) -> Vec<String> {
         self.members.iter().map(|m| m.persona.clone()).collect()
     }
@@ -247,7 +281,7 @@ impl Team {
         self.members.iter().map(|m| m.count.start()).sum()
     }
 
-    fn most(&self) -> usize {
+    pub(crate) fn most(&self) -> usize {
         self.members.iter().map(|m| m.count.end()).sum()
     }
 
@@ -325,6 +359,14 @@ mod tests {
         };
         assert_eq!(team.members, [researcher, opus]);
         assert_eq!((team.way, team.at_least), (Way::Together, Some(2)));
+    }
+
+    #[test]
+    fn the_lines_of_a_team_read_back_as_the_same_team() {
+        let fields = "**Member:** 2 to 6 x `researcher` · skills `tdd`, `research`\n**Member:** 1 x `opus` · harness `codex` model `gpt-6` effort `high` · **Approved:** `gpt-6`\n**Teamwork:** together · at least 2";
+        let team = read(&ticket(fields)).unwrap().unwrap();
+        assert!(team.members[1].choice.is_approved);
+        assert_eq!(team.lines().join("\n"), fields);
     }
 
     #[test]

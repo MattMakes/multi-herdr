@@ -43,8 +43,10 @@ pub enum StoreError {
     NameIsTaken { name: String, by: String },
     IdIsTaken { id: String, by: String },
     Absent { id: String },
+    NoTeammate { name: String },
     Conflict { id: String, on_disk: Option<String> },
     Refused { source: GraphError },
+    NotApprovedByTheOperator { nodes: Vec<String> },
     BuiltIn { source: LoadError },
     File { source: FsxError },
 }
@@ -71,6 +73,11 @@ impl fmt::Display for StoreError {
                 "the name gives the id '{id}', which the workflow '{by}' has: choose another name"
             ),
             StoreError::Absent { id } => write!(f, "there is no named workflow '{id}'"),
+            StoreError::NoTeammate { name } => write!(
+                f,
+                "'{}' is not in the roster; list the teammates with horch teammates",
+                name.escape_debug()
+            ),
             StoreError::Conflict { id, on_disk: Some(_) } => write!(
                 f,
                 "the workflow '{id}' on disk is not the one that you opened: load it again, or save under another name"
@@ -78,6 +85,11 @@ impl fmt::Display for StoreError {
             StoreError::Conflict { id, on_disk: None } => write!(
                 f,
                 "the workflow '{id}' was deleted after you opened it: save it as a new workflow"
+            ),
+            StoreError::NotApprovedByTheOperator { nodes } => write!(
+                f,
+                "node {}: only the operator approves a model, and this is a fleet pane: remove approved, or ask the operator to approve it in the page",
+                nodes.join(", ")
             ),
             StoreError::Refused { .. } => f.write_str("the workflow cannot be saved"),
             StoreError::BuiltIn { .. } => f.write_str("a built-in workflow cannot be read"),
@@ -240,6 +252,7 @@ impl NamedWorkflows {
 
     fn write(&self, graph: &Graph) -> Result<Saved, StoreError> {
         let text = graph.written()?;
+        share::require_size(&text)?;
         fsx::write_atomic(&self.path(&graph.id)?, text.as_bytes(), FILE_MODE)?;
         Ok(Saved {
             id: graph.id.clone(),
