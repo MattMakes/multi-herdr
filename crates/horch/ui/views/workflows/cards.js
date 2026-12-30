@@ -32,7 +32,10 @@ export const options = (names, selected) => names.map(option(selected)).join('')
 
 const cardChoices = (view, node) => [...new Set([node.teammate, ...linkedTeammates(view.parts, view.known, node.skill)])].filter(Boolean);
 export const chooseFirst = node => node.teammate ? '' : '<option value="" selected>Choose</option>';
-export const teammateNow = node => chooseFirst(node) + options([node.teammate].filter(Boolean), node.teammate);
+const FULL_LISTS_LIMIT = 20;
+export const offersAll = view => view.graph.nodes.length <= FULL_LISTS_LIMIT;
+const MORE_TEAMMATES = '<option disabled>Focus this list for more teammates</option>';
+export const teammateNow = node => chooseFirst(node) + options([node.teammate].filter(Boolean), node.teammate) + MORE_TEAMMATES;
 export const teammateChoices = (view, node) => chooseFirst(node) + options(cardChoices(view, node), node.teammate);
 const teammatePicker = node =>
   `<label class="cv-field" for="wf-mate-${esc(node.id)}">Teammate<select id="wf-mate-${esc(node.id)}" data-field="teammate" data-of="${esc(node.id)}" aria-label="Teammate of ${esc(numbered(node))}">${teammateNow(node)}</select></label>`;

@@ -9,6 +9,7 @@
   has, and when it runs only for some answers. You can only read these parts.
 - The address of the page names the open workflow, so you can send a link and
   use Back and Forward.
-- The list search finds a workflow by what it is for, not only by its name.
+- The list search finds a workflow by what it is for, not only by its name, and
+  shows the best match first.
 - A screen reader or an agent reads each node with its links, teammate and
   skills, and hears each change of the graph.

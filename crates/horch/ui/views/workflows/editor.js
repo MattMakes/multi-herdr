@@ -2,7 +2,7 @@ import { GraphCanvas } from '../../canvas/canvas.js';
 import { NODE_W, PORT_Y } from '../../canvas/layout.js';
 import { rewrite } from '../../canvas/markup.js';
 import { revealing, toGraph } from '../../canvas/viewport.js';
-import { canvasModel, numbered, skillsOf, teammateChoices, teammateNow } from './cards.js';
+import { canvasModel, numbered, offersAll, skillsOf, teammateChoices, teammateNow } from './cards.js';
 import { LIMITS, addPicked, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
 import {
@@ -20,7 +20,7 @@ const SHELL = `<aside class="rb-picker" aria-label="Workflows"><div data-region=
 <section class="rb-main wf-main" aria-label="Editor"><div class="rb-bar wf-bar"><div class="wf-title" data-region="title"></div><div class="wf-state" role="status" data-region="state"></div><div class="lineup" role="group" aria-label="Actions of the workflow" data-region="toolbar"></div></div><div data-region="banner"></div>
 <div class="wf-stage" role="application" aria-label="Workflow canvas. The nodes and links are also a text list below."></div></section>
 <aside class="card wf-inspector" aria-label="Details" data-region="inspector"></aside>
-<div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary>Nodes and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary>Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
+<div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary id="wf-outline-toggle">Nodes and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary id="wf-keys-toggle">Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
 
 const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, title: titleMarkup, state: stateMarkup, toolbar: toolbarMarkup, banner: bannerMarkup, outline: outlineMarkup, inspector: inspectorMarkup };
 
@@ -80,10 +80,10 @@ function rewriteBesideChoice(region, markup) {
 }
 
 const MATE_SELECT = 'select[data-of]';
-const isOffered = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
+const isWanted = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
 const fillFrom = (view, wanted, filled) => select => {
   const node = nodeOf(view.graph, select.dataset.of);
-  const markup = isOffered(select, wanted) ? teammateChoices(view, node) : teammateNow(node);
+  const markup = offersAll(view) || isWanted(select, wanted) ? teammateChoices(view, node) : teammateNow(node);
   if ((filled.get(select) ?? teammateNow(node)) !== markup) select.innerHTML = markup;
   filled.set(select, markup);
 };

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ApiError, createApi } from '../ui/api.js';
-import { canvasModel, teammateChoices } from '../ui/views/workflows/cards.js';
+import { canvasModel, offersAll, teammateChoices } from '../ui/views/workflows/cards.js';
 import { NODE_H, placed } from '../ui/canvas/layout.js';
 import { worldMarkup } from '../ui/canvas/markup.js';
 import { setSkills } from '../ui/views/workflows/graph.js';
-import { noteOf } from '../ui/views/workflows/picker.js';
-import { inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
-import { byHandDialog, copyDialog, leftToRight, previewMarkup, refusalMarkup } from '../ui/views/workflows/share-panels.js';
-import { judge, turnField } from '../ui/views/workflows/share.js';
+import { noteOf, rowId, startOf, withoutRepeats } from '../ui/views/workflows/picker.js';
+import { KEYS_MARKUP, inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
+import { copyDialog, jsonDialog, leftToRight, previewMarkup, refusalMarkup } from '../ui/views/workflows/share-panels.js';
+import { copyJson, judge, turnField } from '../ui/views/workflows/share.js';
 import { adopt, change, copyName, createStore, graphOf, loadStore, openWorkflow, rankList, save, startNew, viewOf } from '../ui/views/workflows/store.js';
 import * as state from '../ui/state.js';
 
@@ -242,9 +242,35 @@ test('a character that turns the text around is written as its JSON escape, with
 });
 
 test('the text to copy by hand holds no character that turns it around', () => {
-  const markup = byHandDialog({ text: JSON.stringify({ t: TURNED }), reason: 'no' });
+  const markup = jsonDialog({ text: JSON.stringify({ t: TURNED }), refusal: 'no' });
   assert.match(markup, /a\\u202Eb/);
   assert.doesNotMatch(markup, /\p{Bidi_Control}/u);
+});
+
+const emptyField = { value: '', setSelectionRange() {} };
+const dialogInto = opened => markup => {
+  opened.push(textOf(markup));
+  return { querySelector: () => emptyField };
+};
+async function copyWith(copyLater) {
+  const { store, ctx } = await storeWith({ api: { exportWorkflow: always({ text: '{"a":1}' }) } });
+  const [opened, told] = [[], []];
+  store.editor = { tell: text => told.push(text) };
+  Object.assign(ctx, { copyLater, openDialog: dialogInto(opened) });
+  await copyJson(store);
+  return { opened, told };
+}
+
+test('Copy JSON shows the JSON also when the clipboard takes it', async () => {
+  const { opened, told } = await copyWith(always(undefined));
+  assert.match(opened[0], /Copied the JSON.*on your clipboard.*\{&quot;a&quot;:1\}/);
+  assert.deepEqual(told, ['Copied the JSON.']);
+});
+
+test('Copy JSON gives the reason and the text when the browser refuses the clipboard', async () => {
+  const { opened, told } = await copyWith(refusing(new Error('not allowed')));
+  assert.match(opened[0], /by hand.*Not allowed\..*\{&quot;a&quot;:1\}/);
+  assert.deepEqual(told, ['']);
 });
 
 const fieldWith = (value, selectionStart) => ({ value, selectionStart, setSelectionRange(...range) { this.range = range; } });
@@ -380,6 +406,48 @@ test('the search finds a workflow by meaning in the order of the server, and a d
   await rankList(store);
   const ids = [...listMarkup(viewOf(store)).matchAll(/data-id="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(ids, ['z', 'my-fix', 'd']);
+});
+
+test('a search puts the best match first, also when it is built-in, and names the source of each match', async () => {
+  const { store } = await storeWith({ api: { searchWorkflows: always({ hits: [{ id: 'wf-bug-fix' }, { id: 'my-fix' }] }) } });
+  store.search = 'regression';
+  await rankList(store);
+  assert.match(textOf(listMarkup(viewOf(store))), /Results.*Fix a bug.*Built-in.*My fix.*Yours/);
+});
+
+test('the list without a search has a group for each source', async () => {
+  const { store } = await storeWith();
+  assert.match(textOf(listMarkup(viewOf(store))), /Yours.*My fix.*Built-in.*Fix a bug/);
+});
+
+test('a closed teammate list says how to load the other teammates', async () => {
+  const { store } = await withMates(manyNodes.slice(0, 1));
+  const hint = /<option disabled>Focus this list for more teammates<\/option>/;
+  assert.match(worldMarkup(canvasModel(viewOf(store))), hint);
+  assert.doesNotMatch(teammateChoices(viewOf(store), manyNodes[0]), hint);
+});
+
+test('a graph of 20 nodes fills each teammate list, and a larger one only on demand', () => {
+  const viewWith = count => ({ graph: { nodes: manyNodes.slice(0, count) } });
+  assert.deepEqual([20, 21].map(viewWith).map(offersAll), [true, false]);
+});
+
+test('a row of the skill search has the same id in each list, and is there 1 time', () => {
+  const row = { kind: 'skill', id: 'tdd', place: 'in' };
+  const groups = withoutRepeats([{ title: 'A', rows: [row] }, { title: 'B', rows: [{ ...row }] }, { title: 'C', rows: [{ ...row, place: null }] }]);
+  assert.deepEqual(groups.map(({ title, rows }) => [title, rows.map(rowId)]), [['A', ['wf-option-in-tdd']], ['C', ['wf-option-skill-tdd']]]);
+});
+
+const manySkills = Array.from({ length: 30 }, (_, index) => ({ id: `s${index}`, description: '' }));
+
+test('an empty search for a skill shows 10 skills and says how to find the others', () => {
+  const start = startOf({ parts: { skills: manySkills }, known: new Map() }, null);
+  assert.equal(start.groups.at(-1).rows.length, 10);
+  assert.match(start.note, /Type to search all 30 skills/);
+});
+
+test('the key l says where it goes', () => {
+  assert.match(textOf(KEYS_MARKUP), /Go to “Add a node after”/);
 });
 
 test('a search that is no longer wanted changes nothing', async () => {

@@ -15,7 +15,7 @@ const STATES = {
 };
 const KEYS = [
   ['Space', 'Search for a skill and add it'], ['← ↑ → ↓', 'Go to the nearest node'], ['Shift + arrows', 'Move the node'],
-  ['Enter', 'Go to the details of the node'], ['l', 'Link the node to another one'], ['Delete', 'Delete the node or the link'],
+  ['Enter', 'Go to the details of the node'], ['l', 'Go to “Add a node after” in the details of the node'], ['Delete', 'Delete the node or the link'],
   ['⌘/Ctrl + z', 'Undo. With Shift: redo'], ['⌘/Ctrl + s', 'Save'], ['f', 'Show the whole graph'], ['+ −', 'Zoom'],
   ['○', 'A ring on a wire marks a link of the skill graph. Point at the wire to read the reason.']
 ];
@@ -27,23 +27,25 @@ const off = isOff => isOff ? ' disabled' : '';
 
 const problemCount = workflow => workflow.problems ? `<span class="rb-tag rb-tag-bad">${plural(workflow.problems, 'problem')}</span>` : '';
 const useLine = ({ description }) => description ? `<span class="wf-use">${esc(description)}</span>` : '';
-const listItem = (current, tabStop) => workflow =>
-  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === current}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')} ${problemCount(workflow)}</span>${useLine(workflow)}</button></li>`;
+const SOURCES = { yours: 'Yours', 'built-in': 'Built-in' };
+const isSearched = view => view.search.trim() !== '';
+const sourceText = (view, { source }) => isSearched(view) ? ` · ${SOURCES[source]}` : '';
+const listItem = (view, tabStop) => workflow =>
+  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === view.id}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')}${sourceText(view, workflow)} ${problemCount(workflow)}</span>${useLine(workflow)}</button></li>`;
 const hasText = (workflow, text) => `${workflow.name} ${workflow.description}`.toLowerCase().includes(text.trim().toLowerCase());
 const matching = view => workflow => view.ranked.includes(workflow.id) || hasText(workflow, view.search);
 const rankOf = (view, { id }) => view.ranked.includes(id) ? view.ranked.indexOf(id) : view.ranked.length;
 const byRank = view => (a, b) => rankOf(view, a) - rankOf(view, b);
-const listRows = (view, source) => view.list.filter(workflow => workflow.source === source).filter(matching(view)).sort(byRank(view));
-const GROUPS = [
-  { source: 'yours', heading: 'Yours', none: 'You have no workflow yet.' }, { source: 'built-in', heading: 'Built-in', none: 'No built-in workflow.' }
-];
-const withRows = view => group => ({ ...group, rows: listRows(view, group.source) });
+const resultGroup = view => ({ heading: 'Results', none: 'No match.', rows: view.list.filter(matching(view)).sort(byRank(view)) });
+const GROUPS = [{ source: 'yours', none: 'You have no workflow yet.' }, { source: 'built-in', none: 'No built-in workflow.' }];
+const sourceGroup = view => ({ source, none }) => ({ heading: SOURCES[source], none, rows: view.list.filter(workflow => workflow.source === source) });
+const groupsOf = view => isSearched(view) ? [resultGroup(view)] : GROUPS.map(sourceGroup(view));
 const listItems = (view, { rows, none }, tabStop) => rows.length
-  ? `<ul class="rb-runs">${rows.map(listItem(view.id, tabStop)).join('')}</ul>` : emptyState(view.search.trim() ? 'No match.' : none);
+  ? `<ul class="rb-runs">${rows.map(listItem(view, tabStop)).join('')}</ul>` : emptyState(none);
 const listGroup = (view, tabStop) => group => `<section class="rb-ws"><h2>${group.heading}</h2>${listItems(view, group, tabStop)}</section>`;
 const isOpenIn = view => workflow => workflow.id === view.id;
 export function listMarkup(view) {
-  const groups = GROUPS.map(withRows(view));
+  const groups = groupsOf(view);
   const rows = groups.flatMap(group => group.rows);
   const tabStop = (rows.find(isOpenIn(view)) ?? rows[0])?.id;
   return groups.map(listGroup(view, tabStop)).join('');
@@ -162,8 +164,9 @@ const addedRule = node => node.phase ? `<span id="wf-instructions-rule">${ADDED_
 const instructionsField = node => `<label for="wf-instructions">Instructions${addedRule(node)}<textarea id="wf-instructions" data-field="instructions" data-of="${esc(node.id)}" rows="5" maxlength="${LIMITS.instructions}" aria-label="Instructions for ${esc(numbered(node))}"${node.phase ? ' aria-describedby="wf-instructions-rule"' : ''}>${esc(node.instructions)}</textarea></label>`;
 const instructionsFact = (view, node) => view.isBuiltIn ? '' : factOf('Instructions', node.instructions);
 const nodeDelete = (view, node) => view.isEditable ? `<button data-wf="delete" id="wf-delete" aria-label="Delete node ${esc(numbered(node))}">Delete node</button>` : '';
+const nodeNotes = (view, node) => `${problemTexts(view, node)}${nodeHints(entryTexts(view.hints, node, 'note'))}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}`;
 const nodePanel = (view, node) => `${panelHead(esc(titleOf(node)))}${categoryLine(view, skillsOf(node)[0])}
-${problemTexts(view, node)}${nodeHints(entryTexts(view.hints, node, 'note'))}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}
+${nodeNotes(view, node)}
 ${teammateField(view, node)}${skillSection(view, node)}
 ${view.isEditable ? instructionsField(node) : instructionsFact(view, node)}
 ${linkSection(view, node, 'in')}${linkSection(view, node, 'out')}${longFacts(node)}${nodeDelete(view, node)}`;

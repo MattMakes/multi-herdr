@@ -1,4 +1,4 @@
-import { IMPORT_DIALOG, byHandDialog, copyDialog, leftToRight, previewMarkup, readyText, refusalMarkup, refusedText } from './share-panels.js';
+import { IMPORT_DIALOG, copyDialog, jsonDialog, leftToRight, previewMarkup, readyText, refusalMarkup, refusedText } from './share-panels.js';
 import { adopt, copyName, graphOf, isDirty, nameRefusal } from './store.js';
 
 const FILE_LIMIT = 2 * 1024 * 1024;
@@ -65,18 +65,19 @@ async function saveFile(store, reading) {
 }
 
 const textOf = file => file.text;
-const nothing = () => null;
-const itself = error => error;
+const nothing = () => '';
+const messageOf = error => error.message || String(error);
 async function copyFile(store, reading) {
-  const refusal = store.ctx.copyLater(reading.then(textOf)).then(nothing, itself);
+  const copying = store.ctx.copyLater(reading.then(textOf)).then(nothing, messageOf);
   const { text } = await reading;
-  const error = await refusal;
-  return error ? copyByHand(store, text, error) : store.editor.tell('Copied the JSON.');
+  const refusal = await copying;
+  store.editor.tell(refusal ? '' : 'Copied the JSON.');
+  showJson(store, { text, refusal });
 }
 
-function copyByHand(store, text, error) {
-  const dialog = store.ctx.openDialog(byHandDialog({ text, reason: error.message }));
-  const field = dialog.querySelector('#wf-by-hand');
+function showJson(store, copied) {
+  const dialog = store.ctx.openDialog(jsonDialog(copied));
+  const field = dialog.querySelector('#wf-json');
   field.setSelectionRange(0, field.value.length, 'backward');
   field.scrollTop = 0;
 }
