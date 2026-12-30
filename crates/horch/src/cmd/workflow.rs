@@ -11,6 +11,7 @@ use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map::skill_logic;
 use horch_core::taskledger::model::{RunStatus, StepName, VerifyProfile, VERIFY_ENV};
+use horch_core::taskledger::tasks::approval::{Approval, ShownApprovals};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
 use horch_core::workflows::answers::{self, Answers};
@@ -29,6 +30,7 @@ use horch_core::workspace::paneshell::shell_word;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::taskledger::this_computer;
 use super::workflow_share::{self, findings};
 use crate::output;
 
@@ -112,6 +114,14 @@ pub enum WorkflowCommand {
         /// Show and check the file, and save nothing.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Print the harnesses, models and efforts that a teammate can have on this
+    /// computer, for the key runs_on of a workflow file.
+    Choices {
+        /// The id of the teammate.
+        teammate: String,
+        #[arg(long)]
+        json: bool,
     },
     /// Replace 1 of your workflows with a changed file of it.
     #[command(after_help = EXIT_CODES)]
@@ -246,6 +256,13 @@ pub fn run(ctx: &RuntimeContext, command: WorkflowCommand) -> Result<ExitCode> {
             name,
             dry_run,
         } => workflow_share::import(ctx, &file, name, dry_run)?,
+        WorkflowCommand::Choices { teammate, json } => {
+            let choices = library(ctx)?.choices(&teammate)?;
+            match json {
+                true => print_json(&choices)?,
+                false => output::print(&workflow_share::choices_text(&choices)),
+            }
+        }
         WorkflowCommand::Save { file, revision } => workflow_share::save(ctx, &file, &revision)?,
     }
     Ok(ExitCode::SUCCESS)
@@ -257,6 +274,18 @@ pub(super) fn library(ctx: &RuntimeContext) -> Result<SharedLibrary> {
         named: NamedWorkflows::in_data_root(&ctx.paths.data_root),
         skills: SkillCatalog::installed(&ctx.paths.data_root).context("reading the skills")?,
         roster: super::load_roster_unwarned(ctx, None).context("reading the roster")?,
+        computer: this_computer(ctx),
+    })
+}
+
+pub(super) fn shown_approvals(ctx: &RuntimeContext, tasks: &[&Task]) -> ShownApprovals {
+    if !Approval::is_in(tasks) {
+        return ShownApprovals::default();
+    }
+    let shown = library(ctx).and_then(|library| Ok(library.shown_approvals()?));
+    shown.unwrap_or_else(|error| {
+        eprintln!("horch: the approvals in your workflows cannot be read: {error:#}");
+        ShownApprovals::default()
     })
 }
 
@@ -881,8 +910,8 @@ fn toolchain_text(workflow: &Workflow, steps: &FinalSteps) -> String {
 }
 
 fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode> {
-    let entries = match id {
-        Some(id) => vec![library.find(&id)?],
+    let entries = match &id {
+        Some(id) => vec![library.find(id)?],
         None => library.every(),
     };
     let mut problems: Vec<String> = Vec::new();
@@ -896,6 +925,10 @@ fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode>
     }
     for problem in &problems {
         output::println(problem);
+    }
+    if let (Some(_), [entry]) = (&id, &entries[..]) {
+        let hints = library.shared.detail(entry.id())?.hints;
+        output::print(&findings(&[], &hints));
     }
     output::println(&format!(
         "{} workflows, {} problems.",
@@ -1569,6 +1602,7 @@ fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {
 mod tests {
     use super::*;
     use horch_core::roster::Roster;
+    use horch_core::routing::runs_on::{Computer, ThisComputer};
 
     fn library(names: &[&str]) -> Library {
         let dir = tempfile::tempdir().unwrap();
@@ -1587,6 +1621,7 @@ mod tests {
                 named: store,
                 skills: SkillCatalog::bundled().unwrap(),
                 roster: Roster::builtin().unwrap(),
+                computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
             },
         }
     }

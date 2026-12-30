@@ -17,6 +17,7 @@ use super::search::findability::{Findability, Finder, Verdict};
 use super::search::Searcher;
 use super::SkillGraphValidationError;
 use crate::roster::Roster;
+use crate::routing::runs_on::{Computer, ThisComputer};
 use crate::skills::SkillCatalog;
 use crate::workflows::catalog::{final_path, guide_path, spec_path};
 use crate::workflows::validate::{self as workflow_rules, Problem, Surroundings};
@@ -258,9 +259,11 @@ fn workflow_problems(inputs: &Inputs, roster: &Roster, id: &str) -> Vec<Validati
     if !has_workflow(inputs, id) {
         return Vec::new();
     }
+    let computer = ThisComputer::new(Box::new(Computer::with_every_harness));
     let around = Surroundings {
         roster,
         skills: &inputs.catalog,
+        computer: &computer,
     };
     workflow_rules::check(&inputs.workflows, id, &around)
         .iter()

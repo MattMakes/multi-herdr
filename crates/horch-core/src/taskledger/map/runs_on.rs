@@ -21,6 +21,12 @@ pub struct RunsOn {
     pub fallback: RunChoice,
 }
 
+impl RunsOn {
+    pub fn is_default(&self) -> bool {
+        self.primary.is_default() && self.fallback.is_default()
+    }
+}
+
 pub(in crate::taskledger) fn read(text: &str) -> RunsOn {
     line_of(text)
         .and_then(|(_, line)| parse(line).ok())
@@ -189,7 +195,7 @@ impl fmt::Display for RunsOn {
     }
 }
 
-fn seat_text(choice: &RunChoice) -> String {
+pub(in crate::taskledger) fn seat_text(choice: &RunChoice) -> String {
     [
         ("harness", choice.harness.map(|harness| harness.to_string())),
         ("model", choice.model.clone()),

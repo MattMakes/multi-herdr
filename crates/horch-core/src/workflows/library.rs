@@ -4,13 +4,16 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::catalog::{LoadError, WorkflowCatalog};
-use super::graph::{not_proven, Graph, Problem};
+use super::graph::{fallback_of, not_proven, Graph, Problem};
 use super::named::{copy_name, NamedWorkflows, StoreError, Stored};
 use super::schema::{Phase, Workflow};
 use super::share;
 use super::validate::{self, Surroundings};
+use crate::harness::HarnessKind;
 use crate::roster::Roster;
+use crate::routing::runs_on::{options, HarnessOption, ThisComputer};
 use crate::skills::SkillCatalog;
+use crate::taskledger::tasks::approval::{Approval, ShownApprovals};
 
 pub const BUILT_IN: &str = "built-in";
 pub const YOURS: &str = "yours";
@@ -29,6 +32,7 @@ pub struct Library {
     pub named: NamedWorkflows,
     pub skills: SkillCatalog,
     pub roster: Roster,
+    pub computer: ThisComputer,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,6 +69,12 @@ pub struct SavedGraph {
     pub hints: Vec<Problem>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedBy {
+    Operator,
+    FleetPane,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShareFile {
     pub name: String,
@@ -79,11 +89,44 @@ pub struct ImportCheck {
     pub suggested_name: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Choices {
+    pub teammate: String,
+    pub default: DefaultSeat,
+    pub fallback: String,
+    pub harnesses: Vec<HarnessOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DefaultSeat {
+    pub harness: HarnessKind,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 impl Library {
+    pub fn choices(&self, name: &str) -> Result<Choices, StoreError> {
+        let absent = || StoreError::NoTeammate {
+            name: name.to_string(),
+        };
+        let teammate = self.roster.get(name).ok_or_else(absent)?;
+        Ok(Choices {
+            teammate: teammate.name.clone(),
+            default: DefaultSeat {
+                harness: teammate.agent,
+                model: teammate.model.clone(),
+                effort: teammate.effort.clone(),
+            },
+            fallback: fallback_of(&teammate.name, &[], &self.around()),
+            harnesses: options(&self.roster, teammate, &self.computer),
+        })
+    }
+
     pub fn around(&self) -> Surroundings<'_> {
         Surroundings {
             roster: &self.roster,
             skills: &self.skills,
+            computer: &self.computer,
         }
     }
 
@@ -116,6 +159,20 @@ impl Library {
         })
     }
 
+    pub fn shown_approvals(&self) -> Result<ShownApprovals, StoreError> {
+        let mut shown = ShownApprovals::default();
+        for stored in self.named.list()? {
+            let Ok(graph) = &stored.graph else { continue };
+            let approvals = graph.approvals(&self.around()).into_iter();
+            let of_the_ledger = approvals.map(|approved| Approval {
+                persona: approved.teammate,
+                model: approved.model,
+            });
+            shown.add(&stored.id, of_the_ledger);
+        }
+        Ok(shown)
+    }
+
     pub fn row(&self, stored: &Stored) -> Row {
         let graph = stored.readable_graph().unwrap_or_default();
         Row {
@@ -124,7 +181,7 @@ impl Library {
             name: stored.label().to_string(),
             nodes: graph.nodes.len(),
             skills: graph.nodes.iter().flat_map(|n| n.all_skills()).collect(),
-            teammates: graph.nodes.into_iter().map(|n| n.teammate).collect(),
+            teammates: graph.nodes.iter().flat_map(|n| n.all_teammates()).collect(),
             description: graph.description,
             fork_of: graph.fork_of,
             problems: stored.problems(&self.around()).len(),
@@ -151,7 +208,7 @@ impl Library {
     }
 
     pub fn copy(&self, from: &str, name: &str) -> Result<SavedGraph, StoreError> {
-        self.save(self.graph_to_copy(from, name)?, None)
+        self.save_without_approvals(self.graph_to_copy(from, name)?)
     }
 
     pub fn export(&self, id: &str) -> Result<ShareFile, StoreError> {
@@ -172,20 +229,58 @@ impl Library {
     }
 
     pub fn check_import(&self, text: &str) -> Result<ImportCheck, StoreError> {
-        let graph = share::read(text, None)?;
+        let mut graph = share::read(text, None)?;
+        let mut hints = graph.take_approvals(&self.around());
+        hints.extend(self.hints(Some(&graph)));
         Ok(ImportCheck {
             problems: graph.problems(&self.around()),
-            hints: self.hints(Some(&graph)),
+            hints,
             suggested_name: self.named.free_name(&graph.name)?,
             graph: graph_to_read(&graph),
         })
     }
 
     pub fn import(&self, text: &str, name: &str) -> Result<SavedGraph, StoreError> {
-        self.save(share::read(text, Some(name))?, None)
+        self.save_without_approvals(share::read(text, Some(name))?)
     }
 
-    pub fn save(&self, graph: Graph, revision: Option<&str>) -> Result<SavedGraph, StoreError> {
+    fn save_without_approvals(&self, mut graph: Graph) -> Result<SavedGraph, StoreError> {
+        let mut hints = graph.take_approvals(&self.around());
+        let saved = self.save(graph, None, SavedBy::FleetPane)?;
+        hints.extend(saved.hints);
+        Ok(SavedGraph { hints, ..saved })
+    }
+
+    fn require_no_new_approval(
+        &self,
+        graph: &Graph,
+        revision: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let around = self.around();
+        let mut new = graph.approvals(&around);
+        if !new.is_empty() && revision.is_some() {
+            let stored = self.named.read(&graph.id)?.readable_graph();
+            let old = stored.map(|stored| stored.approvals(&around));
+            new.retain(|approved| !old.iter().flatten().any(|known| known == approved));
+        }
+        let nodes: BTreeSet<String> = new.into_iter().map(|approved| approved.node).collect();
+        match nodes.is_empty() {
+            true => Ok(()),
+            false => Err(StoreError::NotApprovedByTheOperator {
+                nodes: nodes.into_iter().collect(),
+            }),
+        }
+    }
+
+    pub fn save(
+        &self,
+        graph: Graph,
+        revision: Option<&str>,
+        by: SavedBy,
+    ) -> Result<SavedGraph, StoreError> {
+        if by == SavedBy::FleetPane {
+            self.require_no_new_approval(&graph, revision)?;
+        }
         let problems = graph.problems(&self.around());
         let hints = self.hints(Some(&graph));
         let saved = match revision {
@@ -240,6 +335,13 @@ fn graph_to_read(graph: &Graph) -> Value {
     for (node, shown) in graph.nodes.iter().zip(nodes) {
         let mut phases = original.iter().flat_map(|w| &w.phases);
         let phase = phases.find(|p| node.phase.as_ref() == Some(&p.id));
+        if node
+            .team
+            .as_ref()
+            .is_some_and(|team| team.is_reports_only())
+        {
+            shown["reports_only"] = json!(true);
+        }
         if let (Some(phase), Some(shown)) = (phase, shown.as_object_mut()) {
             shown.insert("skills".into(), json!(node.all_skills()));
             shown.extend(text_of(phase));

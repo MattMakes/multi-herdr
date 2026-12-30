@@ -1,6 +1,6 @@
 use super::*;
-use crate::workflows::plan::{plan, render_map, Plan, PlanOptions};
-use crate::workflows::testkit::{roster, skills};
+use crate::workflows::plan::{plan, render_map, render_ticket, Plan, PlanOptions};
+use crate::workflows::testkit::{computer, roster, skills};
 use crate::workflows::validate::Surroundings;
 
 pub(in crate::workflows) fn node(id: &str, skill: &str) -> Node {
@@ -38,6 +38,7 @@ pub(super) fn around() -> Surroundings<'static> {
     Surroundings {
         roster: roster(),
         skills: skills(),
+        computer: computer(),
     }
 }
 
@@ -58,7 +59,7 @@ fn forks_and_joins() -> Graph {
     graph(nodes, &FORKS_AND_JOINS)
 }
 
-fn planned(graph: &Graph) -> Plan {
+pub(super) fn planned(graph: &Graph) -> Plan {
     let options = PlanOptions {
         repo_check: Some("cargo test".into()),
         ..PlanOptions::default()
@@ -158,6 +159,22 @@ fn a_file_of_an_older_horch_is_read_and_a_save_writes_the_same_bytes() {
     let graph = Graph::parse(FILE_OF_AN_OLDER_HORCH).unwrap();
     assert_eq!(graph.problems(&around()), []);
     assert_eq!(graph.written().unwrap(), FILE_OF_AN_OLDER_HORCH);
+}
+
+const WORKFLOW_OF_AN_OLDER_HORCH: &str = include_str!("../testdata/older-horch/fix-and-check.json");
+const PLAN_OF_AN_OLDER_HORCH: &str = include_str!("../testdata/older-horch/fix-and-check.md");
+
+#[test]
+fn a_file_of_an_older_horch_gives_the_same_map_and_the_same_tickets() {
+    let graph = Graph::parse(WORKFLOW_OF_AN_OLDER_HORCH).unwrap();
+    assert_eq!(graph.written().unwrap(), WORKFLOW_OF_AN_OLDER_HORCH);
+    let plan = planned(&graph);
+    let source = "horch workflow show fix-and-check --yaml";
+    let request = std::path::Path::new("request.md");
+    let mut texts = vec![render_map(&plan, source)];
+    let tickets = plan.tickets.iter();
+    texts.extend(tickets.map(|t| render_ticket(&graph.id, source, t, request)));
+    assert_eq!(texts.join("\n"), PLAN_OF_AN_OLDER_HORCH);
 }
 
 #[test]

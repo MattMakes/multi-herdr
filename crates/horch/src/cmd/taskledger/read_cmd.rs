@@ -18,6 +18,7 @@ use horch_core::taskledger::Store;
 use super::queue_cmd::{ticket_path, ticket_title};
 use super::{exit_of, json, project_root, resolve_run, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::{self, run_to_change};
+use crate::cmd::workflow::shown_approvals;
 use crate::output;
 
 pub(super) fn events_cmd(
@@ -254,6 +255,9 @@ pub(super) fn status_cmd(
     let run = resolve_run(ctx, store, arg)?;
     let mut report = status::report(store.conn(), &run)?;
     report.seat = taskledger_claim::status_line(ctx, store, &run)?;
+    let tasks: Vec<&tasks::Task> = report.tasks.iter().map(|line| &line.task).collect();
+    let shown = shown_approvals(ctx, &tasks);
+    report.shown_approvals = shown;
     print_status(&report, as_json)
 }
 

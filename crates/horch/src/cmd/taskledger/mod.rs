@@ -36,6 +36,7 @@ use finish_cmd::{
 };
 use gate_cmd::{run_gate, GateCommand};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
+pub(in crate::cmd) use map_cmd::this_computer;
 use map_cmd::{add_map, answer_dry_run, AddMapArgs};
 use orchestrator_step_cmd::{run_orchestrator_step, OrchestratorStepCommand};
 use queue_cmd::{

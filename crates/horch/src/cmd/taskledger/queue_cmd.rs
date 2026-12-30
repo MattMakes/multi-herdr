@@ -39,6 +39,7 @@ use super::{
 };
 use crate::cmd::taskledger_claim::{self, is_worker, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
+use crate::cmd::workflow::shown_approvals;
 use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
 
@@ -404,7 +405,7 @@ pub(super) fn refresh_cmd(
         &sha[..sha.len().min(12)],
         t.title
     ));
-    note_choices(std::slice::from_ref(&t), &roster);
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -714,16 +715,17 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         t.claimable_by.as_deref().unwrap_or("?"),
         t.title
     ));
-    note_choices(std::slice::from_ref(&t), &roster);
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
 }
 
-pub(super) fn note_choices(queued: &[tasks::Task], roster: &Roster) {
+pub(super) fn note_choices(ctx: &RuntimeContext, queued: &[tasks::Task], roster: &Roster) {
     for line in queued.iter().flat_map(|task| task.losses(roster)) {
         output::println(&line);
     }
-    if let Some(note) = unshown_approvals(queued) {
+    let shown = shown_approvals(ctx, &queued.iter().collect::<Vec<_>>());
+    if let Some(note) = unshown_approvals(queued, &shown) {
         output::println(&note);
     }
 }
@@ -795,7 +797,7 @@ pub(super) fn queue_one_off_in(
     let shortlist = one_off_shortlist(&selector, &new);
     output::println(&shortlist.line(&t.short()));
     record_shortlist(ctx, store, &t, &shortlist.hits);
-    note_choices(std::slice::from_ref(&t), &roster);
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(

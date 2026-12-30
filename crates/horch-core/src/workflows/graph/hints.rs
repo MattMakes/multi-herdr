@@ -30,6 +30,7 @@ impl Graph {
             Some(original) => self.hints_of_a_copy(original, around),
             None => Vec::new(),
         };
+        found.extend(self.hints_of_the_choices(around));
         found.extend(self.absent_needs(&chosen, &links));
         found.extend(self.conflicts(&chosen, &links));
         found

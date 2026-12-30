@@ -9,6 +9,7 @@ use crate::workflows::catalog::is_source;
 use crate::workflows::checks;
 use crate::workflows::schema::{Edits, Gate, PRIVATE_QUESTION};
 use crate::workflows::text::{dedup, is_in_ai_docs, ticked};
+use crate::workflows::work::{line_of_the_choice, text_of_a_decision, Work};
 
 const TICKET_MARK: &str = "<!-- horch-ticket: 1 -->";
 const SEAL: &str = "<!-- horch-plan: ";
@@ -61,7 +62,7 @@ fn private_line(plan: &Plan) -> String {
 }
 
 fn written_files(ticket: &PlannedPhase) -> Vec<String> {
-    let mut files = ticket.artifacts.clone();
+    let mut files = ticket.written_paths();
     files.extend(ticket.own.iter().cloned());
     if ticket.edits.changes_the_product() {
         files.push(WHOLE_PROJECT.to_string());
@@ -150,20 +151,30 @@ pub fn render_ticket(
 fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
     let check = check(ticket).map_or("none".to_string(), |c| format!("`{c}`"));
     let own = owned_paths(ticket);
-    let kind = if own.is_empty() { "report" } else { "feature" };
-    let mut fields = vec![
-        format!(
+    let of_the_path = if own.is_empty() { "report" } else { "feature" };
+    let work = &ticket.work;
+    let kind = work.kind(ticket.fan_out.as_ref()).unwrap_or(of_the_path);
+    let mut fields = Vec::new();
+    if work.has_a_teammate() {
+        fields.push(format!(
             "**Persona:** primary `{}`, fallback `{}` · **Parallel:** {}",
             ticket.primary,
             ticket.fallback,
             if ticket.parallel { "yes" } else { "no" }
-        ),
-        format!("**Kind:** {kind}"),
-        format!("**Category:** {}", ticket.category),
-        format!("**Review:** {}", ticket.review.as_str()),
-        format!("**Check:** {check}"),
-        format!("**Skills:** {}", ticked(&ticket.skills)),
-    ];
+        ));
+        fields.extend(line_of_the_choice(&ticket.runs_on));
+    }
+    if *work != Work::Decide {
+        fields.push(format!("**Kind:** {kind}"));
+    }
+    fields.push(format!("**Category:** {}", ticket.category));
+    fields.push(format!("**Review:** {}", ticket.review.as_str()));
+    if !work.is_done_by_the_orchestrator() {
+        fields.push(format!("**Check:** {check}"));
+    }
+    if !ticket.skills.is_empty() {
+        fields.push(format!("**Skills:** {}", ticked(&ticket.skills)));
+    }
     if !own.is_empty() {
         fields.push(format!("**Own:** {own}"));
     }
@@ -171,10 +182,14 @@ fn fields(workflow: &str, ticket: &PlannedPhase) -> Vec<String> {
     if !ticket.reviewers.is_empty() {
         fields.push(format!("**Reviewers:** {}", ticked(&ticket.reviewers)));
     }
+    fields.extend(work.orchestrator_line());
     if let Some(fan_out) = &ticket.fan_out {
         fields.push(format!("**Fan-out:** `{}`", fan_out.map));
-        fields.push(format!("**Team:** {}", ticked(&fan_out.team)));
+        if !fan_out.team.is_empty() {
+            fields.push(format!("**Team:** {}", ticked(&fan_out.team)));
+        }
     }
+    fields.extend(work.team_lines());
     if let Some(review_loop) = &ticket.review_loop {
         fields.push(format!(
             "**Loop:** fix {} · max {}{}",
@@ -234,22 +249,28 @@ fn owned_paths(ticket: &PlannedPhase) -> String {
 fn steps(ticket: &PlannedPhase, request: &Path) -> String {
     let read = format!("Read {}.", reads(request, &ticket.inputs));
     let work = match (ticket.edits, &ticket.fan_out) {
+        _ if ticket.work.is_done_by_the_orchestrator() => {
+            return numbered(&[read, format!("Follow this rule: {}", ticket.rule)]);
+        }
         (Edits::Map, Some(fan_out)) => format!(
             "The orchestrator puts the tickets of `{}` into the run in place of this ticket.",
             fan_out.map
         ),
         _ => format!("Write {}.", ticked(&ticket.artifacts)),
     };
-    [
+    numbered(&[
         read,
         format!("Follow this rule: {}", ticket.rule),
         work,
         "Run the Check.".to_string(),
-    ]
-    .iter()
-    .enumerate()
-    .map(|(at, step)| format!("{}. {step}\n", at + 1))
-    .collect()
+    ])
+}
+
+fn numbered(steps: &[String]) -> String {
+    let steps = steps.iter().enumerate();
+    steps
+        .map(|(at, step)| format!("{}. {step}\n", at + 1))
+        .collect()
 }
 
 fn reads(request: &Path, inputs: &[String]) -> String {
@@ -261,7 +282,7 @@ fn reads(request: &Path, inputs: &[String]) -> String {
         .iter()
         .map(|input| match input.strip_prefix("landed/") {
             Some(phase) => format!("the landed work of phase {phase}"),
-            None => format!("`{input}`"),
+            None => text_of_a_decision(input).unwrap_or_else(|| format!("`{input}`")),
         });
     [request]
         .into_iter()
