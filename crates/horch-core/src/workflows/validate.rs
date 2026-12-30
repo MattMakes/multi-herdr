@@ -7,6 +7,7 @@ use super::catalog::{final_path, guide_path, spec_path, LoadError, WorkflowCatal
 use super::flow::writes;
 use super::schema::{FinalStep, FinalSteps, FinalTicket, Phase, Workflow, DEMO_STEP};
 use crate::roster::Roster;
+use crate::routing::runs_on::ThisComputer;
 use crate::skills::SkillCatalog;
 
 mod document;
@@ -43,6 +44,7 @@ impl fmt::Display for Problem {
 pub struct Surroundings<'a> {
     pub roster: &'a Roster,
     pub skills: &'a SkillCatalog,
+    pub computer: &'a ThisComputer,
 }
 
 struct Subject<'a> {

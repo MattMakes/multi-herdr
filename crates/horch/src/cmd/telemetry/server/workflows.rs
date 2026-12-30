@@ -8,7 +8,7 @@ use horch_core::skill_graph::{
     Category, Inputs, LinkType, SkillGraph, SkillsFrom, Strength, TeammatesFrom,
 };
 use horch_core::workflows::graph::{is_id, Graph, MAX_FILE_BYTES};
-use horch_core::workflows::library::Library;
+use horch_core::workflows::library::{Library, SavedBy};
 use horch_core::workflows::named::StoreError;
 use horch_core::workflows::validate::task::can_write_a_report;
 use serde::{Deserialize, Serialize};
@@ -100,6 +100,7 @@ pub fn get(ctx: &Ctx, path: &str, query: &str) -> Option<Reply> {
         "/api/workflow-search" => workflow_search(ctx, query),
         "/api/workflow-parts" => parts(ctx),
         "/api/workflow-parts/search" => search(ctx, query),
+        "/api/workflow-parts/choices" => choices(ctx, query),
         _ => {
             let id = path.strip_prefix("/api/workflows/")?;
             match id.strip_suffix(EXPORT) {
@@ -160,6 +161,14 @@ fn workflow_search(ctx: &Ctx, query: &str) -> Answer {
     let words = words_of(query)?;
     let hits = workflow::matching(&ctx.runtime, &words).map_err(broken)?;
     Ok(json!({ "hits": hits }))
+}
+
+fn choices(ctx: &Ctx, query: &str) -> Answer {
+    let params = Params::parse(query)?;
+    let teammate = params
+        .one("teammate")
+        .ok_or_else(|| Reply::error(400, "missing teammate: give the id of a teammate"))?;
+    Ok(json!(library(ctx)?.choices(teammate).map_err(refused)?))
 }
 
 fn words_of(query: &str) -> Result<String, Reply> {
@@ -235,7 +244,7 @@ fn saved(ctx: &Ctx, body: &[u8]) -> Answer {
     if !is_unnamed && !is_id(&graph.id) {
         return Err(refused(StoreError::BadId { id: graph.id }));
     }
-    let saved = library(ctx)?.save(graph, revision.as_deref());
+    let saved = library(ctx)?.save(graph, revision.as_deref(), SavedBy::Operator);
     Ok(json!(saved.map_err(refused)?))
 }
 
@@ -299,7 +308,7 @@ fn reply(answer: Answer) -> Reply {
 
 fn refused(error: StoreError) -> Reply {
     let status = match error {
-        StoreError::Absent { .. } => 404,
+        StoreError::Absent { .. } | StoreError::NoTeammate { .. } => 404,
         StoreError::Conflict { .. } => 409,
         StoreError::File { .. } | StoreError::BuiltIn { .. } => return broken(error.into()),
         _ => 400,

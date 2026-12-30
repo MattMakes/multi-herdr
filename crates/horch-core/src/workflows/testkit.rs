@@ -5,6 +5,7 @@ use horch_marketplace::yaml;
 use super::catalog::{WorkflowCatalog, FINAL_FILE};
 use super::schema::{FinalSteps, Workflow};
 use crate::roster::Roster;
+use crate::routing::runs_on::{Computer, ThisComputer};
 use crate::skills::SkillCatalog;
 
 pub(super) const EXAMPLE: &str = "wf-new-feature";
@@ -46,6 +47,11 @@ pub(super) fn example_catalog(edit: impl Fn(&str, &str) -> String) -> WorkflowCa
 pub(super) fn roster() -> &'static Roster {
     static ROSTER: OnceLock<Roster> = OnceLock::new();
     ROSTER.get_or_init(|| Roster::builtin().unwrap())
+}
+
+pub(super) fn computer() -> &'static ThisComputer {
+    static COMPUTER: OnceLock<ThisComputer> = OnceLock::new();
+    COMPUTER.get_or_init(|| ThisComputer::new(Box::new(Computer::with_every_harness)))
 }
 
 pub(super) fn skills() -> &'static SkillCatalog {

@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
 use super::contention::grouping::WorktreeOverride;
-use approval::Approval;
+use approval::{Approval, ShownApprovals};
 
 use super::map::{self, runs_on::RunsOn};
 use super::model::{
@@ -121,8 +121,10 @@ impl Task {
             && (self.fallback_persona != self.claimable_by || runs_on.primary != runs_on.fallback)
     }
 
-    pub(super) fn approved_models(&self) -> Vec<String> {
-        let approved = Approval::all_of(self).into_iter();
+    pub(super) fn models_with_an_unshown_approval(&self, shown: &ShownApprovals) -> Vec<String> {
+        let mut approved = Approval::all_of(self);
+        approved.retain(|approval| !shown.shows(self.phase.as_deref(), approval));
+        let approved = approved.into_iter();
         let mut models: Vec<String> = approved.map(|a| a.model).collect();
         models.dedup();
         models

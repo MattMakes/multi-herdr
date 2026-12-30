@@ -1,19 +1,24 @@
 use std::io::Read;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
+use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::orchestrator;
 use horch_core::workflows::graph::{Graph, Problem, MAX_FILE_BYTES};
-use horch_core::workflows::library::{ImportCheck, SavedGraph};
+use horch_core::workflows::library::{Choices, ImportCheck, SavedBy, SavedGraph};
 use horch_core::workflows::named::StoreError;
 use horch_core::workspace::paneshell::shell_word;
+use horch_core::workspace::PaneHost;
 use serde_json::Value;
 
 use super::workflow::{absolute, library, Library};
 use crate::output;
 
 const STDIN: &str = "-";
+const HOST_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn fork(ctx: &RuntimeContext, given: &str, name: &str) -> Result<()> {
     let library = Library::of_the_operator(ctx)?;
@@ -73,7 +78,7 @@ pub fn save(ctx: &RuntimeContext, file: &Path, revision: &str) -> Result<()> {
     let graph = Graph::parse(&read(ctx, file)?)
         .context("the file cannot be saved. Start from the output of horch workflow export <id>")?;
     let id = graph.id.clone();
-    let saved = library(ctx)?.save(graph, Some(revision));
+    let saved = library(ctx)?.save(graph, Some(revision), saved_by(ctx));
     report(&saved.map_err(|error| {
         let is_conflict = matches!(error, StoreError::Conflict { .. });
         let error = anyhow!(error);
@@ -86,6 +91,65 @@ pub fn save(ctx: &RuntimeContext, file: &Path, revision: &str) -> Result<()> {
         }
     })?);
     Ok(())
+}
+
+fn saved_by(ctx: &RuntimeContext) -> SavedBy {
+    let is_a_worker = ctx.worker.as_ref().is_some_and(|worker| {
+        worker.role.is_some() || worker.worker_id.is_some() || worker.record_id.is_some()
+    });
+    match is_a_worker || is_the_pane_of_the_orchestrator(ctx).unwrap_or(true) {
+        true => SavedBy::FleetPane,
+        false => SavedBy::Operator,
+    }
+}
+
+fn is_the_pane_of_the_orchestrator(ctx: &RuntimeContext) -> Result<bool> {
+    let Some(pane) = ctx.herdr.pane.as_ref().map(|pane| pane.as_str()) else {
+        return Ok(false);
+    };
+    let herdr = PaneHost::of(ctx).with_timeout(HOST_TIMEOUT);
+    let mailbox = Mailbox::resolve_in(&herdr, ctx)?;
+    let Some(registered) = mailbox.pane_for(orchestrator::ROLE) else {
+        return Ok(false);
+    };
+    Ok(pane == registered || herdr.pane_get(pane)?.pane_id == registered)
+}
+
+pub(super) fn choices_text(choices: &Choices) -> String {
+    let word = |value: &Option<String>| value.clone().unwrap_or("-".into());
+    let default = &choices.default;
+    let mut out = format!(
+        "{}: harness {}, model {}, effort {}. Fallback: {}\n",
+        choices.teammate,
+        default.harness,
+        word(&default.model),
+        word(&default.effort),
+        choices.fallback
+    );
+    for option in &choices.harnesses {
+        out.push_str(&format!("\n{}\n", option.harness));
+        if let Some(problem) = &option.problem {
+            out.push_str(&format!("  Problem: {problem}\n"));
+            continue;
+        }
+        let lost = option.falls_away.iter().map(|lost| ("Without", lost));
+        let unlisted = option.unlisted.iter().map(|why| ("Models not listed", why));
+        for (label, text) in lost.chain(unlisted) {
+            out.push_str(&format!("  {label}: {text}\n"));
+        }
+        for model in &option.models {
+            let efforts = match model.efforts.is_empty() {
+                true => String::new(),
+                false => format!(" (effort {})", model.efforts.join(", ")),
+            };
+            let approval = model.needs_approval.as_ref();
+            let approval = approval.map_or(String::new(), |why| {
+                format!(". Needs the approval of the operator: {why}")
+            });
+            out.push_str(&format!("  {}{efforts}{approval}\n", model.model));
+        }
+    }
+    out
 }
 
 fn read(ctx: &RuntimeContext, file: &Path) -> Result<String> {
@@ -167,35 +231,112 @@ fn preview(checked: &ImportCheck) -> String {
 }
 
 fn node_text(graph: &Value, node: &Value) -> String {
-    let id = text_at(node, "id");
-    let skills = match node["skills"].as_array() {
-        Some(skills) => skills.iter().filter_map(Value::as_str).collect(),
-        None => vec![text_at(node, "skill")],
-    };
     let links = graph["edges"].as_array().into_iter().flatten();
     let after: Vec<&str> = links
         .filter(|link| link["to"] == node["id"])
         .map(|link| text_at(link, "from"))
         .collect();
-    let mut out = format!(
-        "## {id}\n\n- Teammate: {}\n- Skills: {}\n",
-        text_at(node, "teammate"),
-        skills.join(", ")
-    );
+    let mut out = format!("## {}\n\n", text_at(node, "id"));
+    let (step, team) = (&node["orchestrator"], &node["team"]);
+    match (step.is_object(), team.is_object()) {
+        (true, _) => out.push_str("- The orchestrator decides\n"),
+        (_, true) => out.push_str(&team_text(team)),
+        _ => out.push_str(&who_text("Teammate", node)),
+    }
     if !after.is_empty() {
         out.push_str(&format!("- After: {}\n", after.join(", ")));
     }
     if let Some(title) = node["title"].as_str() {
         out.push_str(&format!("- Phase of the original: {title}\n"));
     }
-    match node["instructions"].as_str() {
-        Some(instructions) => {
-            out.push_str("- Instructions:\n");
-            out.push_str(&marked(instructions));
+    match (step.is_object(), team.is_object()) {
+        (true, _) => out.push_str(&prose("Prompt", &step["prompt"])),
+        (_, true) => {
+            out.push_str(&prose("Goal", &team["goal"]));
+            let prompt = &team["planner"]["prompt"];
+            if prompt.is_string() {
+                out.push_str(&prose("Prompt of the plan", prompt));
+            }
+            for helper in [&team["planner"], &team["combine"]] {
+                if helper["instructions"].is_string() {
+                    let who = format!("Instructions of {}", text_at(helper, "teammate"));
+                    out.push_str(&prose(&who, &helper["instructions"]));
+                }
+            }
         }
-        None => out.push_str("- Instructions: none\n"),
+        _ => out.push_str(&prose("Instructions", &node["instructions"])),
     }
     out + "\n"
+}
+
+fn prose(label: &str, text: &Value) -> String {
+    match text.as_str() {
+        Some(text) => format!("- {label}:\n{}", marked(text)),
+        None => format!("- {label}: none\n"),
+    }
+}
+
+fn who_text(label: &str, who: &Value) -> String {
+    let skills = match who["skills"].as_array() {
+        Some(skills) => skills.iter().filter_map(Value::as_str).collect(),
+        None => who["skill"].as_str().into_iter().collect::<Vec<_>>(),
+    };
+    let skills = match skills.is_empty() {
+        true => "none".to_string(),
+        false => skills.join(", "),
+    };
+    let mut out = format!(
+        "- {label}: {}\n- Skills: {skills}\n",
+        text_at(who, "teammate")
+    );
+    out.push_str(&choice_text("Runs on", &who["runs_on"]));
+    let fallback = &who["fallback"];
+    if let Some(name) = fallback["teammate"].as_str() {
+        out.push_str(&format!("- Fallback: {name}\n"));
+    }
+    out + &choice_text("Fallback runs on", &fallback["runs_on"])
+}
+
+fn choice_text(label: &str, seat: &Value) -> String {
+    let parts: Vec<String> = ["harness", "model", "effort"]
+        .into_iter()
+        .filter_map(|key| Some(format!("{key} {}", seat[key].as_str()?)))
+        .collect();
+    match parts.is_empty() {
+        true => String::new(),
+        false => format!("- {label}: {}\n", parts.join(", ")),
+    }
+}
+
+fn team_text(team: &Value) -> String {
+    let planner = &team["planner"];
+    let plan = match text_at(planner, "by") {
+        "nobody" => "nobody, so it writes reports only",
+        "lead" => "a lead",
+        _ => "the orchestrator",
+    };
+    let way = text_at(team, "way");
+    let mut out = format!("- Team, way of work {way}, planned by {plan}\n");
+    if let Some(least) = team["at_least"].as_u64() {
+        out.push_str(&format!(
+            "- The next steps start when {least} members are done\n"
+        ));
+    }
+    for member in team["members"].as_array().into_iter().flatten() {
+        let most = member["up_to"].as_u64();
+        let most = most.map_or(String::new(), |most| format!(" to {most}"));
+        out.push_str(&who_text(
+            &format!("Member, {}{most} x", member["count"]),
+            member,
+        ));
+    }
+    if text_at(planner, "by") == "lead" {
+        out.push_str(&who_text("Lead", planner));
+    }
+    if team["combine"].is_object() {
+        out.push_str(&who_text("Combines the reports", &team["combine"]));
+    }
+    out
 }
 
 fn marked(text: &str) -> String {

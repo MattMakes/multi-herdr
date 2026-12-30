@@ -91,7 +91,7 @@ fn form_problem(name: &str, value: &str) -> Option<String> {
     }
 }
 
-pub(in crate::taskledger) fn problem(text: &str) -> Rule {
+pub(crate) fn problem(text: &str) -> Rule {
     let misread = strict_fields::misread_among(text, |name| NAMES.contains(&name));
     misread
         .into_iter()

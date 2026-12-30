@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use super::{runs_on_of, NewTask, Task};
@@ -9,6 +10,22 @@ use crate::taskledger::teams;
 pub struct Approval {
     pub persona: String,
     pub model: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShownApprovals(BTreeMap<String, Vec<Approval>>);
+
+impl ShownApprovals {
+    pub fn add(&mut self, workflow: &str, approvals: impl IntoIterator<Item = Approval>) {
+        let known = self.0.entry(workflow.to_string()).or_default();
+        known.extend(approvals);
+    }
+
+    pub(super) fn shows(&self, phase: Option<&str>, approval: &Approval) -> bool {
+        let workflow = phase.and_then(|phase| phase.split_once('/'));
+        let approvals = workflow.and_then(|(workflow, _)| self.0.get(workflow));
+        approvals.is_some_and(|approvals| approvals.contains(approval))
+    }
 }
 
 impl fmt::Display for Approval {
@@ -28,6 +45,10 @@ impl Approval {
             Some(&new.primary),
             new.fallback.as_deref(),
         )
+    }
+
+    pub fn is_in(tasks: &[&Task]) -> bool {
+        tasks.iter().any(|task| !Approval::all_of(task).is_empty())
     }
 
     pub(super) fn all_of(task: &Task) -> Vec<Approval> {

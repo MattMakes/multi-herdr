@@ -7,7 +7,11 @@ use crate::workflows::plan::{plan, render_ticket, Plan, PlanOptions, PlannedPhas
 const BUG_FIX: &str = "wf-bug-fix";
 
 fn original(id: &str) -> Workflow {
-    built_in().load(id).unwrap()
+    let mut workflow = built_in().load(id).unwrap();
+    for phase in &mut workflow.phases {
+        phase.node = Some(phase.id.clone());
+    }
+    workflow
 }
 
 fn copy_of(id: &str) -> Graph {
@@ -512,4 +516,42 @@ fn a_link_that_goes_around_an_approval_is_allowed_and_told_with_its_question() {
             &format!("They can start before you answer: {ask}"),
         ],
     );
+}
+
+#[test]
+fn a_copy_takes_a_choice_a_decision_and_a_team_and_keeps_its_own_phases() {
+    let mut copy = copy_of("wf-new-feature");
+    let everything = include_str!("../../testdata/everything.json");
+    let everything = Graph::parse(everything).unwrap();
+    let last = copy.nodes.last().unwrap().id.clone();
+    copy.nodes.extend(everything.nodes[1..].iter().cloned());
+    copy.edges.extend(everything.edges[1..].iter().cloned());
+    link(&mut copy, &last, "choose");
+    node(&mut copy, "01").runs_on.effort = Some("high".into());
+    assert_eq!(texts(&copy.problems(&around())), "");
+    let made = compiled(&copy);
+    let original = original("wf-new-feature");
+    assert_eq!(made.phases.len(), original.phases.len() + 4);
+    for phase in original.phases.iter().filter(|p| p.id != "01") {
+        assert_eq!(made.phases.iter().find(|p| p.id == phase.id), Some(phase));
+    }
+    let plan = planned(&made, &each_answer(&made).pop().unwrap());
+    let request = std::path::Path::new("request.md");
+    let first = render_ticket(&copy.id, "source", ticket(&plan, "01"), request);
+    assert!(
+        first.contains("\n**Runs on:** primary effort `high`\n"),
+        "{first}"
+    );
+}
+
+#[test]
+fn a_choice_for_a_phase_that_a_map_replaces_is_a_problem() {
+    let mut copy = copy_of("wf-new-feature");
+    node(&mut copy, "06").runs_on.effort = Some("high".into());
+    let said = texts(&copy.problems(&around()));
+    assert!(
+        said.contains("node 06: a map of tickets comes in the place"),
+        "{said}"
+    );
+    assert_eq!(said.lines().count(), 1, "{said}");
 }

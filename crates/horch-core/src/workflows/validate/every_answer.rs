@@ -5,7 +5,7 @@ use super::{Problem, Subject};
 use crate::workflows::answers::{combinations, line, Answers};
 use crate::workflows::checks::VERDICT;
 use crate::workflows::flow::{holds, overlaps, writes, Flow};
-use crate::workflows::schema::{Edits, Phase, ReviewLoop};
+use crate::workflows::schema::{Phase, ReviewLoop};
 use crate::workflows::text::{dedup, named_phases, names_path};
 
 const MAX_COMBINATIONS: usize = 1024;
@@ -108,7 +108,9 @@ impl<'a> View<'a> {
     }
 
     fn inputs(&self, phase: &Phase) -> Vec<Problem> {
-        let map = phase.fan_out.iter().map(|f| ("fan_out.map", &f.map));
+        let is_written_by_a_phase = !phase.work.is_done_by_the_orchestrator();
+        let map = phase.fan_out.iter().filter(|_| is_written_by_a_phase);
+        let map = map.map(|f| ("fan_out.map", &f.map));
         phase
             .inputs
             .iter()
@@ -270,9 +272,7 @@ impl<'a> View<'a> {
             found.push(self.problem(judge, "V13", "checks", text));
         }
         let ungated = self.phases().filter(|p| {
-            p.edits.changes_the_product()
-                && p.gate.is_none()
-                && self.flow.is_before(&judge.id, &p.id)
+            p.changes_the_product() && p.gate.is_none() && self.flow.is_before(&judge.id, &p.id)
         });
         found.extend(ungated.map(|p| {
             let text = format!(
@@ -293,7 +293,7 @@ impl<'a> View<'a> {
             let edit = self
                 .phases()
                 .filter(is_active)
-                .find(|p| matches!(p.edits, Edits::Scope | Edits::Map));
+                .find(|p| p.changes_the_product());
             return edit
                 .map(|p| {
                     let text = format!(

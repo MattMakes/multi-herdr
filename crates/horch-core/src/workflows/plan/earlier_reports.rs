@@ -39,7 +39,7 @@ pub fn earlier_reports(
     let found = |outputs: PhaseOfOutput| -> Result<Vec<Report>> {
         let reports = outputs
             .into_iter()
-            .map(|(path, phase)| Report::find(&tracked, path, phase));
+            .map(|(path, phase)| Report::find(&tracked, &path, phase));
         Ok(reports
             .collect::<Result<Vec<_>>>()?
             .into_iter()
@@ -85,7 +85,7 @@ impl<'a> Tracked<'a> {
     }
 }
 
-type PhaseOfOutput<'a> = BTreeMap<&'a str, &'a str>;
+type PhaseOfOutput<'a> = BTreeMap<String, &'a str>;
 
 fn outputs<'a>(
     workflow: &'a Workflow,
@@ -98,19 +98,21 @@ fn outputs<'a>(
         .partition(|phase| options.skip.contains(&phase.id));
     let mut accepted: BTreeSet<String> =
         options.keep_reports.iter().map(|p| normalize(p)).collect();
-    accepted.extend(skipped.iter().flat_map(|phase| phase.artifact.clone()));
+    accepted.extend(skipped.iter().flat_map(|phase| phase.written_paths()));
 
     let mut planned = PhaseOfOutput::new();
     for ticket in &plan.tickets {
-        for path in ticket.artifacts.iter().filter(|p| !accepted.contains(*p)) {
+        let paths = ticket.written_paths().into_iter();
+        for path in paths.filter(|p| !accepted.contains(p)) {
             planned.entry(path).or_insert(&ticket.id);
         }
     }
     let is_planned = |id: &str| plan.tickets.iter().any(|ticket| ticket.id == id);
     let mut switched_off = PhaseOfOutput::new();
     for phase in not_skipped.iter().filter(|phase| !is_planned(&phase.id)) {
-        for path in phase.artifact.iter().filter(|p| !accepted.contains(*p)) {
-            if !planned.contains_key(path.as_str()) {
+        let paths = phase.written_paths().into_iter();
+        for path in paths.filter(|p| !accepted.contains(p)) {
+            if !planned.contains_key(&path) {
                 switched_off.entry(path).or_insert(&phase.id);
             }
         }

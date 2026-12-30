@@ -4,6 +4,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::{Computer, ThisComputer};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map::{self, Selector};
@@ -233,9 +234,11 @@ fn assert_the_verdict_is_asked_without_a_fix_phase(
 fn each_bundled_workflow_is_valid() {
     let catalog = WorkflowCatalog::bundled();
     let roster = Roster::builtin().unwrap();
+    let computer = ThisComputer::new(Box::new(Computer::with_every_harness));
     let around = Surroundings {
         roster: &roster,
         skills: skills(),
+        computer: &computer,
     };
     for id in catalog.ids() {
         assert_eq!(check(&catalog, &id, &around), [], "{id}");

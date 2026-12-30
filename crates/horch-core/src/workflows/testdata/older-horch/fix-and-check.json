@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "id": "fix-and-check",
+  "name": "Fix and check",
+  "description": "Find a fault, repair it in 2 parts and check the result.",
+  "nodes": [
+    {
+      "id": "find",
+      "skill": "debug",
+      "teammate": "backend-developer",
+      "instructions": "Give the smallest input that fails.\n\n**Check:** `true`",
+      "x": 0.0,
+      "y": 80.5
+    },
+    {
+      "id": "left",
+      "skill": "tdd",
+      "skills": [
+        "tdd",
+        "debug"
+      ],
+      "teammate": "backend-developer"
+    },
+    {
+      "id": "right",
+      "skill": "tdd",
+      "teammate": "opus"
+    },
+    {
+      "id": "end",
+      "skill": "check",
+      "teammate": "opus"
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "left"
+    },
+    {
+      "from": "find",
+      "to": "right"
+    },
+    {
+      "from": "left",
+      "to": "end"
+    },
+    {
+      "from": "right",
+      "to": "end"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "id": "pick-a-design",
+  "name": "Pick a design",
+  "description": "Research a question, decide, and let a team build the answer.",
+  "nodes": [
+    {
+      "id": "read",
+      "skill": "evidence-investigation",
+      "teammate": "researcher",
+      "runs_on": {
+        "effort": "high"
+      },
+      "fallback": {
+        "teammate": "codex-sol",
+        "runs_on": {
+          "effort": "medium"
+        }
+      },
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "id": "choose",
+      "orchestrator": {
+        "prompt": "Pick 1 of the designs in the report. Give your reasons."
+      }
+    },
+    {
+      "id": "try",
+      "team": {
+        "goal": "Find what breaks the chosen design.",
+        "members": [
+          {
+            "teammate": "researcher",
+            "count": 2,
+            "skills": [
+              "evidence-investigation"
+            ]
+          },
+          {
+            "teammate": "opus",
+            "count": 1,
+            "runs_on": {
+              "effort": "high"
+            }
+          }
+        ],
+        "way": "same",
+        "planner": {
+          "by": "nobody"
+        },
+        "at_least": 2,
+        "combine": {
+          "teammate": "opus",
+          "skills": [
+            "research-critique"
+          ],
+          "instructions": "Name the 3 worst faults."
+        }
+      }
+    },
+    {
+      "id": "build",
+      "team": {
+        "goal": "Build the chosen design.",
+        "members": [
+          {
+            "teammate": "backend-developer",
+            "count": 2,
+            "up_to": 4,
+            "skills": [
+              "tdd"
+            ]
+          }
+        ],
+        "way": "split",
+        "planner": {
+          "by": "orchestrator",
+          "prompt": "Give each member files that no other member has."
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "read",
+      "to": "choose"
+    },
+    {
+      "from": "choose",
+      "to": "try"
+    },
+    {
+      "from": "try",
+      "to": "build"
+    }
+  ]
+}

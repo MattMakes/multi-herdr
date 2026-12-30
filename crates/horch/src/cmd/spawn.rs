@@ -35,6 +35,7 @@ use horch_core::workspace::PaneHost;
 
 use super::agentlist::cached_view;
 use super::taskledger_spawn::LedgerSpawn;
+use super::workflow::shown_approvals;
 
 pub const SPAWN_WAIT: Duration = Duration::from_secs(15);
 
@@ -491,7 +492,7 @@ fn chosen_for(
             teammate.name
         ))
     })?;
-    if let Some(note) = unshown_approvals([task]) {
+    if let Some(note) = unshown_approvals([task], &shown_approvals(ctx, &[task])) {
         eprintln!("horch spawn: {note}");
     }
     for lost in &chosen.falls_away {
