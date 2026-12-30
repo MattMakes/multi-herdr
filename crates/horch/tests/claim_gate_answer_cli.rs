@@ -57,11 +57,11 @@ impl World {
         w
     }
 
-    fn with_fan_out() -> World {
+    fn with_fan_out(map: &str) -> World {
         let fan_out = format!(
             "{FIELDS}\n**Phase:** `wf-new-feature/04`\n**Fan-out:** `tickets/parts/MAP.md`\n**Team:** `rust-developer`"
         );
-        let w = World::new(GATED_MAP, &fan_out);
+        let w = World::new(map, &fan_out);
         w.write("parts/a.md", &ticket(FIELDS));
         w.write("parts/MAP.md", PLAIN_MAP);
         w
@@ -247,7 +247,7 @@ fn an_answer_that_replaces_a_default_no_is_shown_with_its_question() {
 
 #[test]
 fn a_ticket_of_a_fan_out_shows_the_answer_to_the_gate_of_its_placeholder() {
-    let w = World::with_fan_out();
+    let w = World::with_fan_out(GATED_MAP);
     w.ledger(&[INTO, &["--answer", "only F1 and F3"]].concat());
     let claim = w.claim();
     assert!(claim.contains("Claimed T-2"), "{claim}");
@@ -256,7 +256,7 @@ fn a_ticket_of_a_fan_out_shows_the_answer_to_the_gate_of_its_placeholder() {
 
 #[test]
 fn a_fan_out_behind_a_gate_is_refused_without_the_answer_and_names_the_command() {
-    let w = World::with_fan_out();
+    let w = World::with_fan_out(GATED_MAP);
     let (ok, said) = w.try_ledger(None, INTO);
     assert!(!ok, "{said}");
     let command = format!("horch ledger {} --answer '", INTO.join(" "));
@@ -283,7 +283,7 @@ fn a_phase_its_review_and_the_fix_ticket_say_what_to_do_with_an_open_choice() {
 
 #[test]
 fn a_ticket_of_a_fan_out_says_what_to_do_with_an_open_choice() {
-    let w = World::with_fan_out();
+    let w = World::with_fan_out(GATED_MAP);
     w.ledger(&[INTO, &["--answer", "all"]].concat());
     let claim = w.claim();
     assert!(claim.contains("Claimed T-2"), "{claim}");
@@ -310,4 +310,20 @@ fn the_next_review_shows_the_answer_to_the_gate_after_the_last_round() {
     let next_review = w.claim();
     assert!(next_review.contains("Claimed T-4"), "{next_review}");
     assert_question_answered(&next_review, question, answer);
+}
+
+#[test]
+fn a_worker_cannot_claim_a_fan_out_ticket_that_has_no_gate() {
+    let w = World::with_fan_out(PLAIN_MAP);
+    let claim = w.claim();
+    assert!(!claim.contains("Claimed T-1"), "{claim}");
+    let plan = w.ledger(&["plan-workers"]);
+    assert!(!plan.contains("rust-developer"), "{plan}");
+    let (_, status) = w.try_ledger(None, &["status"]);
+    let command = format!("horch ledger {}", INTO.join(" "));
+    assert!(status.contains(&command), "{status}");
+
+    w.ledger(INTO);
+    let claim = w.claim();
+    assert!(claim.contains("Claimed T-2"), "{claim}");
 }

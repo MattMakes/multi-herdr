@@ -1240,7 +1240,9 @@ The `Gate` cell reads
 **Fan-out**
 ([ADR 0286](../adr/0286-fan-out-phases-expand-with-add-map-into.md)). A ticket
 with `Fan-out` and `Team` is a placeholder that no worker claims. It waits at
-its gate, and `requeue` refuses it.
+its gate, and `requeue` refuses it. With no gate it is a step of the
+orchestrator: horch spawns no worker for it, and `status` names the command
+that expands it.
 
 ```bash
 horch ledger add-map <MAP.md> --into T-<n> --dry-run

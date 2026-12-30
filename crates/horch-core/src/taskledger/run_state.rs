@@ -13,7 +13,7 @@ use super::sql_words::{self, word, TASKS_ENDED};
 use super::status::{self, Unsettled};
 use super::tasks::Task;
 use super::util;
-use super::wait_reason::{self, TaskWait, WaitSnapshot};
+use super::wait_reason::{self, TaskWait, WaitSnapshot, HELD_ORCHESTRATOR};
 use super::workers;
 use crate::review::store::ReviewStore;
 
@@ -322,6 +322,12 @@ impl RunStateInput {
                     .map(|t| named(state, "startable_task", t.short()))
             })
             .or_else(|| {
+                self.waits
+                    .queued()
+                    .find(|t| waits.get(&t.task_id).is_some_and(is_orchestrator_step))
+                    .map(|t| named(state, HELD_ORCHESTRATOR, t.short()))
+            })
+            .or_else(|| {
                 self.cancelled_blocker()
                     .map(|t| named(state, "cancelled_blocker", t.short()))
             })
@@ -410,6 +416,10 @@ fn needs_spawn_decision(wait: &TaskWait) -> bool {
         .any(|reason| wait.sub_reason.as_deref() == Some(reason.as_str())),
         _ => false,
     }
+}
+
+fn is_orchestrator_step(wait: &TaskWait) -> bool {
+    wait.sub_reason.as_deref() == Some(HELD_ORCHESTRATOR)
 }
 
 fn seconds(from: &str, to: &str) -> Result<i64> {
