@@ -145,6 +145,8 @@ pub fn is_same_group(pgid: u32, started: u64) -> bool {
     }
 }
 
+pub const START_CLOCK_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
 pub fn started_by(pid: u32, t: std::time::SystemTime) -> bool {
     raw(pid).and_then(|pid| imp::started_by(pid, t)) == Some(true)
 }
@@ -829,6 +831,21 @@ mod tests {
         child.wait().unwrap();
         assert!(!started_by(pid, after), "gone");
         assert!(!started_by(0, after));
+    }
+
+    #[test]
+    fn a_start_after_the_pause_is_later_than_the_time_before_it_on_every_start_clock() {
+        use std::time::Duration;
+        let linux = Duration::from_millis(10);
+        let windows = Duration::from_micros(15_625);
+        for step in [linux, windows] {
+            for micros in 0..step.as_micros() as u64 {
+                let before = step * 1_000 + Duration::from_micros(micros);
+                let start = before + START_CLOCK_PAUSE;
+                let read = step * (start.as_nanos() / step.as_nanos()) as u32;
+                assert!(read > before, "{step:?}: {read:?} {before:?}");
+            }
+        }
     }
 
     #[cfg(unix)]

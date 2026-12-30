@@ -86,6 +86,7 @@ impl StepBack {
             record_move(&tx, schema::VERSION, TO_VERSION, &[])?;
             tx.pragma_update(None, "user_version", TO_VERSION)?;
             tx.commit()?;
+            std::thread::sleep(procid::START_CLOCK_PAUSE);
         }
         Ok(live)
     }
@@ -559,6 +560,16 @@ mod tests {
             .unwrap();
         Store::open(&w.ledger()).unwrap();
         assert_eq!(w.version(), schema::VERSION);
+    }
+
+    #[test]
+    fn a_step_back_ends_only_when_a_new_process_gets_a_later_start_time() {
+        let w = World::new();
+        let begun = std::time::Instant::now();
+
+        w.apply();
+
+        assert!(begun.elapsed() >= procid::START_CLOCK_PAUSE);
     }
 
     #[test]
