@@ -8,6 +8,9 @@ triggers:
   - build this into the app
   - change how this works
   - extend this with a new option
+  - let users export, import, filter, sort or share their data
+  - support another payment method, language or file format
+  - add a button, a page, a setting or a notification
 not_for:
   - { case: the present behaviour is wrong, use: wf-bug-fix }
   - { case: the behaviour stays the same, use: wf-refactor }

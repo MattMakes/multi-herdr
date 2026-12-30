@@ -8,6 +8,9 @@ triggers:
   - users get confused by this screen
   - improve the user experience
   - review our paywall and in-app text
+  - people do not find a function in the app and give up
+  - customers complain about a form, a menu or a screen
+  - improve the usability and the accessibility of our product
 not_for:
   - { case: the page is a marketing site that must convert, use: wf-improve-website }
   - { case: the code is the problem and not the experience, use: wf-improve-code-quality }

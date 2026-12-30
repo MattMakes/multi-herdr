@@ -8,6 +8,10 @@ triggers:
   - give this product a new look
   - the pages look dated or generic
   - restyle the site and keep what it does
+  - make an old interface look modern
+  - change the colors, the fonts and the layout
+  - apply our new brand to the product
+  - new typography, spacing and icons, with the same functions
 not_for:
   - { case: users cannot finish a task and the look is not the cause, use: wf-improve-app }
   - { case: a marketing page must turn more visitors into buyers, use: wf-improve-website }

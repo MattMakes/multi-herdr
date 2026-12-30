@@ -8,6 +8,9 @@ triggers:
   - visitors bounce
   - get more sign-ups from the site
   - the redesign did not help
+  - raise the conversion rate of our site
+  - many people visit the homepage and few buy or register
+  - the traffic of the site brings no customers
 not_for:
   - { case: there is no site yet, use: wf-create-website }
   - { case: the product is an application behind a login, use: wf-improve-app }

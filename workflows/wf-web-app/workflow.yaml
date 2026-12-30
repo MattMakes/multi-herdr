@@ -8,6 +8,9 @@ triggers:
   - create a web application with these features
   - build this product for the browser
   - turn this PRD into a web app
+  - build an online portal where customers log in
+  - the requirements are ready, implement them for the browser
+  - make an online tool with user accounts
 not_for:
   - { case: nobody has checked that people want the product, use: wf-create-app }
   - { case: the application exists and gets 1 more capability, use: wf-new-feature }

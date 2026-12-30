@@ -9,6 +9,9 @@ triggers:
   - make a glTF asset with levels of detail
   - build a set of 3D assets
   - make this model ready for my 3D printer
+  - 3D objects with textures for a level
+  - sculpt a character
+  - rig and animate a 3D character
 not_for:
   - { case: the whole Godot game must be built and not only its assets, use: wf-godot-game }
   - { case: the whole Unreal game must be built and not only its assets, use: wf-unreal-game }

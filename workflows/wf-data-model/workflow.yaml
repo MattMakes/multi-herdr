@@ -9,6 +9,10 @@ triggers:
   - split, merge or move a column of a live table
   - migrate the stored data to a new shape
   - our schema does not fit any more
+  - which tables, keys and relations do we need
+  - add a column or a table and move the existing rows
+  - normalize the tables of our SQL database
+  - a record that belongs to 1 thing must belong to many
 not_for:
   - { case: the schema change is a small part of a new feature, use: wf-new-feature }
   - { case: the model is right and the queries are slow, use: wf-performance-fix }

@@ -9,6 +9,10 @@ triggers:
   - do a literature survey
   - write a cited report on this market or technology
   - check if this published result holds
+  - what do studies and experts say
+  - summarise the evidence with references
+  - read about a subject and explain it
+  - find facts and statistics about a topic
 not_for:
   - { case: the answer decides which product to build and for whom, use: wf-product-discovery }
 toolchain: []

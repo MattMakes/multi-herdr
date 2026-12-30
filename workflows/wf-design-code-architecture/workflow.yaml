@@ -8,6 +8,10 @@ triggers:
   - where do the service boundaries go
   - one deployable or several services
   - plan the structure before we build
+  - monolith or microservices
+  - choose the technology stack for a planned product
+  - decide how the parts of a new system communicate
+  - the building blocks of a planned platform
 not_for:
   - { case: the application exists and is slow or rigid, use: wf-architecture-optimization }
   - { case: the idea itself is not tested, use: wf-create-app }

@@ -9,6 +9,9 @@ triggers:
   - find the bounded contexts of this domain
   - split this domain into contexts with contracts between them
   - give me a context map and a core domain chart
+  - divide a business into subdomains and aggregates
+  - run event storming
+  - agree on a ubiquitous language for the business
 not_for:
   - { case: the architecture is open and nobody asked for DDD, use: wf-design-code-architecture }
   - { case: the domain is clear and you want a running service, use: wf-backend-service }

@@ -8,6 +8,9 @@ triggers:
   - bring in a skill from another repository
   - adopt this outside skill
   - check this third-party skill and add it to the fleet
+  - use a SKILL.md that somebody published on GitHub
+  - install prompts for agents from the internet
+  - give our workers a skill of another team
 not_for:
   - { case: the outside source is an application and not a skill, use: wf-recreate-app }
   - { case: the skill is your own new idea and has no outside source, use: wf-new-feature }

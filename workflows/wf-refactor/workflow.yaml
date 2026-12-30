@@ -8,6 +8,9 @@ triggers:
   - split this file
   - this function is too long
   - clean up this module and keep its behaviour
+  - break up a class or a module that does too much
+  - make this code easier to read and keep its results
+  - rename, extract or move code
 not_for:
   - { case: the behaviour must change, use: wf-new-feature }
   - { case: the present behaviour is wrong, use: wf-bug-fix }

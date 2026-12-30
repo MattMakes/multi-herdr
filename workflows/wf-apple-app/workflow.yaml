@@ -9,6 +9,9 @@ triggers:
   - make a Mac app
   - create a SwiftUI app
   - add a large feature with a widget to our iOS app
+  - write an iOS app
+  - an app for the phone, the tablet or the watch from Apple
+  - publish a new app in the App Store
 not_for:
   - { case: the app exists and gets 1 small capability, use: wf-new-feature }
   - { case: the app exists and does something wrong, use: wf-bug-fix }

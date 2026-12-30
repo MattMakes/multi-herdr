@@ -9,6 +9,8 @@ triggers:
   - help me plan customer interviews for an idea
   - decide what to build before we write code
   - should we go on with this product, change it or stop
+  - would customers buy this and at what price
+  - find the demand and the market before we spend money
 not_for:
   - { case: the run must also build the app after the idea is tested, use: wf-create-app }
   - { case: the requirements are settled and only the web app is absent, use: wf-web-app }

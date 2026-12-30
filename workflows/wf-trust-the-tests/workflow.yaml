@@ -8,6 +8,8 @@ triggers:
   - coverage is high and bugs still escape
   - run mutation tests
   - can we trust this test suite
+  - the tests are green and production breaks
+  - our unit tests pass when the code is wrong
 not_for:
   - { case: there are few or no tests, use: wf-improve-code-quality }
   - { case: a release needs a verdict, use: wf-release-readiness }
