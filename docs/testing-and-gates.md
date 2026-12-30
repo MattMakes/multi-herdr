@@ -79,9 +79,9 @@ To see the choice without the gate, run `python3 scripts/affected.py`.
 |---|---|
 | Rust code of a crate | build, clippy, docs and all tests of that crate and of each crate that uses it, and the Windows build in CI. `horch-e2e` starts the built `horch`, so it follows each change of `horch` |
 | a file in the `tests/` of a crate | that test file and clippy. A helper that other test files use runs the whole test target |
-| `teammates/` | `horch-core` and each crate that uses it, with `horch-e2e` |
-| `skills/`, `workflows/` | all of `horch-core` and `horch`, and the files of `horch-e2e` that name a skill or a workflow |
-| `crates/horch/ui/`, `crates/horch/review-ui/` | all of `horch`, and the files of `horch-e2e` that name the page |
+| `teammates/`, `skills/`, `workflows/` | all of `horch-core`, `horch` and `horch-e2e` |
+| `crates/horch/review-ui/` | all of `horch` and `horch-e2e` |
+| `crates/horch/ui/` | all of `horch`, and the files of `horch-e2e` that name telemetry |
 | another file that a test names, for example a doc or a script | the tests that name it |
 | a script or its tests | the script suites that read it |
 | any file | the text checks: steps 1 to 5 |

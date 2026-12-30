@@ -46,10 +46,10 @@ EMBEDDING_CRATE = "horch-core"
 EVERY_TEST = ""
 EMBEDDED_TEXT = {
     "teammates": (EMBEDDING_CRATE, EVERY_TEST),
-    "skills": (EMBEDDING_CRATE, r"skill|workflow|wf-"),
-    "workflows": (EMBEDDING_CRATE, r"skill|workflow|wf-"),
+    "skills": (EMBEDDING_CRATE, EVERY_TEST),
+    "workflows": (EMBEDDING_CRATE, EVERY_TEST),
     "crates/horch/ui": ("horch", r"telemetry"),
-    "crates/horch/review-ui": ("horch", r"review"),
+    "crates/horch/review-ui": ("horch", EVERY_TEST),
 }
 HARNESS_CRATE = "horch-e2e"
 STARTED_BINARIES = {"horch": "crates/horch-e2e/src/harness.rs",

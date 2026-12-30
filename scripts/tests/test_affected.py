@@ -88,20 +88,14 @@ class TextTest(ChoiceTest):
             self.assertIn("roster", choice.reasons)
             self.assertNotIn("clippy", choice.reasons)
 
-    def test_a_teammate_file_brings_every_end_to_end_test(self) -> None:
-        self.assertIn("horch-e2e", self.choose("teammates/opus.md").crates)
-
-    def test_text_of_a_skill_brings_the_end_to_end_tests_that_name_skills_or_workflows(self) -> None:
-        for path in ("skills/grill/SKILL.md", "workflows/_final.yaml"):
-            choice = self.choose(path)
-            self.assertNotIn("horch-e2e", choice.crates)
-            self.assertIn("workflow_e2e::", self.named(choice))
-            self.assertIn("skills_exposure::", self.named(choice))
-            self.assertNotIn("lifecycle::", self.named(choice))
+    def test_text_that_the_fleet_reads_brings_every_end_to_end_test(self) -> None:
+        for path in ("skills/grill/SKILL.md", "teammates/opus.md", "workflows/_final.yaml",
+                     "crates/horch/review-ui/index.html"):
+            self.assertIn("horch-e2e", self.choose(path).crates, path)
 
     def test_text_beside_code_does_not_hide_the_users_of_the_code(self) -> None:
-        for change in (["skills/grill/SKILL.md", "crates/horch-core/src/lib.rs"],
-                       ["crates/horch-core/src/lib.rs", "skills/grill/SKILL.md"]):
+        for change in (["crates/horch/ui/runs.css", "crates/horch/src/main.rs"],
+                       ["crates/horch/src/main.rs", "crates/horch/ui/runs.css"]):
             self.assertIn("horch-e2e", self.choose(*change).crates)
 
     def test_a_document_that_a_test_reads_runs_that_test_only(self) -> None:
@@ -127,6 +121,7 @@ class TextTest(ChoiceTest):
         self.assertIn("other", choice.reasons)
         self.assertEqual({"horch"}, set(choice.crates))
         self.assertIn("telemetry_ui_security::", self.named(choice))
+        self.assertNotIn("workflow_e2e::", self.named(choice))
 
 
 class ScriptTest(ChoiceTest):

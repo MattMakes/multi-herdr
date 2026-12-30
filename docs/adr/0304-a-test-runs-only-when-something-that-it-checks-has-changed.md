@@ -22,13 +22,14 @@ proof. A pull request that ran a part of the suites gives no such proof.
   `affected.py`. The output gives the reason for each suite.
 - **A path that a test builds from parts is not found.** Write it as 1 literal,
   so that a change of the file starts the test.
-- **The text of a skill, a workflow or a page does not run every end-to-end
-  test.** It runs the crates that hold it, and the end-to-end tests that name
-  its subject. A break in another end-to-end test shows on `main`, before a
-  release. `teammates/` runs them all, because each harness loads the roster.
+- **A change of the telemetry page does not run every end-to-end test.** It
+  runs the ones that name telemetry. A break in another one shows on `main`,
+  before a release. The text of `teammates/`, `skills/`, `workflows/` and the
+  review page runs them all. A narrower rule for skills and workflows saved only
+  7 % of their time, because 1 test that walks each workflow takes most of it.
 - **Most pull requests save little.** They change `horch-core`, which every
-  end-to-end test uses. In a replay, the 60 newest pull requests kept 85 % of
-  the time of the Rust tests, and 60 single tasks kept 52 %. These numbers leave
+  end-to-end test uses. In a replay, the 60 newest pull requests kept 87 % of
+  the time of the Rust tests, and 60 single tasks kept 68 %. These numbers leave
   out the tests that the choice names one by one.
 - The replay of 24 red CI runs missed none of their 47 failed jobs. 21 of these
   runs choose everything, so this is weak proof of the narrower rules.
