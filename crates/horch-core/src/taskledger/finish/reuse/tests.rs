@@ -14,6 +14,8 @@ const REUSED: &str = "passed on the same code at ";
 
 const CHECKING_STEPS: [StepName; 3] = [StepName::Check, StepName::Recheck, StepName::Land];
 
+type NamedChange<'a, On> = (&'a str, &'a dyn Fn(&On));
+
 struct Counted {
     w: World,
     runs: PathBuf,
@@ -136,7 +138,7 @@ fn the_recheck_of_a_later_finish_takes_the_check_that_passed_on_the_same_code() 
 
 #[test]
 fn the_recheck_of_a_later_finish_runs_the_check_when_something_changed() {
-    let changes: [(&str, &dyn Fn(&Counted)); 4] = [
+    let changes: [NamedChange<Counted>; 4] = [
         ("commit with the same tree", &|c| {
             let args = ["commit", "--quiet", "--allow-empty", "-m", "empty"];
             git(&c.w.wt, &args);
@@ -275,7 +277,7 @@ fn a_changed_file_runs_the_check_again_when_git_reports_no_change() {
         std::fs::write(&file, "edited\n").unwrap();
         std::fs::write(&file, "feature.txt\n").unwrap();
     };
-    let changes: [(&str, &dyn Fn(&Path)); 4] = [
+    let changes: [NamedChange<Path>; 4] = [
         ("new ignored file", &|wt| {
             std::fs::write(wt.join("cache/new"), "").unwrap()
         }),
