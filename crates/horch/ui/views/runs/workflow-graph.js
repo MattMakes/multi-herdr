@@ -39,7 +39,12 @@ const taskButton = (task, id = '') => `<button class="rb-small"${id && ` id="${e
 const moreTasks = node => node.tasks.length > 1 ? ` of ${node.tasks.length} tasks` : '';
 const teammateOf = node => node.teammate || 'no teammate';
 const teamText = node => [doneText(node), crewText(node)].filter(Boolean).join('. ');
-const whoWorks = node => isOrchestrator(node) ? 'The orchestrator does this step' : [teammateOf(node), ...node.skills].join(' · ');
+const NAMES = { orchestrator: 'Orchestrator', team: 'Team' };
+const isTitleOf = ({ title }) => skill => title.startsWith(`${skill} by `);
+const titleSkill = node => node.skills.find(isTitleOf(node));
+const named = node => ({ ...node, title: NAMES[node.kind] ?? titleSkill(node) ?? node.title });
+const isNotTitle = ({ title }) => skill => skill !== title;
+const whoWorks = node => isOrchestrator(node) ? 'The orchestrator does this step' : [teammateOf(node), ...node.skills.filter(isNotTitle(node))].join(' · ');
 const workText = node => isTeam(node) ? teamText(node) : whoWorks(node);
 const memberMark = member => `<span class="rb-member ${stateClass(member)}">${stateIcon(member)}</span>`;
 const teamLines = node => `<p class="rb-members">${node.members.map(memberMark).join('')}<span>${doneText(node)}</span></p><p class="cv-text rb-crew-text">${crewText(node)}</p>`;
@@ -111,8 +116,8 @@ const countText = ([id, count]) => `<span class="rb-count rb-phase-${id}">${coun
 const counts = nodes => `<p class="rb-counts"><strong>${plural(nodes.length, 'step')}</strong> ${STATE_IDS.map(countOf(nodes)).filter(hasCount).map(countText).join(' · ')}</p>`;
 
 const nameOf = workflow => workflow.name;
-const titleOf = graph => id => nodeOf(graph, id).title;
-const afterText = (graph, node) => sourcesOf(graph, node.id).map(titleOf(graph)).join(', ');
+const stepName = graph => id => `step ${graph.nodes.findIndex(hasId(id)) + 1}, ${nodeOf(graph, id).title}`;
+const afterText = (graph, node) => sourcesOf(graph, node.id).map(stepName(graph)).join('; ');
 const startText = (graph, node) => afterText(graph, node) ? `Starts after ${afterText(graph, node)}` : 'Starts first';
 const detail = (label, text) => text ? `<span class="meta">${label}: ${esc(text)}</span>` : '';
 const listButton = node => task => taskButton(task, `rb-phase-${node.id}-${task}`);
@@ -126,7 +131,8 @@ const phaseItem = graph => node =>
   `<li><div class="rb-phase-line"><strong>${esc(node.title)}</strong>${stateMark(node)}<span class="rb-phase-tasks">${node.tasks.filter(isNoMemberTask(node)).map(listButton(node)).join('')}</span></div><span class="meta">${esc(workText(node))}</span><span class="meta">${esc(startText(graph, node))}</span>${detail('Gate', node.gate)}${detail('Failed', ownFailure(node))}${memberList(node)}</li>`;
 
 const note = state => state.as_of ? `<p class="note">${esc(NOW_ONLY)}</p>` : '';
-const graphCard = ({ graph, state }) => stepsCard(joined(graph), state);
+const withNames = graph => ({ ...graph, nodes: graph.nodes.map(named) });
+const graphCard = ({ graph, state }) => stepsCard(withNames(joined(graph)), state);
 const stepsCard = (graph, state) =>
   `<section class="card rb-card rb-graph-card"><div class="rb-head"><h2>${esc(graph.workflows.map(nameOf).join(' · '))}</h2>${counts(graph.nodes)}</div>${note(state)}
 <${TAG} class="rb-graph" data-run="${esc(state.run)}" data-model="${esc(JSON.stringify(canvasModel(graph)))}"></${TAG}></section>

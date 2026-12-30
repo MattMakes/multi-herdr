@@ -84,6 +84,31 @@ test('an orchestrator step has its own shape and says that the orchestrator work
   assert.match(worldMarkup(modelIn(markup)), /cv-node-orchestrator/);
 });
 
+const DECIDE = phase(1, 'completed', { kind: 'orchestrator', node: 'n2', title: 'Decide n2', teammate: 'orchestrator' });
+test('no title of an orchestrator step or a team is an internal id', () => {
+  const markup = rendered(graphOf([DECIDE, WORK], [{ from: 'flow/01', to: 'flow/03' }]));
+  assert.deepEqual(modelIn(markup).nodes.map(node => node.title), ['Orchestrator', 'Team']);
+  assert.doesNotMatch(listIn(markup), /Decide n2|Team n3/);
+  assert.match(listIn(markup), /Starts after step 1, Orchestrator</);
+});
+
+const lineOf = card => /<p class="cv-line"[^>]*>([^<]*)</.exec(card.foot)[1];
+const skillCard = fields => modelIn(rendered(graphOf([phase(1, 'queued', fields)]))).nodes[0];
+test('a skill step has the skill as its title and the teammate below', () => {
+  const card = skillCard({ title: 'tdd by opus', skills: ['tdd'] });
+  assert.deepEqual([card.title, lineOf(card)], ['tdd', 'opus']);
+});
+
+test('a skill step names its other skills, and the teammate that took over', () => {
+  const card = skillCard({ title: 'tdd by opus', teammate: 'codex-sol', skills: ['tdd', 'debug'] });
+  assert.deepEqual([card.title, lineOf(card)], ['tdd', 'codex-sol · debug']);
+});
+
+test('a phase with an own title keeps it, with all its skills below', () => {
+  const card = skillCard({ title: 'Build it', skills: ['tdd'] });
+  assert.deepEqual([card.title, lineOf(card)], ['Build it', 'opus · tdd']);
+});
+
 test('an answer without the new keys shows each phase as before', () => {
   const old = ({ kind, node, members, ...rest }) => rest;
   const graph = graphOf([phase(1, 'completed'), phase(2, 'active')].map(old), [LINKS[0]]);
