@@ -510,18 +510,71 @@ fn a_finish_of_a_pane_that_compacts_goes_on_and_lands() {
     finish_lands_after("pane-comp", ready, "note", "Compaction 1 of boxed-1 ready");
 }
 
-#[test]
-fn a_finish_of_a_pane_that_ended_mails_its_result_and_lands_nothing() {
-    let gate = tempfile::tempdir().unwrap();
-    let go = gate.path().join("go");
-    let h = finish_world("pane-end", &until(&go));
+fn git_that_waits_in_the_finish(h: &Harness, waits: &Path, go: &Path) -> String {
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\n\
+         case \"$(/bin/ps -o args= -p $PPID)\" in *--run-steps*) : > '{}'; {};; esac\n\
+         exec '{}' \"$@\"\n",
+        waits.display(),
+        until(go),
+        h.git_bin().unwrap().display()
+    );
+    let git = h.write_warmed("git-that-waits", script.as_bytes());
+    git.to_string_lossy().into_owned()
+}
 
-    let results = work_then(&h, &["horch ledger finish"]);
+fn task_status(h: &Harness) -> String {
+    let store = Store::open(&h.root.join("ledger/ledger.sqlite3")).unwrap();
+    let sql = "SELECT status FROM tasks";
+    store.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn wait_until_the_check_runs(h: &Harness) {
+    let store = Store::open(&h.root.join("ledger/ledger.sqlite3")).unwrap();
+    let sql = "SELECT count(*) FROM task_steps WHERE name = 'check' AND status = 'running'";
+    wait_for("the check of the finish", || {
+        let running: i64 = store.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+        (running == 1).then_some(())
+    });
+}
+
+#[test]
+fn a_finish_that_starts_after_its_pane_ended_mails_its_result_and_lands_nothing() {
+    let mut h = finish_world("pane-end", "true");
+    let (waits, go) = (h.root.join("waits"), h.root.join("go"));
+    let git = git_that_waits_in_the_finish(&h, &waits, &go);
+    h.set("HORCH_GIT_BIN", git);
+
+    let results = work_then(&h, &["horch ledger finish", &until(&waits)]);
+    assert_eq!(task_status(&h), "queued");
     std::fs::write(&go, "").unwrap();
 
     assert_eq!(results[0].0, "0", "{}", results[0].1);
     let mail = finish_mail(&h.state);
     assert!(mail.contains("no longer this worker's"), "{mail}");
+    assert_eq!(landed_file(&h), None);
+}
+
+#[test]
+fn a_finish_whose_pane_ends_during_its_check_mails_its_result_and_lands_nothing() {
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
+    let h = finish_world("pane-mid", &until(&go));
+    let checks = h.root.join("checks");
+
+    let results = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_until_the_check_runs(&h);
+            std::fs::write(&checks, "").unwrap();
+        });
+        work_then(&h, &["horch ledger finish", &until(&checks)])
+    });
+    assert_eq!(task_status(&h), "queued");
+    std::fs::write(&go, "").unwrap();
+
+    assert_eq!(results[0].0, "0", "{}", results[0].1);
+    let mail = finish_mail(&h.state);
+    assert!(mail.contains("check passed, land failed"), "{mail}");
     assert_eq!(landed_file(&h), None);
 }
 
