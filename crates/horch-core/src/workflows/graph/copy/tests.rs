@@ -378,3 +378,132 @@ fn a_copy_with_the_longest_instructions_in_each_node_is_below_the_limit_of_a_fil
     assert!(copy.require_form().is_ok());
     assert!(copy.written().unwrap().len() < MAX_FILE_BYTES);
 }
+
+fn is_before(edges: &[Edge], first: &str, then: &str) -> bool {
+    let mut left = vec![then];
+    let mut seen = BTreeSet::new();
+    while let Some(at) = left.pop() {
+        for edge in edges.iter().filter(|e| e.to == at) {
+            if edge.from == first {
+                return true;
+            }
+            if seen.insert(&edge.from) {
+                left.push(&edge.from);
+            }
+        }
+    }
+    false
+}
+
+fn each_link_change(copy: &Graph) -> Vec<Graph> {
+    let with = |edges: Vec<Edge>| Graph {
+        edges,
+        ..copy.clone()
+    };
+    let mut changed = Vec::new();
+    for at in 0..copy.edges.len() {
+        let mut edges = copy.edges.clone();
+        let removed = edges.remove(at);
+        changed.push(with(edges.clone()));
+        let ids = || copy.nodes.iter().map(|n| n.id.clone());
+        let to = removed.to.clone();
+        let other_starts = ids().map(|from| Edge {
+            from,
+            to: to.clone(),
+        });
+        let from = removed.from.clone();
+        let other_ends = ids().map(|to| Edge {
+            from: from.clone(),
+            to,
+        });
+        for new in other_starts.chain(other_ends) {
+            if new.from != new.to && !copy.edges.contains(&new) {
+                changed.push(with([edges.clone(), vec![new]].concat()));
+            }
+        }
+    }
+    changed.retain(|graph| graph.order().is_ok());
+    changed
+}
+
+fn phase_name(phase: &Phase) -> String {
+    format!("{} ({})", phase.id, phase.title)
+}
+
+fn assert_each_lost_wait_is_told(copy: &Graph, changed: &Graph, original: &Workflow) {
+    let said = changed.hints_of_a_copy(original, &around());
+    let is_told = |start: &str, name: &str| {
+        let mut hints = said.iter();
+        hints.any(|hint| match hint.text.split_once(start) {
+            Some((_, rest)) => rest.contains(name),
+            None => false,
+        })
+    };
+    for first in &original.phases {
+        let is_final = original.final_review.as_ref() == Some(&first.id);
+        let has_review = first.review.is_some_and(|r| r.as_str() != "none");
+        let is_review = is_final || first.review_loop.is_some();
+        for then in &original.phases {
+            let is_lost = |a: &Phase, b: &Phase| {
+                is_before(&copy.edges, &a.id, &b.id) && !is_before(&changed.edges, &a.id, &b.id)
+            };
+            let context = || format!("{} {:?}\n{}", original.id, changed.edges, texts(&said));
+            let guard = format!("of phase {}: ", phase_name(first));
+            let is_guard = first.gate.is_some() || has_review || is_review;
+            let expected = is_guard && is_lost(first, then);
+            assert_eq!(
+                is_told(&guard, &phase_name(then)),
+                expected,
+                "{}",
+                context()
+            );
+            let judge = format!(
+                "the review of phase {} no longer waits for these phases",
+                phase_name(first)
+            );
+            let expected = is_review && is_lost(then, first);
+            assert_eq!(
+                is_told(&judge, &phase_name(then)),
+                expected,
+                "{}",
+                context()
+            );
+        }
+    }
+}
+
+#[test]
+fn each_link_change_that_takes_an_approval_or_a_review_away_is_told_with_both_phases() {
+    for id in built_in().ids() {
+        let original = original(&id);
+        let copy = copy_of(&id);
+        for changed in each_link_change(&copy) {
+            assert_each_lost_wait_is_told(&copy, &changed, &original);
+        }
+    }
+}
+
+#[test]
+fn a_link_that_goes_around_an_approval_is_allowed_and_told_with_its_question() {
+    let mut copy = copy_of("wf-create-app");
+    copy.edges
+        .retain(|e| (e.from.as_str(), e.to.as_str()) != ("03", "04"));
+    link(&mut copy, "02", "04");
+    assert_eq!(copy.problems(&around()), []);
+    let hints = copy.hints(&around());
+    let phases = original("wf-create-app").phases;
+    let ask = &phases[2].gate.as_ref().unwrap().ask;
+    let (gate, first, last) = (&phases[2], &phases[3], &phases[15]);
+    assert_says(
+        &hints,
+        &[
+            &format!(
+                "no longer wait for the approval of phase {}: ",
+                phase_name(gate)
+            ),
+            &phase_name(first),
+            &phase_name(last),
+            &format!("They can start before you answer: {ask}"),
+        ],
+    );
+}

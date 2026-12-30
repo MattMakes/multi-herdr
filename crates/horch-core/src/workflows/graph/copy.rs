@@ -13,6 +13,8 @@ use crate::workflows::slug::QUESTION as FOLDER_QUESTION;
 use crate::workflows::text::{dedup, named_phases, names_path};
 use crate::workflows::validate::{problems_of_a_copy, used_questions, Surroundings};
 
+mod waits;
+
 #[cfg(test)]
 mod tests;
 
@@ -226,6 +228,8 @@ impl Graph {
             )));
         }
         let absent = self.left_out(original);
+        let lost = waits::lost_waits(original, &workflow);
+        found.extend(lost.into_iter().map(Problem::of_graph));
         let hint_of = |phase| Problem::of_graph(what_falls_away(phase, &workflow));
         found.extend(absent.iter().map(hint_of));
         let is_asked = |id: &String| workflow.questions.iter().any(|q| q.id == *id);
