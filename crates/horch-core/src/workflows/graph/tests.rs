@@ -246,9 +246,9 @@ fn a_link_to_itself_a_double_link_and_a_link_to_no_node_are_refused() {
         to: to.into(),
     };
     for (edge, says) in [
-        (link("a", "a"), "node a: it has a link to itself"),
+        (link("a", "a"), "step a: it has a link to itself"),
         (link("a", "b"), "the link a -> b is there 2 times"),
-        (link("a", "z"), "names 'z', which is not a node"),
+        (link("a", "z"), "names 'z', which is not a step"),
     ] {
         let said = refusal(|g| g.edges.push(edge));
         assert!(said.contains(says), "{said}");
@@ -315,8 +315,8 @@ fn an_unknown_skill_or_teammate_is_a_problem_of_its_node_and_not_of_the_form() {
     assert_eq!(
         texts,
         [
-            "node a: 'no-such-skill' is not in the skill catalog",
-            "node b: 'nobody' is not in the roster",
+            "step a: 'no-such-skill' is not in the skill catalog",
+            "step b: 'nobody' is not in the roster",
         ]
     );
     assert_eq!(graph.compile(&around()), Err(problems));

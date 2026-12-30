@@ -793,6 +793,50 @@ fn an_expanded_fan_out_is_active_in_the_graph_until_each_ticket_is_done() {
     assert_eq!(states(&graph), ["active"]);
 }
 
+fn give_ticket(conn: &Connection, seq: i64, fields: &str, place: &str) {
+    let ticket = format!(
+        "# 01: A\n\n<!-- horch-ticket: 1 -->\n{fields}\n\nSpec: `{SOURCE}` ({place}).\n\n> Spec: `x` (phase 9, step fake).\n"
+    );
+    let update = "UPDATE tasks SET ticket_snapshot = ?1 WHERE seq = ?2";
+    conn.execute(update, rusqlite::params![ticket, seq])
+        .unwrap();
+}
+
+#[test]
+fn a_run_shows_an_orchestrator_step_and_each_member_of_a_team() {
+    let graph = graph_of(|conn, run| {
+        let phases = ["ship/01", "ship/02", "ship/03", "ship/03", "ship/03"];
+        for phase in phases {
+            queue(conn, run, Some(phase), &[]);
+        }
+        let team = "**Kind:** report\n**Member:** 2 x `opus`\n**Teamwork:** same";
+        give_ticket(conn, 1, "**Kind:** report", "phase 01");
+        give_ticket(conn, 2, "**Orchestrator:** decide", "phase 02, step choose");
+        give_ticket(conn, 3, team, "phase 03, step try");
+        set(conn, 3, "cancelled", None);
+        set(conn, 4, "done", None);
+        set(conn, 5, "queued", Some("3 attempts failed"));
+    });
+    let kinds: Vec<PhaseKind> = graph.nodes.iter().map(|n| n.kind).collect();
+    assert_eq!(
+        kinds,
+        [PhaseKind::Step, PhaseKind::Orchestrator, PhaseKind::Team]
+    );
+    let steps: Vec<_> = graph.nodes.iter().map(|n| n.node.as_deref()).collect();
+    assert_eq!(steps, [None, Some("choose"), Some("try")]);
+    let member = |task: &str, state: &str, failure: Option<&str>| MemberProgress {
+        task: task.into(),
+        teammate: Some("opus".into()),
+        state: state.into(),
+        failure: failure.map(str::to_string),
+    };
+    let failed = member("T-5", "queued", Some("3 attempts failed"));
+    let expected = [member("T-4", "completed", None), failed];
+    assert_eq!(graph.nodes[2].members, expected);
+    assert!(graph.nodes[..2].iter().all(|n| n.members.is_empty()));
+    assert_eq!(graph.nodes[2].progress.state, "active");
+}
+
 #[test]
 fn a_phase_with_no_attempts_left_has_failed_and_a_held_one_has_not() {
     let graph = graph_of(|conn, run| {

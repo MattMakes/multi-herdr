@@ -61,7 +61,7 @@ pub enum WorkflowCommand {
         /// Print the file of the workflow as it is.
         #[arg(long)]
         yaml: bool,
-        /// Print the revision, the problems, the hints and the graph. A node
+        /// Print the revision, the problems, the hints and the graph. A step
         /// of a built-in workflow or of a copy also has the gate, the review,
         /// the condition, the rule and the goal of its phase. To change a
         /// workflow, start from horch workflow export.
@@ -124,7 +124,7 @@ pub enum WorkflowCommand {
         json: bool,
     },
     /// Replace 1 of your workflows with a changed file of it.
-    #[command(after_help = EXIT_CODES)]
+    #[command(after_help = [KEYS_OF_A_NODE, EXIT_CODES].join("\n\n"))]
     Save {
         /// The file from horch workflow export with your changes, or - for
         /// stdin. The id in it names the workflow.
@@ -135,6 +135,19 @@ pub enum WorkflowCommand {
         revision: String,
     },
 }
+
+const KEYS_OF_A_NODE: &str = r#"A node of the file is 1 of these 3:
+  a step                {"id", "skill", "teammate", "skills"?, "instructions"?, "runs_on"?, "fallback"?}
+  an orchestrator step  {"id", "orchestrator": {"prompt"}}
+  a team                {"id", "team": {"goal", "members", "way", "planner", "at_least"?, "combine"?}}
+Their parts:
+  runs_on   {"harness"?, "model"?, "effort"?}; horch workflow choices <teammate> lists the values
+  fallback  {"teammate"?, "runs_on"?}
+  members   [{"teammate", "count", "up_to"?, "skills"?, "runs_on"?}]
+  way       "split", "same" or "together"
+  planner   {"by": "orchestrator", "prompt"?}, {"by": "nobody"} for reports only, or
+            {"by": "lead", "teammate", "skills"?, "instructions"?, "runs_on"?, "fallback"?}
+  combine   {"teammate", "skills"?, "instructions"?, "runs_on"?, "fallback"?}"#;
 
 const EXIT_CODES: &str = "Exit codes:\n  0  done, also when the workflow is saved with problems\n  1  refused: nothing was saved, and stderr says what to do next\n  2  a wrong flag or argument";
 

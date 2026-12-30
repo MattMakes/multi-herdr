@@ -451,86 +451,67 @@ fn needs_approval(roster: &Roster, harness: HarnessKind, model: &str) -> Option<
 
 fn falls_away(roster: &Roster, original: &Teammate, carried: &Teammate) -> Vec<String> {
     let caps = carried.agent.capabilities();
-    let mcp_servers = original
+    let servers = original
         .mcp_servers
         .iter()
         .flat_map(|servers| servers.keys());
+    let servers = servers.chain(&original.mcp_config_files).cloned();
+    let plugins = original
+        .plugin_dirs
+        .iter()
+        .chain(original.plugin_skills.keys());
+    let variables = original
+        .env
+        .keys()
+        .filter(|name| !carried.env.contains_key(*name));
+    let loses_hooks = !caps.native_hooks && !roster.merged_hooks(original).is_empty();
+    let loses_skills = caps.skill_exposure == SkillExposure::None && !original.skills.is_empty();
+    let prompt = original.system_prompt.iter();
+    let prompt = prompt.filter(|_| carried.system_prompt.is_none());
+    let mut lost: Vec<String> = Vec::new();
+    lost.extend(named("the MCP server", servers));
+    lost.extend(lost_permissions(original, carried));
+    lost.extend(loses_hooks.then(|| "the hooks of this teammate".to_string()));
+    lost.extend(loses_skills.then(|| "the skill files of this teammate".to_string()));
+    lost.extend(named("the plugin", plugins.cloned()));
+    lost.extend(named("the settings file", original.settings.clone()));
+    lost.extend(named("the environment variable", variables.cloned()));
+    lost.extend(named("the system prompt", prompt.cloned()));
+    lost
+}
+
+fn lost_permissions(original: &Teammate, carried: &Teammate) -> Vec<String> {
     let denied = match original.disallowed_tools.is_empty() {
-        true => "disallowed_tools".to_string(),
-        false => format!(
-            "disallowed_tools ({})",
-            original.disallowed_tools.join(", ")
-        ),
+        true => format!("the use of {}", carried.disallowed_tools.join(", ")),
+        false => format!("the block on {}", original.disallowed_tools.join(", ")),
     };
     [
-        lost(
-            "MCP servers",
-            mcp_servers.chain(&original.mcp_config_files).cloned(),
+        (
+            "its own list of tools".to_string(),
+            original.tools != carried.tools,
         ),
-        lost(
-            "tool permissions",
-            [
-                ("tools", original.tools != carried.tools),
-                (
-                    denied.as_str(),
-                    original.disallowed_tools != carried.disallowed_tools,
-                ),
-                (
-                    "allowed_tools",
-                    original.allowed_tools != carried.allowed_tools,
-                ),
-                (
-                    "permission_mode",
-                    original.permission_mode != carried.permission_mode,
-                ),
-            ]
-            .into_iter()
-            .filter(|(_, is_lost)| *is_lost)
-            .map(|(field, _)| field.to_string()),
+        (
+            denied,
+            original.disallowed_tools != carried.disallowed_tools,
         ),
-        lost(
-            "hooks",
-            (!caps.native_hooks && !roster.merged_hooks(original).is_empty())
-                .then(|| "all".to_string()),
+        (
+            "its list of tools that need no question".to_string(),
+            original.allowed_tools != carried.allowed_tools,
         ),
-        lost(
-            "skill files",
-            (caps.skill_exposure == SkillExposure::None && !original.skills.is_empty())
-                .then(|| "all".to_string()),
-        ),
-        lost(
-            "plugins",
-            original
-                .plugin_dirs
-                .iter()
-                .chain(original.plugin_skills.keys())
-                .cloned(),
-        ),
-        lost("settings file", original.settings.clone()),
-        lost(
-            "environment variables",
-            original
-                .env
-                .keys()
-                .filter(|name| !carried.env.contains_key(*name))
-                .cloned(),
-        ),
-        lost(
-            "system prompt",
-            original
-                .system_prompt
-                .clone()
-                .filter(|_| carried.system_prompt.is_none()),
+        (
+            "its permission mode".to_string(),
+            original.permission_mode != carried.permission_mode,
         ),
     ]
     .into_iter()
-    .flatten()
+    .filter_map(|(what, is_lost)| is_lost.then_some(what))
     .collect()
 }
 
-fn lost(what: &str, parts: impl IntoIterator<Item = String>) -> Option<String> {
-    let parts: Vec<String> = parts.into_iter().collect();
-    (!parts.is_empty()).then(|| format!("{what}: {}", parts.join(", ")))
+fn named(what: &str, names: impl IntoIterator<Item = String>) -> Option<String> {
+    let names: Vec<String> = names.into_iter().collect();
+    let plural = if names.len() == 1 { "" } else { "s" };
+    (!names.is_empty()).then(|| format!("{what}{plural} {}", names.join(", ")))
 }
 
 #[cfg(test)]

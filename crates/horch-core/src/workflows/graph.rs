@@ -86,7 +86,7 @@ impl Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.node {
-            Some(node) => write!(f, "node {node}: {}", self.text),
+            Some(node) => write!(f, "step {node}: {}", self.text),
             None => f.write_str(&self.text),
         }
     }
@@ -191,7 +191,7 @@ impl Graph {
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             let count = self.nodes.len();
             texts.push(format!(
-                "a workflow has 1 to {MAX_NODES} nodes, and this one has {count}"
+                "a workflow has 1 to {MAX_NODES} steps, and this one has {count}"
             ));
         }
         if self.edges.len() > MAX_EDGES {
@@ -251,7 +251,7 @@ impl Graph {
                 found.push(Problem::of_node(&node.id, text));
             } else if !seen.insert(phase) {
                 let phase = phase.escape_debug();
-                let text = format!("another node is the phase '{phase}' too: delete 1 of them");
+                let text = format!("another step is the phase '{phase}' too: delete 1 of them");
                 found.push(Problem::of_node(&node.id, text));
             }
         }
@@ -269,7 +269,7 @@ impl Graph {
             if let Some(id) = unknown {
                 let id = id.escape_debug();
                 found.push(Problem::of_graph(format!(
-                    "{link} names '{id}', which is not a node"
+                    "{link} names '{id}', which is not a step"
                 )));
             } else if from == to {
                 found.push(Problem::of_node(from, "it has a link to itself"));
@@ -284,7 +284,7 @@ impl Graph {
         let cycle = self.order().err()?;
         let first = cycle.first()?;
         let text = format!(
-            "these nodes wait for each other: {}. Remove 1 link of the circle",
+            "these steps wait for each other: {}. Remove 1 link of the circle",
             cycle.join(" -> ")
         );
         Some(Problem::of_node(first, text))

@@ -206,7 +206,7 @@ fn a_new_node_that_the_final_review_does_not_wait_for_is_a_hint() {
     let late: Vec<Problem> = hints.into_iter().filter(|h| h.node.is_some()).collect();
     assert_says(
         &late,
-        &["node late: the final review 06 does not wait for it"],
+        &["step late: the final review 06 does not wait for it"],
     );
 }
 
@@ -319,7 +319,7 @@ fn a_report_of_a_phase_that_is_no_longer_before_its_reader_is_a_problem() {
     let problems = copy.problems(&around());
     assert_says(
         &problems,
-        &["node 03: no phase before it writes 'docs/bug/01-repro.md': link the phase"],
+        &["step 03: no phase before it writes 'docs/bug/01-repro.md': link the phase"],
     );
 }
 
@@ -329,7 +329,7 @@ fn an_original_or_a_phase_that_this_horch_does_not_have_is_a_problem() {
     node(&mut copy, "07").phase = Some("77".into());
     assert_says(
         &copy.problems(&around()),
-        &["node 07: it is the phase '77'"],
+        &["step 07: it is the phase '77'"],
     );
     copy.fork_of = Some("wf-gone".into());
     let problems = copy.problems(&around());
@@ -358,7 +358,7 @@ fn a_phase_that_is_there_2_times_or_has_no_original_is_refused() {
     node(&mut copy, "02").phase = Some("01".into());
     let said = copy.require_form().unwrap_err().to_string();
     assert!(
-        said.contains("another node is the phase '01' too"),
+        said.contains("another step is the phase '01' too"),
         "{said}"
     );
     let mut copy = copy_of(BUG_FIX);
@@ -372,7 +372,7 @@ fn a_draft_with_no_skill_or_with_a_circle_has_problems_and_does_not_panic() {
     let mut copy = copy_of(BUG_FIX);
     node(&mut copy, "02").skill.clear();
     node(&mut copy, "02").skills.clear();
-    assert_says(&copy.problems(&around()), &["node 02: choose a skill"]);
+    assert_says(&copy.problems(&around()), &["step 02: choose a skill"]);
     let mut copy = copy_of(BUG_FIX);
     link(&mut copy, "03", "01");
     copy.problems(&around());
@@ -550,7 +550,7 @@ fn a_choice_for_a_phase_that_a_map_replaces_is_a_problem() {
     node(&mut copy, "06").runs_on.effort = Some("high".into());
     let said = texts(&copy.problems(&around()));
     assert!(
-        said.contains("node 06: a map of tickets comes in the place"),
+        said.contains("step 06: a map of tickets comes in the place"),
         "{said}"
     );
     assert_eq!(said.lines().count(), 1, "{said}");
