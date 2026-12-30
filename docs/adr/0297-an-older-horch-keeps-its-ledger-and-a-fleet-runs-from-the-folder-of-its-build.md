@@ -11,19 +11,25 @@ The ledger records a floor beside its schema version: the lowest
 `schema::VERSION` of a horch that can still use the file. The version is
 `PRAGMA user_version` and the floor is `PRAGMA application_id`, so a horch
 reads both before it knows any table. A horch uses a newer file as it is when
-the floor is not above its own version. A migration that only adds a table or
-a column with a default keeps `schema::FLOOR`. A migration that an older
-horch cannot work with (a dropped or renamed column, a new word in a column
-that older code parses, a new required value) sets `FLOOR` to its version. So
-does one that adds rows which an older horch must not ignore. Schema 16 is
-such a version: a horch of schema 15 ignores a review loop and starts the
-tasks that wait for it.
+the floor is not above its own version.
+
+Nobody writes the 2 numbers. `schema::MIGRATIONS` lists the migrations, `VERSION`
+is the place of the last one, and `FLOOR` is the place of the last one that an
+older horch cannot work with. An entry says so in 1 of 2 fields:
+
+- `breaks_schema`: a table, a column or a rule that was there is changed or
+  gone, or a new column needs a value. A test compares the schema before and
+  after each entry, and it fails when the field is wrong in either direction.
+- `breaks_meaning`: the reason why an older horch must not use the rows although
+  the schema only grows. No test can see that. The first entry is such a
+  migration: an older horch ignores a review loop and starts the tasks that
+  wait for it.
 
 A horch does not run a migration that raises the floor while a worker
 supervisor, a finish run or a run watchdog in the ledger is alive: the
-migration fails with their names, and the file does not change. `horch install` asks the same
-question before it replaces the installed binary. Every way to install runs
-the `install` of the new build (`horch self-update`, the update at fleet
+migration fails with their names, and the file does not change.
+`horch install` asks the same question before it replaces the installed
+binary. Every way to install runs the `install` of the new build (`horch self-update`, the update at fleet
 start, `scripts/install.sh`, `just install`), so the check also protects a
 fleet of a version that does not know it. `HORCH_ALLOW_LEDGER_MIGRATE=1`
 passes both checks.
@@ -42,9 +48,11 @@ runs the build that started the fleet, also after a newer build is installed.
   the same reason ([ADR 0274](0274-the-ledger-can-go-1-schema-back.md)).
 - An install that cannot read the ledger stops with an error, because it cannot
   tell which processes it would lock out.
-- A change to `schema::VERSION` needs a decision on `schema::FLOOR`. An
-  additive migration that raises the floor holds an update back for no
-  reason. A breaking one that keeps the floor breaks the older fleets.
+- The test compares the stored text of each table, because `ALTER TABLE ADD
+  COLUMN` only appends to it. A table that is built again with another text
+  counts as a break.
+- The migrations before the list stay as they are. No released horch of their
+  time knows a floor.
 - The folder name has the first 6 bytes of the SHA-256 of the binary, because
   2 builds from source can have 1 version. The installed copy finds its
   folder by the same digest.

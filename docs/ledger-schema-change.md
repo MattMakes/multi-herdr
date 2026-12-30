@@ -3,8 +3,8 @@
 All fleets of a computer share 1 task ledger, `~/.horch/ledger.sqlite3`. A
 newer installed horch upgrades that file with its first command that needs it.
 An older horch then refuses the file when the floor of the file is above its own
-schema version. The floor of schema 16 is 16, so each horch of schema 15 refuses
-it: such a horch would ignore the review loops and the gate defaults. A horch
+schema version (`schema::FLOOR`). A horch of schema 15 refuses schema 16: it
+would ignore the review loops and the gate defaults. A horch
 that is not the installed one, such as a build or a copy of it, does not upgrade
 the file. The installed one does not upgrade it while a process of a fleet
 lives that could not use the file after that. This page has the
