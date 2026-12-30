@@ -5,4 +5,7 @@
   team with its members, how they work, who plans and what happens at the
   end. `Make a team` turns selected steps into 1 team: Shift and click, `m`
   and `t`, or the boxes in the text list.
+- The `Workflow` tab of a run shows an orchestrator step in its own shape and
+  a team as 1 card, with the state of each member, its ticket and the reason
+  when it failed.
 - The Workflow Editor says `step` in each place where it said `node`.
