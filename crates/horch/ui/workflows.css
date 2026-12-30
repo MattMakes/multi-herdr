@@ -1,6 +1,7 @@
 .wf-layout { --wf-texts: 50px; height: 100%; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(420px, calc(100% - var(--wf-texts) - var(--s4))) auto; gap: var(--s4) }
 .wf-layout .rb-picker { position: static; max-height: calc(100% + 2 * var(--s1)); margin: calc(-1 * var(--s1)); padding: var(--s1) }
 .wf-layout .rb-picker input, .wf-inspector :is(input, textarea, select) { width: 100% }
+.wf-layout select { appearance: none; padding-inline-end: var(--s6); background-image: linear-gradient(45deg, var(--clear) 50%, currentColor 50%), linear-gradient(-45deg, var(--clear) 50%, currentColor 50%); background-size: 5px 5px; background-position: right 13px top 50%, right 8px top 50%; background-repeat: no-repeat }
 .wf-layout .rb-run strong { overflow-wrap: anywhere; line-height: 1.3 }
 .wf-layout [data-region=chooser] { display: none }
 .wf-main { display: flex; flex-direction: column; gap: var(--s3); height: 100% }
@@ -26,6 +27,7 @@
 
 .wf-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: var(--s4); max-height: 100%; overflow: auto }
 .wf-panel-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3) }
+.wf-panel-head button { flex: none }
 .wf-fact { white-space: pre-wrap; overflow-wrap: anywhere }
 .wf-inspector h2 { overflow-wrap: anywhere }
 .wf-inspector h2:focus { outline: none }
@@ -53,7 +55,7 @@
 .wf-drop { padding: var(--s3); border: 1px dashed var(--input); border-radius: var(--radius) }
 .is-dropping .wf-drop { border-color: var(--accent); background: var(--control) }
 .wf-drop input { width: 100%; padding: 0; border: 0; background: var(--clear); line-height: var(--target) }
-.wf-drop input::file-selector-button { min-height: var(--target); margin-inline-end: var(--s3); padding: 0 var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; cursor: pointer }
+.wf-drop input::file-selector-button { min-height: var(--target); margin-inline-end: var(--s3); padding: 0 var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; line-height: calc(var(--target) - 2px); cursor: pointer }
 #wf-import-text, .wf-json { width: 100%; font: var(--sm)/1.5 var(--mono) }
 #wf-import-status:empty, #wf-import-result:empty { display: none }
 .wf-preview, .wf-refusal, .wf-draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); overflow-wrap: anywhere }
@@ -76,6 +78,11 @@
   body:has(.wf-layout) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
   main:has(.wf-layout) { margin-block: 0; padding-block: var(--s4); min-height: 0 }
   #view:has(.wf-layout) { height: 100% }
+  .wf-bar { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-rows: minmax(var(--target), auto) auto }
+  .wf-bar .lineup { grid-column: 1 / -1; margin-inline-start: 0 }
+  .wf-state { flex-wrap: nowrap }
+  .wf-state > * { flex: none }
+  .wf-state > .wf-notice { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere }
 }
 
 @media (min-width: 1241px) {
@@ -107,5 +114,6 @@
   .wf-main { height: auto; min-height: 0 }
   .wf-stage { flex: none; height: 460px }
   .wf-bar .lineup { margin-inline-start: 0 }
+  .wf-bar .lineup button { padding-inline: var(--s2) }
   .wf-texts { grid-template-columns: minmax(0, 1fr) }
 }

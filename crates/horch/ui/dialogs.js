@@ -35,6 +35,8 @@ const sortButtons = dialog => [...dialog.querySelectorAll('[data-sort]')];
 const focusedSort = dialog => sortButtons(dialog).indexOf(dialog.ownerDocument.activeElement);
 const focusQuietly = element => element?.focus({ preventScroll: true });
 
+const isFocusFree = ({ activeElement, body }, dialog) => !activeElement || activeElement === body || dialog.contains(activeElement);
+
 function focusStart(dialog) {
   dialog.scrollTop = 0;
   focusQuietly(dialog.querySelector('[data-close]'));
@@ -65,10 +67,14 @@ export class Dialogs {
   }
 
   onClose(dialog) {
+    return dialog.open || this.finishClose(dialog);
+  }
+
+  finishClose(dialog) {
     const target = this.returnFocus.get(dialog);
     this.returnFocus.delete(dialog);
     this.drawerKey = dialog === this.drawer ? null : this.drawerKey;
-    if (target?.isConnected) focusQuietly(target);
+    if (target?.isConnected && isFocusFree(this.doc, dialog)) focusQuietly(target);
   }
 
   show(dialog, html) {

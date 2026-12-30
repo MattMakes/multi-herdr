@@ -76,7 +76,9 @@ async function copyFile(store, reading) {
 
 function copyByHand(store, text, error) {
   const dialog = store.ctx.openDialog(byHandDialog({ text, reason: error.message }));
-  dialog.querySelector('#wf-by-hand').select();
+  const field = dialog.querySelector('#wf-by-hand');
+  field.setSelectionRange(0, field.value.length, 'backward');
+  field.scrollTop = 0;
 }
 
 export function openImport(store) {

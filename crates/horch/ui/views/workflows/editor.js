@@ -88,6 +88,9 @@ const fillFrom = (view, wanted, filled) => select => {
   filled.set(select, markup);
 };
 
+const isOther = skill => other => other !== skill;
+const toastIn = ({ ctx }) => error => ctx.toast(error.message);
+
 export class Editor {
   constructor(host, store) {
     Object.assign(this, { host, store, written: {}, picker: null, filled: new WeakMap() });
@@ -112,14 +115,17 @@ export class Editor {
   keepSelection(selection) {
     const wasOpen = this.isPanelOpen;
     this.store.selection = selection;
-    const view = model.viewOf(this.store);
+    this.showSelection(model.viewOf(this.store));
+    this.isRevealWanted = this.isPanelOpen && !wasOpen;
+    return this.canvas.gesture || this.revealNode();
+  }
+
+  showSelection(view) {
     this.frame(view);
     this.write('toolbar', toolbarMarkup(view));
     this.write('state', stateMarkup(view));
     this.write('inspector', inspectorMarkup(view));
-    this.offerTeammates(view, selection?.node);
-    this.isRevealWanted = this.isPanelOpen && !wasOpen;
-    return this.canvas.gesture || this.revealNode();
+    this.offerTeammates(view, view.selection?.node);
   }
 
   frame(view) {
@@ -268,7 +274,7 @@ export class Editor {
 
   dropSkill(id, skill) {
     const node = nodeOf(this.graph(), id);
-    this.changeAndSay(setSkills(this.graph(), id, skillsOf(node).filter(other => other !== skill)), `Removed the skill ${skill} from ${numbered(node)}.`);
+    this.changeAndSay(setSkills(this.graph(), id, skillsOf(node).filter(isOther(skill))),`Removed the skill ${skill} from ${numbered(node)}.`);
     this.focusField('wf-panel-title');
   }
 
@@ -403,7 +409,7 @@ export class Editor {
   }
 
   share(work) {
-    return work(this.store).catch(error => this.store.ctx.toast(error.message));
+    return work(this.store).catch(toastIn(this.store));
   }
 
   toggleList() {
@@ -447,8 +453,9 @@ export class Editor {
 
   async run(work) {
     const pending = work(this.store);
+    this.canvas.say('');
     this.store.editor.paint();
-    await pending.catch(error => this.store.ctx.toast(error.message));
+    await pending.catch(toastIn(this.store));
     this.store.editor.written.inspector = null;
     this.store.editor.settle();
   }

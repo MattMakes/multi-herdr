@@ -1125,3 +1125,42 @@ test('the Jump and Copy actions show the ADR 0210 toast and the copied command',
   await formatActions['run-copy']({ dataset: { copy: 'horch ledger show T-1' } }, ctx);
   assert.deepEqual(toasts, ['Herdr focused pane w1:p1. Switch to your terminal window.', 'Copied: horch ledger show T-1']);
 });
+
+const box = (extra = {}) => Object.assign(new EventTarget(), { contains: () => false, ...extra });
+function dialogsIn() {
+  const boxes = { drawer: box(), modal: box({ showModal() {} }), help: box(), toast: box() };
+  const doc = { body: box(), getElementById: id => boxes[id] };
+  const control = () => ({ isConnected: true, focus() { doc.activeElement = this; } });
+  return { doc, boxes, opener: control(), other: control(), dialogs: new Dialogs(doc) };
+}
+
+function closedAfterFocus({ doc, boxes, opener, dialogs }, next) {
+  doc.activeElement = opener;
+  dialogs.reveal(boxes.modal);
+  doc.activeElement = next;
+  boxes.modal.dispatchEvent(new Event('close'));
+  return doc.activeElement;
+}
+
+test('a closed dialog gives the focus back to the control that opened it', () => {
+  const page = dialogsIn();
+  assert.equal(closedAfterFocus(page, page.doc.body), page.opener);
+});
+
+test('a closed dialog does not take the focus from a control that has it already', () => {
+  const page = dialogsIn();
+  assert.equal(closedAfterFocus(page, page.other), page.other);
+});
+
+test('a late close of a dialog that is open again leaves the focus in it, and the next close gives it back', () => {
+  const { doc, boxes, opener, other, dialogs } = dialogsIn();
+  doc.activeElement = opener;
+  dialogs.reveal(boxes.modal);
+  Object.assign(boxes.modal, { open: true, contains: element => element === other });
+  doc.activeElement = other;
+  boxes.modal.dispatchEvent(new Event('close'));
+  assert.equal(doc.activeElement, other);
+  boxes.modal.open = false;
+  boxes.modal.dispatchEvent(new Event('close'));
+  assert.equal(doc.activeElement, opener);
+});

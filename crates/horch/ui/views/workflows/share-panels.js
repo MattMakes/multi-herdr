@@ -19,7 +19,7 @@ export const IMPORT_DIALOG = `<form data-action="wf-import-now" id="wf-import-fo
 ${nameField('wf-import-name', 'Name of the workflow', '', ' data-action="wf-import-name" disabled')}${actions('wf-import-cancel', 'wf-import-now', 'Import', true)}</form>`;
 
 export const byHandDialog = ({ text, reason }) =>
-  `<div class="stack"><h2>Copy the JSON by hand</h2><p id="wf-by-hand-reason">The browser refused the clipboard: ${esc(sentence(reason))} The text below is selected. Press ⌘/Ctrl + c.</p>
+  `<div class="stack"><h2>Copy the JSON by hand</h2><p id="wf-by-hand-reason">The browser refused the clipboard: ${esc(sentence(reason))} The text below is selected. Press ⌘C or Ctrl+C.</p>
 <textarea id="wf-by-hand" class="wf-json" rows="12" readonly aria-label="JSON of the workflow" aria-describedby="wf-by-hand-reason">${esc(text)}</textarea><div class="dialog-actions"><button data-close="modal" id="wf-by-hand-close">Close</button></div></div>`;
 
 const codeOf = char => `[U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`;
