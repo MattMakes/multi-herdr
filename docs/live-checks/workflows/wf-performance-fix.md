@@ -64,8 +64,8 @@ The cost counts all sessions up to the stop. The rows `unnamed question` carry t
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | place=service, target=100 ms |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T151815Z-92eced |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T151815Z-92eced/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T151815Z-92eced |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T151815Z-92eced/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/perf/06-host.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -130,8 +130,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | place=service, target=100 ms |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-performance-fix/20261228T205348Z-e22e4f/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/perf/06-host.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-domain |
 | answers | depth=full, contexts_expected=2 |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T013516Z-dcede6 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T013516Z-dcede6/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T013516Z-dcede6 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T013516Z-dcede6/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -219,7 +219,7 @@ The request named the workflow: yes
 | ORACLE balance-final: fail ddd balance final exits 1: error: 07-balance/balance-final.json is missing - run ddd balance final --draft |
 | ORACLE two-contexts: pass |
 | ORACLE decision-list: pass |
-| ORACLE verdict: fail ENOENT: no such file or directory, open '/Users/matthewscott/repo/multi-herdr/.worktrees/T1149-fire-wf-ddd-design-on-2-context-tests/.worktrees/_scratch/live-workflow-oracles/run.50JMTh/project/ddd/07-balance/balance-final.md' |
+| ORACLE verdict: fail ENOENT: no such file or directory, open '~/repo/multi-herdr/.worktrees/T1149-fire-wf-ddd-design-on-2-context-tests/.worktrees/_scratch/live-workflow-oracles/run.50JMTh/project/ddd/07-balance/balance-final.md' |
 
 ### 10. Pass rules
 
@@ -260,8 +260,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-domain |
 | answers | depth=full, contexts_expected=2 |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T072306Z-8c5750 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T072306Z-8c5750/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T072306Z-8c5750 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-ddd-design/20261229T072306Z-8c5750/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

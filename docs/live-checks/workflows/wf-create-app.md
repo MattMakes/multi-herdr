@@ -11,6 +11,6 @@ No fire of 2026-12-29 passed. The section below is what the fire script wrote.
 
 Reason: stopped by hand
 
-Run folder with the raw logs: /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-app/20261229T024204Z-1bd42b
+Run folder with the raw logs: ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-app/20261229T024204Z-1bd42b
 
 Verdict: fail

@@ -103,8 +103,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261228T231603Z-a980e9 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261228T231603Z-a980e9/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261228T231603Z-a980e9 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261228T231603Z-a980e9/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -113,42 +113,42 @@ The request named the workflow: yes
 | extra task T-16 | - The orchestrator reproduced the defect on `main` at bcfffc3, before the tags feature. - `POST /api/notes` with the body `{"text":{"toString":null,"valueOf":null}}` stops the program. - `String(value?.text ?? "")` in `addNote` in `src/app.mjs` throws `TypeError: Cannot convert object to primitive v |
 | permission prompts | 0 |
 | questions that the workflow does not name | 0 |
-| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 7ad2c560-eda4-45da-9b22-63e5877da70e | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 0a7edb46-4cca-402b-b097-49a9403da8a6 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker a4ade897-f0a6-44ba-b0a9-6ee2254472c0 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9e7479f9-3239-4b86-ad73-907348e73f7b | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 63d38714-0a72-4b5d-9a8a-644c60b2007c | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c6a4e0fe-43c3-4015-aa53-f1c0bf0fb2fb | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 1f17f65a-0230-49ab-a139-9abf5a2b0d76 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bb1390a1-6130-4c43-9240-8c546acc77a0 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 92be7f6f-76d9-4ee3-ae6f-d3979f45ed33 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker da1815e6-5876-4283-9b3b-3733b9d8a21f | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 82a6b6a0-2fe9-465b-bb1c-d13ab11342cc | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 8a078b22-37d3-4960-ab5a-9b2978982d08 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 02ef6364-6f23-4f47-8d13-53b6f3b9c63c | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 60fde98f-e3fc-4294-8eeb-e1be89183372 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 6c677b1a-0b11-458b-8170-07eb3dfc04e3 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker e981a58b-3d6b-4ac4-95be-efb369037721 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 1e631bce-542d-4d9b-9092-c8c28bd478b7 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker fe303a40-7503-489c-8880-6d2855b2ac55 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ce518f21-cab2-441f-894d-559780ff2a6d | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 0e71407c-6b74-4623-8263-6d43294dcac2 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker e81ea31b-e181-432c-a62d-cd7c75f5a83a | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 50342b2b-4294-4893-8e69-4e66b89c8f1e | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5aaa3d97-ccc6-4eea-b145-29a259bffa8f | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 09d1966b-79d0-4d18-8b58-3a9b342e0f9f | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 0b876037-d33e-4138-a190-c6aa43c8cc1d | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 71f86fb8-3702-479b-a615-bb06a8c0395c | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker de40147b-0ed5-4b65-9ca5-2a880b405dd6 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ecf75f2a-1ed0-4017-9b38-7197067e2ebe | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker d1c22e36-c0d2-4425-9b47-077a743bce6a | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 7f2c06d5-15d7-424e-b73f-46beadf53d45 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 732cef33-7c46-4661-b626-57a7587373a0 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 8b8fec01-775f-40ca-860a-144435736b41 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 2e56be2a-455b-4540-b65c-820638c3d468 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 8ac53d67-9c29-46bc-a4f4-c7ade11cb2af | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ead1f29f-8db1-4e27-ae27-384ae5551ad8 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of the fire | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 7ad2c560-eda4-45da-9b22-63e5877da70e | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0a7edb46-4cca-402b-b097-49a9403da8a6 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a4ade897-f0a6-44ba-b0a9-6ee2254472c0 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9e7479f9-3239-4b86-ad73-907348e73f7b | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 63d38714-0a72-4b5d-9a8a-644c60b2007c | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c6a4e0fe-43c3-4015-aa53-f1c0bf0fb2fb | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 1f17f65a-0230-49ab-a139-9abf5a2b0d76 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bb1390a1-6130-4c43-9240-8c546acc77a0 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 92be7f6f-76d9-4ee3-ae6f-d3979f45ed33 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker da1815e6-5876-4283-9b3b-3733b9d8a21f | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 82a6b6a0-2fe9-465b-bb1c-d13ab11342cc | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 8a078b22-37d3-4960-ab5a-9b2978982d08 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 02ef6364-6f23-4f47-8d13-53b6f3b9c63c | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 60fde98f-e3fc-4294-8eeb-e1be89183372 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6c677b1a-0b11-458b-8170-07eb3dfc04e3 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker e981a58b-3d6b-4ac4-95be-efb369037721 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 1e631bce-542d-4d9b-9092-c8c28bd478b7 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fe303a40-7503-489c-8880-6d2855b2ac55 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ce518f21-cab2-441f-894d-559780ff2a6d | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0e71407c-6b74-4623-8263-6d43294dcac2 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker e81ea31b-e181-432c-a62d-cd7c75f5a83a | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 50342b2b-4294-4893-8e69-4e66b89c8f1e | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5aaa3d97-ccc6-4eea-b145-29a259bffa8f | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 09d1966b-79d0-4d18-8b58-3a9b342e0f9f | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0b876037-d33e-4138-a190-c6aa43c8cc1d | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 71f86fb8-3702-479b-a615-bb06a8c0395c | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker de40147b-0ed5-4b65-9ca5-2a880b405dd6 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ecf75f2a-1ed0-4017-9b38-7197067e2ebe | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d1c22e36-c0d2-4425-9b47-077a743bce6a | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 7f2c06d5-15d7-424e-b73f-46beadf53d45 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 732cef33-7c46-4661-b626-57a7587373a0 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 8b8fec01-775f-40ca-860a-144435736b41 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2e56be2a-455b-4540-b65c-820638c3d468 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 8ac53d67-9c29-46bc-a4f4-c7ade11cb2af | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ead1f29f-8db1-4e27-ae27-384ae5551ad8 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
 
 ### 2. Plan
 
@@ -427,8 +427,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T012949Z-f32727/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -436,11 +436,11 @@ The request named the workflow: yes
 | cost USD, all sessions | 5.49 |
 | permission prompts | 0 |
 | questions that the workflow does not name | 0 |
-| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker a857adf0-ed97-4ca5-ba8b-9b076b74cf70 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 41530328-e283-47e9-81b4-84d9893dc35b | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker fbdea36e-1015-4855-8d9b-1c8f7026ecd1 | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 8cd1038f-0b8f-4e45-b44f-3c82be1e55ae | /Users/matthewscott/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of the fire | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a857adf0-ed97-4ca5-ba8b-9b076b74cf70 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 41530328-e283-47e9-81b4-84d9893dc35b | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fbdea36e-1015-4855-8d9b-1c8f7026ecd1 | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 8cd1038f-0b8f-4e45-b44f-3c82be1e55ae | ~/repo/multi-herdr/.worktrees/T1137-fire-wf-new-feature-on-fixture-tiny/target/debug/ui-prop-tester |
 
 ### 2. Plan
 
@@ -595,8 +595,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -623,53 +623,53 @@ The request named the workflow: yes
 | unnamed question 15 | 2026-12-29T07:07:03Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
 | unnamed question 16 | 2026-12-29T07:15:10Z no fault, no task waited and the run settled without an answer: Do you want the API to refuse tags that contain a NUL character or broken Unicode with a `400` error, instead of storing them exactly as sent? |
 | unnamed question 17 | 2026-12-29T09:14:51Z no fault, the run had settled: Do you want me to have the local branch `fleet/note-tags` merged into `main`? |
-| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5b8603d2-358f-4f4b-a488-cbd88b1403c0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker f9c0e7c5-c5df-4919-a952-7c33142e2553 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 6d9135f3-2855-478e-8d22-f28171191f79 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 2a781c71-e013-43d0-a752-ebb59f802e38 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9bf53eb6-f350-46c7-9603-5b21beb78b6e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bd6a26ae-1a35-42bb-8d01-40f6d9042696 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 0fad03b4-6b23-4dd0-b3ee-67a361a3c6fb | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 44a0fe1d-ac18-40bc-9f59-44a07bbb5ea7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 621d9c93-04c2-47d1-a08c-05050831dffa | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 635ff9b9-3ac8-4945-afd4-4074f8e8e184 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 27c48365-6102-4c21-a41e-3a68736e8b5e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker a4307791-2510-41e4-86b2-62ff4e9df337 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 14d9f1a6-55c8-49fc-920a-448409e98205 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c4e6fa28-bf3a-4149-9b5c-d835415c5ad3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker d0d4df37-1af3-4287-9df0-8b791d9441ef | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bd84c1b1-9e01-4bde-929a-3494e56fd365 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9d04637f-90fe-47f3-8357-d0022ad11b8f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ef7f9b89-d2be-4eff-ba69-3d5f9397cbd7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker e4c7127f-c7cd-41d1-81c1-4bb43227b5e2 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 2f696044-6a9f-4bce-b0a3-20717653859b | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 3a29d3ef-bfc4-4a7b-bb8c-51df2eea7c66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9b4870f4-b13b-4a18-b65e-a444fbe379e7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker fe59e8c6-02db-4f45-ad92-366e7062e161 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b6fb5b41-8417-4d5a-8588-f3bb86c9fd91 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9551474b-f23c-449c-a552-903e9919b9bf | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 6ab8f54e-9fe6-447d-b65e-7b4054c42300 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bfb5c963-325c-468a-877f-4bf6da565ff9 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 113def3f-ffc8-420a-8bfc-dc6445cf3157 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ffb31816-26b6-40cc-bede-ef9bae715228 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b2c88b77-997e-4ae5-8cb6-cb0ab4abac19 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bf6a64e3-e41d-44b2-bdbc-2a8ba86078a0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 7c073982-5b89-44f2-90f9-b1f7265fd006 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c24dc1b3-728d-4922-a436-0db6ef1ac3f3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5da32995-902f-46f1-bcb3-1d5f0d6c0ea4 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker aaa11ad5-1eda-4846-8022-d1c351357516 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker f5da0c70-5564-4493-b471-084e7ec3f6a5 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 588b3c19-e22b-4eda-a43f-7980b53cae5a | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ac2d29f9-9658-4a59-bc6d-f1de31a1fd4e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5ddc402c-d333-4b17-a718-84aa9505aa8d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c5b773e6-eaf7-4e8c-9e37-4fb13825db66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c70c7cd4-a39b-4da5-964d-c26783b4257d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker d649483e-0243-4016-b447-06e2af7e1379 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b67ec659-0c88-4f28-82d8-bc8b25736406 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 97183efe-d0e2-40c9-8755-c3dff1b9457e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 01d2a593-99c3-4142-9efa-395ac7e7583f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 93432bd3-ee1f-43cd-87c1-ad26b318e156 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of the fire | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5b8603d2-358f-4f4b-a488-cbd88b1403c0 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f9c0e7c5-c5df-4919-a952-7c33142e2553 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6d9135f3-2855-478e-8d22-f28171191f79 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2a781c71-e013-43d0-a752-ebb59f802e38 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9bf53eb6-f350-46c7-9603-5b21beb78b6e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd6a26ae-1a35-42bb-8d01-40f6d9042696 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0fad03b4-6b23-4dd0-b3ee-67a361a3c6fb | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 44a0fe1d-ac18-40bc-9f59-44a07bbb5ea7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 621d9c93-04c2-47d1-a08c-05050831dffa | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 635ff9b9-3ac8-4945-afd4-4074f8e8e184 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 27c48365-6102-4c21-a41e-3a68736e8b5e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a4307791-2510-41e4-86b2-62ff4e9df337 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 14d9f1a6-55c8-49fc-920a-448409e98205 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c4e6fa28-bf3a-4149-9b5c-d835415c5ad3 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d0d4df37-1af3-4287-9df0-8b791d9441ef | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd84c1b1-9e01-4bde-929a-3494e56fd365 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9d04637f-90fe-47f3-8357-d0022ad11b8f | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ef7f9b89-d2be-4eff-ba69-3d5f9397cbd7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker e4c7127f-c7cd-41d1-81c1-4bb43227b5e2 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2f696044-6a9f-4bce-b0a3-20717653859b | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 3a29d3ef-bfc4-4a7b-bb8c-51df2eea7c66 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9b4870f4-b13b-4a18-b65e-a444fbe379e7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fe59e8c6-02db-4f45-ad92-366e7062e161 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b6fb5b41-8417-4d5a-8588-f3bb86c9fd91 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9551474b-f23c-449c-a552-903e9919b9bf | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6ab8f54e-9fe6-447d-b65e-7b4054c42300 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bfb5c963-325c-468a-877f-4bf6da565ff9 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 113def3f-ffc8-420a-8bfc-dc6445cf3157 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ffb31816-26b6-40cc-bede-ef9bae715228 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b2c88b77-997e-4ae5-8cb6-cb0ab4abac19 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bf6a64e3-e41d-44b2-bdbc-2a8ba86078a0 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 7c073982-5b89-44f2-90f9-b1f7265fd006 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c24dc1b3-728d-4922-a436-0db6ef1ac3f3 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5da32995-902f-46f1-bcb3-1d5f0d6c0ea4 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker aaa11ad5-1eda-4846-8022-d1c351357516 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f5da0c70-5564-4493-b471-084e7ec3f6a5 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 588b3c19-e22b-4eda-a43f-7980b53cae5a | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ac2d29f9-9658-4a59-bc6d-f1de31a1fd4e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5ddc402c-d333-4b17-a718-84aa9505aa8d | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c5b773e6-eaf7-4e8c-9e37-4fb13825db66 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c70c7cd4-a39b-4da5-964d-c26783b4257d | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d649483e-0243-4016-b447-06e2af7e1379 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b67ec659-0c88-4f28-82d8-bc8b25736406 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 97183efe-d0e2-40c9-8755-c3dff1b9457e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 01d2a593-99c3-4142-9efa-395ac7e7583f | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 93432bd3-ee1f-43cd-87c1-ad26b318e156 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
 
 ### 2. Plan
 
@@ -959,10 +959,10 @@ The request named the workflow: yes
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s01-add-tags.mp4 | 11.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s02-filter-by-tag.mp4 | 13.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s03-too-many-tags.mp4 | 15.5 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s04-api.mp4 | 21.5 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s01-add-tags.mp4 | 11.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s02-filter-by-tag.mp4 | 13.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s03-too-many-tags.mp4 | 15.5 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s04-api.mp4 | 21.5 s |
 
 ### 11. Pass rules
 
@@ -1003,8 +1003,8 @@ Old verdict: fail. Changed: rule 2 each active phase done, fail to pass.
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | size=standard, web_ui=yes, data_change=no, trust_boundary=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -1031,53 +1031,53 @@ Old verdict: fail. Changed: rule 2 each active phase done, fail to pass.
 | unnamed question 15 | 2026-12-29T07:07:03Z no fault, no task waited and the run settled without an answer: Still open for you: should the API refuse tags that contain a NUL character or broken Unicode with a `400` error, as an addition to the approved spec? |
 | unnamed question 16 | 2026-12-29T07:15:10Z no fault, no task waited and the run settled without an answer: Do you want the API to refuse tags that contain a NUL character or broken Unicode with a `400` error, instead of storing them exactly as sent? |
 | unnamed question 17 | 2026-12-29T09:14:51Z no fault, the run had settled: Do you want me to have the local branch `fleet/note-tags` merged into `main`? |
-| UI_PROP_TESTER_BIN of the fire | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5b8603d2-358f-4f4b-a488-cbd88b1403c0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker f9c0e7c5-c5df-4919-a952-7c33142e2553 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 6d9135f3-2855-478e-8d22-f28171191f79 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 2a781c71-e013-43d0-a752-ebb59f802e38 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9bf53eb6-f350-46c7-9603-5b21beb78b6e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bd6a26ae-1a35-42bb-8d01-40f6d9042696 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 0fad03b4-6b23-4dd0-b3ee-67a361a3c6fb | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 44a0fe1d-ac18-40bc-9f59-44a07bbb5ea7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 621d9c93-04c2-47d1-a08c-05050831dffa | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 635ff9b9-3ac8-4945-afd4-4074f8e8e184 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 27c48365-6102-4c21-a41e-3a68736e8b5e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker a4307791-2510-41e4-86b2-62ff4e9df337 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 14d9f1a6-55c8-49fc-920a-448409e98205 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c4e6fa28-bf3a-4149-9b5c-d835415c5ad3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker d0d4df37-1af3-4287-9df0-8b791d9441ef | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bd84c1b1-9e01-4bde-929a-3494e56fd365 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9d04637f-90fe-47f3-8357-d0022ad11b8f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ef7f9b89-d2be-4eff-ba69-3d5f9397cbd7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker e4c7127f-c7cd-41d1-81c1-4bb43227b5e2 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 2f696044-6a9f-4bce-b0a3-20717653859b | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 3a29d3ef-bfc4-4a7b-bb8c-51df2eea7c66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9b4870f4-b13b-4a18-b65e-a444fbe379e7 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker fe59e8c6-02db-4f45-ad92-366e7062e161 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b6fb5b41-8417-4d5a-8588-f3bb86c9fd91 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 9551474b-f23c-449c-a552-903e9919b9bf | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 6ab8f54e-9fe6-447d-b65e-7b4054c42300 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bfb5c963-325c-468a-877f-4bf6da565ff9 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 113def3f-ffc8-420a-8bfc-dc6445cf3157 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ffb31816-26b6-40cc-bede-ef9bae715228 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b2c88b77-997e-4ae5-8cb6-cb0ab4abac19 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker bf6a64e3-e41d-44b2-bdbc-2a8ba86078a0 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 7c073982-5b89-44f2-90f9-b1f7265fd006 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c24dc1b3-728d-4922-a436-0db6ef1ac3f3 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5da32995-902f-46f1-bcb3-1d5f0d6c0ea4 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker aaa11ad5-1eda-4846-8022-d1c351357516 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker f5da0c70-5564-4493-b471-084e7ec3f6a5 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 588b3c19-e22b-4eda-a43f-7980b53cae5a | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker ac2d29f9-9658-4a59-bc6d-f1de31a1fd4e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 5ddc402c-d333-4b17-a718-84aa9505aa8d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c5b773e6-eaf7-4e8c-9e37-4fb13825db66 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker c70c7cd4-a39b-4da5-964d-c26783b4257d | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker d649483e-0243-4016-b447-06e2af7e1379 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker b67ec659-0c88-4f28-82d8-bc8b25736406 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 97183efe-d0e2-40c9-8755-c3dff1b9457e | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 01d2a593-99c3-4142-9efa-395ac7e7583f | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
-| UI_PROP_TESTER_BIN of worker 93432bd3-ee1f-43cd-87c1-ad26b318e156 | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of the fire | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5b8603d2-358f-4f4b-a488-cbd88b1403c0 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f9c0e7c5-c5df-4919-a952-7c33142e2553 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6d9135f3-2855-478e-8d22-f28171191f79 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2a781c71-e013-43d0-a752-ebb59f802e38 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9bf53eb6-f350-46c7-9603-5b21beb78b6e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd6a26ae-1a35-42bb-8d01-40f6d9042696 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 0fad03b4-6b23-4dd0-b3ee-67a361a3c6fb | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 44a0fe1d-ac18-40bc-9f59-44a07bbb5ea7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 621d9c93-04c2-47d1-a08c-05050831dffa | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 635ff9b9-3ac8-4945-afd4-4074f8e8e184 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 27c48365-6102-4c21-a41e-3a68736e8b5e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker a4307791-2510-41e4-86b2-62ff4e9df337 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 14d9f1a6-55c8-49fc-920a-448409e98205 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c4e6fa28-bf3a-4149-9b5c-d835415c5ad3 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d0d4df37-1af3-4287-9df0-8b791d9441ef | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bd84c1b1-9e01-4bde-929a-3494e56fd365 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9d04637f-90fe-47f3-8357-d0022ad11b8f | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ef7f9b89-d2be-4eff-ba69-3d5f9397cbd7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker e4c7127f-c7cd-41d1-81c1-4bb43227b5e2 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 2f696044-6a9f-4bce-b0a3-20717653859b | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 3a29d3ef-bfc4-4a7b-bb8c-51df2eea7c66 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9b4870f4-b13b-4a18-b65e-a444fbe379e7 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker fe59e8c6-02db-4f45-ad92-366e7062e161 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b6fb5b41-8417-4d5a-8588-f3bb86c9fd91 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 9551474b-f23c-449c-a552-903e9919b9bf | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 6ab8f54e-9fe6-447d-b65e-7b4054c42300 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bfb5c963-325c-468a-877f-4bf6da565ff9 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 113def3f-ffc8-420a-8bfc-dc6445cf3157 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ffb31816-26b6-40cc-bede-ef9bae715228 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b2c88b77-997e-4ae5-8cb6-cb0ab4abac19 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker bf6a64e3-e41d-44b2-bdbc-2a8ba86078a0 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 7c073982-5b89-44f2-90f9-b1f7265fd006 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c24dc1b3-728d-4922-a436-0db6ef1ac3f3 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5da32995-902f-46f1-bcb3-1d5f0d6c0ea4 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker aaa11ad5-1eda-4846-8022-d1c351357516 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker f5da0c70-5564-4493-b471-084e7ec3f6a5 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 588b3c19-e22b-4eda-a43f-7980b53cae5a | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker ac2d29f9-9658-4a59-bc6d-f1de31a1fd4e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 5ddc402c-d333-4b17-a718-84aa9505aa8d | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c5b773e6-eaf7-4e8c-9e37-4fb13825db66 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker c70c7cd4-a39b-4da5-964d-c26783b4257d | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker d649483e-0243-4016-b447-06e2af7e1379 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker b67ec659-0c88-4f28-82d8-bc8b25736406 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 97183efe-d0e2-40c9-8755-c3dff1b9457e | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 01d2a593-99c3-4142-9efa-395ac7e7583f | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
+| UI_PROP_TESTER_BIN of worker 93432bd3-ee1f-43cd-87c1-ad26b318e156 | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/bin/ui-prop-tester |
 
 ### 2. Plan
 
@@ -1367,10 +1367,10 @@ Old verdict: fail. Changed: rule 2 each active phase done, fail to pass.
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s01-add-tags.mp4 | 11.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s02-filter-by-tag.mp4 | 13.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s03-too-many-tags.mp4 | 15.5 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s04-api.mp4 | 21.5 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s01-add-tags.mp4 | 11.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s02-filter-by-tag.mp4 | 13.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s03-too-many-tags.mp4 | 15.5 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-new-feature/20261229T053153Z-429a30/project/ai_docs/plans/note-tags/demo/captures/s04-api.mp4 | 21.5 s |
 
 ### 11. Pass rules
 

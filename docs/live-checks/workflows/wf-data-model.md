@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-orders |
 | answers | model_kind=relational, live_data=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261228T221743Z-6e4bd8 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261228T221743Z-6e4bd8/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261228T221743Z-6e4bd8 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261228T221743Z-6e4bd8/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -191,8 +191,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-orders |
 | answers | model_kind=relational, live_data=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-data-model/20261229T002603Z-de2dcb/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

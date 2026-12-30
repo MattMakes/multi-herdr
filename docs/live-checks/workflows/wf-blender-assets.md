@@ -22,8 +22,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-blender |
 | answers | target=godot, rigged=no, animated=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-blender-assets/20261228T221727Z-8b0714 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-blender-assets/20261228T221727Z-8b0714/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-blender-assets/20261228T221727Z-8b0714 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-blender-assets/20261228T221727Z-8b0714/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

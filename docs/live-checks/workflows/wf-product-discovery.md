@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-discovery |
 | answers | stage=idea, users_reachable=yes, network_product=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T013642Z-c40ef0 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T013642Z-c40ef0/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T013642Z-c40ef0 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T013642Z-c40ef0/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -185,8 +185,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-discovery |
 | answers | stage=idea, users_reachable=yes, network_product=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T030914Z-e3d505 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T030914Z-e3d505/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T030914Z-e3d505 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T030914Z-e3d505/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -358,8 +358,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-discovery |
 | answers | stage=idea, users_reachable=yes, network_product=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-product-discovery/20261229T054559Z-2d7901/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

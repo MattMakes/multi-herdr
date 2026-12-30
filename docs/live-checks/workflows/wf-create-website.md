@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-website |
 | answers | offer=tiny-notes, a small notes application. Nobody pays yet., earlier_documents=No. The facts are in docs/facts.md., conversion_goal=A visitor opens tiny-notes with the main action. No lead quiz., site_size=1 landing page., stack=Static HTML and CSS in the folder site/ of this repository, with no package., proof=The 3 claims in docs/facts.md. No reviews and no logos., visual_craft=It matters: the page must look made for this product., findable_pages=Yes, the landing page. Search engines and all AI crawlers can read it, also for training., lead_quiz=no, must_be_found=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261228T224847Z-f786ab |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261228T224847Z-f786ab/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261228T224847Z-f786ab |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261228T224847Z-f786ab/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -174,8 +174,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-website |
 | answers | offer=tiny-notes, a small notes application. Nobody pays yet., earlier_documents=No. The facts are in docs/facts.md., conversion_goal=A visitor opens tiny-notes with the main action. No lead quiz., site_size=1 landing page., stack=Static HTML and CSS in the folder site/ of this repository, with no package., proof=The 3 claims in docs/facts.md. No reviews and no logos., visual_craft=It matters: the page must look made for this product., findable_pages=Yes, the landing page. Search engines and all AI crawlers can read it, also for training., lead_quiz=no, must_be_found=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -468,9 +468,9 @@ The request named the workflow: yes
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s01-first-link.mp4 | 14.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s02-read-on.mp4 | 28.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s03-keyboard.mp4 | 15.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s01-first-link.mp4 | 14.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s02-read-on.mp4 | 28.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s03-keyboard.mp4 | 15.0 s |
 
 ### 11. Pass rules
 
@@ -510,8 +510,8 @@ scored again on 2026-12-29T02:58:51Z with f40cbe0396f01af95919c610651ad9b88d9939
 | model of the orchestrator | opus |
 | fixture | green-website |
 | answers | offer=tiny-notes, a small notes application. Nobody pays yet., earlier_documents=No. The facts are in docs/facts.md., conversion_goal=A visitor opens tiny-notes with the main action. No lead quiz., site_size=1 landing page., stack=Static HTML and CSS in the folder site/ of this repository, with no package., proof=The 3 claims in docs/facts.md. No reviews and no logos., visual_craft=It matters: the page must look made for this product., findable_pages=Yes, the landing page. Search engines and all AI crawlers can read it, also for training., lead_quiz=no, must_be_found=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -804,9 +804,9 @@ scored again on 2026-12-29T02:58:51Z with f40cbe0396f01af95919c610651ad9b88d9939
 
 | path | result |
 | --- | --- |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s01-first-link.mp4 | 14.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s02-read-on.mp4 | 28.0 s |
-| /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s03-keyboard.mp4 | 15.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s01-first-link.mp4 | 14.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s02-read-on.mp4 | 28.0 s |
+| ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-create-website/20261229T002149Z-7f2ad4/project/ai_docs/plans/tiny-notes-site/demo/captures/s03-keyboard.mp4 | 15.0 s |
 
 ### 11. Pass rules
 

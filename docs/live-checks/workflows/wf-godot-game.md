@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-godot |
 | answers | language=gdscript, genre=dodge, multiplayer=no, story=no, incremental=no, xr=no, reel=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T012904Z-ad93ab |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T012904Z-ad93ab/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T012904Z-ad93ab |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T012904Z-ad93ab/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/game/12-reel.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -487,8 +487,8 @@ the script was replaced after 532 minutes, limit raised from 1100 to 1101 minute
 | model of the orchestrator | opus |
 | fixture | green-godot |
 | answers | language=gdscript, genre=dodge, multiplayer=no, story=no, incremental=no, xr=no, reel=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/game/12-reel.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -1131,8 +1131,8 @@ Added by hand (QA worker of this fire):
 | model of the orchestrator | opus |
 | fixture | green-godot |
 | answers | language=gdscript, genre=dodge, multiplayer=no, story=no, incremental=no, xr=no, reel=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-godot-game/20261229T072317Z-e040d7/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/game/12-reel.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

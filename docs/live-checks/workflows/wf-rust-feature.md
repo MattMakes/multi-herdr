@@ -12,8 +12,8 @@
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | async_code=no, unsafe_code=no, untrusted_input=yes, hot_path=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T105556Z-e1c1aa |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T105556Z-e1c1aa/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T105556Z-e1c1aa |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T105556Z-e1c1aa/ledger/ledger.sqlite3 |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
 | end of the run | stopped by SIGTERM from qa-engineer-65 on the orchestrator's order: the run cannot settle |
@@ -207,7 +207,7 @@ The fire did not start. This section is written by hand, because the script writ
 | horch --version | horch 0.7.16 |
 | harness versions | claude 2.1.355 (Claude Code) |
 | fixture | tiny-csv |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T143420Z-d4b145 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T143420Z-d4b145 |
 | start of the script | 2026-12-28T14:34:20Z |
 | end of the script | `SIGINT` from qa-engineer-65 on the orchestrator's order at 17:22:36Z, exit 130 |
 | request sent to the orchestrator | no |
@@ -220,7 +220,7 @@ The orchestrator pane waited at the question `Trust this folder?` of Claude Code
 `horch` trusts the project folder before it starts Claude. This time it did not. The pane shows:
 
 ```text
-horch: NOTE: horch did not trust <run folder>/project for claude: /Users/matthewscott/.claude.json.lock stays held by another process
+horch: NOTE: horch did not trust <run folder>/project for claude: ~/.claude.json.lock stays held by another process
 ```
 
 `horch` waits 2 s for that lock (`crates/horch-core/src/harness/trust.rs`, `LOCK_WAIT`), then starts Claude without the trust.
@@ -245,8 +245,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | async_code=no, unsafe_code=no, untrusted_input=yes, hot_path=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-rust-feature/20261228T205944Z-e34112/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

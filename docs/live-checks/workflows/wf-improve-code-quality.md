@@ -16,8 +16,8 @@ the script was replaced after 185 minutes, limit raised from 240 to 600 minutes;
 | model of the orchestrator | opus |
 | fixture | tiny-ledger |
 | answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T014253Z-30e197/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -356,8 +356,8 @@ Cause of this fail, added by hand: the fire script, not the workflow. The orches
 | model of the orchestrator | opus |
 | fixture | tiny-ledger |
 | answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T063428Z-7752d2/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -469,8 +469,8 @@ Cause of this fail, added by hand: the fire script, not the workflow. Before it 
 | model of the orchestrator | opus |
 | fixture | tiny-ledger |
 | answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T065802Z-8c01b8/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -582,8 +582,8 @@ Added by hand, because the run continued after an outage. The pane host lost its
 | model of the orchestrator | opus |
 | fixture | tiny-ledger |
 | answers | purpose_and_risk=It adds up the entries of a ledger. A bug gives a wrong balance., important_modules=The module ledger/reports.py., tests=Some tests exist and pass. The command is in README.md., stack=Python standard library only. No web framework and no database., live_volume=Not live., outside_services=None., modules=All modules are in scope. None is frozen., data_store=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T072255Z-999348 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T072255Z-999348/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T072255Z-999348 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-improve-code-quality/20261229T072255Z-999348/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

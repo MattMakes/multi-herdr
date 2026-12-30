@@ -14,16 +14,16 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-research |
 | answers | slug=email-length, decision=which length our sign-up form and our database column accept, limits=RFC documents and their errata on rfc-editor.org only, private=yes, services=the web tools of the host, with no paid service, material=none, breadth=narrow, paper_code=no, reproduce=no, improve=no, place=a local container, reader=the team that owns the sign-up form, as 1 page of Markdown with the sections and the table of the request |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | ai_docs/research/{slug}/paper-code-plan.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
 | end of the run | settled |
 | cost USD, all sessions | 9.64 |
-| extra task T-8 | - The operator asked for a source for each statement. The request is `/Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30/project/ai_docs/plans/email-length/request.md`. - `ai_docs/research/email-length/report.md` is an exact copy of `ai_docs/re |
-| extra task T-9 | - Ticket 12 changed `ai_docs/research/email-length/revised.md`. The section "## Round 2" of `ai_docs/research/email-length/fixes.md` lists the changes G1 to G4. - The request of the operator is `/Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c3 |
-| extra task T-10 | - `ai_docs/research/email-length/provenance.md` has 2 lines "- [ ]" under "## Open findings". Another session of your role wrote them, with the exact new text. - This ticket permits you to edit the report text, but only for these 2 corrections. - The request of the operator is `/Users/matthewscott/r |
+| extra task T-8 | - The operator asked for a source for each statement. The request is `~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c30/project/ai_docs/plans/email-length/request.md`. - `ai_docs/research/email-length/report.md` is an exact copy of `ai_docs/re |
+| extra task T-9 | - Ticket 12 changed `ai_docs/research/email-length/revised.md`. The section "## Round 2" of `ai_docs/research/email-length/fixes.md` lists the changes G1 to G4. - The request of the operator is `~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T003934Z-d96c3 |
+| extra task T-10 | - `ai_docs/research/email-length/provenance.md` has 2 lines "- [ ]" under "## Open findings". Another session of your role wrote them, with the exact new text. - This ticket permits you to edit the report text, but only for these 2 corrections. - The request of the operator is `~/r |
 | permission prompts | 0 |
 | questions that the workflow does not name | 0 |
 
@@ -210,8 +210,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-research |
 | answers | slug=email-length, decision=which length our sign-up form and our database column accept, limits=RFC documents and their errata on rfc-editor.org only, private=yes, services=the web tools of the host, with no paid service, material=none, breadth=narrow, paper_code=no, reproduce=no, improve=no, place=a local container, reader=the team that owns the sign-up form, as 1 page of Markdown with the sections and the table of the request |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T013615Z-8677ef |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T013615Z-8677ef/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T013615Z-8677ef |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-research/20261229T013615Z-8677ef/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | ai_docs/research/email-length/paper-code-plan.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

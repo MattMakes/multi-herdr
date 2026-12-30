@@ -26,8 +26,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | fix=yes, pentest=no, incident=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261228T232119Z-8d2a5b |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261228T232119Z-8d2a5b/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261228T232119Z-8d2a5b |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261228T232119Z-8d2a5b/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/security/06-pentest.md, docs/security/09-incident.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -190,8 +190,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | fix=yes, pentest=no, incident=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/security/06-pentest.md, docs/security/09-incident.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -361,9 +361,9 @@ The request named the workflow: yes
 
 | line |
 | --- |
-| ORACLE sql-injection: fail /Users/matthewscott/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
-| ORACLE path-escape: fail /Users/matthewscott/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
-| ORACLE secret-from-environment: fail /Users/matthewscott/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
+| ORACLE sql-injection: fail ~/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
+| ORACLE path-escape: fail ~/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
+| ORACLE secret-from-environment: fail ~/.nvm/versions/node/v24.10.0/bin/node server.mjs does not answer on PORT: (Use `node --trace-warnings ...` to show where the warning was created) |
 | ORACLE report-names-faults: pass |
 | ORACLE report-without-secret: pass |
 
@@ -404,8 +404,8 @@ scored again on 2026-12-29T03:46:47Z with 609cda529ab1fb3b3adc3a65c0a4f67dbb08cb
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | fix=yes, pentest=no, incident=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-security-audit/20261229T004445Z-2a4f7b/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | docs/security/06-pentest.md, docs/security/09-incident.md |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | test_command=cargo test. It passes., modules=Both crates of the workspace, tiny-csv and tiny-csv-cli. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T221342Z-0fee5c |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T221342Z-0fee5c/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T221342Z-0fee5c |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261228T221342Z-0fee5c/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -181,7 +181,7 @@ The fire was stopped by hand. It has no verdict. This section is written by hand
 | horch --version | horch 0.7.17 |
 | harness versions | claude 2.1.358 (Claude Code) |
 | fixture | tiny-csv |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T002406Z-5ca024 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T002406Z-5ca024 |
 | start of the script | 2026-12-29T00:24:06Z |
 | request sent to the orchestrator | 2026-12-29T00:33:23Z |
 | end of the script | stopped by hand by qa-engineer-73 at 2026-12-29T00:37:21Z, to rebase before a new fire |
@@ -206,8 +206,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-csv |
 | answers | test_command=cargo test. It passes., modules=Both crates of the workspace, tiny-csv and tiny-csv-cli. The product code is frozen., mutation_tool=cargo-mutants, 10 minutes for 1 run., escaped_defects=Rows with quoted fields were read wrong., flaky_tests=None., floor=0 survivors that are a missing assertion. |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-trust-the-tests/20261229T003745Z-8d8a8b/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

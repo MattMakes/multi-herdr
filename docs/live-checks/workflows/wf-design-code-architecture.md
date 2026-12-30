@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | green-architecture |
 | answers | purpose=Bookings for a small business. The brief names the feature that sets it apart., stack=No preference beyond the brief., users=The brief gives the number of users and what they do., outside_services=The services that the brief names., source_of_truth=1 relational database. No search or reporting copy., owning_teams=1 team., demand_evidence=Not checked. The operator authorizes the work as a risk., time_budget=6 weeks., many_teams=no |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-design-code-architecture/20261229T013718Z-9cba8e |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-design-code-architecture/20261229T013718Z-9cba8e/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-design-code-architecture/20261229T013718Z-9cba8e |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-design-code-architecture/20261229T013718Z-9cba8e/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

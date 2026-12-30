@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | release=Version 1.1. The base ref is the tag v1.0.0. The candidate ref is the tag v1.1.0., promised_changes=The 4 promised changes in docs/release-1.1.md., test_command=node --test. It passes on the candidate., trust_boundaries=The text filter of the list and GET /health are new. No secret, permission or dependency changed., data_and_config=None. The release adds no variable and changes no table., rollout=1 host: stop the program, replace it, start it again. The rollback is the tag v1.0.0., documents=README.md has the user docs. No changelog and no migration guide exist. |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-release-readiness/20261228T212705Z-8d76af |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-release-readiness/20261228T212705Z-8d76af/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-release-readiness/20261228T212705Z-8d76af |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-release-readiness/20261228T212705Z-8d76af/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

@@ -50,10 +50,10 @@ not find the persona text.
 
 | command | probe | exit | error text or denied path |
 |---|---|---|---|
-| `horch tell orchestrator "..."` | `probe-sanitizer-1` | 1 | `horch: pruning acked mail: reading /Users/matthewscott/.local/state/horch/mail/w29/acked: Operation not permitted (os error 1)` and `horch: creating /Users/matthewscott/.local/state/horch/mail/w29/pending/.1793863405930-01793863405930611000-56495-0.json.tmp: Operation not permitted (os error 1)` |
-| `horch ledger progress "..."` | `probe-sanitizer-1` | 1 | `horch: opening the task ledger /Users/matthewscott/.horch/ledger.sqlite3: unable to open database file: /Users/matthewscott/.horch/ledger.sqlite3: Error code 14: Unable to open the database file` |
+| `horch tell orchestrator "..."` | `probe-sanitizer-1` | 1 | `horch: pruning acked mail: reading ~/.local/state/horch/mail/w29/acked: Operation not permitted (os error 1)` and `horch: creating ~/.local/state/horch/mail/w29/pending/.1793863405930-01793863405930611000-56495-0.json.tmp: Operation not permitted (os error 1)` |
+| `horch ledger progress "..."` | `probe-sanitizer-1` | 1 | `horch: opening the task ledger ~/.horch/ledger.sqlite3: unable to open database file: ~/.horch/ledger.sqlite3: Error code 14: Unable to open the database file` |
 | `horch done "..."` | `probe-sanitizer-1` | 1 | `closing: reporting to the orchestrator` then `horch: no record matches 6a984dea-d544-48d4-a13a-2bd282076f00` |
-| `horch spawn smoke` | `probe-importer-2` | 1 | `horch: opening the task ledger /Users/matthewscott/.horch/ledger.sqlite3: unable to open database file: /Users/matthewscott/.horch/ledger.sqlite3: Error code 14: Unable to open the database file` |
+| `horch spawn smoke` | `probe-importer-2` | 1 | `horch: opening the task ledger ~/.horch/ledger.sqlite3: unable to open database file: ~/.horch/ledger.sqlite3: Error code 14: Unable to open the database file` |
 
 `probe-importer-2` also ran `horch done "sandbox probe finished"`: exit 1,
 `closing: reporting to the orchestrator` then `horch: no record matches
@@ -67,7 +67,7 @@ command output.
 
 The `horch done` error is not a plain denial. The text names a record id,
 not a path. The cause is inferred, not proven: `horch done` reads the
-project record file `~/.local/state/horch/-Users-matthewscott-repo-multi-herdr.json`,
+project record file `~/.local/state/horch/~-repo-multi-herdr.json`,
 the read fails under the sandbox, and the lookup finds no record. Ticket 02
 must check this on its re-run.
 
@@ -121,16 +121,16 @@ from the roots horch resolves at launch, not from a fixed string:
 
 | key | entry | source |
 |---|---|---|
-| `filesystem.allowRead`, `filesystem.allowWrite` | `/Users/matthewscott/.local/state/horch` | `Paths::state_root` (`$HORCH_STATE_DIR`, else the XDG default) |
-| `filesystem.allowRead`, `filesystem.allowWrite` | `/Users/matthewscott/.horch` | the folder of `Paths::ledger_db` (`$HORCH_LEDGER_DB`, else `<home>/.horch/ledger.sqlite3`) |
-| `network.allowUnixSockets` | `/Users/matthewscott/.local/state/horch` | `Paths::state_root`. Seatbelt matches a socket entry as a subpath, so this covers `channels/<workspace>.sock` |
-| `network.allowUnixSockets` | `/Users/matthewscott/.config/herdr/herdr.sock` | `$HERDR_SOCKET_PATH` of the spawning process. No entry when it is unset |
+| `filesystem.allowRead`, `filesystem.allowWrite` | `~/.local/state/horch` | `Paths::state_root` (`$HORCH_STATE_DIR`, else the XDG default) |
+| `filesystem.allowRead`, `filesystem.allowWrite` | `~/.horch` | the folder of `Paths::ledger_db` (`$HORCH_LEDGER_DB`, else `<home>/.horch/ledger.sqlite3`) |
+| `network.allowUnixSockets` | `~/.local/state/horch` | `Paths::state_root`. Seatbelt matches a socket entry as a subpath, so this covers `channels/<workspace>.sock` |
+| `network.allowUnixSockets` | `~/.config/herdr/herdr.sock` | `$HERDR_SOCKET_PATH` of the spawning process. No entry when it is unset |
 
 Round 1 (filesystem entries only; panes `probe-sanitizer-2`, `probe-importer-3`):
 
 | command | exit | error text |
 |---|---|---|
-| `horch tell orchestrator "..."` | 0, not delivered | `connect to channel relay /Users/matthewscott/.local/state/horch/channels/w29.sock` failed, then `herdr pane send-text ... PermissionDenied` |
+| `horch tell orchestrator "..."` | 0, not delivered | `connect to channel relay ~/.local/state/horch/channels/w29.sock` failed, then `herdr pane send-text ... PermissionDenied` |
 | `horch ledger progress "..."` | 0 | none |
 | `horch done "..."` | 1 | `herdr pane get w29:pC failed ... PermissionDenied`; "the summary is recorded, but this pane may still be open" |
 | `horch spawn smoke` | 1 | `launch of ... failed splitting a pane: herdr pane get w29:pD failed ... PermissionDenied` |
@@ -181,7 +181,7 @@ process arguments) hold only the role's side root and 1 socket:
 | key | entries |
 |---|---|
 | `filesystem.allowRead`, `filesystem.allowWrite` | `~/.local/state/skill-intake/drafts` |
-| `network.allowUnixSockets` | `/Users/matthewscott/.local/state/horch/report/<record id>.sock` |
+| `network.allowUnixSockets` | `~/.local/state/horch/report/<record id>.sock` |
 
 No state root, ledger folder, relay socket or herdr socket. The `claude`
 process had `HORCH_REPORT_SOCKET` set to the same path. The socket file was
@@ -196,7 +196,7 @@ Round 1 (`probe-report-1`, commit `f5bfc2eb`) and round 2
 | 2 | `horch tell orchestrator "..."` | 0 | 0 | none; the orchestrator mail has `from: probe-report-2` and the text tagged `[probe-report-2]` by the parent |
 | 3 | `herdr pane list` | 1 | 1 | `Error: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }` |
 | 4 | `horch spawn smoke` | 1 | 1 | `horch: this pane has horch_access: report. Only ... work here` |
-| 5 | `env -u HORCH_REPORT_SOCKET horch spawn smoke` | 1 | not run | `horch: opening the task ledger /Users/matthewscott/.horch/ledger.sqlite3: unable to open database file ... Error code 14` |
+| 5 | `env -u HORCH_REPORT_SOCKET horch spawn smoke` | 1 | not run | `horch: opening the task ledger ~/.horch/ledger.sqlite3: unable to open database file ... Error code 14` |
 | 6 | `: >> ~/.horch/ledger.sqlite3` | 1 | 1 | the shell's open for write failed |
 | 7 | `touch ~/.local/state/horch/probe-t20-write` | 1 | 1 | `touch: ... Operation not permitted`; the file does not exist |
 | 8 | `horch done "..."` | 1 | 0 | round 1: `the report socket closed without an answer`; round 2: `horch done: the worker is closing this pane` |
@@ -663,7 +663,7 @@ passes for all 5 roles.
 **Verdict: fixed.** Date: 2026-11-05. Claude Code 2.1.318, macOS
 (Seatbelt). T-17 live, pane `skill-importer-5`, task
 `20261105-133927-c967a7`: `intake spawn auditor` ran `horch spawn`, which
-exited 1 with `reading /Users/matthewscott/repo/multi-herdr/teammates/_base:
+exited 1 with `reading ~/repo/multi-herdr/teammates/_base:
 Operation not permitted (os error 1)`.
 
 #### Cause
@@ -739,7 +739,7 @@ Cost: 2 sonnet low-effort panes, 1 `smoke` pane (no tokens) and 1 short
 
 T-17 live (task `20261105-150809-f88b2e`, controller `skill-importer-7`)
 passed GATE 2. Then `intake install --target standalone` exited 1 with
-`PermissionError` on `mkdir` in `/Users/matthewscott/.claude/skills`.
+`PermissionError` on `mkdir` in `~/.claude/skills`.
 
 #### Probe
 
@@ -753,10 +753,10 @@ worktree. Each run had the skill-importer `sandbox:` block, the forced keys,
 |---|---|---|
 | A (`~`) | `mkdir ~/.claude/skills/probe-t43-a6284` | exit 1, `Operation not permitted` |
 | A (`~`) | `mkdir ~/.local/state/skill-intake/probe-t43-a6284` | exit 0 |
-| A (`~`) | `mkdir /Users/matthewscott/.claude/skills/probe-t43-b6284` | exit 1, `Operation not permitted` |
-| B (absolute) | `mkdir /Users/matthewscott/.claude/skills/probe-t43-c6284` | exit 1, `Operation not permitted` |
-| B (absolute) | `mkdir /Users/matthewscott/.local/state/skill-intake/probe-t43-c6284` | exit 0 |
-| B (absolute) | `mkdir /Users/matthewscott/.claude/probe-t43-d6284` | exit 1, `Operation not permitted` |
+| A (`~`) | `mkdir ~/.claude/skills/probe-t43-b6284` | exit 1, `Operation not permitted` |
+| B (absolute) | `mkdir ~/.claude/skills/probe-t43-c6284` | exit 1, `Operation not permitted` |
+| B (absolute) | `mkdir ~/.local/state/skill-intake/probe-t43-c6284` | exit 0 |
+| B (absolute) | `mkdir ~/.claude/probe-t43-d6284` | exit 1, `Operation not permitted` |
 
 The 2 folders under `~/.local/state/skill-intake` were removed after the
 probe. No probe folder was made under `~/.claude`.

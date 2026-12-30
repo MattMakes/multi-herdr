@@ -16,8 +16,8 @@ the script was replaced after 184 minutes, limit raised from 240 to 600 minutes;
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | purpose=It keeps short notes for 1 team. A slow list makes people stop using it., evidence=Complaints only: the list of 200 notes takes about 1 second., slow_flows=The list of all notes, served by the store module and the server module., test_suite=Yes, it passes. The command is in README.md., stack=JavaScript on Node, node:http and node:sqlite, no cache, 1 host., load=Mean 1 and peak 5 requests per second, 200 notes, 10 more each week., outbound_services=None., modules=All modules are in scope. None is frozen., data_layer=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -350,8 +350,8 @@ The rule changed in commit 432a91245: rule 2 judges a waived finding by its seve
 | model of the orchestrator | opus |
 | fixture | tiny-notes |
 | answers | purpose=It keeps short notes for 1 team. A slow list makes people stop using it., evidence=Complaints only: the list of 200 notes takes about 1 second., slow_flows=The list of all notes, served by the store module and the server module., test_suite=Yes, it passes. The command is in README.md., stack=JavaScript on Node, node:http and node:sqlite, no cache, 1 host., load=Mean 1 and peak 5 requests per second, 200 notes, 10 more each week., outbound_services=None., modules=All modules are in scope. None is frozen., data_layer=yes |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-architecture-optimization/20261229T014321Z-46be68/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
