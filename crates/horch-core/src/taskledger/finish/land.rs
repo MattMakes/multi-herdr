@@ -748,7 +748,17 @@ impl<'a> BranchMove<'a> {
         let cas = self
             .git
             .try_run(self.root, &["update-ref", &to, new, from])?;
-        Ok((!cas.ok).then(|| format!("{run_branch} moved during the land; run finish again")))
+        if cas.ok {
+            return Ok(None);
+        }
+        Ok(Some(if self.git.rev(self.root, run_branch)? == from {
+            format!(
+                "the update of {run_branch} failed; run finish again: {}",
+                cas.stderr
+            )
+        } else {
+            format!("{run_branch} moved during the land; run finish again")
+        }))
     }
 }
 

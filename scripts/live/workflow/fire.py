@@ -178,13 +178,20 @@ def codex_is_available(stage: Stage) -> bool:
     return "codex" in pools and not pools["codex"].get("error")
 
 
+def codex_for_the_fire(stage: Stage) -> bool:
+    available = codex_is_available(stage)
+    if not available:
+        runfolder.turn_pool_off(stage.run, "codex", "no Codex login at the start of the fire")
+    return available
+
+
 def places_of(run: runfolder.RunFolder) -> dict:
     return {"base": str(run.base), "state": str(run.state), "session": run.session}
 
 
 def facts_of_run(job: Job, stage: Stage) -> dict:
     return {
-        "codex": codex_is_available(stage),
+        "codex": codex_for_the_fire(stage),
         "commit": commit_of(job.places.root),
         **versions_of(stage),
         **places_of(stage.run),
@@ -303,6 +310,7 @@ def stopped_section(stage: Stage) -> str:
 
 def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
     collect_logs(stage.run.base, stage.run.state)
+    save_cost(stage.run, stage.env, fire["started"])
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = stopped_section(stage)
     append(evidence_file(job), job.args.workflow, text)

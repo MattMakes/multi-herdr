@@ -148,6 +148,13 @@ def has_new_entry(transcript: Transcript, before: int) -> bool:
     return transcript.user_count() > before
 
 
+def active_runs(ledger: Ledger) -> list:
+    found = []
+    with contextlib.suppress(sqlite3.DatabaseError):
+        found = ledger.rows("SELECT run_id FROM runs WHERE status = 'active'")
+    return found
+
+
 class Host:
     def __init__(self, run: RunFolder, env: dict):
         self.run = run
@@ -281,6 +288,9 @@ class Host:
         return [pid for pid, env in environments().items() if mark in env]
 
     def stop_workers(self, ledger: Ledger) -> None:
+        runs = active_runs(ledger)
+        for run in runs:
+            self.horch("ledger", "auto-spawn", "pause", "--run", run["run_id"], "--reason", "the fire ended")
         self.horch("fleet", "stop")
         live = ledger.live_workers()
         for worker in live:

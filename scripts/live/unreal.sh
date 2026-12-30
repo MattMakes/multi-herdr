@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ENGINE="${UE_ENGINE:-/Users/Shared/Epic Games/UE_5.8}"
+ENGINE="${UE_ENGINE:-/Users/Shared/Epic Games/UE_5.9}"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 SCR="$ROOT/.worktrees/_scratch/live-unreal"
 PROJ_DIR="$SCR/LiveUE"
 PROJ="$PROJ_DIR/LiveUE.uproject"
@@ -52,8 +53,8 @@ if [ ! -f "$VERSION_FILE" ]; then
 fi
 VERSION="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); print("%d.%d.%d CL %d" % (v["MajorVersion"], v["MinorVersion"], v["PatchVersion"], v["Changelist"]))' "$VERSION_FILE")"
 case "$VERSION" in
-  5.8.*) pass engine-version "$VERSION" ;;
-  *) fail engine-version "expected 5.8.x, found $VERSION" ;;
+  5.9.*) pass engine-version "$VERSION" ;;
+  *) fail engine-version "expected 5.9.x, found $VERSION" ;;
 esac
 for p in "$ENGINE/Engine/Build/BatchFiles" "$ENGINE/Engine/Binaries/Mac" "$ENGINE/Engine/Build/BatchFiles/Mac/Build.sh" "$CMD"; do
   [ -e "$p" ] || fail engine-layout "missing $p"
@@ -65,7 +66,7 @@ mkdir -p "$PROJ_DIR/Source/LiveUE/Private" "$PROJ_DIR/Config" "$PROJ_DIR/Content
 cat >"$PROJ" <<'EOF'
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "Live check project for scripts/live/unreal.sh",
 	"Modules": [

@@ -872,6 +872,39 @@ fn conflicting_free_change_on_the_run_branch(w: &World, file: &str) -> String {
 }
 
 #[test]
+fn an_update_that_git_refuses_names_the_error_of_git_and_no_move() {
+    let mut w = World::new("true");
+    let before = run_tip(&w);
+    let lock = format!(".git/refs/heads/{RUN_BRANCH}.lock");
+    std::fs::write(w.root.join(lock), "").unwrap();
+
+    let r = w.finish();
+
+    let note = assert_not_landed(&w, &r, &before);
+    assert!(note.contains("cannot lock ref"), "{note}");
+    assert!(!note.contains("moved during the land"), "{note}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_branch_that_moves_at_the_update_is_reported_as_moved() {
+    let mut w = World::new("true");
+    let before = run_tip(&w);
+    let mv = format!(
+        "git update-ref refs/heads/{RUN_BRANCH} \
+         $(git commit-tree -p {RUN_BRANCH} -m moved '{RUN_BRANCH}^{{tree}}')"
+    );
+    w.tools.git = git_that_first(&w, "update-ref", &mv);
+
+    let r = w.finish();
+
+    let (verdict, note) = land_note(&r);
+    assert_eq!(verdict, "not landed", "{note}");
+    assert!(note.contains("moved during the land"), "{note}");
+    assert_ne!(run_tip(&w), before);
+}
+
+#[test]
 fn a_commit_made_while_the_land_undoes_its_rebase_stays_on_the_branch() {
     let mut w = World::new("false");
     let moved = w.move_run_branch();

@@ -216,9 +216,31 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   phase 04 while phase 03 still ran, in its own words. The question matched no
   gate, so both runs failed. A gate is now asked only when horch reports that
   it waits, in the words of the gate.
+- A point for a later gate (orchestrator briefing): in a live run of
+  `wf-redesign` (2026-12-29), the orchestrator sent a point to a later gate
+  and asked it in the chat too, 2 hours before that gate opened. No question
+  of the workflow named it, and 1 such question is enough to fail the run.
+- An open finding of a phase with a verdict (orchestrator briefing): in live
+  runs of `wf-refactor`, `wf-improve-app` (2026-12-29) and
+  `wf-remove-technical-debt` (2026-12-30), the orchestrator accepted a point
+  that the last review had to keep open. It did this in the ticket, in
+  `decisions.md` before that review ran, and in an answer to the reviewer, who
+  had recommended it. All 3 runs passed, although only the operator can decide
+  such a point.
+- Workflow list in its own call (orchestrator briefing): Claude Code keeps
+  only the first and the last 5,000 characters of a Bash call that fails, and
+  the workflows of the operator came last in the list. In measured runs
+  (2026-12-30) with 30 of them, 4 of 25 runs lost a part of the list. In 2 of
+  8 more runs, with a forced failure, the right workflow was hidden, and both
+  went the wrong way.
 - Workflow list before 1 ticket (orchestrator briefing): the briefing told the
   orchestrator to read the workflow list only for a request that needs more
   than 1 ticket. In measured runs (2026-12-29) of requests that a workflow
   fits, 17 of 30 runs went the right way. With this sentence, and 1 line in
   each of 3 skills, 27 of 30 did. The list is now read also before the
   orchestrator decides for 1 ticket or for an answer of its own.
+- An open decision that blocks no task (orchestrator briefing): in the fifth
+  live run of `wf-remove-technical-debt` (2026-12-29), the orchestrator put a
+  question about a debt item into a status report. No task waited for it, and
+  no question of the workflow named it, so the run failed. Such a decision now
+  goes into the final report as a fact.

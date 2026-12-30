@@ -10,7 +10,7 @@ from pathlib import Path
 
 from host import limited_run
 from ledger import HELD_BY_QUOTA, Ledger, append_text, jsonl
-from player import operator_log, phase_of
+from player import gate_line, operator_log, phase_of
 from runfolder import RunFolder, now, program_is_present
 from prompts import CLOSED_ITSELF, PROMPT_LIMIT_SECS, PROMPTS_PER_PHASE
 from rules import Board, names_question, skipped_deliverables
@@ -203,12 +203,23 @@ def unnamed_questions(facts: Facts) -> list:
     waits = facts.ledger.rows("SELECT * FROM task_waits")
     board = Board(facts.tasks, waits, facts.events)
     unnamed = outside_the_workflow(facts, waits)
-    return [(entry, permission(entry) or board.excuse(entry["time"])) for entry in unnamed]
+    return [(entry, permission(entry) or asked_early(facts, entry) or board.excuse(entry["time"])) for entry in unnamed]
+
+
+def asked_early(facts: Facts, entry: dict) -> str:
+    same = [later for later in facts.operator if later["kind"] == "gate-question" and later["text"] == entry["text"]]
+    gate = next((later["task"] for later in same if later["time"] >= entry["time"]), "")
+    held = facts.ledger.asked_at(gate_line(gate)) if gate else ""
+    early = bool(held) and entry["time"] >= held
+    return f"the gate question of {gate}, asked before its [horch] line arrived" if early else ""
 
 
 def permission(entry: dict) -> str:
-    phases = entry.get("permitted_by")
-    return f"the rule of phase {', '.join(phases)} permits it" if phases else ""
+    listed = ", ".join(entry.get("permitted_by") or [])
+    if "chose" not in entry:
+        return f"the rule of phase {listed} permits it" if listed else ""
+    against = " or ".join(entry["against"])
+    return f"phase {listed} declares it, and the script chose {entry['chose']} against a proposed {against}"
 
 
 def question_row(number: int, entry: dict, excuse: str) -> tuple:

@@ -1,3 +1,4 @@
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -510,7 +511,42 @@ fn check_tools_fails_on_a_tool_that_this_host_does_not_have() {
     );
 }
 
-const INSTALL_HINT: &str = "Install it with: cargo install --path crates/ui-prop-tester   (run it in a multi-herdr checkout)";
+fn mac_without_the_metal_toolchain(w: &World) -> (PathBuf, PathBuf) {
+    let bin = w.tmp.path().join("bin");
+    let developer = w.tmp.path().join("xcode");
+    let shows = "#!/bin/sh\necho 'Status: uninstalled'\n";
+    for (program, script) in [
+        (bin.join("uname"), "#!/bin/sh\necho Darwin\n"),
+        (developer.join("usr/bin/xcodebuild"), shows),
+    ] {
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    (bin, developer)
+}
+
+const UNREAL_WORKFLOW: &str = include_str!("../../../workflows/wf-unreal-game/workflow.yaml");
+
+#[test]
+fn check_tools_names_the_missing_metal_toolchain_of_an_unreal_workflow() {
+    let w = World::empty();
+    w.add_workflow("wf-unreal-game", UNREAL_WORKFLOW);
+    let (bin, developer) = mac_without_the_metal_toolchain(&w);
+    let out = w
+        .workflow_command(&["check", "wf-unreal-game", "--tools"])
+        .env("PATH", format!("{}:{PATH}", bin.display()))
+        .env("DEVELOPER_DIR", developer)
+        .output()
+        .unwrap();
+    has(
+        &text(&out),
+        "workflows/wf-unreal-game/workflow.yaml: toolchain: 'metal-toolchain' is not on this host. \
+         The operator installs it with: xcodebuild -downloadComponent MetalToolchain",
+    );
+}
+
+const INSTALL_HINT: &str ="Install it with: cargo install --path crates/ui-prop-tester   (run it in a multi-herdr checkout)";
 
 fn workflow_that_walks_the_page_in_phase_03() -> String {
     let phase_03 = "skills: [check]\n    after: [\"02\"]";

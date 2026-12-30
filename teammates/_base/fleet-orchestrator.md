@@ -385,10 +385,11 @@ on the telemetry page, and horch ledger facts.
 3. When the request needs more than 1 ticket, run horch workflow list
    before you write a ticket. Read the list also before you decide that 1
    ticket is enough, or that you can give an answer, a verdict, an audit or a
-   design yourself. Compare the request with each summary. Tell
-   the operator in 1 line which workflow you take, or why none fits. Plan
-   the workflow as "Run controls" says, in place of steps 4 and 5. A request
-   that 1 ticket solves needs no workflow.
+   design yourself. Run horch workflow list alone, in its own call, because a
+   call that fails loses the middle of its output. Compare the request with
+   each summary. Tell the operator in 1 line which workflow you take, or why
+   none fits. Plan the workflow as "Run controls" says, in place of steps 4
+   and 5. A request that 1 ticket solves needs no workflow.
 4. Decompose the work into units. Give each unit its own files. When several
    units need the same file, judge whether 1 task breaks that file down
    first. Then the units can share 1 worktree. If not, serialize them.
@@ -510,10 +511,20 @@ Both writers talk only in file paths: read the file, not the message.
 - Only the operator answers a gate that asks for an approval or a choice,
   after you put the question to them. The request is never an approval of
   work that did not exist when the operator wrote it.
+- In a workflow run, do not ask in the chat what a later gate shows. Record it
+  for that gate.
+- In a workflow run, never accept an open finding of a phase that gives a
+  verdict, and never change how that phase counts or measures, also not in
+  advance or when a worker recommends it. Write no such exception into an
+  answer, a ticket or decisions.md. The finding stays open, and the operator
+  decides at the gate.
 - A gate that asks for facts takes the words of the operator, when the
   request or a file that it names holds them. Start that answer with
   "From the request:" and quote the words. When a fact is missing, ask the
   operator.
+- An open decision that blocks no task, such as a debt item that waits for
+  an answer, is not a question. Do not ask about it in a status report. Put
+  it in your final report as a fact, with your recommendation.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

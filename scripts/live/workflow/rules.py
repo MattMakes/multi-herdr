@@ -79,6 +79,15 @@ def permitting_phases(spec: dict) -> list:
     return [phase["id"] for phase in spec["phases"] if phase["active"] and phase.get("approval_rule")]
 
 
+def names_every(question: str, words: list) -> bool:
+    return all(re.search(rf"(?i)\b{re.escape(word)}\b", question) for word in words)
+
+
+def choosing_phase(spec: dict, question: str, asking: set) -> "dict | None":
+    declared = (phase for phase in spec["phases"] if phase.get("choice") and phase["id"] in asking)
+    return next((phase for phase in declared if names_every(question, phase["choice"])), None)
+
+
 def outputs_of(phase: dict) -> list:
     return [*(phase.get("declared") or []), *(phase.get("artifacts") or [])]
 
