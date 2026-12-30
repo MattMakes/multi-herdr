@@ -31,7 +31,7 @@ const radioInput = (node, { name, value, isOn }) =>
 const radio = (node, choice) =>
   `<label class="wf-radio" for="wf-${choice.name}-${choice.value}">${radioInput(node, choice)}<span>${choice.title}</span>${choice.icon ?? ''}<small>${choice.text}</small></label>`;
 const wayRadio = node => ([value, { title, text }]) => radio(node, { name: 'way', value, title, text, isOn: node.team.way === value, icon: wayIcon(value) });
-const radios = (title, markup) => `<fieldset class="wf-choice wf-radios"><legend>${title}</legend>${markup}</fieldset>`;
+const radios = (title, markup) => `<section class="wf-choice" role="radiogroup" aria-label="${title}"><h3>${title}</h3>${markup}</section>`;
 const waySection = node => radios('How they work', Object.entries(WAYS).map(wayRadio(node)).join(''));
 
 const option = (value, text, isOn) => `<option value="${value}"${isOn ? ' selected' : ''}>${text}</option>`;

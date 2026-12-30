@@ -60,7 +60,7 @@ const linked = (editor, pair) => `Linked ${pairIn(editor, pair)}.`;
 const unlinked = (editor, pair) => `Removed the link from ${pairIn(editor, pair)}.`;
 
 const boundTo = editor => ([name, run]) => [name, run.bind(null, editor)];
-const hooksOf = editor => Object.fromEntries(Object.entries(HOOKS).map(boundTo(editor)));
+const hooksOf = editor => ({ noun: 'step', ...Object.fromEntries(Object.entries(HOOKS).map(boundTo(editor))) });
 
 const FULL = `A workflow has at most ${LIMITS.nodes} steps.`;
 const hasCommandKey = event => event.metaKey || event.ctrlKey;
@@ -96,12 +96,19 @@ function rewriteKeepingOpen(region, markup) {
   details.forEach(keepOpen(region));
 }
 
+const nameLike = twin => option => {
+  option.textContent = [...twin.options].find(({ value }) => value === option.value)?.textContent ?? option.textContent;
+};
+function keepChoice(region, live, fresh, twin) {
+  [...live.options].forEach(nameLike(twin));
+  rewriteAround(region, live, fresh, twin);
+}
 function rewriteBesideChoice(region, markup) {
   const live = region.querySelector('select[id]:focus');
   const fresh = region.cloneNode(false);
   fresh.innerHTML = markup;
   const twin = live && twinOf(fresh, live);
-  return twin && twin.value === live.value ? rewriteAround(region, live, fresh, twin) : rewrite(region, markup);
+  return twin && twin.value === live.value ? keepChoice(region, live, fresh, twin) : rewrite(region, markup);
 }
 
 const PROBLEM_TEXTS = '#wf-problem-texts';

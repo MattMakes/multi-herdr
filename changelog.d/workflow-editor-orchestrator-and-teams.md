@@ -1,0 +1,8 @@
+- The Workflow Editor chooses the harness, the model and the effort of a
+  step, also for the teammate that takes over. A reserved model says in the
+  list that choosing it is your approval. A copy and an import ask again.
+- The Workflow Editor adds an orchestrator step with your own prompt, and a
+  team with its members, how they work, who plans and what happens at the
+  end. `Make a team` turns selected steps into 1 team: Shift and click, `m`
+  and `t`, or the boxes in the text list.
+- The Workflow Editor says `step` in each place where it said `node`.

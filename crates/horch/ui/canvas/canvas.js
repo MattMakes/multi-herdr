@@ -12,7 +12,7 @@ const moreButton = ([side, [before, after]]) => `<button type="button" class="cv
 const SHELL = `<div class="cv-world"></div>${Object.entries(ARROWS).map(moreButton).join('')}<p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
 <div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" id="cv-zoom-out" data-zoom="out" aria-label="Zoom out">−</button><button type="button" id="cv-zoom-full" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" id="cv-zoom-in" data-zoom="in" aria-label="Zoom in">+</button><button type="button" id="cv-zoom-fit" data-zoom="fit" aria-label="Fit: show the whole graph">Fit</button></div>`;
 
-const NO_HOOKS = { noun: 'step', onSelect() {}, onMove() {}, onTap() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
+const NO_HOOKS = { noun: 'node', onSelect() {}, onMove() {}, onTap() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
 const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;
 const isInput = target => Boolean(target.closest('input, textarea, select, button'));
 const isCommand = event => event.metaKey || event.ctrlKey || event.altKey || isInput(event.target);

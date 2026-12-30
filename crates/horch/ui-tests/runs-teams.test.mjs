@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { worldMarkup } from '../ui/canvas/markup.js';
+import { joined } from '../ui/views/runs/team-phases.js';
+import workflowGraph from '../ui/views/runs/workflow-graph.js';
+
+const phase = (number, state, fields = {}) => ({
+  id: `flow/0${number}`, title: `Phase ${number}`, state, task: `T-${number}`, tasks: [`T-${number}`], teammate: 'opus', skills: [], gate: null, failure: null,
+  kind: 'step', node: null, members: [], ...fields
+});
+const member = (number, state, failure = null) => ({ task: `T-${number}`, teammate: 'debugger', state, failure });
+const CREW = [member(11, 'completed'), member(12, 'active'), member(13, 'queued')];
+const LEAD = phase(2, 'completed', { node: 'n3' });
+const WORK = phase(3, 'active', { node: 'n3', kind: 'team', title: 'Team n3', teammate: 'team', members: CREW });
+const COMBINER = phase(4, 'queued', { node: 'n3' });
+const LINKS = [['flow/01', 'flow/02'], ['flow/02', 'flow/03'], ['flow/03', 'flow/04'], ['flow/04', 'flow/05']].map(([from, to]) => ({ from, to }));
+const graphOf = (nodes, edges = []) => ({ schema_version: 1, workflows: [{ id: 'flow', name: 'Flow' }], nodes, edges });
+const RUN = graphOf([phase(1, 'completed'), LEAD, WORK, COMBINER, phase(5, 'queued')], LINKS);
+
+const idOf = node => node.id;
+const teamOf = graph => graph.nodes.find(node => node.kind === 'team');
+const rendered = graph => workflowGraph.render({ graph, graphError: '', state: { run: 'r' } });
+const unescaped = text => text.replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+const modelIn = markup => JSON.parse(unescaped(/data-model="([^"]*)"/.exec(markup)[1]));
+const cardIn = (markup, id) => modelIn(markup).nodes.find(node => node.id === id);
+const listIn = markup => markup.slice(markup.indexOf('rb-phases'));
+
+test('the phases of 1 team are 1 card, and the links go to it', () => {
+  const graph = joined(RUN);
+  assert.deepEqual(graph.nodes.map(idOf), ['flow/01', 'flow/n3', 'flow/05']);
+  assert.deepEqual(graph.edges, [{ from: 'flow/01', to: 'flow/n3' }, { from: 'flow/n3', to: 'flow/05' }]);
+  assert.deepEqual(teamOf(graph).tasks, ['T-2', 'T-3', 'T-4']);
+});
+
+const stateWith = (...states) => teamOf(joined(graphOf([{ ...LEAD, state: states[0] }, { ...WORK, state: states[1] }, { ...COMBINER, state: states[2] }]))).state;
+test('the state of a team comes from all its phases', () => {
+  assert.equal(stateWith('completed', 'completed', 'completed'), 'completed');
+  assert.equal(stateWith('completed', 'queued', 'queued'), 'active');
+  assert.equal(stateWith('queued', 'queued', 'queued'), 'queued');
+  assert.equal(stateWith('completed', 'gate-waiting', 'queued'), 'gate-waiting');
+  assert.equal(stateWith('cancelled', 'cancelled', 'cancelled'), 'cancelled');
+});
+
+test('a team opens the task of the phase that works now', () => {
+  assert.equal(teamOf(joined(RUN)).task, 'T-3');
+  assert.equal(teamOf(joined(graphOf([LEAD, { ...WORK, state: 'completed' }, { ...COMBINER, state: 'active' }]))).task, 'T-4');
+});
+
+test('a team card says how many are done, who works and who waits', () => {
+  const card = cardIn(rendered(RUN), 'flow/n3');
+  assert.match(card.foot, /1 of 3 done/);
+  assert.match(card.foot, /1 works, 1 waits for a free place/);
+  assert.equal(card.foot.match(/class="rb-member /g).length, 3);
+  assert.match(card.label, /1 of 3 done/);
+  assert.equal(card.shape, 'team');
+});
+
+test('a member that failed makes the team an alert with its reason', () => {
+  const failed = { ...WORK, members: [member(11, 'completed'), member(12, 'queued', 'the build does not pass')] };
+  const markup = rendered(graphOf([failed]));
+  assert.equal(cardIn(markup, 'flow/n3').isAlert, true);
+  assert.match(cardIn(markup, 'flow/n3').foot, /1 failed/);
+  assert.match(listIn(markup), /the build does not pass/);
+});
+
+test('the list opens the task of each member with its state', () => {
+  const list = listIn(rendered(RUN));
+  ['T-11', 'T-12', 'T-13'].forEach(task => assert.match(list, new RegExp(`data-dive="task:${task}"`)));
+});
+
+test('an orchestrator step has its own shape and says that the orchestrator works on it', () => {
+  const markup = rendered(graphOf([phase(1, 'active', { kind: 'orchestrator', node: 'n2', teammate: 'orchestrator' })]));
+  const [card] = modelIn(markup).nodes;
+  assert.equal(card.shape, 'orchestrator');
+  assert.match(card.label, /The orchestrator works on it/);
+  assert.match(worldMarkup(modelIn(markup)), /cv-node-orchestrator/);
+});
+
+test('an answer without the new keys shows each phase as before', () => {
+  const old = ({ kind, node, members, ...rest }) => rest;
+  const graph = graphOf([phase(1, 'completed'), phase(2, 'active')].map(old), [LINKS[0]]);
+  assert.deepEqual(joined(graph).nodes.map(idOf), ['flow/01', 'flow/02']);
+  assert.equal(modelIn(rendered(graph)).nodes[0].shape, undefined);
+});
+
+test('2 workflows of 1 run can have the same step id', () => {
+  const other = { ...WORK, id: 'other/01' };
+  assert.deepEqual(joined(graphOf([WORK, other])).nodes.map(idOf), ['flow/n3', 'other/n3']);
+});
+
+test('the text of a member is plain text', () => {
+  const evil = { ...WORK, members: [{ task: 'T-9', teammate: '<img src=x>', state: 'queued', failure: '<img src=y>' }] };
+  assert.doesNotMatch(rendered(graphOf([evil])), /<img/);
+});
