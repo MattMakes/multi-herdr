@@ -47,10 +47,10 @@ fn ledger_harness(name: &str) -> Harness {
     let quota = fixtures().join("quota/all-ok.json");
     h.set("HORCH_QUOTA_FILE", quota.to_string_lossy());
     let trap = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n",
+        "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\necho \"$@\" >> '{}'\nexit 1\n",
         h.root.join("gh-calls").display()
     );
-    h.write_bin("gh", trap.as_bytes());
+    h.write_warmed("gh", trap.as_bytes());
     h
 }
 

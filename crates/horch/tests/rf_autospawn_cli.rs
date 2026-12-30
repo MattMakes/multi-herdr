@@ -2,7 +2,6 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -10,6 +9,8 @@ use std::time::{Duration, Instant};
 use horch_core::runtime::machine::{self, Known};
 use horch_core::taskledger::Store;
 use serde_json::{json, Value};
+
+use crate::warm::write_warmed;
 
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 
@@ -554,9 +555,11 @@ fn a_watchdog_of_a_ledger_copy_with_a_scratch_state_folder_spawns_no_worker() {
     let live = LiveRun::new();
     let herdr = live.world.root.join("herdr");
     let calls = live.world.root.join("herdr-calls");
-    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", calls.display());
-    std::fs::write(&herdr, script).unwrap();
-    std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\necho \"$@\" >> '{}'\nexit 1\n",
+        calls.display()
+    );
+    assert!(write_warmed(&herdr, &script, &["warm"]).status.success());
     let out = live
         .command_with_all_paths_moved(&["ledger", "watch", "--once"])
         .env_remove("HORCH_FAULT")

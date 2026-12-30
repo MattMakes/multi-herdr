@@ -2,7 +2,6 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +11,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+
+use crate::warm::write_warmed;
 
 const WS_PATH: &str = "/devtools/browser/mcp-test";
 const WAIT: Duration = Duration::from_secs(120);
@@ -129,7 +130,7 @@ impl World {
     fn fake_npx(&self) {
         let path = self.file("fake-npx");
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\n\
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nprintf '%s\\n' \"$@\" > '{args}'\n\
              pwd > '{folder}'\nprintf '%s\\n' \"$HORCH_MCP_DIR\" > '{server_folder}'\n\
              while IFS= read -r line; do\n\
              printf '%s\\n' \"$line\" >> '{seen}'\n\
@@ -144,8 +145,7 @@ impl World {
             mute = self.file("mute").display(),
             eof = self.file("eof").display(),
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(write_warmed(&path, &script, &["warm"]).status.success());
     }
 
     fn command(&self, server: &str) -> Command {

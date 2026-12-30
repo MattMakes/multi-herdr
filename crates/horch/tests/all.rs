@@ -108,6 +108,9 @@ mod w3_ledger_cli_pins;
 mod w4_145_usage_pins;
 #[path = "w4_145_worktree_list_pins.rs"]
 mod w4_145_worktree_list_pins;
+#[cfg(unix)]
+#[path = "../../horch-core/tests/common/warm.rs"]
+mod warm;
 #[path = "workflow_cli.rs"]
 mod workflow_cli;
 #[path = "workflow_old_reports_cli.rs"]
