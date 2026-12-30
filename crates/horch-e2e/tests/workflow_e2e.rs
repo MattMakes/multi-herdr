@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
+use std::sync::Mutex;
 
 use horch_core::messaging::mail::Mail;
 use horch_core::skills::SkillCatalog;
@@ -1418,12 +1419,15 @@ fn walk(catalog: &WorkflowCatalog, id: &str) {
 #[test]
 fn bundled_workflows() {
     let catalog = WorkflowCatalog::bundled();
-    for some in selected_workflows(&catalog).chunks(4) {
-        std::thread::scope(|scope| {
-            for id in some {
-                let catalog = &catalog;
-                scope.spawn(move || walk(catalog, id));
-            }
-        });
-    }
+    let waiting = Mutex::new(selected_workflows(&catalog).into_iter());
+    let next = || waiting.lock().unwrap().next();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(id) = next() {
+                    walk(&catalog, &id);
+                }
+            });
+        }
+    });
 }
