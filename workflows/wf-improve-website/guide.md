@@ -89,7 +89,7 @@ The 6 questions have no default, and no answer switches a phase off. Write "none
 
 The run stops at these gates:
 
-- **Before the diagnosis (01)**, horch asks "Supply visitor evidence (analytics, surveys, recordings or interviews) and name its source?". Answer with the path of each file and its source.
+- **Before the diagnosis (01)**, horch asks "Supply visitor evidence (analytics, surveys, recordings or interviews), name its source, and say if each page behind the main action that this repository does not hold works today?". Answer with the path of each file and its source. When the main action opens a page on another host, for example a sign-up service, say if that page works. No worker opens it, so only you can decide about it, and the section "Sign-off" of the last review names it.
 - **Before the release decision (09)**, horch asks "Release now? Phase 08 must show PASS with no open blocker.". Read the section "Sign-off" of `docs/WEBSITE.md` first. A yes records your decision. You publish the site yourself after the merge.
 - **Before the demo**, horch asks "Create a demo video of the changes?". With no answer in 30 seconds, the answer is yes.
 
