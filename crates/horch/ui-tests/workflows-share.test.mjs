@@ -238,8 +238,10 @@ test('the text to copy by hand holds no character that turns it around', () => {
   assert.doesNotMatch(markup, /\p{Bidi_Control}/u);
 });
 
+const fieldWith = (value, selectionStart) => ({ value, selectionStart, setSelectionRange(...range) { this.range = range; } });
+
 test('a pasted text is shown left to right and keeps the cursor at its place', () => {
-  const field = { value: 'a\u202Eb', selectionStart: 2, setSelectionRange: (...range) => Object.assign(field, { range }) };
+  const field = fieldWith('a\u202Eb', 2);
   turnField(field);
   assert.deepEqual([field.value, field.range], ['a\\u202Eb', [7, 7]]);
 });

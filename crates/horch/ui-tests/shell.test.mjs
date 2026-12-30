@@ -1127,11 +1127,12 @@ test('the Jump and Copy actions show the ADR 0210 toast and the copied command',
 });
 
 const box = (extra = {}) => Object.assign(new EventTarget(), { contains: () => false, ...extra });
+const documentOf = boxes => ({ body: box(), getElementById: id => boxes[id] });
+const controlIn = doc => ({ isConnected: true, focus() { doc.activeElement = this; } });
 function dialogsIn() {
   const boxes = { drawer: box(), modal: box({ showModal() {} }), help: box(), toast: box() };
-  const doc = { body: box(), getElementById: id => boxes[id] };
-  const control = () => ({ isConnected: true, focus() { doc.activeElement = this; } });
-  return { doc, boxes, opener: control(), other: control(), dialogs: new Dialogs(doc) };
+  const doc = documentOf(boxes);
+  return { doc, boxes, opener: controlIn(doc), other: controlIn(doc), dialogs: new Dialogs(doc) };
 }
 
 function closedAfterFocus({ doc, boxes, opener, dialogs }, next) {
