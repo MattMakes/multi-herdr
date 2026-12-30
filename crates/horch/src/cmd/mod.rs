@@ -42,6 +42,7 @@ pub mod update;
 pub mod usagecmd;
 pub mod worker;
 pub mod workflow;
+mod workflow_share;
 pub mod worktree;
 
 use std::path::Path;

@@ -8,6 +8,9 @@ triggers:
   - go or no-go for the release
   - check the release candidate
   - audit the release before we ship
+  - can we publish or launch this version
+  - what blocks the launch
+  - sign off a build before it goes to production
 not_for:
   - { case: the question is only if the tests can be trusted, use: wf-trust-the-tests }
   - { case: the code needs repair before a release makes sense, use: wf-improve-code-quality }

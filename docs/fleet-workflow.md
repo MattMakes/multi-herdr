@@ -65,6 +65,8 @@ orchestrator only queues work, and workers claim it:
 | hand the task to a fresh worker | worker | `horch ledger handoff <path>` |
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
 | hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
+| do a step that `status` names as yours | orchestrator | `horch ledger orchestrator-step show <T-n>`, `horch ledger orchestrator-step done <T-n> --result <file>` |
+| see a team and its notes | all | `horch ledger show <T-n>` |
 | ask and answer a workflow gate with a default answer | orchestrator | `horch ledger gate ask <T-n>`, `horch ledger gate answer <T-n> yes\|no` |
 | repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
 | let a task change 1 more path | orchestrator | `horch ledger task-own add <T-n> <path> --reason "<why>"` |
@@ -118,7 +120,8 @@ respawns and the stop.
 `horch worker` records the supervisor's and the agent's PIDs and checks in
 every 30 s. A watchdog checks every working worker every 10 minutes and
 reaps a worker whose process is gone or that shows no progress for 3
-checks; its task is queued again first, and the replacement
+checks (a running background program of the worker holds that back for up
+to 6 h); its task is queued again first, and the replacement
 (`horch spawn <persona> --replaces <worker>`) gets the dead worker's
 transcript path and worktree. `horch ledger stop` stops 1 worker;
 `horch ledger cancel` and `run close --abandon` stop the worker of each task
@@ -379,7 +382,8 @@ has the reasons.
   of `HEAD`, and that result counts.
 - The group lands once. The `finish` of the last open task runs `recheck`,
   `land`, `pr` and `cleanup` for all of them. When that last task is cancelled
-  instead, the orchestrator runs `horch ledger group land <group>`.
+  instead, the orchestrator runs `horch ledger group land <group>`. Work that a
+  cancelled task left there lands only with `--with-cancelled` and a reason.
 
 The Run Board shows a group in the Triage lanes `By worktree` and as a
 `G-<group>` badge in Check-in.

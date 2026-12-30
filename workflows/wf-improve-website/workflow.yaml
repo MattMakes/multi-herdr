@@ -8,6 +8,9 @@ triggers:
   - visitors bounce
   - get more sign-ups from the site
   - the redesign did not help
+  - raise the conversion rate of our site
+  - many people visit the homepage and few buy or register
+  - the traffic of the site brings no customers
 not_for:
   - { case: there is no site yet, use: wf-create-website }
   - { case: the product is an application behind a login, use: wf-improve-app }
@@ -68,7 +71,7 @@ phases:
     artifact: [docs/METRICS.md, docs/WEBSITE.md, docs/EXPERIMENTS.md]
     edits: artifact
     checks: [artifacts, funnel_and_objections]
-    gate: { ask: "Supply visitor evidence (analytics, surveys, recordings or interviews) and name its source?" }
+    gate: { ask: "Supply visitor evidence (analytics, surveys, recordings or interviews), name its source, and say if each page behind the main action that this repository does not hold works today?" }
     goal: Map the funnel from arrival to the target action, find the weak steps, and collect visitor objections with a counter for each.
     rule: >-
       Change no code. Start docs/METRICS.md with the full hash of the present commit, because later phases compare with it.
@@ -85,7 +88,9 @@ phases:
       Write no name and no contact data of a visitor, because horch can push these files.
       Use tables, and never a line that starts with `- [ ]` in docs/WEBSITE.md, because phase 08 counts these lines there as open findings.
       When the request does not name the page or its 1 action, send a QUESTION with your recommended answer.
-    done_when: "`docs/METRICS.md` holds the commit, `## Funnel` with a stable id and a source on each row, and the main metric. `docs/WEBSITE.md` holds `## Objections and Counters` with the evidence of each row, and the list of what must stay. At least 1 row is observed, and `docs/EXPERIMENTS.md` holds the ranked idea backlog."
+      When the main action leads to a page that this repository does not hold, open nothing there. Write under "## Pages outside this repository" in docs/WEBSITE.md its address, what the page must do for the visitor,
+      and the words of the operator about it from the gate, or "no word of the operator". Phase 08 cannot open the page, so only the operator can say if it works.
+    done_when: "`docs/METRICS.md` holds the commit, `## Funnel` with a stable id and a source on each row, and the main metric. `docs/WEBSITE.md` holds `## Objections and Counters` with the evidence of each row, the list of what must stay, and `## Pages outside this repository` when the main action leads to one. At least 1 row is observed, and `docs/EXPERIMENTS.md` holds the ranked idea backlog."
   - id: "02"
     title: Usability heuristics audit
     category: design
@@ -183,9 +188,9 @@ phases:
     checks: [repo, artifacts]
     goal: Make the core message concrete and easy to remember, and back each claim with a source. The code review must compare each claim on the page with its source.
     rule: >-
-      A claim without a source is cut or replaced. No invented proof, urgency or scarcity.
+      Cut or replace each claim without a source, except a claim that the operator supplied. No invented proof, urgency or scarcity.
       Keep word for word each claim that the request or the list of what must stay in docs/WEBSITE.md protects.
-      Send a QUESTION before you cut a claim that the operator supplied.
+      Keep a claim of the operator that has no source, and list it under "Open points" with your recommendation. Phase 09 shows this list at its gate.
       When the check of the repository holds a text that you change or cut, also in a list of claims that it reads, change the expected text in the same commit, keep the test, and list it in the report.
       Keep the pitch and the 1 call to action of phase 05, and the layout and the type scale. Build no new section.
       Look at the page at 390, 768 and 1440 px after the last change, because a new text can break a line or move the target action off the first screen.
@@ -249,13 +254,19 @@ phases:
       Serve a clean clone of 1 commit from a temporary folder on a free port, and stop it by its process id. Write the full hash of that commit in the report.
       Walk the flow at 390, 768 and 1440 px, with a pointer and with the keyboard only. Try each error path: an empty field, a wrong value, the back button and a double click.
       Stop before a payment, a real account or a form that sends to a live service. At a link to another host, compare its address with docs/WEBSITE.md and do not go on.
+      The flow of this review ends at that link. The page behind it is not yours to judge: that nobody opened it is no open finding and needs no QUESTION, because only the operator decides about it, at the release gate.
+      List each such address under "## Sign-off" as not opened, with the words of the operator about it from docs/WEBSITE.md.
+      An address that differs from docs/WEBSITE.md is an open finding, and so is a page that the operator says does not work.
       In a fix, prefer a constraint to an error message and an undo to a confirmation dialog.
       Then run the check of the repository, and compare the page with the commit in docs/METRICS.md.
       These are open findings: a step of the flow that a visitor cannot finish or can finish wrongly, a target action that is not the clear focal point, a second main action,
       a claim with no source, a lost item of the list of what must stay, an issue of 02-heuristics.md rated 3 or 4 that is still there, a failure of WCAG 2.2 AA, horizontal scroll from 320 to 1440 px,
       a page with no title or description, a page that is slower or heavier than before without a reason, a failed check, and a check that became weaker. An expected text that changed with the page, and that a report lists, is not weaker.
+      A claim of the operator with no source that 07-copy-claims.md lists under "Open points" is no open finding. Name each one under "## Sign-off" as a plain item with the words "no source, for the release gate", because phase 09 shows it to the operator at its gate.
+      When you find proof that such a claim is false, it is an open finding, with the proof.
       Another idea goes to the table "Ideas for later" with its metric, because only a test with visitors can decide it.
-      Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION before you write the verdict, because a fix round cannot decide that.
+      Try to refute each finding before you list it. When no change of the site can close it, send a QUESTION for the operator before you write the verdict, because a fix round cannot decide that.
+      Only the operator can accept a finding. Without their words it stays an open line, and no answer of the orchestrator and no line of decisions.md closes it.
       The fix task sees only the open lines. So each one names the page, the width, the element, the fault, its evidence and what closes it, and ends with "keep each protected claim, link and element id, and add no claim and no section".
       Keep the sections of phase 01 in docs/WEBSITE.md as they are. Write your report below them under "## Sign-off", and replace the report of an earlier round.
       Give each command. In a later round, run each command again, also the contrast, the keyboard and the speed commands of 06-speed-a11y-seo.md, and do not copy an old result.
@@ -271,7 +282,7 @@ phases:
     artifact: docs/web/09-release.md
     edits: artifact
     checks: [artifacts]
-    gate: { ask: "Release now? Phase 08 must show PASS with no open blocker." }
+    gate: { ask: "Release now? Phase 08 must show PASS with no open blocker. The report 07-copy-claims.md lists the claims without a source." }
     goal: Record the operator's release decision after the verdict exists, and say how to see if the change worked.
     rule: >-
       Release only on a PASS with every blocker closed. A HOLD or an open blocker means no release until the blocking phase is fixed and phase 08 runs again, also when the operator answered yes to a question about more rounds.

@@ -8,6 +8,8 @@ triggers:
   - this legacy code is fragile
   - should we rewrite this system
   - clean up the old code base
+  - outdated libraries, dead code and workarounds in the whole project
+  - modernize an old system in small steps
 not_for:
   - { case: only the structure of 1 named area must change, use: wf-refactor }
   - { case: the code is new and has few tests, use: wf-improve-code-quality }

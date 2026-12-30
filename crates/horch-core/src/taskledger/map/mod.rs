@@ -1,5 +1,8 @@
 pub mod own;
 pub mod report;
+pub mod runs_on;
+mod strict_fields;
+pub mod team_fields;
 pub mod workflow_fields;
 
 use std::collections::BTreeMap;
@@ -9,6 +12,7 @@ use anyhow::{bail, Context, Result};
 use horch_marketplace::yaml;
 
 use self::report::ParallelismReport;
+use self::runs_on::RunsOn;
 use self::workflow_fields::LoopSpec;
 use super::contention::git_history::GodFileHistory;
 use super::contention::god_files::GodFileJudgement;
@@ -20,6 +24,7 @@ use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
 use crate::routing::eligible::trains_on_input;
+use crate::routing::runs_on::{Computer, ThisComputer};
 use crate::skill_graph::schema::{LogicGraph, LOGIC_FILE};
 use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
 use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
@@ -122,6 +127,7 @@ pub struct Selector {
     roster: Roster,
     searcher: Searcher,
     project: Option<ProjectFacts>,
+    computer: ThisComputer,
 }
 
 fn kind_phases(kind: WorkKind) -> &'static [Phase] {
@@ -177,11 +183,20 @@ impl Selector {
             roster,
             searcher,
             project,
+            computer: ThisComputer::new(Box::new(Computer::with_every_harness)),
         })
+    }
+
+    pub fn on(self, computer: ThisComputer) -> Selector {
+        Selector { computer, ..self }
     }
 
     pub fn catalog(&self) -> &SkillCatalog {
         &self.catalog
+    }
+
+    pub fn roster(&self) -> &Roster {
+        &self.roster
     }
 
     fn search(&self, text: &str) -> SearchResponse {
@@ -512,6 +527,7 @@ pub struct TicketFacts {
     pub fan_out: Option<String>,
     pub team: Vec<String>,
     pub review_loop: Option<LoopSpec>,
+    pub runs_on: RunsOn,
 }
 
 impl TicketFacts {
@@ -607,6 +623,10 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         read_own_fields(&mut f, l, &lower);
     }
     workflow_fields::read(&mut f, text);
+    if team_fields::has_no_teammate(text) {
+        f.primary = Some(team_fields::NO_TEAMMATE.to_string());
+    }
+    f.runs_on = runs_on::read(text);
     f
 }
 
@@ -626,8 +646,9 @@ fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
     }
 }
 
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 19] = [
     "Persona",
+    runs_on::NAME,
     "Kind",
     "Category",
     "Review",
@@ -639,13 +660,16 @@ const FIELDS: [&str; 15] = [
     "Do not touch",
     "Phase",
     "Reviewers",
+    "Orchestrator",
     "Fan-out",
     "Team",
+    team_fields::MEMBER,
+    "Teamwork",
     "Loop",
 ];
 const PERSONA: usize = 0;
-const KIND: usize = 1;
-const OWN: usize = 6;
+const KIND: usize = 2;
+const OWN: usize = 7;
 const CATEGORY_PREFIX: &str = "**category:**";
 
 fn category_problem(line: &str) -> Option<String> {
@@ -772,7 +796,12 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Own" => own::parse_own_line(line).err(),
         "Breaks down" => own::parse_breaks_down_line(line).err(),
         "Worktree" => own::parse_worktree_line(line).err(),
+        runs_on::NAME => runs_on::parse(line).err(),
         name if workflow_fields::NAMES.contains(&name) => workflow_fields::value_problem(line),
+        name if team_fields::NAMES.contains(&name) => {
+            let value = line.split_once(":**").map_or("", |(_, value)| value);
+            team_fields::value_problem(name, value.trim(), catalog)
+        }
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -802,6 +831,15 @@ pub fn ticket_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String
     ticket_problems_in(text, catalog, None)
 }
 
+pub fn queue_problems(text: &str, catalog: &SkillCatalog, root: &Path) -> Vec<(usize, String)> {
+    if ticket_facts(text).version.is_none() {
+        return strict_fields::misread(text);
+    }
+    let mut problems = line_problems(text, catalog).0;
+    problems.extend(own::validate_item_own_breaks_down_and_worktree(text, root));
+    problems
+}
+
 pub fn ticket_problems_in(
     text: &str,
     catalog: &SkillCatalog,
@@ -815,34 +853,49 @@ pub fn ticket_problems_in(
 }
 
 fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
+    let (mut out, missing) = line_problems(text, catalog);
+    out.extend(missing);
+    out
+}
+
+type LineProblems = Vec<(usize, String)>;
+
+fn line_problems(text: &str, catalog: &SkillCatalog) -> (LineProblems, LineProblems) {
     let lines: Vec<&str> = text.lines().collect();
     let (start, block) = match field_block(&lines) {
         Ok(b) => b,
-        Err(p) => return vec![p],
+        Err(p) => return (vec![p], Vec::new()),
     };
     match version_of(lines[start]) {
         None => {
-            return vec![(
+            let unversioned = vec![(
                 start + 1,
                 format!(
                     "the field block does not start with <!-- horch-ticket: {TICKET_VERSION} -->"
                 ),
-            )]
+            )];
+            return (unversioned, Vec::new());
         }
         Some(v) if v != TICKET_VERSION => {
-            return vec![(
+            let unknown = vec![(
                 start + 1,
                 format!(
                 "horch-ticket version {v} is not known; this horch reads version {TICKET_VERSION}"
             ),
-            )]
+            )];
+            return (unknown, Vec::new());
         }
         Some(_) => {}
     }
-    let mut out = Vec::new();
+    let mut out = strict_fields::misread(text);
+    let misread: Vec<usize> = out.iter().map(|(line, _)| line - 1).collect();
     let mut seen: Vec<usize> = Vec::new();
     for i in block {
         let l = lines[i].trim();
+        if misread.contains(&i) {
+            seen.extend(field_index(l));
+            continue;
+        }
         let Some(name) = field_name(l) else {
             out.push((
                 i + 1,
@@ -850,7 +903,7 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             ));
             continue;
         };
-        let Some(idx) = FIELDS.iter().position(|f| f.eq_ignore_ascii_case(name)) else {
+        let Some(idx) = field_index(l) else {
             out.push((
                 i + 1,
                 format!(
@@ -860,26 +913,36 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             ));
             continue;
         };
-        if seen.last().is_some_and(|&last| idx <= last) {
+        let is_next_member = FIELDS[idx] == team_fields::MEMBER && seen.last() == Some(&idx);
+        if !is_next_member && seen.last().is_some_and(|&last| idx <= last) {
             out.push((i + 1, order_problem(name, l, seen.contains(&idx))));
             continue;
         }
         seen.push(idx);
         out.extend(field_problem(idx, l, catalog).map(|p| (i + 1, p)));
     }
-    let kind = ticket_facts(text).kind;
-    let missing = [
-        (PERSONA, !AUTO_PERSONA_ENABLED),
-        (KIND, true),
-        (OWN, kind != Some(WorkKind::Report)),
-    ];
-    for (idx, needed) in missing {
-        if needed && !seen.contains(&idx) {
-            out.push((start + 1, missing_field(idx)));
-        }
+    if out.is_empty() {
+        out.extend(team_fields::rule_problem(text));
     }
+    let kind = ticket_facts(text).kind;
+    let has_teammate = !team_fields::has_no_teammate(text);
+    let missing = [
+        (PERSONA, !AUTO_PERSONA_ENABLED && has_teammate),
+        (KIND, team_fields::needs_a_kind(text)),
+        (OWN, kind != Some(WorkKind::Report) && has_teammate),
+    ];
+    let missing = missing
+        .into_iter()
+        .filter(|(idx, needed)| *needed && !seen.contains(idx))
+        .map(|(idx, _)| (start + 1, missing_field(idx)))
+        .collect();
     out.extend(workflow_fields::pair_problem(text));
-    out
+    (out, missing)
+}
+
+fn field_index(line: &str) -> Option<usize> {
+    let name = field_name(line)?;
+    FIELDS.iter().position(|f| f.eq_ignore_ascii_case(name))
 }
 
 fn order_problem(name: &str, line: &str, is_repeated: bool) -> String {
@@ -1055,6 +1118,7 @@ fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize,
                 .map(|p| (at.map_or(1, |i| i + 1), p))
                 .into_iter()
                 .chain(category_line_problem(text))
+                .chain(strict_fields::misread(text))
                 .collect()
         }
     }
@@ -1144,6 +1208,10 @@ fn map_item(
         problems.extend(map_problem(&ctx.map_file, row.line, p));
         None
     });
+    if gate.is_some() && team_fields::is_decision(&text) {
+        let problem = format!("ticket {key}: {}", team_fields::GATE_ON_A_DECISION);
+        problems.extend(map_problem(&ctx.map_file, row.line, problem));
+    }
     let task = NewTask {
         title,
         task_file: file,
@@ -1232,18 +1300,29 @@ fn chosen_personas(
         )]);
     };
     let line = persona_line(text);
-    let unknown: Vec<(usize, String)> = ctx
-        .selector
-        .persona_problems(key, Some(&primary), fallback.as_deref())
+    let has_teammate = !team_fields::has_no_teammate(text);
+    let selector = ctx.selector;
+    let unknown: Vec<(usize, String)> = selector
+        .persona_problems(
+            key,
+            has_teammate.then_some(primary.as_str()),
+            fallback.as_deref(),
+        )
         .into_iter()
         .map(|p| (line, p))
-        .chain(workflow_fields::teammate_problems(
+        .chain(workflow_fields::teammate_problems(text, &selector.roster))
+        .chain(team_fields::member_problems(
             text,
-            &ctx.selector.roster,
+            &selector.roster,
+            &selector.computer,
         ))
         .collect();
     if !unknown.is_empty() {
         return Err(unknown);
+    }
+    let (roster, computer) = (&selector.roster, &selector.computer);
+    if let Some(problem) = runs_on::problem(text, &primary, fallback.as_deref(), roster, computer) {
+        return Err(vec![problem]);
     }
     list.persona = Some(primary.clone());
     Ok((primary, fallback, list))
@@ -1425,7 +1504,10 @@ fn parse(
         &mut problems,
     );
     order_problems(&rows, &ctx, &mut problems);
-    for (at, problem) in workflow_fields::waited_default_problems(&rows.items) {
+    let of_items = workflow_fields::waited_default_problems(&rows.items)
+        .into_iter()
+        .chain(team_fields::loops_that_nobody_can_fix(&rows.items));
+    for (at, problem) in of_items {
         problems.extend(map_problem(&ctx.map_file, rows.lines[at], problem));
     }
     if rows.items.is_empty() && problems.is_empty() {
@@ -1505,6 +1587,7 @@ pub fn check_with_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::HarnessKind;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::Store;
 
@@ -2199,6 +2282,33 @@ mod tests {
             &rust_ticket("**Persona:** primary `rust-developer`, fallback `opus`\n"),
         );
         assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
+    }
+
+    #[test]
+    fn a_map_with_a_choice_that_this_computer_cannot_start_is_refused_at_its_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let persona = "**Persona:** primary `rust-developer`, fallback `opus`\n";
+        let p = rust_map(
+            dir.path(),
+            &rust_ticket(&format!(
+                "{persona}**Runs on:** fallback harness `codex` model `sol`\n"
+            )),
+        );
+        assert_eq!(check(&p, dir.path()).unwrap().1, Vec::<Problem>::new());
+        let without_codex =
+            selector_with(Roster::builtin().unwrap()).on(ThisComputer::new(Box::new(|| {
+                Computer {
+                    installed: vec![HarnessKind::Claude],
+                    listed: Vec::new(),
+                    unlisted: Vec::new(),
+                }
+            })));
+        let (_, problems) = super::check(&p, dir.path(), &without_codex).unwrap();
+        let texts: Vec<String> = problems.iter().map(Problem::to_string).collect();
+        assert_eq!(
+            texts,
+            ["tickets/a.md:5: Runs on, fallback opus: codex is not on this computer; install it, or choose another harness"]
+        );
     }
 
     #[test]

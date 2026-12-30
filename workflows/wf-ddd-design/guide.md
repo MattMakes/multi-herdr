@@ -113,7 +113,7 @@ This run starts at DDD Gate 1. Give your choices there, and its first phase reco
 - **You choose an option at Gate 2 that belongs to an earlier step:** the same rule applies. The tickets must be written again too, because they come from the old contexts.
 - **A step stays in the state `draft`:** it has a blocking question. Answer it at DDD Gate 1. A later step takes the recommended answer as an assumption, and Gate 2 shows it.
 - **A check says that a reference is unknown:** 1 step uses an id that an earlier step does not have. The worker corrects its own step. Do not edit the JSON by hand.
-- **The last line of `ddd/07-balance/balance-final.md` is `Verdict: changes`:** a contract carries a type of another context, an integration is still unbalanced, or a step has a blocking question. No automatic fix follows, because the fix changes a boundary or a contract that you approved. Read the open lines, then decide with the orchestrator which step runs again. Do not merge the pull request before that.
+- **The last line of `ddd/07-balance/balance-final.md` is `Verdict: changes`:** a contract carries a type of another context, an integration is still unbalanced, or a step has a blocking question. No automatic fix follows, because the fix changes a boundary or a contract that you approved. Nobody asks you during the run: the orchestrator names each fault in the message of the pull request and in its final report. Read the open lines, then decide with the orchestrator which step runs again. Do not merge the pull request before that.
 
 ## Next workflow
 

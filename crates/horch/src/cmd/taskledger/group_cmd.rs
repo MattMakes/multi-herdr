@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::Subcommand;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::group::{land_group, GroupLand};
+use horch_core::taskledger::finish::group::{land_group, GroupLand, WithCancelled};
 use horch_core::taskledger::group::task_own_add;
 use horch_core::taskledger::tasks::{self, Claimed};
 use horch_core::taskledger::Store;
@@ -31,6 +31,16 @@ pub enum GroupCommand {
     /// (orchestrator) Land the finished tasks of a shared-worktree group.
     Land {
         group: String,
+        /// Also land the commits of this cancelled task, or this commit of an unknown author. Repeat it for each one.
+        #[arg(
+            long = "with-cancelled",
+            value_name = "T-N|COMMIT",
+            requires = "reason"
+        )]
+        with_cancelled: Vec<String>,
+        /// Why the cancelled work lands. The ledger keeps it.
+        #[arg(long, requires = "with_cancelled")]
+        reason: Option<String>,
         #[command(flatten)]
         run: RunArg,
     },
@@ -64,10 +74,19 @@ pub(super) fn run_group(
     store: &mut Store,
     command: GroupCommand,
 ) -> Result<ExitCode> {
-    let GroupCommand::Land { group, run } = command;
+    let GroupCommand::Land {
+        group,
+        with_cancelled,
+        reason,
+        run,
+    } = command;
+    let consent = WithCancelled {
+        names: with_cancelled,
+        reason: reason.unwrap_or_default(),
+    };
     orchestrator_only(ctx, store, "group land")?;
     let run = run_to_change(ctx, store, &run)?;
-    let landed = land_group(store, &tools_with_hooks(ctx), &run.run_id, &group)?;
+    let landed = land_group(store, &tools_with_hooks(ctx), &run.run_id, &group, &consent)?;
     for line in &landed.hooks {
         output::println(line);
     }

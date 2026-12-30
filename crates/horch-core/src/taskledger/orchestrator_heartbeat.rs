@@ -4,7 +4,9 @@ use crate::clock::civil::{DateTime, Utc};
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
+use super::finish::group::{with_no_open_task, Unlanded};
 use super::model::{EventKind, OutboxEvent, TaskStatus, WorkerStatus};
+use super::orchestrator_steps;
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::status::{self, Unsettled};
@@ -36,6 +38,7 @@ pub struct Lists {
     pub startable: Vec<String>,
     pub landing: Vec<Aged>,
     pub operator: Vec<String>,
+    pub orchestrator: Vec<String>,
 }
 
 pub type WrittenAt<'a> = &'a dyn Fn(&Worker) -> Option<String>;
@@ -64,6 +67,7 @@ impl Lists {
             startable: startable(conn, run)?,
             landing: landing(&tasks, now),
             operator: operator(conn, run, &tasks, &live)?,
+            orchestrator: own_steps(conn, run)?,
         })
     }
 
@@ -83,6 +87,7 @@ impl Lists {
             ("startable", self.startable.clone()),
             ("landing", aged(&self.landing)),
             ("operator", self.operator.clone()),
+            ("your own step", self.orchestrator.clone()),
         ]
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
@@ -103,7 +108,8 @@ impl Lists {
                 names(&self.stalled),
                 &self.startable,
                 names(&self.landing),
-                &self.operator
+                &self.operator,
+                &self.orchestrator
             )
         )
     }
@@ -192,6 +198,16 @@ fn startable(conn: &Connection, run: &Run) -> Result<Vec<String>> {
     Ok(out)
 }
 
+fn own_steps(conn: &Connection, run: &Run) -> Result<Vec<String>> {
+    let steps = orchestrator_steps::open(conn, run)?;
+    let groups = with_no_open_task(conn, &run.run_id)?;
+    Ok(steps
+        .iter()
+        .map(Task::short)
+        .chain(groups.iter().map(Unlanded::command))
+        .collect())
+}
+
 fn landing(tasks: &[Task], now: &str) -> Vec<Aged> {
     tasks
         .iter()
@@ -250,7 +266,13 @@ pub fn decide(conn: &Connection, run: &Run, now: &str, lists: &Lists) -> Result<
         return Ok(None);
     }
     let wake = lists.wake(now);
-    let due = repeat_due(conn, run, &key_prefix(run), &wake, now, true)?;
+    let prefix = key_prefix(run);
+    let due = match lists.orchestrator.is_empty() {
+        true => repeat_due(conn, run, &prefix, &wake, now, true)?,
+        false => trailing(conn, run, &prefix, &wake, true)?
+            .first()
+            .is_none_or(|last| age_s(last, now) >= REPEAT_AFTER_S[0]),
+    };
     Ok(due.then_some(wake))
 }
 
@@ -705,6 +727,7 @@ mod tests {
             startable: vec!["T-2".into()],
             landing: vec![aged("T-3", 1500)],
             operator: vec!["T-4 held".into()],
+            ..Default::default()
         };
         let line = lists.line();
         assert_eq!(

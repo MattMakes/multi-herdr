@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{bail, Context, Result};
 use horch_marketplace::yaml;
@@ -35,6 +37,9 @@ pub(crate) fn split_frontmatter(text: &str) -> Result<(&str, &str)> {
 }
 
 fn refuse_renamed_keys(front: &str) -> Result<()> {
+    if !front.contains("hidden") {
+        return Ok(());
+    }
     let keys: Mapping = yaml::from_str(front).unwrap_or_default();
     if keys.contains_key("hidden") {
         bail!("the key `hidden` was renamed: write `offered: false` for a teammate that the orchestrator is not offered");
@@ -43,6 +48,19 @@ fn refuse_renamed_keys(front: &str) -> Result<()> {
 }
 
 pub(crate) fn parse_teammate(stem: &str, text: &str) -> Result<Teammate> {
+    static PARSED: Mutex<BTreeMap<(String, String), Teammate>> = Mutex::new(BTreeMap::new());
+    let file = (stem.to_owned(), text.to_owned());
+    let parsed = || PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = parsed().get(&file).cloned();
+    if let Some(teammate) = known {
+        return Ok(teammate);
+    }
+    let teammate = read_teammate(stem, text)?;
+    parsed().insert(file, teammate.clone());
+    Ok(teammate)
+}
+
+fn read_teammate(stem: &str, text: &str) -> Result<Teammate> {
     let (front, body) = split_frontmatter(text)?;
     refuse_renamed_keys(front)?;
     let mut t: Teammate = yaml::from_str(front).context("parsing frontmatter")?;

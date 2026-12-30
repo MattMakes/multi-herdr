@@ -9,6 +9,9 @@ triggers:
   - add tests before we refactor
   - make this prototype production-ready
   - improve the code quality
+  - this code has no tests and everybody fears it
+  - turn a quick hack into code that a team can maintain
+  - people avoid this module because nothing tests it
 not_for:
   - { case: the tests are good and only the structure of 1 named area must change, use: wf-refactor }
   - { case: the code base is old and has a known list of debt, use: wf-remove-technical-debt }

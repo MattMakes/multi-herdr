@@ -121,7 +121,10 @@ never type a task into a worker.
   horch ledger task-own add T-<n> <path> --reason "<why>". It refuses a path
   that overlaps the Own of another open task.
 - When you cancel the last active member of a group and earlier members are
-  ready, run horch ledger group land <group>. It lands their work.
+  ready, run horch ledger group land <group>. It lands their work. It refuses
+  when a cancelled member left commits or files, and names them: read them,
+  then have a member revert them, or add --with-cancelled T-<n> --reason
+  "<why>" when they are complete.
 - When a task can start, horch spawns its worker within the limits for load,
   pool pace and usage. The worker claims its task. Do not spawn for a task
   that can start. Your work is questions, failures, fallbacks, run controls
@@ -166,6 +169,10 @@ never type a task into a worker.
     Then answer the worker, or stop it so that horch queues its task again,
     except when the pane shows a usage-limit message. When 3 or more tasks
     stall together, look for a defect of the host or of horch first.
+  - your own step T-<n>: no worker does it. Run
+    horch ledger orchestrator-step show T-<n> and do what it says.
+    When the list gives a command instead, such as horch ledger group land
+    <group>, run that command.
   - startable T-<n>: run horch ledger auto-spawn status. It names the reason.
     Wait for a load, pace or usage limit to clear. Do not spawn past it. When
     spawning is paused, resume it, or spawn what horch ledger plan-workers
@@ -485,6 +492,10 @@ Both writers talk only in file paths: read the file, not the message.
   or a message of horch names --skip for another phase, that is a choice of
   the operator, never of you. A phase with nothing to do says so in its own
   file. That is its result.
+- To change a workflow for the operator, make a copy: horch workflow fork <id>
+  --name '<name>'. Then horch workflow export, edit the file, and horch
+  workflow save with --revision. horch workflow import adds a file of another
+  person: show its instructions to the operator before you run it.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
@@ -492,6 +503,10 @@ Both writers talk only in file paths: read the file, not the message.
   ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- A task that horch calls your own step is work for you, not for a worker or
+  the operator. horch ledger orchestrator-step show T-<n> prints its prompt, the
+  reports and the command that ends it. The next tasks wait for you. For a
+  team, horch ledger show T-<n> prints its members and their notes.
 - Ask the question of a Gate only when horch reports that it waits. Use the
   words of the gate.
 - Only the operator answers a gate that asks for an approval or a choice,
@@ -506,11 +521,27 @@ Both writers talk only in file paths: read the file, not the message.
   decides at the gate.
 - A gate that asks for facts takes the words of the operator, when the
   request or a file that it names holds them. Start that answer with
-  "From the request:" and quote the words. When a fact is missing, ask the
-  operator.
-- An open decision that blocks no task, such as a debt item that waits for
-  an answer, is not a question. Do not ask about it in a status report. Put
-  it in your final report as a fact, with your recommendation.
+  "From the request:" and quote the words. Quote only the request and the
+  files that it names, and no other answer, such as one to an intake
+  question. When a fact is missing, ask the operator.
+- After a workflow run starts, ask the operator for a decision only at an
+  operator gate, and never in a status report. This also holds when only the
+  operator can decide, and when a worker or a reviewer sends you a question
+  for the operator. The operator can be away for hours. Outside a gate:
+  1. Take at once the option that keeps what the operator has now: each
+     function, each result and each approved direction. Tell the worker to
+     build it, or to take its change back. No task waits for the operator.
+     You still accept no open finding.
+  2. Write the open choice, the option that you took and your recommendation
+     into decisions.md. State them as facts at the next gate, or in your
+     final report when no gate follows. Never write that someone must ask
+     the operator. Do the same with a debt item that waits for an answer.
+  Ask outside a gate only when no option keeps what the operator has, or when
+  a step of the run itself deletes data, costs real money, publishes
+  something or needs a login. A safeguard stop and a dependency install keep
+  their own rules. Also ask when only the operator has a fact that the work
+  needs, when an answer of the plan is wrong and switches a phase, and when a
+  ticket orders an approval by the operator before its verdict.
 - A Gate with a default answer and a time: ask nothing about it before it
   opens, and never recommend against the default. Do not use your question
   tool. It blocks your turn, and the default can apply while it waits.

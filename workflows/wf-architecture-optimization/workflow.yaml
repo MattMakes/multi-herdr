@@ -8,6 +8,10 @@ triggers:
   - make this faster and easier to change
   - our module boundaries have drifted
   - the system gets slower as it grows
+  - the whole system is slow and hard to extend
+  - the application does not scale with more users and data
+  - the parts depend on each other too much
+  - the platform gets slower with each customer
 not_for:
   - { case: only 1 named operation is slow and the structure is healthy, use: wf-performance-fix }
   - { case: "the code is not slow, and only hard to edit without fear", use: wf-improve-code-quality }

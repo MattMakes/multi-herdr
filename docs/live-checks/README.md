@@ -106,6 +106,9 @@ scripts/live/workflow.sh --self-test
   text in the `## Context` or `## Evidence` section of its ticket, or a
   `## Goal` that names the task, the phase or the finding behind it (`T-11`,
   `phase 06`, `F2`). The Run table lists each one with its reason. It never stands in for a phase.
+  A task queued with `--phase research`, `plan`, `implementation` or
+  `validation` names no workflow and is such a task. Each other `--phase` value
+  that is no phase of the workflow fails rule 1.
 - Before the tasks are queued, the script gives the intake answers only for a
   question that names an intake input: it quotes the question of that input, or
   writes its id. An id without `_` counts only as `` `id` ``, `(id)` or `id=`.

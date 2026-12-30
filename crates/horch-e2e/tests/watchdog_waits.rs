@@ -1,17 +1,22 @@
 use crate::mail::{fake, open_id, world, Agent};
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{assert_1_of_5_runs_ends_under, Harness};
 use std::time::Duration;
 
-pub(crate) fn pinned_worker(
-    name: &str,
-) -> (
+type PinnedWorker = (
     Harness,
     horch_core::taskledger::Store,
     horch_core::taskledger::runs::Run,
     String,
     Agent,
-) {
+);
+
+pub(crate) fn pinned_worker(name: &str) -> PinnedWorker {
+    pinned_worker_whose_agent(name, "stay")
+}
+
+fn pinned_worker_whose_agent(name: &str, scenario: &str) -> PinnedWorker {
     use horch_core::taskledger::{
         model::Actor,
         runs::{self, NewRun},
@@ -22,7 +27,7 @@ pub(crate) fn pinned_worker(
     let mut h = world(name);
     h.set("HORCH_NO_WATCHDOG", "1");
     h.set("HORCH_NO_WAKE", "1");
-    h.set("HORCH_FAKE_SCENARIO", "stay");
+    h.set("HORCH_FAKE_SCENARIO", scenario);
     let db = h.root.join("ledger.sqlite3");
     h.set("HORCH_LEDGER_DB", db.to_string_lossy());
     let mut cmd = std::process::Command::new(h.bin.join("codex"));
@@ -471,6 +476,88 @@ fn a_progress_text_that_only_says_it_waits_prints_the_form_that_records_a_wait()
     );
     assert_eq!(printed("Tests pass. waiting: the merge pause"), "");
     assert_eq!(printed("The waiter test passes"), "");
+}
+
+struct QuietWorker {
+    h: Harness,
+    store: horch_core::taskledger::Store,
+    run: horch_core::taskledger::runs::Run,
+    id: String,
+    claimed: DateTime<Utc>,
+    _agent: Agent,
+}
+
+impl QuietWorker {
+    fn start(name: &str, scenario: &str) -> QuietWorker {
+        let (h, store, run, id, _agent) = pinned_worker_whose_agent(name, scenario);
+        let claimed = horch_core::clock::now() - TimeDelta::seconds(60);
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET claimed_at = ?1, last_progress_at = ?1 WHERE worker_id = ?2",
+                [&horch_core::clock::stamp(claimed), &id],
+            )
+            .unwrap();
+        QuietWorker {
+            h,
+            store,
+            run,
+            id,
+            claimed,
+            _agent,
+        }
+    }
+
+    fn verdict_after(&self, minutes: i64) -> String {
+        let at = horch_core::clock::stamp(self.claimed + TimeDelta::seconds(60 * minutes));
+        let check = pinned_check(&self.h, &self.run, &at);
+        check["verdict"].as_str().unwrap().to_string()
+    }
+
+    fn status(&self) -> String {
+        horch_core::taskledger::workers::get(self.store.conn(), &self.id)
+            .unwrap()
+            .status
+    }
+
+    fn held_wakes(&self) -> Vec<String> {
+        let mut rows = self
+            .store
+            .conn()
+            .prepare("SELECT text FROM outbox WHERE event = 'held' ORDER BY rowid")
+            .unwrap();
+        rows.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quiet_worker_whose_background_program_runs_is_kept_for_6_hours() {
+    let worker = QuietWorker::start("t1393-program", "stay,background_program");
+    std::os::unix::fs::symlink("/bin/ps", worker.h.bin.join("ps")).unwrap();
+    for minutes in [10, 20, 30, 40, 359] {
+        assert_eq!(worker.verdict_after(minutes), "no_progress", "{minutes}");
+        assert_eq!(worker.status(), "working", "{minutes}");
+    }
+    let mut wakes = worker.held_wakes();
+    wakes.retain(|wake| wake.contains("is quiet since"));
+    assert_eq!(wakes.len(), 1, "{wakes:?}");
+    assert!(wakes[0].contains("cat (PID "), "{wakes:?}");
+
+    let after_the_limit = [370, 380, 390].map(|minutes| worker.verdict_after(minutes));
+    assert_eq!(after_the_limit, ["no_progress", "no_progress", "dead"]);
+    assert_eq!(worker.status(), "incomplete");
+}
+
+#[test]
+fn a_quiet_worker_without_a_background_program_is_reaped_at_the_third_check() {
+    let worker = QuietWorker::start("t1393-no-program", "stay");
+    let verdicts = [10, 20, 30].map(|minutes| worker.verdict_after(minutes));
+    assert_eq!(verdicts, ["no_progress", "no_progress", "dead"]);
+    assert_eq!(worker.status(), "incomplete");
 }
 
 #[test]

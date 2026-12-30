@@ -8,6 +8,8 @@ triggers:
   - coverage is high and bugs still escape
   - run mutation tests
   - can we trust this test suite
+  - the tests are green and production breaks
+  - our unit tests pass when the code is wrong
 not_for:
   - { case: there are few or no tests, use: wf-improve-code-quality }
   - { case: a release needs a verdict, use: wf-release-readiness }
@@ -141,8 +143,8 @@ phases:
       List a real bug, a flaky test with a cause in the product code, an equivalent or unproductive mutant, dead code and a question of phase 03 as plain items with their reason, and never as open lines, because no change of a test closes them.
       When a finding shows a security hole, or phase 02 sent survivors to the orchestrator and this one is not in its report, write nothing about it in a file or a commit. Send it to the orchestrator as a QUESTION, because horch pushes the run branch on each landing. In the report, give only the number that you sent.
       When the floor is met and no line is open, there is nothing to decide: write `Operator answer: not needed` and the verdict `accept`.
-      In the first round, when a line is open, do not ask the operator: write `Operator answer: not asked` and the verdict `changes`.
-      In each other case, send the measured result, the agreed floor, the survivors that stay and the open lines to the orchestrator as a QUESTION for the operator, and wait for the reply before you finish.
+      When a line is open or the floor is unmet, do not ask the operator: write `Operator answer: not asked` and the verdict `changes`, with the measured result, the agreed floor and the survivors that stay. After the last round horch asks the operator if the run continues.
+      When the floor is unmet and no line is open, write the unmet floor as 1 open line, because the verdict form needs 1 or more.
       When the operator accepts the result, the measured result is the new agreed floor, unless the operator names another one that the result meets. Write `Floor status: met`, and turn each open line into a plain item, except a line that the operator wants closed.
       When the operator wants more tests, write each one as an open line.
     done_when: >-

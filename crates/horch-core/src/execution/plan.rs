@@ -12,12 +12,12 @@ use crate::execution::records::IDLE_TASK;
 use crate::execution::store::{to_execution, PANE_CLOSED};
 use crate::harness::HarnessKind;
 use crate::ids::{ExecutionId, IdError, RoleName, SessionId, WorkerId, WorkspaceId};
-use crate::roster::models::resolve_codex_model;
 use crate::roster::validation::model_agent_problem;
 use crate::roster::{effort_problem, ModelSource, Phase, Roster, Teammate};
 use crate::routing::decision::{self, Decision, RoutingDecision, RoutingMode, RoutingProvenance};
 use crate::routing::policy::BalanceMode;
 use crate::routing::quota::QuotaView;
+use crate::routing::runs_on::{onto_seat, resolved_model, Chosen};
 use crate::skills::{SkillActivationPlan, SkillResolution};
 
 #[derive(Debug, Clone, Copy)]
@@ -103,7 +103,8 @@ fn require<'r>(roster: &'r Roster, name: &str) -> Result<&'r Teammate, PlanError
 }
 
 pub fn needs_gate(req: &SpawnRequest, roster: &Roster) -> bool {
-    let teammate = req.teammate.as_ref().and_then(|n| roster.get(n.as_str()));
+    let chosen = req.chosen.as_ref().map(|chosen| &chosen.teammate);
+    let teammate = chosen.or_else(|| req.teammate.as_ref().and_then(|n| roster.get(n.as_str())));
     !req.pinned && req.resume.is_none() && teammate.is_some_and(spends)
 }
 
@@ -211,10 +212,14 @@ fn resume_teammate(
 ) -> Result<Teammate, PlanError> {
     let mut teammate = require(roster, &record.tier)?.clone();
     if let Some(via) = &record.via {
-        teammate = decision::merge(&teammate, require(roster, via)?);
+        let seat = require(roster, via)?;
+        teammate = match record.model_override {
+            true => onto_seat(&teammate, seat),
+            false => decision::merge(&teammate, seat),
+        };
     }
     teammate.phase = resolve_phase(req.phase, record.phase, teammate.phase);
-    if record.effort.is_some() {
+    if record.effort.is_some() || record.model_override {
         teammate.effort = record.effort.clone();
     }
     if !record.model.is_empty() {
@@ -256,18 +261,6 @@ fn draft_resume(key: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
     })
 }
 
-fn resolved_model(agent: HarnessKind, model: &str, roster: &Roster) -> String {
-    if agent != HarnessKind::Codex {
-        return model.to_string();
-    }
-    roster
-        .teammates
-        .values()
-        .filter(|t| t.agent == agent && roster.model_alias(&t.name) == Some(model))
-        .find_map(|t| t.model.clone())
-        .unwrap_or_else(|| resolve_codex_model(model, Err("no teammate names the family")))
-}
-
 fn apply_model(
     teammate: &mut Teammate,
     req: &SpawnRequest,
@@ -283,10 +276,29 @@ fn apply_model(
     Ok(ModelSource::Operator)
 }
 
+fn apply_choice(teammate: &mut Teammate, chosen: &Chosen, roster: &Roster) -> ModelSource {
+    let is_new_model = chosen.seat.is_some() || chosen.teammate.model != teammate.model;
+    *teammate = chosen.teammate.clone();
+    if !is_new_model {
+        return ModelSource::Teammate;
+    }
+    teammate.model = teammate
+        .model
+        .as_deref()
+        .map(|model| resolved_model(teammate.agent, model, roster));
+    ModelSource::Operator
+}
+
 fn draft_fresh(name: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Draft, PlanError> {
     let mut teammate = require(inputs.roster, name)?.clone();
+    let mut model_source = ModelSource::Teammate;
+    if let Some(chosen) = &req.chosen {
+        model_source = apply_choice(&mut teammate, chosen, inputs.roster);
+    }
     teammate.phase = resolve_phase(req.phase, None, teammate.phase);
-    let model_source = apply_model(&mut teammate, req, inputs.roster)?;
+    if req.model.is_some() {
+        model_source = apply_model(&mut teammate, req, inputs.roster)?;
+    }
     if model_source == ModelSource::Teammate {
         Roster::is_spawnable(&teammate).map_err(unspawnable)?;
     }
@@ -303,7 +315,7 @@ fn draft_fresh(name: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
         model_source,
         session: fresh_session(teammate.agent, &inputs.ids.session),
         teammate,
-        via: None,
+        via: req.chosen.as_ref().and_then(|chosen| chosen.seat.clone()),
         substitution_reason: None,
         routing,
         resumed: None,
@@ -318,7 +330,7 @@ fn gate(
     let g = inputs.gate.ok_or(PlanError::MissingGate)?;
     let roster = inputs.roster;
     let mut flags = req.flags;
-    flags.exact |= draft.model_source == ModelSource::Operator;
+    flags.exact |= draft.model_source == ModelSource::Operator || req.chosen.is_some();
     let decision = decision::decide(&draft.teammate, roster, g.view, g.balance, flags);
     if let Some(routing) = RoutingProvenance::from_decision(
         &draft.teammate,
@@ -546,6 +558,8 @@ pub fn finish_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::store::from_execution;
+    use crate::routing::runs_on::{carry, RunChoice};
     use crate::skills::{harness_support, SkillCatalog};
 
     fn bundled_skills() -> SkillResolution {
@@ -688,6 +702,81 @@ mod tests {
             assert_eq!(plan.launch.teammate.model.as_deref(), Some(stored));
             assert!(plan.execution.model_override, "{asked}");
         }
+    }
+
+    fn request_on(roster: &Roster, name: &str, choice: RunChoice) -> SpawnRequest {
+        let teammate = roster.require(name).unwrap();
+        let mut req = SpawnRequest::worker(Some(name.parse().unwrap()), "build");
+        req.pinned = true;
+        req.chosen = Some(carry(roster, teammate, &choice));
+        req
+    }
+
+    #[test]
+    fn a_choice_starts_on_its_harness_and_a_resume_keeps_all_of_it() {
+        let roster = roster_with_sol("gpt-9-sol");
+        let on_codex = RunChoice {
+            harness: Some(HarnessKind::Codex),
+            model: Some("sol".into()),
+            effort: Some("high".into()),
+            is_approved: false,
+        };
+        let req = request_on(&roster, "rust-developer", on_codex);
+        let first = plan_with(&roster, &req, None);
+        assert_eq!(first.execution.teammate.as_str(), "rust-developer");
+        assert_eq!(first.execution.harness, HarnessKind::Codex);
+        assert_eq!(first.launch.model, "gpt-9-sol");
+        assert_eq!(first.launch.teammate.effort.as_deref(), Some("high"));
+        assert!(first.execution.model_override);
+        assert_eq!(
+            first.execution.via,
+            req.chosen.as_ref().unwrap().seat,
+            "the record names the teammate that gives the permissions"
+        );
+
+        let mut record = from_execution(&first.execution);
+        record.session_id = Some("s1".into());
+        record.status = "done".into();
+        let mut resume = SpawnRequest::worker(None, "");
+        resume.resume = Some("e1".into());
+        let again = plan_with(&roster_with_sol("gpt-10-sol"), &resume, Some(&record));
+        assert_eq!(again.launch.model, "gpt-9-sol");
+        let (mut kept, mut started) = (again.launch.teammate, first.launch.teammate);
+        kept.fallbacks.clear();
+        started.fallbacks.clear();
+        assert_eq!(kept, started);
+    }
+
+    #[test]
+    fn a_resume_on_a_model_with_no_effort_sets_none() {
+        let roster = Roster::builtin().unwrap();
+        let on_haiku = RunChoice {
+            model: Some("claude-haiku-4-5".into()),
+            ..RunChoice::default()
+        };
+        let first = plan_with(&roster, &request_on(&roster, "opus", on_haiku), None);
+        assert_eq!(first.launch.teammate.effort, None);
+        let mut record = from_execution(&first.execution);
+        record.session_id = Some("s1".into());
+        record.status = "done".into();
+        let mut resume = SpawnRequest::worker(None, "");
+        resume.resume = Some("e1".into());
+        let again = plan_with(&roster, &resume, Some(&record));
+        assert_eq!(again.launch.teammate.effort, None);
+    }
+
+    #[test]
+    fn a_choice_of_the_effort_alone_keeps_the_model_of_the_teammate() {
+        let roster = Roster::builtin().unwrap();
+        let low = RunChoice {
+            effort: Some("low".into()),
+            ..RunChoice::default()
+        };
+        let plan = plan_with(&roster, &request_on(&roster, "sonnet", low), None);
+        assert_eq!(plan.launch.teammate.effort.as_deref(), Some("low"));
+        assert_eq!(plan.launch.model, "sonnet");
+        assert!(!plan.execution.model_override);
+        assert_eq!(plan.execution.via, None);
     }
 
     #[test]

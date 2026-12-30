@@ -7,9 +7,10 @@ these suites read, so the result cannot change.
 `scripts/script-tests.sh` starts the `skill-intake`, `app-recreate`, `godot`
 and `ddd` suites through `step_if_changed`. It names the files that the suite
 reads, and compares them with the base: `SCRIPT_TESTS_BASE` when it is set,
-else the merge base with `main`. The hark step uses the same comparison. CI
-sets `SCRIPT_TESTS_BASE=HEAD^1`, which is the tip of `main` in the merge
-commit that a pull request run checks out.
+else the merge base with `main`. The hark step uses the same comparison. The
+gate and CI set it to the base that `scripts/affected.py` prints
+([ADR 0304](0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)).
+That script reads the file lists of the slow suites from this one.
 
 The filter is in the runner and not in `paths:` of the workflow, so the gate
 and CI decide the same way ([ADR 0198](0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)).
@@ -20,7 +21,4 @@ and CI decide the same way ([ADR 0198](0198-dead-code-the-compiler-cannot-see-fa
   not, a change to that file does not start the suite.
 - **Every doubt runs the suite**: no base, a base that git cannot read, or a
   change to `scripts/script-tests.sh`. A manual run of the `ci` workflow
-  sets no base, so it runs everything.
-- **The Rust tests have no filter.** The binary embeds `skills/` and
-  `teammates/`, and the tests read `docs/`, so nearly every change is an
-  input.
+  compares with the empty tree, so it runs everything.

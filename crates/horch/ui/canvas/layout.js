@@ -49,14 +49,29 @@ export function columnLayout(graph) {
   return { ...graph, nodes: graph.nodes.map(movedTo(places)) };
 }
 
-export const placed = graph => graph.nodes.every(isPlaced) ? graph : columnLayout(graph);
-
 export const snap = value => Math.round(value / GRID) * GRID;
 const covers = place => node => Math.abs(node.x - place.x) < NODE_W && Math.abs(node.y - place.y) < NODE_H;
 export function freePlace(nodes, place) {
   const blocker = nodes.find(covers(place));
   return blocker ? freePlace(nodes, { x: place.x, y: blocker.y + ROW }) : place;
 }
+
+const START = { x: -COLUMN, y: 0 };
+const isOneOf = ids => ({ id }) => ids.includes(id);
+function placeAfterSource(graph, nodes, node) {
+  const source = nodes.find(isOneOf(sourcesOf(graph, node.id))) ?? START;
+  return [...nodes, { ...node, ...freePlace(nodes, { x: source.x + COLUMN, y: source.y }) }];
+}
+
+const isMissing = node => !isPlaced(node);
+const withId = node => [node.id, node];
+function placeMissing(graph) {
+  const missing = columnsOf(graph).flat().filter(isMissing);
+  const all = missing.reduce(placeAfterSource.bind(null, graph), graph.nodes.filter(isPlaced));
+  return { ...graph, nodes: graph.nodes.map(movedTo(new Map(all.map(withId)))) };
+}
+
+export const placed = graph => graph.nodes.some(isPlaced) ? placeMissing(graph) : columnLayout(graph);
 
 export const outPort = node => ({ x: node.x + NODE_W, y: node.y + PORT_Y });
 export const inPort = node => ({ x: node.x, y: node.y + PORT_Y });

@@ -8,6 +8,10 @@ triggers:
   - find the security holes and fix them
   - check this code for leaked secrets and unsafe input
   - is this service safe to put on the internet
+  - can a hacker attack this
+  - look for vulnerabilities and exposed passwords
+  - do a penetration test
+  - break into our own API or site and repair what you find
 not_for:
   - { case: a new feature adds 1 trust boundary, use: wf-new-feature }
   - { case: a release candidate needs a go or no-go verdict, use: wf-release-readiness }

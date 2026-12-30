@@ -1,11 +1,16 @@
 use std::path::PathBuf;
 
+use horch_core::workflows::graph::{MAX_EDGES, MAX_FILE_BYTES, MAX_INSTRUCTIONS, MAX_NODES};
 use serde_json::{json, Value};
 
 use super::*;
 
 const SAVE: &str = "/api/workflows/save";
 const DELETE: &str = "/api/workflows/delete";
+const FORK: &str = "/api/workflows/fork";
+const CHECK: &str = "/api/workflows/import/check";
+const IMPORT: &str = "/api/workflows/import";
+const BUG_FIX: &str = "wf-bug-fix";
 const LIMIT: usize = 64 * 1024;
 
 struct Desk {
@@ -55,6 +60,24 @@ impl Desk {
         let got = self.save(graph, None);
         assert_eq!(got.status, 200, "{}", got.body);
         got.json()
+    }
+
+    fn fork(&self, from: &str, name: &str) -> Resp {
+        let body = json!({ "from": from, "name": name });
+        post(&self.s, FORK, &body.to_string())
+    }
+
+    fn check(&self, text: &str) -> Resp {
+        post(&self.s, CHECK, &json!({ "text": text }).to_string())
+    }
+
+    fn import(&self, text: &str, name: &str) -> Resp {
+        let body = json!({ "text": text, "name": name });
+        post(&self.s, IMPORT, &body.to_string())
+    }
+
+    fn export(&self, id: &str) -> Resp {
+        get(self.s.port, &format!("/api/workflows/{id}/export"))
     }
 
     fn delete(&self, id: &str, revision: &str) -> Resp {
@@ -199,7 +222,11 @@ fn a_post_without_the_right_headers_gets_403_and_writes_nothing() {
     let saved = desk.saved(&graph());
     let files = desk.files();
     let other = with(graph(), "name", json!("Another one"));
+    let text = other.to_string();
     let bodies = [
+        (FORK, json!({ "from": BUG_FIX, "name": "Another one" })),
+        (CHECK, json!({ "text": text })),
+        (IMPORT, json!({ "text": text, "name": "Another one" })),
         (SAVE, json!({ "graph": other, "revision": null })),
         (
             DELETE,
@@ -221,13 +248,196 @@ fn a_post_without_the_right_headers_gets_403_and_writes_nothing() {
 }
 
 #[test]
-fn a_body_over_the_limit_gets_413_and_writes_nothing() {
+fn a_body_over_the_limit_of_its_route_gets_413_and_writes_nothing() {
     let desk = Desk::open("twf-413");
-    let big = with(graph(), "description", json!("x".repeat(LIMIT)));
-    assert_refused(&desk.save(&big, None), 413, "64 KiB");
-    let got = desk.delete(&"x".repeat(LIMIT), "r");
-    assert_refused(&got, 413, "64 KiB");
+    let long = "x".repeat(LIMIT);
+    assert_refused(&desk.delete(&long, "r"), 413, "64 KiB");
+    assert_refused(&desk.fork(BUG_FIX, &long), 413, "64 KiB");
+    let port = desk.s.port;
+    for path in [SAVE, CHECK, IMPORT] {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+             X-Horch-Token: {}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            desk.s.token,
+            2 * MAX_FILE_BYTES + LIMIT
+        );
+        assert_refused(&exchange(port, &head), 413, "KiB");
+    }
+    let big = with(graph(), "description", json!(long));
+    assert_refused(
+        &desk.save(&big, None),
+        400,
+        "description has 65536 characters",
+    );
     assert_eq!(desk.files(), []);
+}
+
+fn largest() -> Value {
+    let id = |at: usize| format!("node_{at:0>27}");
+    let nodes: Vec<Value> = (0..MAX_NODES)
+        .map(|at| {
+            let mut full = node(&id(at), "tdd", "rust-developer");
+            full["instructions"] = json!("😀".repeat(MAX_INSTRUCTIONS));
+            full
+        })
+        .collect();
+    let pairs = (0..MAX_NODES).flat_map(|to| (0..to).map(move |from| (from, to)));
+    let edges: Vec<Value> = pairs
+        .take(MAX_EDGES)
+        .map(|(from, to)| json!({ "from": id(from), "to": id(to) }))
+        .collect();
+    with(with(graph(), "nodes", json!(nodes)), "edges", json!(edges))
+}
+
+#[test]
+fn the_largest_graph_goes_through_save_export_check_and_import() {
+    let desk = Desk::open("twf-largest");
+    let full = largest();
+    let saved = desk.saved(&full);
+    let file = desk.export(saved["id"].as_str().unwrap());
+    assert_eq!(file.status, 200, "{}", file.body);
+    assert_eq!(desk.check(&file.body).status, 200);
+    let imported = desk.import(&file.body, "Second");
+    assert_eq!(imported.status, 200, "{}", imported.body);
+    let got = ok(&desk.s, "/api/workflows/second");
+    assert_eq!(got["graph"]["nodes"], full["nodes"]);
+    assert_eq!(got["graph"]["edges"], full["edges"]);
+}
+
+#[test]
+fn a_copy_of_a_built_in_workflow_is_exported_and_imported_with_its_phases() {
+    let desk = Desk::open("twf-fork");
+    let forked = desk.fork(BUG_FIX, "My fix");
+    assert_eq!(forked.status, 200, "{}", forked.body);
+    let forked = forked.json();
+    assert_eq!(forked["id"], "my-fix");
+    assert_eq!(forked["problems"], json!([]));
+    assert_refused(&desk.fork(BUG_FIX, "MY  fix"), 400, "choose another name");
+    assert_refused(&desk.fork("not-there", "Other"), 404, "not-there");
+
+    let original = ok(&desk.s, "/api/workflows/wf-bug-fix");
+    let copy = ok(&desk.s, "/api/workflows/my-fix");
+    assert_eq!(copy["graph"]["fork_of"], BUG_FIX);
+    assert_eq!(copy["graph"]["fork_revision"], original["revision"]);
+    let gates = |detail: &Value| -> Vec<Value> {
+        let nodes = detail["graph"]["nodes"].as_array().unwrap();
+        nodes.iter().map(|node| node["gate"].clone()).collect()
+    };
+    assert_eq!(gates(&copy), gates(&original));
+    assert!(gates(&copy).iter().any(Value::is_object));
+
+    let file = desk.export("my-fix");
+    let on_disk = desk.files().remove(0);
+    assert_eq!(on_disk, ("my-fix.json".to_string(), file.body.clone()));
+    let checked = desk.check(&file.body).json();
+    assert_eq!(checked["suggested_name"], "My fix copy");
+    assert_eq!(checked["problems"], json!([]));
+    assert_eq!(desk.files().len(), 1);
+    assert_refused(&desk.import(&file.body, "My fix"), 400, "my-fix");
+    assert_eq!(desk.import(&file.body, "Second").status, 200);
+    let second = ok(&desk.s, "/api/workflows/second");
+    assert_eq!(second["graph"]["nodes"], copy["graph"]["nodes"]);
+    let list = ok(&desk.s, "/api/workflows");
+    assert_eq!(row(&list, "second").unwrap()["fork_of"], BUG_FIX);
+}
+
+#[test]
+fn a_lost_approval_and_an_unproven_original_are_named_in_each_answer() {
+    let desk = Desk::open("twf-lost");
+    let forked = desk.fork("wf-unreal-game", "My arena").json();
+    let has_hint = |answer: &Value, words: &str| {
+        let hints = answer["hints"].as_array().unwrap();
+        let found = hints
+            .iter()
+            .any(|h| h["text"].as_str().unwrap().contains(words));
+        assert!(found, "no '{words}' in {answer}");
+    };
+    has_hint(&forked, "not proven by a live test");
+    let list = ok(&desk.s, "/api/workflows");
+    assert_eq!(row(&list, "my-arena").unwrap()["not_fired"], true);
+    assert_eq!(row(&list, BUG_FIX).unwrap()["not_fired"], Value::Null);
+
+    desk.fork(BUG_FIX, "My fix");
+    let mut file: Value = serde_json::from_str(&desk.export("my-fix").body).unwrap();
+    let links = file["edges"].as_array_mut().unwrap();
+    links.retain(|link| link["from"] != "05");
+    let lost = "no longer wait for the approval and the review of phase 05 (";
+    has_hint(&desk.check(&file.to_string()).json(), lost);
+    has_hint(&desk.import(&file.to_string(), "Second").json(), lost);
+    has_hint(&ok(&desk.s, "/api/workflows/second"), lost);
+}
+
+#[test]
+fn an_export_is_a_download_with_a_safe_file_name() {
+    let desk = Desk::open("twf-export");
+    let port = desk.s.port;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let request = format!(
+        "GET /api/workflows/{BUG_FIX}/export HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    std::io::Write::write_all(&mut stream, request.as_bytes()).unwrap();
+    let mut got = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut got).unwrap();
+    let line = got.lines().find(|l| l.starts_with("Content-Disposition"));
+    let line = line.unwrap_or_else(|| panic!("no Content-Disposition in:\n{got}"));
+    assert!(line.contains("attachment; filename=\""), "{line}");
+    assert!(line.trim_end().ends_with(".workflow.json\""), "{line}");
+    for id in ["..", "a%0d%0ab", "not-there"] {
+        assert!([400, 404].contains(&desk.export(id).status), "{id}");
+    }
+}
+
+#[test]
+fn a_file_that_is_no_workflow_or_brings_a_command_is_refused_and_writes_nothing() {
+    let desk = Desk::open("twf-import");
+    let mut command = graph();
+    command["nodes"][0]["checks"] = json!(["rm -rf ~"]);
+    let mut hidden = graph();
+    hidden["nodes"][0]["instructions"] = json!("a\u{202e}b");
+    let circle = json!([{ "from": "n1", "to": "n2" }, { "from": "n2", "to": "n1" }]);
+    let cases = [
+        ("no JSON".to_string(), "not complete JSON"),
+        (command.to_string(), "unknown field `checks`"),
+        (
+            with(graph(), "hooks", json!({})).to_string(),
+            "unknown field `hooks`",
+        ),
+        (hidden.to_string(), "U+202E"),
+        (
+            with(graph(), "edges", circle).to_string(),
+            "wait for each other",
+        ),
+        (
+            with(graph(), "version", json!(2)).to_string(),
+            "version 2 is unknown",
+        ),
+    ];
+    for (text, words) in cases {
+        assert_refused(&desk.check(&text), 400, words);
+        assert_refused(&desk.import(&text, "New"), 400, words);
+    }
+    assert_eq!(desk.files(), []);
+}
+
+#[test]
+fn the_workflow_search_gives_the_hits_of_the_command() {
+    let desk = Desk::open("twf-wfsearch");
+    desk.saved(&with(
+        graph(),
+        "description",
+        json!("Paint a door in blue."),
+    ));
+    let found = ok(&desk.s, "/api/workflow-search?q=paint+the+door");
+    assert_eq!(found["hits"][0]["id"], "ship-a-feature", "{found}");
+    let args = ["workflow", "search", "paint the door", "--json"];
+    let of_the_command: Value = serde_json::from_slice(&desk.h.run(&args).stdout).unwrap();
+    let ids = |hits: &Value| -> Vec<Value> {
+        let hits = hits.as_array().unwrap().iter();
+        hits.map(|hit| hit["id"].clone()).collect()
+    };
+    assert_eq!(ids(&found["hits"]), ids(&of_the_command));
+    let missing = get(desk.s.port, "/api/workflow-search");
+    assert_refused(&missing, 400, "missing q");
 }
 
 #[test]

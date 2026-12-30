@@ -3,22 +3,24 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
-use super::check::{check_command, check_in, require_clean, CHECK_TIMEOUT};
-use super::group::Part;
+use super::check::{check_command, check_in, require_clean, CheckResult, CHECK_TIMEOUT};
+use super::group::{self, Part};
 use super::locks::{
     broker_lock, land_lock_noted, lock_stale_age, write_note_keeping_waits, LAND_LOCK, PUSH_LOCK,
 };
-use super::{cleaned_worktree, set_worktree, Ctx, Outcome, WorktreeRow};
+use super::reuse::EarlierRun;
+use super::{all_through, cleaned_worktree, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{Broker, Reply, Request};
 use crate::taskledger::debug;
 use crate::taskledger::evidence::write_log;
 use crate::taskledger::git::{Git, Out};
-use crate::taskledger::model::{Actor, EventKind, WorktreeStatus};
-use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
+use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
+use crate::taskledger::runs;
+use crate::taskledger::sql_words::{word, WORKTREES_HELD, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::Task;
 use crate::taskledger::util::{self, About};
-use crate::taskledger::workers;
+use crate::taskledger::workers::{self, Worker};
 use crate::taskledger::worktree_ops;
 use crate::vcs::network::PUSH_BOUND;
 use crate::workspace::paneshell::shell_word;
@@ -73,7 +75,8 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     match land_stages(store, cx, &wt, &dir, &run_branch, &log) {
         Ok((_lock, landed)) => {
             record_changed_files(store, cx, &landed.files)?;
-            finish_landed(store, cx, &wt, &run_branch, &landed.commit, log)
+            let outcome = finish_landed(store, cx, &wt, &run_branch, &landed.commit, log)?;
+            Ok(naming_the_check(outcome, landed.earlier_check))
         }
         Err(Stop::Red(why)) => red(store, cx, &wt, log, why, &[]),
         Err(Stop::Conflict { why, files }) => red(store, cx, &wt, log, why, &files),
@@ -114,7 +117,7 @@ fn unlanded_work_of_a_gone_worktree(
     Ok(Some(Outcome::fail("not landed", None, &why)))
 }
 
-fn unlanded_commits(
+pub(super) fn unlanded_commits(
     git: &Git,
     root: &Path,
     wt: &WorktreeRow,
@@ -251,6 +254,19 @@ pub(super) fn about<'a>(cx: &'a Ctx<'_>) -> About<'a> {
 struct LandedWork {
     commit: String,
     files: Vec<String>,
+    earlier_check: Option<EarlierRun>,
+}
+
+fn naming_the_check(landed: Outcome, earlier_check: Option<EarlierRun>) -> Outcome {
+    let Some(earlier) = earlier_check else {
+        return landed;
+    };
+    let name = |text: &str| format!("{text}; the check {earlier}");
+    Outcome {
+        verdict: landed.verdict.as_deref().map(name),
+        note: name(&landed.note),
+        ..landed
+    }
 }
 
 fn record_changed_files(store: &mut Store, cx: &Ctx<'_>, files: &[String]) -> Result<()> {
@@ -320,15 +336,24 @@ fn land_stages(
     let tip = cx.tools.git.rev(dir, "HEAD")?;
     let mut head = tip.clone();
     write_log(log, "").map_err(anyhow::Error::from)?;
-    let landed = rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(
-        |(lock, target_before, commit)| {
+    let landed =
+        rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(|(lock, checked)| {
+            let CheckedWork {
+                target_before,
+                commit,
+                earlier_check,
+            } = checked;
             let git = &cx.tools.git;
             let files = git.changed_files_range(&cx.root, &target_before, &commit)?;
             still_mine(store, cx)?;
             fast_forward(cx, run_branch, &commit)?;
-            Ok((lock, LandedWork { commit, files }))
-        },
-    );
+            let landed = LandedWork {
+                commit,
+                files,
+                earlier_check,
+            };
+            Ok((lock, landed))
+        });
     landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, &head, stop))
 }
 
@@ -340,9 +365,10 @@ fn land_by_broker(
     log: PathBuf,
 ) -> Result<Outcome> {
     match broker_stages(store, cx, wt, broker, &log) {
-        Ok((reply, files)) => {
+        Ok((reply, files, earlier_check)) => {
             record_changed_files(store, cx, &files)?;
-            advanced(cx, wt, reply, log)
+            let outcome = advanced(cx, wt, reply, log)?;
+            Ok(naming_the_check(outcome, earlier_check))
         }
         Err(Stop::Red(why) | Stop::Conflict { why, .. }) => red(store, cx, wt, log, why, &[]),
         Err(Stop::NotMine(o)) => Ok(*o),
@@ -385,7 +411,7 @@ fn broker_stages(
     wt: &WorktreeRow,
     broker: &Broker,
     log: &Path,
-) -> Result<(Reply, Vec<String>), Stop> {
+) -> Result<(Reply, Vec<String>, Option<EarlierRun>), Stop> {
     let dir = Path::new(&wt.path);
     let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
     require_no_rebase(&cx.tools.git, dir)?;
@@ -394,16 +420,14 @@ fn broker_stages(
     land_started(store, cx, wt, run_branch)?;
     for _ in 0..MAX_LAND_TRIES {
         let head = broker_rebase(store, cx, broker, run_branch, log)?;
-        if let Some((_, why)) = check_in(cx, dir, log)? {
-            return Err(Stop::Red(format!("after the rebase: {why}")));
-        }
+        let earlier_check = check_after_rebase(cx, dir, log)?;
         require_unchanged(&cx.tools.git, dir, &head)?;
         still_mine(store, cx)?;
         let git = &cx.tools.git;
         let target_before = git.rev(&cx.root, run_branch)?;
         let files = git.changed_files_range(&cx.root, &target_before, &head)?;
         if let Some(reply) = broker_advance(cx, broker, run_branch, &head)? {
-            return Ok((reply, files));
+            return Ok((reply, files, earlier_check));
         }
     }
     Err(moved_too_often(run_branch))
@@ -574,15 +598,10 @@ fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
     if t.status == "landing" && is_same_claim {
         Ok(())
     } else {
-        let why = format!(
-            "{} is {}: nothing landed. Stop work, then run horch done",
-            t.short(),
-            t.status
-        );
         Err(Stop::NotMine(Box::new(Outcome::fail(
             "not landed",
             None,
-            &why,
+            &super::advice_on_lost(&t),
         ))))
     }
 }
@@ -594,19 +613,19 @@ fn rebase_and_check(
     run_branch: &str,
     log: &Path,
     head: &mut String,
-) -> Result<(crate::fsx::DirLockGuard, String, String), Stop> {
+) -> Result<(crate::fsx::DirLockGuard, CheckedWork), Stop> {
     let mut held: Option<crate::fsx::DirLockGuard> = None;
     for _ in 0..MAX_LAND_TRIES {
         if let Some(lock) = &held {
             lock.refresh().map_err(anyhow::Error::from)?;
         }
-        let (target_before, new) = rebased_and_checked(store, cx, dir, run_branch, log, head)?;
+        let checked = rebased_and_checked(store, cx, dir, run_branch, log, head)?;
         let lock = match held.take() {
             Some(lock) => lock,
             None => land_lock_noted(store, cx, log).map_err(lock_wait_stop)?,
         };
-        if cx.tools.git.rev(&cx.root, run_branch)? == target_before {
-            return Ok((lock, target_before, new));
+        if cx.tools.git.rev(&cx.root, run_branch)? == checked.target_before {
+            return Ok((lock, checked));
         }
         held = Some(lock);
     }
@@ -623,6 +642,19 @@ fn lock_wait_stop(e: anyhow::Error) -> Stop {
     }
 }
 
+struct CheckedWork {
+    target_before: String,
+    commit: String,
+    earlier_check: Option<EarlierRun>,
+}
+
+fn check_after_rebase(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<EarlierRun>, Stop> {
+    match check_in(cx, dir, log)? {
+        CheckResult::Green(earlier) => Ok(earlier),
+        CheckResult::Red(_, why) => Err(Stop::Red(format!("after the rebase: {why}"))),
+    }
+}
+
 fn rebased_and_checked(
     store: &Store,
     cx: &Ctx<'_>,
@@ -630,18 +662,20 @@ fn rebased_and_checked(
     run_branch: &str,
     log: &Path,
     head: &mut String,
-) -> Result<(String, String), Stop> {
+) -> Result<CheckedWork, Stop> {
     let git = &cx.tools.git;
     require_unchanged(git, dir, head)?;
     let target_before = git.rev(&cx.root, run_branch)?;
     rebase(store, cx, dir, run_branch, &target_before, log)?;
     *head = git.rev(dir, "HEAD")?;
-    if let Some((_, why)) = check_in(cx, dir, log)? {
-        return Err(Stop::Red(format!("after the rebase: {why}")));
-    }
+    let earlier_check = check_after_rebase(cx, dir, log)?;
     require_unchanged(git, dir, head)?;
     if git.is_ancestor(&cx.root, &target_before, head) {
-        Ok((target_before, head.clone()))
+        Ok(CheckedWork {
+            target_before,
+            commit: head.clone(),
+            earlier_check,
+        })
     } else {
         Err(Stop::Red(
             "the rebased branch does not contain the run branch".into(),
@@ -1104,6 +1138,94 @@ pub(crate) fn reopen_if_new_commits(
         Some(&format!("{} commits after the land", new.len())),
     )?;
     Ok(true)
+}
+
+pub(super) fn refuse_commits_after_finish(
+    store: &Store,
+    git: &Git,
+    worker: &Worker,
+    task: &Task,
+) -> Result<()> {
+    let Some(late) = commits_after_finish(store, git, worker, task)? else {
+        return Ok(());
+    };
+    let commits = if late.count == 1 { "commit" } else { "commits" };
+    bail!(
+        "{} is not finished: {} {commits} in the worktree {} did not land on {}. \
+         Run horch ledger finish to land the work. \
+         Only if the work truly cannot land: horch ledger done --unlanded \"<reason>\" \"<summary>\"",
+        task.short(),
+        late.count,
+        late.worktree,
+        late.run_branch
+    );
+}
+
+pub(super) struct LateCommits {
+    count: usize,
+    worktree: String,
+    run_branch: String,
+}
+
+pub(super) fn commits_after_finish(
+    store: &Store,
+    git: &Git,
+    worker: &Worker,
+    task: &Task,
+) -> Result<Option<LateCommits>> {
+    let conn = store.conn();
+    let run = runs::get(conn, &task.run_id)?;
+    let has_landed = run.steps()?.contains(&StepName::Land)
+        && all_through(conn, &run, &task.task_id, &worker.worker_id)?;
+    if !has_landed {
+        return Ok(None);
+    }
+    let wt = if task.is_grouped_worktree() {
+        group::landed_worktree(conn, &task.task_id)?
+    } else {
+        worktree_of(conn, &task.task_id)?
+    };
+    let is_held = |wt: &WorktreeRow| WORKTREES_HELD.iter().any(|s| s.as_str() == wt.status);
+    let (Some(run_branch), Some(wt)) = (run.run_branch.as_deref(), wt.filter(is_held)) else {
+        return Ok(None);
+    };
+    let root = Path::new(&run.project_root);
+    let mut late = commits_after_land(git, root, &wt, run_branch)
+        .with_context(|| format!("listing the commits of {} after its land", wt.branch))?;
+    if task.is_grouped_worktree() {
+        late = group::without_siblings(conn, git, root, task, late)?;
+    }
+    Ok((!late.is_empty()).then(|| LateCommits {
+        count: late.len(),
+        worktree: wt.path,
+        run_branch: run_branch.to_string(),
+    }))
+}
+
+fn commits_after_land(
+    git: &Git,
+    root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+) -> Result<Vec<String>> {
+    if worktree_ops::branch_tip(git, root, &wt.branch)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let both_sides = format!("{run_branch}...{}", wt.branch);
+    let landed = wt.landed_commit.as_deref().map(|c| format!("^{c}"));
+    let mut args = vec!["rev-list", "--cherry-pick", "--right-only", &both_sides];
+    args.extend(landed.as_deref());
+    let late = git.run(root, &args)?;
+    if late.is_empty() || adds_nothing(git, root, &wt.branch, run_branch)? {
+        return Ok(Vec::new());
+    }
+    Ok(late.lines().map(str::to_string).collect())
+}
+
+fn adds_nothing(git: &Git, root: &Path, branch: &str, run_branch: &str) -> Result<bool> {
+    let merged = git.try_run(root, &["merge-tree", "--write-tree", run_branch, branch])?;
+    let tree = git.run(root, &["rev-parse", &format!("{run_branch}^{{tree}}")])?;
+    Ok(merged.ok && merged.stdout.trim() == tree)
 }
 
 pub(super) fn remote_has(

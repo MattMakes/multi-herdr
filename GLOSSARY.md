@@ -572,6 +572,13 @@ teammate, and a link makes the next node wait for the report. It is 1 file in
 never starts with `wf-`.
 _Avoid_: custom workflow, user workflow
 
+**Copy of a workflow**:
+A named workflow that names a built-in workflow as its original (`fork_of`). A
+node with a `phase` is that phase of the original: horch adds the rule, the
+checks, the gate, the review, the loop and the hooks from its own files. The
+command is `horch workflow fork`.
+_Avoid_: fork (as a noun), template, clone
+
 **Phase**:
 1 step of a workflow with an id of 2 digits, a teammate, its inputs, its
 output, its checks and the condition `when` it runs on the answers. `plan`

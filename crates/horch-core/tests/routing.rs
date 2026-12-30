@@ -171,7 +171,7 @@ fn arc_13_routing_never_launches() {
     for entry in std::fs::read_dir(&dir).unwrap().flatten() {
         let path = entry.path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "quota_probe.rs" || name == "snapshot.rs" {
+        if ["quota_probe.rs", "snapshot.rs", "runs_on"].contains(&name.as_str()) {
             continue;
         }
         let src = production_source(&path);
@@ -187,7 +187,7 @@ fn arc_13_routing_never_launches() {
         }
         scanned += 1;
     }
-    assert_eq!(scanned, 7);
+    assert_eq!(scanned, 8);
 }
 
 fn with(roster: &mut Roster, from: &str, edit: impl FnOnce(&mut Teammate)) {

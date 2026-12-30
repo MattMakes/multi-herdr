@@ -179,7 +179,7 @@ impl World {
         self.root.join(".worktrees/G-pair")
     }
 
-    fn commit_by_hand(&self, files: &[(&str, &str)]) -> String {
+    pub(super) fn commit_by_hand(&self, files: &[(&str, &str)]) -> String {
         let dir = self.shared();
         for (file, text) in files {
             write(&dir, file, text);
@@ -217,8 +217,25 @@ impl World {
         self.finish(member)
     }
 
-    fn land_group(&mut self) -> anyhow::Result<group::GroupLand> {
-        group::land_group(&mut self.store, &self.tools, &self.run.run_id, GROUP)
+    pub(super) fn task_named(&self, key: &str) -> Task {
+        tasks::resolve(self.store.conn(), &self.run.run_id, key).unwrap()
+    }
+
+    pub(super) fn land_group(&mut self) -> anyhow::Result<group::GroupLand> {
+        self.land_group_with(&[], "")
+    }
+
+    pub(super) fn land_group_with(
+        &mut self,
+        names: &[&str],
+        reason: &str,
+    ) -> anyhow::Result<group::GroupLand> {
+        let consent = group::WithCancelled {
+            names: names.iter().map(|name| name.to_string()).collect(),
+            reason: reason.into(),
+        };
+        let run = &self.run.run_id;
+        group::land_group(&mut self.store, &self.tools, run, GROUP, &consent)
     }
 
     pub(super) fn cancel(&self, member: &Member) {
@@ -794,4 +811,22 @@ fn a_member_is_not_blocked_by_an_unformatted_file_of_a_sibling() {
     assert!(w.finish(&b).complete);
     let blocked = w.finish(&a);
     assert_eq!(blocked.stopped_at.as_deref(), Some("hook rust-format"));
+}
+
+#[test]
+fn the_close_of_a_group_does_not_repeat_the_check_of_its_last_member() {
+    let mut w = world(&[StepName::Check, StepName::Recheck, StepName::Land]);
+    let runs = w.top.join("runs");
+    let (a, b) = w.pair(&format!("echo run >> '{}'", runs.display()));
+    w.commit(&a, "src/a.rs", "pub fn a() {}\n");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&a).complete);
+    let count = || std::fs::read_to_string(&runs).unwrap().lines().count();
+    assert_eq!(count(), 1);
+
+    let r = w.finish(&b);
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(count(), 2, "1 run for each finish");
 }

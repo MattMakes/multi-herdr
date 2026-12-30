@@ -281,11 +281,19 @@ fn detached_run(
         .context("this worker has no role")?;
     let text = match steps(ctx, store, wid, rereview) {
         Ok(report) => result_note(&report),
-        Err(e) => format!(
-            "NOTE: finish stopped with an error: {e:#}. Fix it, then run horch ledger finish again."
-        ),
+        Err(e) => error_note(store, wid, &e),
     };
     end_detached(ctx, store, wid, run, &role, &text).map(|()| ExitCode::SUCCESS)
+}
+
+fn error_note(store: &Store, wid: &str, e: &anyhow::Error) -> String {
+    eprintln!("horch ledger: finish stopped with an error: {e:#}");
+    match finish::advice_if_lost(store.conn(), wid) {
+        Ok(Some(advice)) => format!("NOTE: finish stopped: {advice}."),
+        _ => format!(
+            "NOTE: finish stopped with an error: {e:#}. Fix it, then run horch ledger finish again."
+        ),
+    }
 }
 
 fn end_detached(
@@ -357,9 +365,9 @@ fn result_note(report: &finish::FinishReport) -> String {
         .map(|line| format!("\n{line}"))
         .collect();
     format!(
-        "NOTE: The finish of {} ended. {} Steps: {}.{said}",
+        "NOTE: The finish of {} ended. {}. Steps: {}.{said}",
         report.task,
-        report.message,
+        report.message.trim_end_matches('.'),
         steps.join(", ")
     )
 }
@@ -665,6 +673,49 @@ mod tests {
         assert_eq!(mail.len(), 1, "{mail:?}");
         assert!(mail[0].text.contains("NOTE: it ended."), "{mail:?}");
         assert_eq!(detach::state(&run), Detached::Idle);
+    }
+
+    fn worker_with_a_task(store: &mut Store, root: &Path) -> String {
+        store
+            .immediate(|tx| {
+                let new = NewRun {
+                    slug: "r1".into(),
+                    ..Default::default()
+                };
+                let run = runs::create(tx, root, &new)?;
+                tasks::add(tx, &run, &NewTask::work("a", "a.md", "opus"), Actor::Worker)?;
+                let worker = NewWorker {
+                    run_id: run.run_id.clone(),
+                    persona: "opus".into(),
+                    ..Default::default()
+                };
+                let worker = workers::insert(tx, &worker)?;
+                tasks::claim(tx, &worker)?;
+                Ok(worker)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn an_error_is_to_be_fixed_only_while_the_worker_holds_its_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, mut store, _) = detached_finish(dir.path(), None);
+        let worker = worker_with_a_task(&mut store, dir.path());
+        let error = anyhow::anyhow!("no disk space");
+
+        assert_eq!(
+            super::error_note(&store, &worker, &error),
+            "NOTE: finish stopped with an error: no disk space. \
+             Fix it, then run horch ledger finish again."
+        );
+
+        let sql = "UPDATE tasks SET status = 'queued', current_worker_id = NULL";
+        store.conn().execute_batch(sql).unwrap();
+        assert_eq!(
+            super::error_note(&store, &worker, &error),
+            "NOTE: finish stopped: T-1 is no longer this worker's (queued); \
+             stop work and end your turn."
+        );
     }
 
     #[test]

@@ -64,7 +64,7 @@ open first.
 | `langrules` | language rules: the user store `<home>/.config/horch/rules/` and the project store `<project root>/.fleet/rules/` (`store.rs`, `rule.rs`: the rule file format with its version key, the settings of `config.yaml`), the `**/` globs (`glob.rs`), the selection for a scope and the text of the prompt channel (`select.rs`, `deliver.rs`), the Claude mirror in `.claude/rules/horch/` (`mirror.rs`), the evidence of each rule and the injection log (`evidence.rs`, `injections.rs`), the pure verdict of a retro (`evaluate.rs`, `candidates.rs`) and the proposals from lessons (`lessons.rs`) (`horch rules`) | `crates/horch-core/src/langrules/store.rs`, `crates/horch-core/src/langrules/select.rs`, `crates/horch-core/src/langrules/deliver.rs`, `crates/horch-core/src/langrules/mirror.rs`, `crates/horch-core/src/langrules/evidence.rs`, `crates/horch-core/src/langrules/evaluate.rs` |
 | `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
 | `hooks` | the hook runner: `run_event` merges the 4 levels, applies the off switch and runs each hook with a time limit (`command.rs` a `run` hook, `builtin.rs` the table of the built-ins, 1 file for each). `spec.rs` holds `spec.json` and `task.json`, `task_levels.rs` finds the hooks of a workflow and a phase at the claim, `switch.rs` `hooks.yaml`, and `adapter/` 1 translator for each harness with native hooks | `crates/horch-core/src/hooks/mod.rs`, `crates/horch-core/src/hooks/spec.rs`, `crates/horch-core/src/hooks/builtin.rs`, `crates/horch-core/src/hooks/adapter/mod.rs` |
-| `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
+| `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history, what a teammate can run on and what it loses there (`runs_on.rs`) | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/runs_on.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
 | `messaging` | the worker brief, the mailbox, and the send path of a message (`post`: `send`, `answer`, `queue`) | `crates/horch-core/src/messaging/post.rs`, `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
@@ -77,7 +77,7 @@ open first.
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
-| `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`). `graph.rs` is the graph file of a named workflow, with its compile to a `Workflow` and its hints in `graph/`, and `named.rs` is the store of these files | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
+| `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`). `graph.rs` is the graph file of a named workflow, with its compile to a `Workflow`, its copy of a built-in workflow (`copy.rs`, and `copy/waits.rs` for the approvals and reviews that a changed link takes away) and its hints in `graph/`, and `named.rs` is the store of these files. `share.rs` reads a file of another person, and `library.rs` is the 1 place where the commands and the page read, copy, export, import and save a workflow | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
@@ -137,6 +137,7 @@ in `harness/capabilities.rs`.
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
 | `workflow.rs` | `horch workflow list`, `search`, `show`, `check` and `plan` over the workflows of `workflows/` and the named workflows of the operator, or over the ones of `--dir`. The command gathers facts and `horch_core::workflows` decides |
+| `workflow_share.rs` | `horch workflow fork`, `export`, `import` and `save` over `horch_core::workflows::library` |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process
@@ -237,7 +238,10 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
   closes, and has a limit only with `--limit`. It sets `HORCH_EXCLUSIVE_HELD` in the child. A nested
   `run-exclusive` call sees that variable, prints a message and exits 2.
 - `mcp <server>` runs the Playwright or the Chrome DevTools MCP server on
-  stdio, attached to the shared Chrome.
+  stdio, attached to the shared Chrome. The tabs and contexts that the server
+  opens close when its connection ends. The Chrome DevTools server connects
+  through `browser/tether.rs` for this
+  ([ADR 0297](adr/0297-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md)).
 
 ## How teammates and skills get into the binary
 

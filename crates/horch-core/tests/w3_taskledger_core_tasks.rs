@@ -470,7 +470,8 @@ fn add_refuses_a_missing_title_ticket_or_primary_and_a_fallback_equal_to_it() {
     );
     assert_eq!(
         refused(&mut s, &|t| t.fallback = Some("dev".into())),
-        "the fallback persona is the primary persona"
+        "the fallback persona is the primary persona; name another persona, or give the \
+         fallback another harness, model or effort in the field Runs on"
     );
     assert_eq!(task_count(&s), 0, "a refused task writes nothing");
 

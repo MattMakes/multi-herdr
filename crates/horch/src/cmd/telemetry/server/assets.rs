@@ -63,6 +63,8 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("views/workflows/panels.js", JS),
     asset!("views/workflows/parts.js", JS),
     asset!("views/workflows/picker.js", JS),
+    asset!("views/workflows/share-panels.js", JS),
+    asset!("views/workflows/share.js", JS),
     asset!("views/workflows/store.js", JS),
     asset!("drawers/session.js", JS),
     asset!("drawers/teammate.js", JS),
@@ -85,6 +87,7 @@ pub fn reply(path: &str) -> Reply {
             content_type: kind,
             body: bytes.to_vec(),
             page: false,
+            download: None,
         },
         None => Reply::not_found(),
     }
@@ -114,6 +117,7 @@ pub fn page(info: &ServerInfo) -> Reply {
         content_type: HTML,
         body: page_html(info).into_bytes(),
         page: true,
+        download: None,
     }
 }
 

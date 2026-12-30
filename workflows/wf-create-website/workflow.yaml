@@ -8,6 +8,9 @@ triggers:
   - build a website for my product
   - we need a promotional site
   - create a marketing page
+  - a homepage for a shop, a restaurant or a company
+  - put my business online
+  - a page that presents what we sell and how to contact us
 not_for:
   - { case: the site is live and converts poorly, use: wf-improve-website }
   - { case: the site exists and only its look must change, use: wf-redesign }

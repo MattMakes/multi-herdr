@@ -4,7 +4,7 @@ use anyhow::{bail, Result};
 use rusqlite::Connection;
 
 use super::group::Part;
-use super::{held_task, live_worktree, shared_start, steps_of, Attempt, Outcome, Ran, Tools};
+use super::{held_task, land, live_worktree, shared_start, steps_of, Attempt, Outcome, Ran, Tools};
 use crate::hooks::spec::{self, TaskFile, TaskLevels};
 use crate::hooks::{self, task_levels, Block, HookInput, Host, Verdict};
 use crate::roster::hooks::HookEvent;
@@ -16,6 +16,7 @@ use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers::{self, Worker};
 use crate::telemetry::hook_runs::{read_all, HookOutcome};
 use crate::workflows::catalog::WorkflowCatalog;
+use crate::workflows::named::NamedWorkflows;
 use crate::workspace::paneshell::shell_word;
 
 const BLOCKS_BEFORE_THE_NOTE: usize = 3;
@@ -41,7 +42,8 @@ pub fn after_claim(
     let mut site = Site::of(store.conn(), tools, &worker, &task)?;
     let mut said = Vec::new();
     if let Some(phase) = &task.phase {
-        match task_levels::of_phase(workflows, phase) {
+        let named = NamedWorkflows::in_data_root(&host.data_root);
+        match task_levels::of_phase(workflows, &named, phase) {
             Ok(levels) => site.file.levels = levels,
             Err(e) => said.push(hooks::fault(host, event, None, "workflow", &e)),
         }
@@ -65,13 +67,17 @@ pub fn after_claim(
 
 pub fn before_done(store: &Store, tools: &Tools, worker_id: &str) -> Result<Vec<String>> {
     let worker = workers::get(store.conn(), worker_id)?;
-    let (Some(ledger_hooks), Some(task_id)) = (&tools.hooks, &worker.task_id) else {
+    let Some(task_id) = &worker.task_id else {
         return Ok(Vec::new());
     };
     if worker.status()? == WorkerStatus::Done {
         return Ok(Vec::new());
     }
     let task = tasks::get(store.conn(), task_id)?;
+    land::refuse_commits_after_finish(store, &tools.git, &worker, &task)?;
+    let Some(ledger_hooks) = &tools.hooks else {
+        return Ok(Vec::new());
+    };
     let site = Site::of(store.conn(), tools, &worker, &task)?;
     let verdict = site.run(ledger_hooks, HookEvent::PreDone, &HookInput::default());
     if let Some(block) = &verdict.block {

@@ -8,6 +8,11 @@ triggers:
   - this shows the wrong result
   - the app crashes when I do this
   - it worked before the last release
+  - a number, a date or a text is wrong
+  - a button or a page does not respond
+  - an error message or an exception appears
+  - this is broken and stopped working
+  - something happens twice or not at all
 not_for:
   - { case: the present behaviour is as intended and you want another one, use: wf-new-feature }
   - { case: the result is right and only too slow, use: wf-performance-fix }

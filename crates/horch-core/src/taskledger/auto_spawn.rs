@@ -21,6 +21,7 @@ use crate::routing::decision::{decide, Decision, GateFlags};
 use crate::routing::eligible::eligible_fallbacks;
 use crate::routing::policy::{default_max_workers, Policy};
 use crate::routing::quota::{model_family, pool_for, PoolReading, QuotaView, State};
+use crate::routing::runs_on::{carry, RunChoice};
 use crate::runtime::machine::{Known, MachineSnapshot};
 
 pub trait Spawner {
@@ -32,6 +33,7 @@ pub struct SpawnRequest<'a> {
     pub run: &'a Run,
     pub task_id: &'a str,
     pub persona: &'a str,
+    pub pool: &'a str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +127,7 @@ pub fn reconcile_spawns(
         capacity,
         spawner,
         settled: BTreeSet::new(),
-        stopped_personas: BTreeMap::new(),
+        stopped: Vec::new(),
         pass: AutoSpawnPass::default(),
     };
     while engine.spawned_one()? {}
@@ -189,8 +191,51 @@ struct Engine<'a> {
     capacity: &'a Capacity<'a>,
     spawner: &'a dyn Spawner,
     settled: BTreeSet<String>,
-    stopped_personas: BTreeMap<String, Hold>,
+    stopped: Vec<(String, RunChoice, Hold)>,
     pass: AutoSpawnPass,
+}
+
+struct Demand {
+    task: Task,
+    persona: String,
+    choice: RunChoice,
+    teammate: Option<Teammate>,
+    falls_away: Vec<String>,
+}
+
+impl Demand {
+    fn of(task: Task, persona: String, roster: &Roster) -> Demand {
+        let choice = task.run_choice();
+        let (teammate, falls_away) = roster
+            .get(&persona)
+            .map(|teammate| carry(roster, teammate, &choice))
+            .map(|chosen| (chosen.teammate, chosen.falls_away))
+            .unzip();
+        Demand {
+            task,
+            persona,
+            choice,
+            teammate,
+            falls_away: falls_away.unwrap_or_default(),
+        }
+    }
+
+    fn losses(&self) -> String {
+        match &self.teammate {
+            Some(teammate) if !self.falls_away.is_empty() => format!(
+                " On {} it runs without: {}.",
+                teammate.agent,
+                self.falls_away.join("; ")
+            ),
+            _ => String::new(),
+        }
+    }
+
+    fn pool(&self) -> &'static str {
+        self.teammate.as_ref().map_or("unknown", |t| {
+            pool_for(t.agent.as_str(), t.model.as_deref().unwrap_or_default())
+        })
+    }
 }
 
 impl Engine<'_> {
@@ -204,45 +249,57 @@ impl Engine<'_> {
             if !self.settled.insert(task.task_id.clone()) {
                 continue;
             }
-            let hold = match self.hold_before_spawn(&run, running, &task, &persona)? {
+            let demand = Demand::of(task, persona, self.capacity.roster);
+            let hold = match self.hold_before_spawn(&run, running, &demand)? {
                 Some(hold) => hold,
-                None => match self.spawn(&run, &task, &persona)? {
+                None => match self.spawn(&run, &demand)? {
                     Some(hold) => hold,
                     None => return Ok(true),
                 },
             };
-            if hold.reason == SpawnRefusalReason::UsageLimit {
-                self.stopped_personas
-                    .entry(persona.clone())
-                    .or_insert_with(|| hold.clone());
+            if hold.reason == SpawnRefusalReason::UsageLimit && self.stopped(&demand).is_none() {
+                self.stop(&demand, &hold);
             }
-            self.refuse(&task, &persona, &hold)?;
+            self.refuse(&demand, &hold)?;
         }
         Ok(false)
+    }
+
+    fn stopped(&self, demand: &Demand) -> Option<Hold> {
+        self.stopped
+            .iter()
+            .find(|(persona, choice, _)| *persona == demand.persona && *choice == demand.choice)
+            .map(|(_, _, hold)| hold.clone())
+    }
+
+    fn stop(&mut self, demand: &Demand, hold: &Hold) {
+        let (persona, choice) = (demand.persona.clone(), demand.choice.clone());
+        self.stopped.push((persona, choice, hold.clone()));
     }
 
     fn hold_before_spawn(
         &self,
         run: &Run,
         running: RunningWorkers,
-        task: &Task,
-        persona: &str,
+        demand: &Demand,
     ) -> Result<Option<Hold>> {
-        let failed = FailedLaunches::in_a_row(self.store.conn(), task)?;
+        let failed = FailedLaunches::in_a_row(self.store.conn(), &demand.task)?;
         Ok(foreign_ledger_hold(self.capacity.foreign_ledger)
             .or_else(|| pause_hold(run))
             .or_else(|| failed.stop_hold())
-            .or_else(|| capacity_hold(running, persona, self.capacity))
-            .or_else(|| self.stopped_personas.get(persona).cloned())
+            .or_else(|| capacity_hold(running, demand, self.capacity))
+            .or_else(|| self.stopped(demand))
             .or_else(|| failed.retry_hold(self.capacity.quota.now))
-            .or_else(|| failed.usage_hold(persona, self.capacity)))
+            .or_else(|| failed.usage_hold(demand, self.capacity)))
     }
 
-    fn spawn(&mut self, run: &Run, task: &Task, persona: &str) -> Result<Option<Hold>> {
+    fn spawn(&mut self, run: &Run, demand: &Demand) -> Result<Option<Hold>> {
+        let task = &demand.task;
         let request = SpawnRequest {
             run,
             task_id: &task.task_id,
-            persona,
+            persona: &demand.persona,
+            pool: demand.pool(),
         };
         let newest_before = newest_worker(self.store.conn(), &task.task_id)?;
         let hold = match self.spawner.spawn(&request) {
@@ -256,6 +313,7 @@ impl Engine<'_> {
                 if let Some(from) = substituted_from {
                     text.push_str(&format!(" It substitutes for {from}."));
                 }
+                text.push_str(&demand.losses());
                 self.store.immediate(|tx| {
                     let about = About {
                         worker: Some(&worker_id),
@@ -290,17 +348,17 @@ impl Engine<'_> {
                 launch_hold(&reason)
             }
         };
-        self.stopped_personas
-            .insert(persona.to_string(), hold.clone());
+        self.stop(demand, &hold);
         let stopped = FailedLaunches::in_a_row(self.store.conn(), task)?.stop_hold();
         Ok(Some(stopped.unwrap_or(hold)))
     }
 
-    fn refuse(&mut self, task: &Task, persona: &str, hold: &Hold) -> Result<()> {
+    fn refuse(&mut self, demand: &Demand, hold: &Hold) -> Result<()> {
+        let task = &demand.task;
         let cause = self
             .store
-            .immediate(|tx| record_refusal(tx, task, persona, hold))?;
-        let decision = self.decision(task, persona, hold);
+            .immediate(|tx| record_refusal(tx, task, &demand.persona, hold))?;
+        let decision = self.decision(demand, hold);
         self.pass.decisions.extend(decision);
         self.pass.refusals.push(TaskRefusal {
             task_id: task.task_id.clone(),
@@ -311,14 +369,21 @@ impl Engine<'_> {
         Ok(())
     }
 
-    fn decision(&self, task: &Task, persona: &str, hold: &Hold) -> Option<DecisionNeeded> {
+    fn decision(&self, demand: &Demand, hold: &Hold) -> Option<DecisionNeeded> {
+        let task = &demand.task;
         let pools_are_exhausted = match hold.reason {
             SpawnRefusalReason::UsageLimit => true,
-            SpawnRefusalReason::PoolPace => every_pool_blocks(persona, self.capacity),
+            SpawnRefusalReason::PoolPace => demand
+                .teammate
+                .as_ref()
+                .is_some_and(|teammate| every_pool_blocks(teammate, self.capacity)),
             _ => false,
         };
         if pools_are_exhausted {
-            let fallback = task.fallback_persona.clone().filter(|f| f != persona)?;
+            let fallback = task
+                .fallback_persona
+                .clone()
+                .filter(|_| task.has_unused_fallback())?;
             return Some(DecisionNeeded::MoveToFallback {
                 task_id: task.task_id.clone(),
                 task: task.short(),
@@ -352,7 +417,7 @@ fn tasks_without_worker(conn: &Connection, run_id: &str) -> Result<Vec<(Task, St
             continue;
         }
         match on_the_way.get_mut(&persona) {
-            Some(n) if *n > 0 => *n -= 1,
+            Some(n) if *n > 0 && task.run_choice().is_default() => *n -= 1,
             _ => out.push((task, persona)),
         }
     }
@@ -488,18 +553,15 @@ impl FailedLaunches {
         (now < retry_at).then(|| launch_hold(&newest.reason))
     }
 
-    fn usage_hold(&self, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
+    fn usage_hold(&self, demand: &Demand, capacity: &Capacity<'_>) -> Option<Hold> {
         let newest = self.usage_refusals_newest_first.first()?;
         let refused_at = clock::parse(&newest.ended_at)?;
         let retry_at = refused_at + retry_delay(self.usage_refusals_newest_first.len());
-        let teammate = capacity.roster.get(persona);
+        let teammate = demand.teammate.as_ref();
         let got_room = teammate.is_some_and(|t| got_room_since(refused_at, t, capacity));
-        let pool = teammate.map_or("unknown", |t| {
-            pool_for(t.agent.as_str(), t.model.as_deref().unwrap_or_default())
-        });
         (capacity.quota.now < retry_at && !got_room).then(|| Hold {
             reason: SpawnRefusalReason::UsageLimit,
-            subject: format!("{pool}: "),
+            subject: format!("{}: ", demand.pool()),
             measured: newest.reason.clone(),
         })
     }
@@ -671,10 +733,14 @@ fn mark_workspace_gone(tx: &Transaction, worker_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn capacity_hold(running: RunningWorkers, persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
+fn capacity_hold(
+    running: RunningWorkers,
+    demand: &Demand,
+    capacity: &Capacity<'_>,
+) -> Option<Hold> {
     worker_hold(running.live_in_run, capacity.machine, capacity.policy)
         .or_else(|| load_hold(running.new_on_machine, capacity.machine, capacity.policy))
-        .or_else(|| pace_hold(persona, capacity))
+        .or_else(|| pace_hold(demand.teammate.as_ref()?, capacity))
 }
 
 fn foreign_ledger_hold(foreign_ledger: Option<&str>) -> Option<Hold> {
@@ -733,9 +799,8 @@ fn load_hold(new_workers: u32, machine: &MachineSnapshot, policy: &Policy) -> Op
     })
 }
 
-fn pace_hold(persona: &str, capacity: &Capacity<'_>) -> Option<Hold> {
+fn pace_hold(teammate: &Teammate, capacity: &Capacity<'_>) -> Option<Hold> {
     let (view, limit) = (capacity.quota, capacity.policy.auto_spawn_max_pace);
-    let teammate = capacity.roster.get(persona)?;
     let (agent, model) = (
         teammate.agent.as_str(),
         teammate.model.as_deref().unwrap_or_default(),
@@ -768,13 +833,11 @@ fn pool_pace(view: &QuotaView, agent: &str, model: &str) -> Option<f64> {
         .reduce(f64::max)
 }
 
-fn every_pool_blocks(persona: &str, capacity: &Capacity<'_>) -> bool {
-    capacity.roster.get(persona).is_some_and(|teammate| {
-        eligible_fallbacks(teammate, capacity.roster, capacity.quota)
-            .iter()
-            .filter(|e| e.is_eligible())
-            .all(|e| e.pool_state.blocks())
-    })
+fn every_pool_blocks(teammate: &Teammate, capacity: &Capacity<'_>) -> bool {
+    eligible_fallbacks(teammate, capacity.roster, capacity.quota)
+        .iter()
+        .filter(|e| e.is_eligible())
+        .all(|e| e.pool_state.blocks())
 }
 
 fn record_refusal(tx: &Transaction, task: &Task, persona: &str, hold: &Hold) -> Result<String> {
@@ -893,6 +956,7 @@ mod tests {
     use crate::routing::quota::{QuotaFile, Window, POOL_CLAUDE, POOL_CODEX, POOL_ZEN};
     use crate::runtime::machine::GpuClass;
     use crate::taskledger::runs::NewRun;
+    use crate::taskledger::tasks::tests::ticket_that_runs_on;
     use crate::taskledger::tasks::NewTask;
 
     const NOW: &str = "2026-12-20T12:00:00Z";
@@ -912,6 +976,7 @@ mod tests {
 
     const REFUSED: Reply = Reply::Refuse("7d 99%");
     const SECONDS_TO_RESET: i64 = 600;
+    const ON_CODEX: &str = "primary harness `codex` model `gpt-5-codex`";
 
     struct FakeSpawner {
         ledger: PathBuf,
@@ -974,7 +1039,7 @@ mod tests {
                     let line = format!("REFUSED: dev cannot start. claude exhausted ({reason}).");
                     self.insert_failed_worker(request, &line);
                     SpawnOutcome::Refused {
-                        pool: "claude".into(),
+                        pool: request.pool.into(),
                         reason: reason.into(),
                     }
                 }
@@ -1096,6 +1161,24 @@ mod tests {
 
         fn add_task(&mut self, title: &str) -> Task {
             self.add(title, |_| {})
+        }
+
+        fn add_task_on(&mut self, title: &str, runs_on: &str) -> Task {
+            self.add(title, |new| {
+                new.fallback = Some("dev".into());
+                new.ticket_snapshot = ticket_that_runs_on(runs_on);
+            })
+        }
+
+        fn with_a_ticket_on(runs_on: &str) -> Fleet {
+            let mut fleet = Fleet::new();
+            fleet.roster.insert_for_test(Teammate {
+                generic: true,
+                offered: true,
+                ..teammate("codex-seat", HarnessKind::Codex, "gpt-5-codex", &[])
+            });
+            fleet.add_task_on("a", runs_on);
+            fleet
         }
 
         fn run(&self) -> Run {
@@ -1633,6 +1716,95 @@ mod tests {
         let pass = fleet.pass(Reply::Start);
         assert_eq!(pass.refusals[0].reason, SpawnRefusalReason::PoolPace);
         assert_eq!(pass.decisions.len(), 1);
+    }
+
+    #[test]
+    fn the_pace_hold_reads_the_pool_of_the_model_that_the_ticket_names() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        fleet.set_pool(POOL_CODEX, PACE_1_8);
+        let refusal = fleet.refused_before_spawning();
+        assert_eq!(refusal.reason, SpawnRefusalReason::PoolPace);
+        assert!(refusal.cause_ref.starts_with("codex at"), "{refusal:?}");
+        fleet.set_pool(POOL_CODEX, PACE_1_0);
+        fleet.set_pool(POOL_CLAUDE, PACE_1_8);
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
+    }
+
+    #[test]
+    fn a_ticket_that_names_its_model_waits_for_that_pool_and_not_for_a_fallback() {
+        let mut fleet = Fleet::with_a_ticket_on("primary model `sonnet`");
+        fleet.set_pool(POOL_CLAUDE, PACE_1_8);
+        let refusal = fleet.refused_before_spawning();
+        assert_eq!(refusal.reason, SpawnRefusalReason::PoolPace);
+    }
+
+    #[test]
+    fn the_wait_after_a_usage_refusal_names_the_pool_of_the_model_of_the_ticket() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        let refused = fleet.pass(REFUSED).refusals.remove(0);
+        assert_eq!(refused.cause_ref, "codex: 7d 99%");
+        fleet.wait(1);
+        assert_eq!(fleet.refused_before_spawning().cause_ref, "codex: 7d 99%");
+    }
+
+    #[test]
+    fn a_refused_model_does_not_stop_the_same_persona_on_another_model() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        fleet.add_task("b");
+        fleet.add_task_on("c", ON_CODEX);
+        let spawner = fleet.spawner(REFUSED);
+        fleet.pass_with(&spawner);
+        assert_eq!(spawner.asked.borrow().len(), 2, "1 try for each choice");
+    }
+
+    #[test]
+    fn a_worker_on_its_way_to_any_task_does_not_count_for_a_ticket_with_a_choice() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        let new = NewWorker {
+            run_id: fleet.run_id.clone(),
+            persona: "dev".into(),
+            ..Default::default()
+        };
+        fleet
+            .store
+            .immediate(|tx| workers::insert(tx, &new))
+            .unwrap();
+        assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
+    }
+
+    #[test]
+    fn the_start_report_names_what_the_teammate_loses_on_the_harness_of_the_ticket() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        let mut dev = fleet.roster.get("dev").unwrap().clone();
+        dev.disallowed_tools = vec!["Edit".into(), "Write".into()];
+        fleet.roster.insert_for_test(dev);
+        fleet.pass(Reply::Start);
+        let text: String = fleet
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM events WHERE kind = 'auto_spawned'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            text.ends_with(
+                " On codex it runs without: tool permissions: disallowed_tools (Edit, Write)."
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_same_persona_on_another_model_is_a_fallback_to_decide_on() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        let decisions = fleet.pass(REFUSED).decisions;
+        assert!(
+            matches!(&decisions[..], [DecisionNeeded::MoveToFallback { fallback_persona, .. }]
+                if fallback_persona == "dev"),
+            "{decisions:?}"
+        );
     }
 
     #[test]

@@ -132,6 +132,11 @@ impl PaneCheck {
         }
     }
 
+    pub fn scratch_name(&self) -> String {
+        let name = self.scratch.0.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+
     pub fn sandboxed(&self, dir: &Path, inner: &Command) -> Result<Command> {
         let sandbox = pane_sandbox::recorded(&self.socket)
             .context("the check has no sandbox like the one of its pane, so it does not run")?;

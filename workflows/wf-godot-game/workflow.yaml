@@ -8,6 +8,8 @@ triggers:
   - build a small 2D game
   - make a playable slice of my game idea
   - start a new Godot project for this game
+  - make a platformer, a puzzle or an arcade game
+  - a game with levels, enemies and a score
 not_for:
   - { case: "the game exists and needs a better feel, a new balance or an engine upgrade", use: wf-game-overhaul }
   - { case: the game exists and gets 1 more capability, use: wf-new-feature }

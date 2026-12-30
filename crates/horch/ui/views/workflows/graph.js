@@ -1,10 +1,10 @@
 import { COLUMN, NODE_W, PORT_Y, ROW, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
 
-export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, description: 500, instructions: 4000 });
+export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, description: 500, instructions: 4000, skills: 3 });
 
 export const emptyGraph = () => ({ version: 1, id: '', name: '', description: '', nodes: [], edges: [] });
 
-const SLUG_LENGTH = 63;
+export const SLUG_LENGTH = 63;
 export const slugOf = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim().replaceAll(' ', '-').slice(0, SLUG_LENGTH);
 
 const idNumber = node => Number(/^n(\d+)$/.exec(node.id)?.[1] ?? 0);
@@ -16,6 +16,10 @@ export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph
 const patched = (id, patch) => node => node.id === id ? { ...node, ...patch } : node;
 export const updateNode = (graph, id, patch) => ({ ...graph, nodes: graph.nodes.map(patched(id, patch)) });
 export const nodeOf = (graph, id) => graph.nodes.find(node => node.id === id);
+export function setSkills(graph, id, skills) {
+  const distinct = [...new Set(skills)];
+  return updateNode(graph, id, { skill: distinct[0], skills: distinct });
+}
 
 const touches = id => edge => edge.from === id || edge.to === id;
 const isApart = id => edge => !touches(id)(edge);

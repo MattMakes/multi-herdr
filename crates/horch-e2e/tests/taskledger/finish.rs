@@ -736,3 +736,23 @@ fn a_killed_detached_finish_is_reported_by_the_next_finish() {
     let mail = wait_for("the finish mail", || finish_mail(&h));
     assert!(mail.contains("every finish step passed"), "{mail}");
 }
+
+#[test]
+fn a_finish_names_each_step_that_did_not_repeat_the_check() {
+    let tmp = tempfile::tempdir().unwrap();
+    let runs = tmp.path().join("runs");
+    let check = format!("echo run >> '{}'", runs.display());
+    let steps = "check,recheck,land";
+    let (h, w) = pane_world_in(finish_world("tl-1-check"), steps, &check, None);
+
+    let shown = ok_as(&h, &w, &["ledger", "finish", "--wait"]);
+
+    assert_eq!(std::fs::read_to_string(runs).unwrap(), "run\n");
+    let line = |step: &str| shown.lines().find(|l| l.contains(step)).unwrap();
+    assert!(line(" check ").ends_with("exit 0"), "{shown}");
+    for step in [" recheck ", " land "] {
+        let text = line(step);
+        assert!(text.contains(" passed "), "{shown}");
+        assert!(text.contains("passed on the same code at 20"), "{shown}");
+    }
+}

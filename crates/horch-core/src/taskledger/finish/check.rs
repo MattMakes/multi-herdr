@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 
 use super::group::Part;
 use super::land::require_no_rebase;
+use super::reuse::{EarlierRun, Judged};
 use super::{Ctx, Outcome};
 use crate::harness::pane_check::CheckCommand;
 use crate::messaging::broker;
@@ -52,6 +53,18 @@ pub(super) enum Checked {
     Passed,
     Failed,
     TimedOut(Duration),
+}
+
+#[derive(Debug)]
+pub(super) enum CheckResult {
+    Green(Option<EarlierRun>),
+    Red(Checked, String),
+}
+
+impl CheckResult {
+    pub(super) fn is_green(&self) -> bool {
+        matches!(self, CheckResult::Green(_))
+    }
 }
 
 fn run_check(
@@ -235,16 +248,26 @@ fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Re
     Ok(cmd.into())
 }
 
-pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
+pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<CheckResult> {
     let Some(cmd) = check_command(cx)? else {
-        return Ok(None);
+        return Ok(CheckResult::Green(None));
     };
     let timeout = step_timeout(cx);
     let sandboxed = cx.tools.codex.runs(cx.worker);
     let process = check_process(cx, dir, cmd, sandboxed)?;
+    let judged = judged_code(cx, dir, &process);
+    if let Some(earlier) = judged.as_ref().and_then(|code| cx.passed_check.on(code)) {
+        return Ok(CheckResult::Green(Some(earlier)));
+    }
+    cx.passed_check.forget(&cx.evidence_dir)?;
     let checked = run_check(process, dir, cmd, log, timeout)?;
     let why = match checked {
-        Checked::Passed => return Ok(None),
+        Checked::Passed => {
+            if let Some(code) = judged {
+                cx.passed_check.remember(&code, log, &cx.evidence_dir)?;
+            }
+            return Ok(CheckResult::Green(None));
+        }
         Checked::Failed if sandboxed => format!(
             "`{cmd}` failed in the codex sandbox, which lets it write only {} and {}; read {}{}",
             dir.display(),
@@ -259,7 +282,12 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
             log.display()
         ),
     };
-    Ok(Some((checked, why)))
+    Ok(CheckResult::Red(checked, why))
+}
+
+fn judged_code(cx: &Ctx<'_>, dir: &Path, check: &Command) -> Option<Judged> {
+    cx.worktree.as_ref()?;
+    Judged::of(&cx.tools.git, dir, check, cx.tools.codex.pane.as_ref()).ok()
 }
 
 fn refused_socket_note(on_linux: bool, log: &[u8]) -> &'static str {
@@ -312,8 +340,12 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
         .evidence_dir
         .join(format!("{}-{}.log", cx.seq, name.as_str()));
     let tree = cx.tools.git.tree(&cx.dir).ok();
-    let red = check_in(cx, &cx.dir, &log)?;
-    Ok(check_outcome(cmd, log, red).judged(tree))
+    if name == StepName::Recheck {
+        cx.passed_check
+            .take_from_an_earlier_finish(&cx.evidence_dir);
+    }
+    let result = check_in(cx, &cx.dir, &log)?;
+    Ok(check_outcome(cmd, log, result).judged(tree))
 }
 
 pub(super) fn checked_command<'a>(cx: &'a Ctx<'_>) -> std::result::Result<&'a str, Box<Outcome>> {
@@ -325,9 +357,16 @@ pub(super) fn checked_command<'a>(cx: &'a Ctx<'_>) -> std::result::Result<&'a st
     Err(Box::new(outcome))
 }
 
-pub(super) fn check_outcome(cmd: &str, log: PathBuf, red: Option<(Checked, String)>) -> Outcome {
-    let Some((checked, why)) = red else {
-        return Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed"));
+pub(super) fn check_outcome(cmd: &str, log: PathBuf, result: CheckResult) -> Outcome {
+    let (checked, why) = match result {
+        CheckResult::Red(checked, why) => (checked, why),
+        CheckResult::Green(None) => {
+            return Outcome::pass("exit 0", Some(log), &format!("`{cmd}` passed"));
+        }
+        CheckResult::Green(Some(earlier)) => {
+            let note = format!("`{cmd}` {earlier}, so it did not run again");
+            return Outcome::pass(&earlier.to_string(), Some(earlier.log), &note);
+        }
     };
     let verdict = match checked {
         Checked::TimedOut(_) => "timed out",

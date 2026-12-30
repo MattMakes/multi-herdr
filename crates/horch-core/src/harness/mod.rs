@@ -306,6 +306,15 @@ impl HarnessKind {
         self.adapter().model_takes_effort(model)
     }
 
+    pub(crate) fn price_table_prefix(self) -> Option<&'static str> {
+        match self {
+            HarnessKind::Claude => Some("claude-"),
+            HarnessKind::Codex => Some("gpt-"),
+            HarnessKind::Antigravity => Some("gemini-"),
+            _ => None,
+        }
+    }
+
     pub(crate) fn unsupported_fields(self, t: &Teammate) -> Vec<&'static str> {
         self.adapter().validate(t)
     }

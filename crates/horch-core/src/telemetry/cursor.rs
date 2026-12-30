@@ -76,6 +76,12 @@ pub(crate) fn file_identity(meta: &std::fs::Metadata) -> (u64, u64) {
 }
 
 impl Cursor {
+    pub(crate) fn starts_over(&self, path: &Path, meta: &std::fs::Metadata) -> bool {
+        (self.dev, self.ino) != file_identity(meta)
+            || meta.len() < self.offset
+            || self.path != path.to_string_lossy()
+    }
+
     pub(crate) fn remember(&mut self, seen: Seen) {
         self.recent.retain(|s| s.id != seen.id);
         self.recent.push(seen);
@@ -97,9 +103,7 @@ pub(crate) fn poll_lines_until(
 ) -> std::io::Result<bool> {
     let file = std::fs::File::open(path)?;
     let meta = file.metadata()?;
-    let (dev, ino) = file_identity(&meta);
-    let path_str = path.to_string_lossy().into_owned();
-    reset_if_moved(cursor, dev, ino, meta.len(), path_str);
+    reset_if_moved(cursor, path, &meta);
     let mut reader = BufReader::with_capacity(1 << 20, file);
     reader.seek(SeekFrom::Start(cursor.offset))?;
     let mut buf = LINE.take();
@@ -178,12 +182,9 @@ impl SkillLoadTail {
         let Ok(meta) = std::fs::metadata(&path) else {
             return self.files.remove(&path).is_some();
         };
-        let (dev, ino) = file_identity(&meta);
-        let path_str = path.to_string_lossy().into_owned();
         let log = self.files.entry(path.clone()).or_default();
-        let c = &log.cursor;
-        let moved = c.dev != dev || c.ino != ino || meta.len() < c.offset || c.path != path_str;
-        if !moved && c.offset == meta.len() {
+        let moved = log.cursor.starts_over(&path, &meta);
+        if !moved && log.cursor.offset == meta.len() {
             return false;
         }
         if moved {
@@ -217,10 +218,11 @@ fn skill_load_logs(dir: &Path) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-fn reset_if_moved(cursor: &mut Cursor, dev: u64, ino: u64, len: u64, path: String) {
-    if cursor.dev != dev || cursor.ino != ino || len < cursor.offset || cursor.path != path {
+fn reset_if_moved(cursor: &mut Cursor, path: &Path, meta: &std::fs::Metadata) {
+    if cursor.starts_over(path, meta) {
+        let (dev, ino) = file_identity(meta);
         *cursor = Cursor {
-            path,
+            path: path.to_string_lossy().into_owned(),
             agent: std::mem::take(&mut cursor.agent),
             session_id: std::mem::take(&mut cursor.session_id),
             dev,

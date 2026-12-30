@@ -11,6 +11,7 @@ use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
 use horch_core::taskledger::tasks::{self, NewTask};
+use horch_core::taskledger::teams;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
 
@@ -291,20 +292,28 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
     let attempts = workers::attempts_at(conn, &t.task_id)?;
     let blockers = tasks::blockers(conn, &t.task_id)?;
     let skill_steps = status::list_skill_steps(conn, &t.task_id)?;
+    let team = teams::view(conn, t)?;
     if as_json {
         let own = tasks::files(
             conn,
             &t.task_id,
             horch_core::taskledger::model::FileMode::Own,
         )?;
-        json(&serde_json::json!({
+        let mut shown = serde_json::json!({
             "task": t, "events": events, "attempts": attempts,
             "blocked_by": blockers.iter().map(|b| b.short()).collect::<Vec<_>>(),
             "own": own, "skill_steps": skill_steps,
-        }))?;
+        });
+        if let Some(team) = team {
+            shown["team"] = serde_json::to_value(team)?;
+        }
+        json(&shown)?;
     } else {
         print_task(t, &blockers, &attempts, &events);
         print_skill_steps(&skill_steps);
+        if let Some(team) = team {
+            output::print(&team.to_string());
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

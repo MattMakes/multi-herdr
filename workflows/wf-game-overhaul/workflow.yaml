@@ -10,6 +10,8 @@ triggers:
   - restyle the graphics and the sound of this game
   - rebalance my game
   - move my game to the new Godot version and polish it
+  - improve the controls, the graphics and the difficulty of an old game
+  - players find the game boring, unfair or ugly
 not_for:
   - { case: the game does not exist yet, use: wf-godot-game }
   - { case: the engine is Unreal, use: wf-unreal-game }

@@ -5,8 +5,10 @@ use crate::taskledger::evidence;
 use crate::taskledger::finish::detach;
 use crate::taskledger::model::{StepName, StepStatus};
 use crate::taskledger::runs::Run;
-use crate::taskledger::tasks::tests::{claim_id, hire, queue, store_with_run};
-use crate::taskledger::tasks::{files, resolve};
+use crate::taskledger::tasks::tests::{
+    claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
+};
+use crate::taskledger::tasks::{add, files, resolve, NewTask};
 use crate::taskledger::Store;
 
 fn running_task(store: &mut Store, run: &Run) -> (Task, String) {
@@ -314,4 +316,197 @@ fn fu_a27_refresh_refuses_an_invalid_ticket_a_missing_file_and_a_running_task() 
         e.contains("is running") && e.contains("horch ledger stop"),
         "{e}"
     );
+}
+
+fn fail_attempt(store: &mut Store, run: &Run, task: &Task) {
+    let worker = spawn_for(store, run, "dev", Some(&task.task_id));
+    claim_id(store, &worker).unwrap();
+    store
+        .conn()
+        .execute(
+            "UPDATE workers SET status = 'incomplete', end_reason = 'died' WHERE worker_id = ?1",
+            [&worker],
+        )
+        .unwrap();
+    store
+        .immediate(|tx| requeue(tx, &task.task_id, "it died"))
+        .unwrap();
+}
+
+#[test]
+fn a_retry_keeps_the_choice_and_the_fallback_can_be_the_same_teammate_on_another_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = queue(&mut store, &run, "a", "dev", |n| {
+        n.fallback = Some("dev".into());
+        n.ticket_snapshot =
+            ticket_that_runs_on("primary harness `codex` model `sol`, fallback model `sonnet`");
+    });
+    let model = |store: &Store| {
+        let task = get(store.conn(), &task.task_id).unwrap();
+        task.run_choice().model.unwrap()
+    };
+    assert_eq!(model(&store), "sol");
+    fail_attempt(&mut store, &run, &task);
+    assert_eq!(model(&store), "sol");
+    fail_attempt(&mut store, &run, &task);
+    assert_eq!(model(&store), "sonnet");
+    let moved = get(store.conn(), &task.task_id).unwrap();
+    assert!(!moved.has_unused_fallback());
+    assert_eq!(moved.held_reason, None);
+}
+
+#[test]
+fn the_same_teammate_with_the_same_choice_is_no_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let mut new = NewTask::work("a", "tickets/a.md", "dev");
+    new.fallback = Some("dev".into());
+    for runs_on in [
+        None,
+        ticket_that_runs_on("primary model `sonnet`, fallback model `sonnet`"),
+    ] {
+        new.ticket_snapshot = runs_on;
+        let refused = store
+            .immediate(|tx| add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap_err();
+        assert!(refused.to_string().contains("Runs on"), "{refused:#}");
+    }
+}
+
+#[test]
+fn a_held_task_that_moves_to_the_same_teammate_on_another_model_can_be_queued_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = queue(&mut store, &run, "a", "dev", |n| {
+        n.fallback = Some("dev".into());
+        n.ticket_snapshot = ticket_that_runs_on("fallback model `sonnet`");
+    });
+    fail_attempt(&mut store, &run, &task);
+    store
+        .conn()
+        .execute("UPDATE tasks SET held_reason = '3 attempts failed'", [])
+        .unwrap();
+    let held = get(store.conn(), &task.task_id).unwrap();
+    let release = |store: &mut Store, task: &Task| {
+        store.immediate(|tx| requeue_by_operator(tx, task, "try again"))
+    };
+    let refused = format!("{:#}", release(&mut store, &held).unwrap_err());
+    assert!(refused.contains("horch ledger fallback T-1"), "{refused}");
+    let moved = store
+        .immediate(|tx| fallback(tx, &held, "codex is empty"))
+        .unwrap();
+    release(&mut store, &moved).unwrap();
+}
+
+const TEAM: &str = "# 01: Parser\n\n<!-- horch-ticket: 1 -->\n**Kind:** feature\n**Fan-out:** `x/MAP.md`\n**Member:** 1 x `opus` · effort `high`\n";
+
+#[test]
+fn a_refresh_keeps_a_member_in_its_team_with_the_choice_of_its_member_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    queue(&mut store, &run, "team", "orchestrator", |n| {
+        n.ticket_snapshot = Some(TEAM.into());
+    });
+    std::fs::create_dir_all(dir.path().join("tickets")).unwrap();
+    std::fs::write(dir.path().join("tickets/b.md"), NEW_TICKET).unwrap();
+    let member = queue(&mut store, &run, "b", "opus", |n| {
+        n.ticket_snapshot = Some(OLD_TICKET.trim_end().to_string() + "\n**In team:** `T-1`\n");
+    });
+    let text = do_refresh(&mut store, &member)
+        .unwrap()
+        .ticket_snapshot
+        .unwrap();
+    assert!(text.contains("**In team:** `T-1`"), "{text}");
+    assert!(
+        text.contains("**Runs on:** primary effort `high`"),
+        "{text}"
+    );
+    assert!(text.contains("**Own:** `src/b.rs`"), "{text}");
+}
+
+#[test]
+fn a_step_of_the_orchestrator_refreshes_without_a_persona() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let step = "# 01: Pick\n\n<!-- horch-ticket: 1 -->\n**Orchestrator:** decide\n\nPick 1.\n";
+    std::fs::create_dir_all(dir.path().join("tickets")).unwrap();
+    std::fs::write(dir.path().join("tickets/a.md"), step.replace("1.", "2.")).unwrap();
+    let task = queue(&mut store, &run, "a", "orchestrator", |n| {
+        n.ticket_snapshot = Some(step.into());
+    });
+    let fresh = do_refresh(&mut store, &task).unwrap();
+    assert_eq!(fresh.primary_persona.as_deref(), Some("orchestrator"));
+    assert!(fresh.ticket_snapshot.unwrap().contains("Pick 2."));
+}
+
+#[test]
+fn a_worker_on_its_way_keeps_the_choice_of_its_ticket_until_it_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let on = |model: &str| {
+        format!(
+            "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`, fallback `dev`\n\
+             **Runs on:** primary model `{model}`, fallback model `haiku`\n**Kind:** docs\n\
+             **Own:** `src/a.rs`\n"
+        )
+    };
+    let file = dir.path().join("tickets/a.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let task = queue(&mut store, &run, "a", "dev", |new| {
+        new.fallback = Some("dev".into());
+        new.ticket_snapshot = Some(on("sonnet"));
+    });
+    let worker = spawn_for(&mut store, &run, "dev", Some(&task.task_id));
+
+    std::fs::write(&file, on("sonnet") + "\nMore text\n").unwrap();
+    do_refresh(&mut store, &task).expect("the choice is the same");
+    std::fs::write(&file, on("opus")).unwrap();
+    let refused = [
+        do_refresh(&mut store, &task),
+        store.immediate(|tx| fallback(tx, &task, "sonnet is slow")),
+    ];
+    for refused in refused {
+        let why = refused.unwrap_err().to_string();
+        assert!(
+            why.contains(&format!("horch ledger stop {worker}")),
+            "{why}"
+        );
+    }
+    let kept = get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(kept.run_choice().model.as_deref(), Some("sonnet"));
+
+    store
+        .conn()
+        .execute("UPDATE workers SET status = 'stopped'", [])
+        .unwrap();
+    let changed = do_refresh(&mut store, &task).unwrap();
+    assert_eq!(changed.run_choice().model.as_deref(), Some("opus"));
+}
+
+#[test]
+fn a_worker_on_its_way_keeps_the_teammate_of_its_ticket_until_it_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = ticketed(&mut store, &run, dir.path());
+    store
+        .conn()
+        .execute("UPDATE tasks SET fallback_persona = 'opus'", [])
+        .unwrap();
+    let task = get(store.conn(), &task.task_id).unwrap();
+    let worker = spawn_for(&mut store, &run, "dev", Some(&task.task_id));
+    let other = OLD_TICKET.replace("primary `dev`", "primary `opus`");
+    std::fs::write(dir.path().join("tickets/a.md"), other).unwrap();
+    for refused in [
+        do_refresh(&mut store, &task),
+        store.immediate(|tx| fallback(tx, &task, "dev is slow")),
+    ] {
+        let why = refused.unwrap_err().to_string();
+        assert!(
+            why.contains(&format!("horch ledger stop {worker}")),
+            "{why}"
+        );
+    }
+    let kept = get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(kept.claimable_by.as_deref(), Some("dev"));
 }

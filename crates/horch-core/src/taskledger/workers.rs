@@ -1074,6 +1074,19 @@ pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<Stri
     ))
 }
 
+pub(super) fn of_session(conn: &Connection, next: &Worker, key: &str) -> Result<Option<Worker>> {
+    let Some(run_id) = next.run_id.as_deref() else {
+        return Ok(None);
+    };
+    Ok(of_run(conn, run_id)?.into_iter().rfind(|w| {
+        w.worker_id != next.worker_id
+            && w.task_id.is_some()
+            && [&w.legacy_record_id, &w.session_id]
+                .into_iter()
+                .any(|id| id.as_deref() == Some(key))
+    }))
+}
+
 pub fn set_record(conn: &Connection, worker_id: &str, record_id: &str) -> Result<()> {
     let changed = conn.execute(
         "UPDATE workers SET legacy_record_id=?2 WHERE worker_id=?1",

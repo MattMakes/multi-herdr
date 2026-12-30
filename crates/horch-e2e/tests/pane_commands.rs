@@ -538,6 +538,14 @@ fn wait_until_the_check_runs(h: &Harness) {
     });
 }
 
+fn assert_tells_the_worker_to_stop(mail: &str) {
+    let advice = "T-1 is no longer this worker's (queued); stop work and end your turn";
+    assert!(mail.contains(advice), "{mail}");
+    for other in ["horch ledger finish", "horch done"] {
+        assert!(!mail.contains(other), "{mail}");
+    }
+}
+
 #[test]
 fn a_finish_that_starts_after_its_pane_ended_mails_its_result_and_lands_nothing() {
     let mut h = finish_world("pane-end", "true");
@@ -551,7 +559,7 @@ fn a_finish_that_starts_after_its_pane_ended_mails_its_result_and_lands_nothing(
 
     assert_eq!(results[0].0, "0", "{}", results[0].1);
     let mail = finish_mail(&h.state);
-    assert!(mail.contains("no longer this worker's"), "{mail}");
+    assert_tells_the_worker_to_stop(&mail);
     assert_eq!(landed_file(&h), None);
 }
 
@@ -575,6 +583,7 @@ fn a_finish_whose_pane_ends_during_its_check_mails_its_result_and_lands_nothing(
     assert_eq!(results[0].0, "0", "{}", results[0].1);
     let mail = finish_mail(&h.state);
     assert!(mail.contains("check passed, land failed"), "{mail}");
+    assert_tells_the_worker_to_stop(&mail);
     assert_eq!(landed_file(&h), None);
 }
 

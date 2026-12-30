@@ -127,6 +127,7 @@ found_skill_suites() {
 }
 
 other_suites() {
+  step python3 -m unittest discover -s scripts/tests
   step python3 -m unittest discover -s scripts/comments/tests
   step python3 -m unittest discover -s scripts/deadcode/tests
   step python3 -m unittest discover -s scripts/changelog/tests

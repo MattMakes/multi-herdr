@@ -47,10 +47,12 @@ SAYS_THE_REQUEST = re.compile(r"\b(?:from the request:|in the request\b)", re.IG
 QUOTED_WORDS = re.compile(r'"([^"]+)"')
 NAMED_FILE = re.compile(r"\w[\w./-]*\.[A-Za-z]\w*")
 REASON_SECTIONS = ("Context", "Evidence")
+SPAWN_PHASES = ("research", "plan", "implementation", "validation")
 REASON_REFERENCE = re.compile(r"\bT-\d+\b|\b[Pp]hases? \d+|\bF\d+\b")
 REASON_SHOWN = 300
 WORKFLOWS = Path(__file__).resolve().parents[3] / "workflows"
 ACCEPTING_VERDICT = re.compile(r"Verdict: (accept|PASS|go)\b")
+ON_THE_VERDICT = re.compile(r"(?i)\b(?:verdict|accept|known limits?|open (?:finding|line)s?)\b")
 
 
 def cell(value) -> str:
@@ -249,9 +251,13 @@ def events_of(facts: Facts, task: dict, kind: str) -> list:
     return [event for event in facts.events if event["task_id"] == task["task_id"] and event["kind"] == kind]
 
 
+def names_no_workflow(phase) -> bool:
+    return not phase or phase in SPAWN_PHASES
+
+
 def extra_tasks(facts: Facts) -> list:
-    unphased = [task for task in facts.tasks if not task["phase"]]
-    return [task for task in unphased if any(e["actor"] == "orchestrator" for e in events_of(facts, task, "added"))]
+    beside = [task for task in facts.tasks if names_no_workflow(task["phase"])]
+    return [task for task in beside if any(e["actor"] == "orchestrator" for e in events_of(facts, task, "added"))]
 
 
 def section_text(ticket: str, name: str) -> str:
@@ -299,7 +305,8 @@ def run_rows(facts: Facts) -> list:
     replaced = [("replaced file", entry["path"]) for entry in facts.operator if entry.get("replaced")]
     started = fixed_rows(facts) + [skipped_row(facts)] + setting_rows(facts)
     asked = long_wait_rows(facts) + prompt_rows(facts) + question_rows(facts) + tester_rows(facts)
-    return started + ended + replaced + extra_rows(facts) + waiver_rows(facts) + asked
+    decided = waiver_rows(facts) + review_question_rows(facts)
+    return started + ended + replaced + extra_rows(facts) + decided + asked
 
 
 def checked_workers(facts: Facts) -> list:
@@ -499,7 +506,8 @@ def written_named(text: str) -> str:
 def rule_workflow(facts: Facts) -> tuple:
     phases = [task["phase"] for task in facts.tasks if task["phase"]]
     listed = f"task phases: {', '.join(phases) or 'none'}"
-    own = bool(phases) and all(phase.startswith(f"{facts.spec['id']}/") for phase in phases)
+    named = [phase for phase in phases if not names_no_workflow(phase)]
+    own = bool(named) and all(phase.startswith(f"{facts.spec['id']}/") for phase in named)
     return judged(([] if own else [listed]) + unexplained_faults(facts), listed)
 
 
@@ -618,9 +626,53 @@ def review_faults(facts: Facts) -> list:
     return [f"{path} ends in '{line}'" for path, line in found if line != wanted]
 
 
+def gives_verdict(facts: Facts, phase: dict) -> bool:
+    return any(last_line(facts.text(path)).startswith("Verdict: ") for path in phase.get("artifacts") or [])
+
+
+def review_rounds(facts: Facts) -> list:
+    judging = [phase["id"] for phase in facts.active_phases() if gives_verdict(facts, phase)]
+    return [rounds for rounds in map(facts.tasks_of, judging) if rounds]
+
+
+def asked_in(facts: Facts, tasks: list) -> list:
+    questions = [(task, event) for task in tasks for event in events_of(facts, task, "question")]
+    return [(task, event) for task, event in questions if event["actor"] == "worker"]
+
+
+def answer_to(facts: Facts, asked: dict) -> str:
+    given = [event for event in facts.events if event["kind"] == "answered" and event["mail_id"] == asked["mail_id"]]
+    return next((f"Answer of the {event['actor']}: {event['text'][:REASON_SHOWN]}" for event in given), "No answer.")
+
+
+def review_question_row(facts: Facts, number: int, task: dict, asked: dict) -> tuple:
+    said = f"{asked['at']} {task['name']}: {asked['text'][:REASON_SHOWN]}"
+    return (f"question of a review {number}", f"{said} {answer_to(facts, asked)}")
+
+
+def review_question_rows(facts: Facts) -> list:
+    every = asked_in(facts, [task for rounds in review_rounds(facts) for task in rounds])
+    return [review_question_row(facts, number, *found) for number, found in enumerate(every, 1)]
+
+
+def operator_replied(facts: Facts, task: dict, asked: dict) -> bool:
+    replies = [entry["time"] for entry in facts.operator if entry["kind"] == "answers"]
+    return any(asked["at"] <= time <= (task["finished_at"] or time) for time in replies)
+
+
+def verdict_faults(facts: Facts) -> list:
+    asked = asked_in(facts, [rounds[-1] for rounds in review_rounds(facts)])
+    named = [(task, event) for task, event in asked if ON_THE_VERDICT.search(event["text"])]
+    return [
+        f"{task['name']} asked about its verdict, and the operator did not answer: {event['text'][:REASON_SHOWN]}"
+        for task, event in named
+        if not operator_replied(facts, task, event)
+    ]
+
+
 def rule_outputs(facts: Facts) -> tuple:
     absent = [f"absent: {path}" for path in facts.artifacts() if not facts.files_at(path)]
-    faults = absent + review_faults(facts)
+    faults = absent + review_faults(facts) + verdict_faults(facts)
     return judged(faults, f"each output exists, the final review says {wanted_verdict(facts)}")
 
 

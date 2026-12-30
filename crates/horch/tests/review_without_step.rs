@@ -86,10 +86,14 @@ impl World {
     }
 
     fn name_the_boxed_reviewer(&self) {
+        self.end_the_fields_of_a_with("**Reviewers:** `boxed-reviewer`");
+    }
+
+    fn end_the_fields_of_a_with(&self, last: &str) {
         let path = self.tickets().join("a.md");
         let text = std::fs::read_to_string(&path).unwrap();
-        let named = "\n**Reviewers:** `boxed-reviewer`\n\n## Goal";
-        std::fs::write(&path, text.replacen("\n\n## Goal", named, 1)).unwrap();
+        let named = format!("\n{last}\n\n## Goal");
+        std::fs::write(&path, text.replacen("\n\n## Goal", &named, 1)).unwrap();
     }
 
     fn tickets(&self) -> PathBuf {
@@ -246,8 +250,10 @@ fn a_dry_run_names_only_the_tickets_that_ask_when_the_run_exists() {
 fn a_dry_run_of_an_expansion_names_a_ticket_whose_review_the_fan_out_ticket_raises() {
     let w = World::with_run("light");
     let parts = "tickets/parts/MAP.md";
-    let fan_out = format!("{LIGHT}**Fan-out:** `{parts}`\n**Team:** `rust-developer`\n");
-    w.ticket("a", &fan_out);
+    w.ticket("a", LIGHT);
+    w.end_the_fields_of_a_with(&format!(
+        "**Fan-out:** `{parts}`\n**Team:** `rust-developer`"
+    ));
     w.add();
     w.ticket("parts/b", NONE);
     let map = "# Map\n\n| # | Title |\n|---|---|\n| 01 | [B](b.md) |\n";

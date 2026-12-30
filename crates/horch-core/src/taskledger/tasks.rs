@@ -1,3 +1,4 @@
+pub mod approval;
 mod board;
 mod cancel;
 mod change;
@@ -13,7 +14,9 @@ use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
 use super::contention::grouping::WorktreeOverride;
-use super::map;
+use approval::Approval;
+
+use super::map::{self, runs_on::RunsOn};
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, Origin, ProgressSource, ReviewMode, SkillStepReport,
     SkillStepStatus, TaskKind, TaskStatus, WorkKind, WorktreeMode, MAX_TASK_SKILLS,
@@ -21,20 +24,24 @@ use super::model::{
 use super::runs::{Run, SOLO_PREFIX};
 use super::sql_words;
 use super::store::optional;
+use super::teams;
 use super::util::{self, About};
 use super::workers;
+use crate::roster::Roster;
+use crate::routing::runs_on::{carry, RunChoice};
 use crate::skill_graph::Category;
 
 pub(crate) use board::waits_on;
 pub use board::{startable, waits, Wait};
 pub use cancel::{remove_empty_worktrees, CancelledWorktree, EmptyWorktreeRemoval};
+pub(in crate::taskledger) use change::cancel_for_team;
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
-    requeue_by_operator, set_check, Requeue,
+    requeue_by_operator, set_check, ticket_text, Requeue,
 };
 pub use claim::{
-    claim, handoff, reserve_for_group, reserve_for_worktree, skills_to_claim, ClaimOutcome,
-    Claimed, PriorAttempt,
+    claim, handoff, reserve_for_choice, reserve_for_group, reserve_for_resume,
+    reserve_for_worktree, skills_to_claim, ClaimOutcome, Claimed, PriorAttempt,
 };
 pub use gate::{GateAnswer, GateSpec};
 pub use plan::{plan_workers, spawn_refusal, PersonaPlan};
@@ -93,6 +100,59 @@ impl Task {
 
     pub fn status(&self) -> Result<TaskStatus> {
         TaskStatus::parse(&self.status)
+    }
+
+    pub fn run_choice(&self) -> RunChoice {
+        let runs_on = self.runs_on();
+        match self.is_on_fallback() {
+            true => runs_on.fallback,
+            false => runs_on.primary,
+        }
+    }
+
+    pub fn is_on_fallback(&self) -> bool {
+        self.fallback_reason.is_some() && self.claimable_by == self.fallback_persona
+    }
+
+    pub fn has_unused_fallback(&self) -> bool {
+        let runs_on = self.runs_on();
+        self.fallback_persona.is_some()
+            && !self.is_on_fallback()
+            && (self.fallback_persona != self.claimable_by || runs_on.primary != runs_on.fallback)
+    }
+
+    pub(super) fn approved_models(&self) -> Vec<String> {
+        let approved = Approval::all_of(self).into_iter();
+        let mut models: Vec<String> = approved.map(|a| a.model).collect();
+        models.dedup();
+        models
+    }
+
+    pub fn losses(&self, roster: &Roster) -> Vec<String> {
+        let RunsOn { primary, fallback } = self.runs_on();
+        [
+            ("primary", &self.primary_persona, primary),
+            ("fallback", &self.fallback_persona, fallback),
+        ]
+        .into_iter()
+        .filter_map(|(side, name, choice)| {
+            let teammate = roster.get(name.as_deref()?)?;
+            let chosen = carry(roster, teammate, &choice);
+            (!chosen.falls_away.is_empty()).then(|| {
+                format!(
+                    "NOTE: {} runs its {side} {} on {} without: {}.",
+                    self.short(),
+                    teammate.name,
+                    chosen.teammate.agent,
+                    chosen.falls_away.join("; ")
+                )
+            })
+        })
+        .collect()
+    }
+
+    fn runs_on(&self) -> RunsOn {
+        runs_on_of(self.ticket_snapshot.as_deref())
     }
 
     pub fn is_review(&self) -> bool {
@@ -464,6 +524,15 @@ pub fn files(conn: &Connection, task_id: &str, mode: FileMode) -> Result<Vec<Str
     Ok(rows)
 }
 
+pub(super) fn changed_files(conn: &Connection, task_id: &str) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT path FROM task_changed_files WHERE task_id = ?1 ORDER BY path")?;
+    let rows = stmt
+        .query_map([task_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(rows)
+}
+
 pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<Task> {
     validate(new)?;
     let blockers: Vec<Task> = new
@@ -472,7 +541,7 @@ pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<
         .map(|b| resolve(conn, &run.run_id, b))
         .collect::<Result<_>>()?;
     let id = insert(conn, run, new)?;
-    for b in &blockers {
+    for b in &teams::with_members(conn, blockers)? {
         gate::wait_for(conn, &id, &b.task_id)?;
     }
     let task = get(conn, &id)?;
@@ -554,12 +623,15 @@ fn insert_in_order(
     for &i in order {
         let (_, new) = &items[i];
         let id = insert(conn, run, new)?;
+        let mut blockers = Vec::new();
         for b in &new.blocked_by {
-            let blocker = match keys.get(b.as_str()) {
-                Some(&j) => ids[j].clone().expect("blockers insert first"),
-                None => resolve(conn, &run.run_id, b)?.task_id,
-            };
-            gate::wait_for(conn, &id, &blocker)?;
+            blockers.push(match keys.get(b.as_str()) {
+                Some(&j) => get(conn, ids[j].as_ref().expect("blockers insert first"))?,
+                None => resolve(conn, &run.run_id, b)?,
+            });
+        }
+        for blocker in &teams::with_members(conn, blockers)? {
+            gate::wait_for(conn, &id, &blocker.task_id)?;
         }
         ids[i] = Some(id);
     }
@@ -598,6 +670,10 @@ fn queued_events(
     Ok(out)
 }
 
+fn runs_on_of(ticket: Option<&str>) -> RunsOn {
+    map::runs_on::read(ticket.unwrap_or_default())
+}
+
 fn validate(new: &NewTask) -> Result<()> {
     if new.title.trim().is_empty() {
         bail!("a task needs a title");
@@ -608,8 +684,13 @@ fn validate(new: &NewTask) -> Result<()> {
     if new.primary.trim().is_empty() {
         bail!("a task needs a primary persona");
     }
-    if new.fallback.as_deref() == Some(new.primary.as_str()) {
-        bail!("the fallback persona is the primary persona");
+    let runs_on = runs_on_of(new.ticket_snapshot.as_deref());
+    if new.fallback.as_deref() == Some(new.primary.as_str()) && runs_on.primary == runs_on.fallback
+    {
+        bail!(
+            "the fallback persona is the primary persona; name another persona, or give the \
+             fallback another harness, model or effort in the field Runs on"
+        );
     }
     if new.skills.len() > MAX_TASK_SKILLS {
         bail!(
@@ -826,4 +907,4 @@ pub fn record_skill_step(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

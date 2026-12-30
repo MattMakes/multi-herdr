@@ -316,7 +316,7 @@ fn ends(phases: &[Phase]) -> Vec<String> {
         .collect()
 }
 
-fn highest_id(phases: &[Phase]) -> u32 {
+pub(super) fn highest_id(phases: &[Phase]) -> u32 {
     phases
         .iter()
         .filter_map(|p| p.id.parse().ok())

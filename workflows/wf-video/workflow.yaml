@@ -10,6 +10,10 @@ triggers:
   - make an explainer video
   - make a devblog episode from the git history
   - make a short clip for social media
+  - a trailer or an advertisement with music and a voice
+  - make an animation from pictures
+  - a screen recording that shows our product
+  - a clip for YouTube, Instagram or TikTok
 not_for:
   - { case: the video only shows what a pull request changes on a web page, use: wf-new-feature }
   - { case: the film is a cutscene that plays inside a new Godot game, use: wf-godot-game }

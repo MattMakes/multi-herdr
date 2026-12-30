@@ -2,15 +2,18 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 
 use super::debug;
+use super::finish::group::with_no_open_task;
 use super::gates::{self, Gate};
 use super::model::{EventKind, OutboxEvent, TaskStatus};
+use super::orchestrator_steps;
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::safeguard;
 use super::sql_words;
 use super::status;
 use super::stop::ReapReport;
-use super::tasks::{self, GateAnswer, Task};
+use super::tasks::{self, GateAnswer, Task, ONE_OFF_TICKET};
+use super::teams;
 use super::util;
 use super::watchdog::{self, Checked};
 use super::workers::{self, Preclaim};
@@ -55,7 +58,7 @@ pub fn decide(tx: &Transaction, run: &Run, cause: &Cause) -> Result<Option<Wake>
             Ok(held_after_attempts(tx, &tasks::get(tx, task_id)?))
         }
         Cause::Reaped(report) => Ok(Some(reaped(tx, run, report))),
-        Cause::NoProgress(checked) => Ok(Some(no_progress(checked))),
+        Cause::NoProgress(checked) => Ok(Some(no_progress(run, checked))),
         Cause::Suspect(checked) => Ok(Some(suspect(checked))),
         Cause::TriageQueued { task } => Ok(Some(triage_queued(task))),
         Cause::ErrorReported { task_id } => error_reported(tx, run, task_id).map(Some),
@@ -145,6 +148,11 @@ fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
         return None;
     }
     if !gates::pending(conn, run).ok()?.is_empty() {
+        return None;
+    }
+    let is_for_the_orchestrator = !orchestrator_steps::open(conn, run).ok()?.is_empty()
+        || !with_no_open_task(conn, &run.run_id).ok()?.is_empty();
+    if is_for_the_orchestrator {
         return None;
     }
     let now = util::now();
@@ -284,9 +292,21 @@ fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {
         return None;
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
+    let team = teams::members_done(conn, task).ok().flatten();
+    let repair = match task.task_file.as_deref() {
+        Some(ONE_OFF_TICKET) => format!(
+            "repeat it with the same ticket (horch ledger requeue {} --same \"<why>\"), because it has no ticket file to change",
+            task.short()
+        ),
+        _ => format!(
+            "change the ticket and refresh it (horch ledger refresh {})",
+            task.short()
+        ),
+    };
     let question = format!(
-        "QUESTION: {t} is held: {held} ({}). Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), change the ticket and refresh it (horch ledger refresh {t}), {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
+        "QUESTION: {t} is held: {held} ({}). {}Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), {repair}, {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
         ends.join("; "),
+        team.map(|team| format!("{team}. ")).unwrap_or_default(),
         fallback_choice(task).unwrap_or_default(),
         t = task.short()
     );
@@ -298,8 +318,7 @@ fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {
 
 fn fallback_choice(task: &Task) -> Option<String> {
     let fallback = task.fallback_persona.as_deref()?;
-    let in_use = task.claimable_by.as_deref() == Some(fallback);
-    (!in_use).then(|| {
+    task.has_unused_fallback().then(|| {
         format!(
             "move it to its fallback {fallback} (horch ledger fallback {} \"<reason>\"), ",
             task.short()
@@ -330,12 +349,14 @@ fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
     safeguard::held_question(&task).or_else(|| held_after_attempts(conn, &task))
 }
 
-fn no_progress(c: &Checked) -> Wake {
+fn no_progress(run: &Run, c: &Checked) -> Wake {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
     let on = c.task.as_deref().unwrap_or("its task");
     let text = format!(
-        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
+        "NOTE: {who} on {on} shows no progress ({}). The watchdog reaps it in about {} min if nothing moves. \
+         Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
         c.note,
+        (run.stall_rounds - c.round) * run.check_every_s / 60,
         shell_word(who)
     );
     never_repeated(OutboxEvent::Held, &text)

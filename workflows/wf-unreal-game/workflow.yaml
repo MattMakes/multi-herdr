@@ -8,6 +8,8 @@ triggers:
   - add a gameplay feature to our Unreal project
   - build a playable slice in Unreal
   - write this Unreal mechanic in C++
+  - make a game in UE5
+  - add a character ability with Blueprints
 not_for:
   - { case: the engine is Godot, use: wf-godot-game }
   - { case: only 3D assets are needed, use: wf-blender-assets }

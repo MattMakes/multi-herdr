@@ -8,6 +8,10 @@ triggers:
   - give this product a new look
   - the pages look dated or generic
   - restyle the site and keep what it does
+  - make an old interface look modern
+  - change the colors, the fonts and the layout
+  - apply our new brand to the product
+  - new typography, spacing and icons, with the same functions
 not_for:
   - { case: users cannot finish a task and the look is not the cause, use: wf-improve-app }
   - { case: a marketing page must turn more visitors into buyers, use: wf-improve-website }
@@ -38,6 +42,10 @@ questions:
     type: yes_no
     default: no
     informs: ["01", "03", "04", "05", "06", "07", "08", "09", "13"]
+
+checks:
+  focus_in_3_engines: |-
+    for r in docs/redesign/08-system.md docs/redesign/09-screens.md docs/redesign/12-a11y-speed.md docs/redesign/13-review.md; do for e in Chromium Firefox WebKit; do test ! -e "$r" || grep -Eqx "Focus $e: missing, .+" "$r" || for w in 320 390 768 1440; do grep -Eqx "Focus $e $w px: cut [0-9]+, hidden [0-9]+" "$r" || exit 1; done || exit 1; done; done
 
 phases:
   - id: "01"
@@ -216,7 +224,7 @@ phases:
     edits: scope
     review: light
     gate: { ask: "Approve the direction in docs/redesign/06-direction.md and the prototypes?" }
-    checks: [artifacts, repo]
+    checks: [artifacts, repo, focus_in_3_engines]
     goal: Build the tokens, the theme and the shared components of the direction. The code review must confirm that no route, function or text changes, and that no pin test is weaker.
     rule: >-
       When the operator approved with a condition or a choice, follow it, and write it word for word at the start of the report.
@@ -227,6 +235,10 @@ phases:
       Give each component each state that the product has: default, hover, focus, active, disabled, loading and error.
       Keep each id, field name, attribute and accessible name. Add no text.
       Update the DESIGN.md of the repository when 1 exists. Write no new one.
+      Measure the keyboard focus in Chromium, Firefox and WebKit at 320, 390, 768 and 1440 px, on each page in scope with the state that has many items. 1 engine proves nothing for the others.
+      Press Tab to each control, then Shift+Tab back. Count as cut each stop where a side of the focus ring is cut off, and as hidden each stop where a fixed or sticky part covers the control or a part of it. Correct each count over 0.
+      Write 1 line for each engine and width, exactly as "Focus Firefox 390 px: cut 0, hidden 0", without the quotes.
+      Run the engines from outside the repository. For an engine that cannot run on this host, write 1 line "Focus WebKit: missing, <the reason>" in place of its 4 lines.
     done_when: The file names the token file, each component with its states, the measured contrast of each pair, how a screen uses them, and each value that the direction did not give. `{repo_check}` passes.
   - id: "09"
     title: Restyle each screen
@@ -238,7 +250,7 @@ phases:
     artifact: docs/redesign/09-screens.md
     edits: scope
     review: full
-    checks: [artifacts, repo]
+    checks: [artifacts, repo, focus_in_3_engines]
     goal: Restyle each page and state of the audit in the new direction. The code review must confirm that no route, function or text changes, and that no pin test is weaker.
     rule: >-
       Restyle all pages in scope, and not only the 3 main screens. When marketing_page is yes, leave the marketing page to phase 10.
@@ -250,6 +262,10 @@ phases:
       Add no motion. Phase 11 adds it when motion is yes. Motion that the product has now stays.
       Take screenshots with the same made data, states and widths as the audit, and look at each one. Save them in the folder 09-screens/ beside the request file, and not in the repository.
       Repeat each walk of docs/redesign/02-pinned.md.
+      Measure the keyboard focus in Chromium, Firefox and WebKit at 320, 390, 768 and 1440 px, on each page in scope with the state that has many items. 1 engine proves nothing for the others.
+      Press Tab to each control, then Shift+Tab back. Count as cut each stop where a side of the focus ring is cut off, and as hidden each stop where a fixed or sticky part covers the control or a part of it. Correct each count over 0.
+      Write 1 line for each engine and width, exactly as "Focus Firefox 390 px: cut 0, hidden 0", without the quotes.
+      Run the engines from outside the repository. For an engine that cannot run on this host, write 1 line "Focus WebKit: missing, <the reason>" in place of its 4 lines.
     done_when: The file has 1 row for each page and state, with its screenshots before and after and its changed files. No page scrolls sideways from 320 to 1440 px, each walk of 02-pinned.md passes, and `{repo_check}` passes.
   - id: "10"
     title: Rebuild the marketing page
@@ -305,7 +321,7 @@ phases:
     artifact: docs/redesign/12-a11y-speed.md
     edits: scope
     review: light
-    checks: [artifacts, repo]
+    checks: [artifacts, repo, focus_in_3_engines]
     goal: Find and correct each WCAG 2.2 AA failure of the new pages, and keep them as fast as the old ones.
     rule: >-
       This ticket permits you to correct the code and to use the browser.
@@ -313,15 +329,26 @@ phases:
       Test each motion with prefers-reduced-motion: reduce, also when motion is no, because old motion can be there.
       Correct a failure with markup, attributes or styles. Keep the visible text, the functions, the routes and the numbered rules of the direction.
       When only a new accessible name or attribute closes a failure, change it and the expected value of its pin test. List each one under "Pin changes", with the criterion, the old value and the new value.
-      When only a change of the visible text or of a direction rule closes a failure, send a QUESTION.
+      When only a change of the visible text or of a direction rule closes a failure, do not ask and do not change it: the approved direction stays.
+      List it under "Open failures" with its criterion and your recommendation.
       For the speed, make a clone with git clone in a temporary folder, and check out the commit in docs/redesign/01-audit.md there. Start the product of the clone, and compare it with the present one on this computer, each on its own free port.
       Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
       Load each page 5 times in each version, and give the median time to the largest element, the layout shift and the bytes.
       A page that is slower than before gets a correction, or a reason that the operator can judge.
       Commit no test with a time limit, because a busy host makes it fail.
       Write what only a person can check, for example how a screen reader sounds, under "Left for a person".
+      Compare how the old and the new pages take input, in Chromium, Firefox and WebKit, with and without reduced motion, at 390 and 1440 px, with content enough to scroll.
+      Run the old page from a clone of the commit in docs/redesign/01-audit.md, and give both pages the same made data.
+      Scroll to the middle of the page, type into each text field, and record the scroll position after each key.
+      Press each control that changes data 2 times, then 2 neighbouring controls in turn, with 60, 150, 300, 500 and 800 ms between the presses, and record what changed.
+      It is a failure when the new page, and not the old one, loses or changes data, ignores a press or moves the view.
+      Correct each failure before you finish, and list it with its correction.
       After your last change, repeat each walk of docs/redesign/02-pinned.md.
-    done_when: The file has the result of each page for the keyboard, zoom, contrast and reduced motion, each failure with its criterion and its correction, "Pin changes" or "none", the speed before and after with the commands, and "Left for a person". `{repo_check}` passes.
+      Measure the keyboard focus in Chromium, Firefox and WebKit at 320, 390, 768 and 1440 px, on each page in scope with the state that has many items. 1 engine proves nothing for the others.
+      Press Tab to each control, then Shift+Tab back. Count as cut each stop where a side of the focus ring is cut off, and as hidden each stop where a fixed or sticky part covers the control or a part of it. Correct each count over 0.
+      Write 1 line for each engine and width, exactly as "Focus Firefox 390 px: cut 0, hidden 0", without the quotes.
+      Run the engines from outside the repository. For an engine that cannot run on this host, write 1 line "Focus WebKit: missing, <the reason>" in place of its 4 lines.
+    done_when: The file has the result of each page for the keyboard, zoom, contrast and reduced motion, each failure with its criterion and its correction, the input comparison, "Open failures" or "none", "Pin changes" or "none", the speed before and after with the commands, and "Left for a person". `{repo_check}` passes.
   - id: "13"
     title: Scored review at 3 widths
     category: design
@@ -340,13 +367,23 @@ phases:
       - docs/redesign/12-a11y-speed.md
     artifact: docs/redesign/13-review.md
     edits: artifact
-    checks: [artifacts, verdict]
+    checks: [artifacts, verdict, focus_in_3_engines]
     loop: { fix: ["09", "08", "10", "11", "12"], max_rounds: 3 }
     goal: Judge the whole redesign against the direction, the old product and the keep list.
     rule: >-
       Change no code. Use the product as a person does, with the same made data, pages and states as the audit, at 390, 768 and 1440 px.
       Save the screenshots in the folder 13-review/ beside the request file, and compare each one with its screenshot of the audit.
       Run the check of the repository and each walk of docs/redesign/02-pinned.md.
+      Already in the first round, measure the keyboard focus in Chromium, Firefox and WebKit at 320, 390, 768 and 1440 px, on each page in scope with the state that has many items. 1 engine proves nothing for the others.
+      Press Tab to each control, then Shift+Tab back. Count as cut each stop where a side of the focus ring is cut off, and as hidden each stop where a fixed or sticky part covers the control or a part of it. Each count over 0 is an open finding.
+      Write 1 line for each engine and width, exactly as "Focus Firefox 390 px: cut 0, hidden 0", without the quotes.
+      Run the engines from outside the repository. For an engine that cannot run on this host, write 1 line "Focus WebKit: missing, <the reason>" in place of its 4 lines.
+      Compare how the old and the new pages take input, in Chromium, Firefox and WebKit, with and without reduced motion, at 390 and 1440 px, with content enough to scroll.
+      Run the old page from a clone of the commit in docs/redesign/01-audit.md, and give both pages the same made data.
+      Scroll to the middle of the page, type into each text field, and record the scroll position after each key.
+      Press each control that changes data 2 times, then 2 neighbouring controls in turn, with 60, 150, 300, 500 and 800 ms between the presses, and record what changed.
+      It is a failure when the new page, and not the old one, loses or changes data, ignores a press or moves the view.
+      Do this in round 1 and again in each later round. Each failure is an open finding.
       Read the diff from the commit in docs/redesign/01-audit.md to HEAD. A route, function, text, id, accessible name or analytics event that changed is a finding, unless "Text changes" of the direction or "Pin changes" of docs/redesign/12-a11y-speed.md lists it.
       Read the history of each pin test file with git log -p too, because that diff shows a new test as 1 addition and hides a later change of it. A pin test that became weaker is a finding, with the same exceptions.
       Judge each numbered rule of the direction, and each condition of the operator in docs/redesign/08-system.md.
@@ -354,10 +391,11 @@ phases:
       These are open findings: a failed check of the repository, a failed walk, a broken rule or keep item, a condition of the operator that is not met, a failed critical or major gate of ui-taste, a failure of WCAG 2.2 AA, horizontal scroll from 320 px, an axis under 3 or under its old score, and a total under 20.
       Name the element that causes a low score. When the direction decided against a gate, or only new text or a new function can close a finding, it is a note.
       Put the cut list of finish-gate-review under "Ideas for later", because the functions and the text stay.
-      The fix task sees only the open lines. So each one names the page, the width, the element, the fault, the evidence and what closes it, and ends with "keep each route, function and text, and weaken no test".
+      The fix task sees only the open lines. So each one names the page, the width, the element, the fault, the evidence and what closes it, and ends with "keep each route, function and text, weaken no test, and run the input comparison again before you finish".
       Try to refute each finding before you list it. Put each command in the report, with the seed of each walk and the shortest steps that show each fault, because a new session does the next round.
       In a later round, run each command again, and check contrast, keyboard, reduced motion and the speed commands of docs/redesign/12-a11y-speed.md again on each changed page.
-    done_when: "The file has the scores before and after, the result of each numbered rule, of each keep item, of each walk and of `{repo_check}`, and a pair of screenshots for each page. Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`. Write these 2 words in place of PASS and HOLD."
+      When horch stops the loop with findings open, they stay in this report: the orchestrator queues no extra round on its own, and asks no question but the gate of horch.
+    done_when: "The file has the scores before and after, the result of each numbered rule, of each keep item, of each walk, of the input comparison and of `{repo_check}`, and a pair of screenshots for each page. Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`. Write these 2 words in place of PASS and HOLD."
 
 final_review: "13"
 deliverables: [docs/redesign/13-review.md]

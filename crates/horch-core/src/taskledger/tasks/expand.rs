@@ -1,13 +1,16 @@
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::{params, Connection};
 
+use super::approval::Approval;
 use super::{add_many, blockers, gate, get, refuse_queued, NewTask, Task};
 use crate::taskledger::finish::group::waits_for_no_task;
 use crate::taskledger::gates::{self, AnsweredBy, Release};
+use crate::taskledger::map::runs_on::{RunsOn, NAME as RUNS_ON};
 use crate::taskledger::map::{self, TicketFacts, TICKET_VERSION};
-use crate::taskledger::model::{Actor, EventKind, ReviewMode, TaskStatus};
+use crate::taskledger::model::{Actor, EventKind, ReviewMode, TaskStatus, MAX_TASK_SKILLS};
 use crate::taskledger::runs::Run;
 use crate::taskledger::sql_words::{self, word};
+use crate::taskledger::teams::{self, Team};
 use crate::taskledger::util::{self, About};
 
 #[derive(Debug)]
@@ -24,20 +27,22 @@ pub struct Raised {
     pub to: ReviewMode,
 }
 
-impl Task {
-    pub fn expand_into(
-        &self,
+struct Expansion {
+    placeholder: Task,
+    reviewers: Vec<String>,
+    team: Option<Team>,
+    opened: Vec<Release>,
+    by: Actor,
+}
+
+impl Expansion {
+    fn queue(
+        self,
         conn: &Connection,
         run: &Run,
         mut items: Vec<(String, NewTask)>,
-        answer: Option<&str>,
     ) -> Result<Expanded> {
-        let placeholder = get(conn, &self.task_id)?;
-        let facts = map::ticket_facts(placeholder.ticket_snapshot.as_deref().unwrap_or_default());
-        refuse_placeholder(conn, &placeholder, &facts)?;
-        refuse_items(&placeholder, &facts.team, &items)?;
-        refuse_queued(conn, &run.run_id, &items)?;
-        let opened = answered_gate(conn, &placeholder, &facts, answer)?;
+        let placeholder = &self.placeholder;
         let floor = stored_review(placeholder.review_mode.as_deref())?;
         let mut raised = Vec::new();
         for (key, new) in &mut items {
@@ -48,12 +53,15 @@ impl Task {
                 to: floor,
             }));
             new.phase.clone_from(&placeholder.phase);
-            copy_fields(key, new, from.map(|_| floor), &facts.reviewers)?;
+            copy_fields(key, new, from.map(|_| floor), &self.reviewers)?;
+            if let Some(team) = &self.team {
+                join_team(key, new, placeholder, team)?;
+            }
         }
         let dependents = placeholder.direct_dependents(conn)?;
-        let tasks = add_many(conn, run, &items, Actor::Orchestrator)?;
-        if let Some(opened) = &opened {
-            for task in &tasks {
+        let tasks = add_many(conn, run, &items, self.by)?;
+        for task in &tasks {
+            for opened in &self.opened {
                 gates::record_release(conn, task, opened)?;
             }
         }
@@ -61,10 +69,58 @@ impl Task {
             dependent.also_wait_for(conn, &tasks)?;
         }
         Ok(Expanded {
-            placeholder: end_placeholder(conn, &placeholder, &tasks)?,
+            placeholder: end_placeholder(conn, placeholder, &tasks, self.by)?,
             tasks,
             raised,
         })
+    }
+}
+
+impl Task {
+    pub fn expand_into(
+        &self,
+        conn: &Connection,
+        run: &Run,
+        items: Vec<(String, NewTask)>,
+        answer: Option<&str>,
+    ) -> Result<Expanded> {
+        let placeholder = get(conn, &self.task_id)?;
+        let facts = map::ticket_facts(placeholder.ticket_snapshot.as_deref().unwrap_or_default());
+        refuse_placeholder(conn, &placeholder, &facts)?;
+        let ticket = placeholder.ticket_snapshot.as_deref().unwrap_or_default();
+        let team = teams::read(ticket).map_err(|problem| {
+            anyhow!("{}: {problem}. Nothing was queued.", placeholder.short())
+        })?;
+        let named = team.as_ref().map_or(facts.team.clone(), Team::personas);
+        refuse_items(&placeholder, &named, team.as_ref(), &items)?;
+        refuse_queued(conn, &run.run_id, &items)?;
+        let opened = answered_gate(conn, &placeholder, &facts, answer)?;
+        let expansion = Expansion {
+            placeholder,
+            reviewers: facts.reviewers,
+            team,
+            opened: opened.into_iter().collect(),
+            by: Actor::Orchestrator,
+        };
+        expansion.queue(conn, run, items)
+    }
+
+    pub(in crate::taskledger) fn make_team(&self, conn: &Connection, run: &Run) -> Result<Task> {
+        let placeholder = get(conn, &self.task_id)?;
+        refuse_closed(conn, &placeholder)?;
+        let ticket = placeholder.ticket_snapshot.as_deref().unwrap_or_default();
+        let team = teams::read(ticket)
+            .map_err(|problem| anyhow!("{}: {problem}", placeholder.short()))?
+            .with_context(|| format!("{} has no Member line", placeholder.short()))?;
+        let items = teams::tickets(conn, &placeholder, &team)?;
+        let expansion = Expansion {
+            reviewers: map::ticket_facts(ticket).reviewers,
+            team: Some(team),
+            opened: gates::releases(conn, &placeholder.task_id)?,
+            by: Actor::Horch,
+            placeholder,
+        };
+        Ok(expansion.queue(conn, run, items)?.placeholder)
     }
 
     pub(in crate::taskledger) fn direct_dependents(&self, conn: &Connection) -> Result<Vec<Task>> {
@@ -94,8 +150,17 @@ impl Task {
 fn refuse_placeholder(conn: &Connection, task: &Task, facts: &TicketFacts) -> Result<()> {
     let short = task.short();
     if facts.fan_out.is_none() {
-        bail!("{short} has no Fan-out field, so no map expands it. Nothing was queued.");
+        let own_way = match teams::is_made_by_horch(task) {
+            true => " horch makes the tickets of this team itself when its blockers are done.",
+            false => "",
+        };
+        bail!("{short} has no Fan-out field, so no map expands it.{own_way} Nothing was queued.");
     }
+    refuse_closed(conn, task)
+}
+
+fn refuse_closed(conn: &Connection, task: &Task) -> Result<()> {
+    let short = task.short();
     match task.status()? {
         TaskStatus::Queued | TaskStatus::Cancelled => {}
         TaskStatus::Done => bail!(
@@ -129,12 +194,25 @@ fn refuse_placeholder(conn: &Connection, task: &Task, facts: &TicketFacts) -> Re
     Ok(())
 }
 
-fn refuse_items(placeholder: &Task, team: &[String], items: &[(String, NewTask)]) -> Result<()> {
+fn refuse_items(
+    placeholder: &Task,
+    team: &[String],
+    counts: Option<&Team>,
+    items: &[(String, NewTask)],
+) -> Result<()> {
     if items.is_empty() {
         bail!("the map has no tickets. Nothing was queued.");
     }
     let mut problems = Vec::new();
+    let approved = Approval::all_of(placeholder);
     for (key, new) in items {
+        let own = Approval::of_a_new_task(new).into_iter();
+        problems.extend(own.filter(|a| !approved.contains(a)).map(|approval| {
+            format!(
+                "ticket {key} {approval}, and {t} does not. Ask the operator. After a yes, write the approval in the ticket of {t} and run horch ledger refresh {t}",
+                t = placeholder.short()
+            )
+        }));
         let personas = std::iter::once(&new.primary).chain(&new.fallback);
         problems.extend(personas.filter(|name| !team.contains(name)).map(|name| {
             format!(
@@ -148,6 +226,10 @@ fn refuse_items(placeholder: &Task, team: &[String], items: &[(String, NewTask)]
                 "ticket {key} has Check: none; a ticket of a fan-out needs a check"
             ));
         }
+    }
+    if let Some(counts) = counts {
+        let primaries: Vec<&str> = items.iter().map(|(_, new)| new.primary.as_str()).collect();
+        problems.extend(counts.count_problems(&primaries));
     }
     if !problems.is_empty() {
         bail!("{}\nNothing was queued.", problems.join("\n"));
@@ -224,6 +306,59 @@ fn copy_fields(
     Ok(())
 }
 
+fn join_team(key: &str, new: &mut NewTask, placeholder: &Task, team: &Team) -> Result<()> {
+    let ticket = new.ticket_snapshot.as_deref().unwrap_or_default();
+    let joined = as_member(ticket, &new.primary, placeholder, team)
+        .with_context(|| format!("ticket {key} cannot join the team. Nothing was queued."))?;
+    new.skills = map::ticket_facts(&joined).skills;
+    new.ticket_snapshot = Some(joined);
+    Ok(())
+}
+
+pub(super) fn as_member(
+    ticket: &str,
+    persona: &str,
+    placeholder: &Task,
+    team: &Team,
+) -> Result<String> {
+    let mut text = with_field(
+        ticket,
+        teams::IN_TEAM,
+        &format!("`{}`", placeholder.short()),
+    );
+    if teams::values(&text, teams::IN_TEAM).is_empty() {
+        bail!(
+            "a member of {} needs <!-- horch-ticket: {TICKET_VERSION} --> as the first line after its heading",
+            placeholder.short()
+        );
+    }
+    let Some(member) = team.members.iter().find(|m| m.persona == persona) else {
+        return Ok(text);
+    };
+    let facts = map::ticket_facts(ticket);
+    if !member.choice.is_default() {
+        let runs_on = RunsOn {
+            primary: member.choice.clone(),
+            fallback: facts.runs_on.fallback,
+        };
+        let line = runs_on.to_string();
+        let (_, value) = line.split_once(":** ").unwrap_or_default();
+        text = with_field(&text, RUNS_ON, value);
+    }
+    let mut skills = member.skills.clone();
+    skills.extend(
+        facts
+            .skills
+            .into_iter()
+            .filter(|s| !member.skills.contains(s)),
+    );
+    skills.truncate(MAX_TASK_SKILLS);
+    if !skills.is_empty() {
+        text = with_field(&text, "Skills", &format!("`{}`", skills.join("`, `")));
+    }
+    Ok(text)
+}
+
 fn with_field(text: &str, name: &str, value: &str) -> String {
     let mut lines: Vec<&str> = text.split('\n').collect();
     let Some(marker) = lines.iter().position(|l| l.contains("horch-ticket:")) else {
@@ -241,7 +376,12 @@ fn with_field(text: &str, name: &str, value: &str) -> String {
     lines.join("\n")
 }
 
-fn end_placeholder(conn: &Connection, placeholder: &Task, tasks: &[Task]) -> Result<Task> {
+fn end_placeholder(
+    conn: &Connection,
+    placeholder: &Task,
+    tasks: &[Task],
+    by: Actor,
+) -> Result<Task> {
     let summary = match tasks {
         [first, .., last] => format!("expanded into {} to {}", first.short(), last.short()),
         [only] => format!("expanded into {}", only.short()),
@@ -272,7 +412,7 @@ fn end_placeholder(conn: &Connection, placeholder: &Task, tasks: &[Task]) -> Res
             task: Some(&placeholder.task_id),
             worker: None,
         },
-        Actor::Orchestrator,
+        by,
         EventKind::Done,
         &format!("{} is done: {summary}.", placeholder.short()),
     )?;
@@ -526,6 +666,93 @@ mod tests {
         assert!(refused.contains("ticket 7 names opus"), "{refused}");
         assert!(refused.contains("ticket 8 names haiku"), "{refused}");
         assert!(refused.contains("dev, sonnet"), "{refused}");
+    }
+
+    const MEMBERS: &str =
+        "**Fan-out:** `x/MAP.md`\n**Member:** 1 to 2 x `dev`\n**Member:** 1 x `sonnet`";
+
+    fn planned(primaries: &[&str]) -> Vec<(String, NewTask)> {
+        let named = |(at, primary): (usize, &&str)| {
+            item(&(at + 1).to_string(), |new| {
+                new.primary = primary.to_string()
+            })
+        };
+        primaries.iter().enumerate().map(named).collect()
+    }
+
+    #[test]
+    fn expand_into_takes_the_number_of_each_kind_that_the_team_asks_for() {
+        for primaries in [&["dev", "sonnet"][..], &["dev", "sonnet", "dev"]] {
+            let mut w = World::new(MEMBERS, |_| {});
+            let expanded = w.expand(planned(primaries)).unwrap();
+            let team = teams::view(w.store.conn(), &expanded.placeholder)
+                .unwrap()
+                .unwrap();
+            let members: Vec<String> = team.members.into_iter().map(|m| m.task).collect();
+            let queued: Vec<String> = expanded.tasks.iter().map(Task::short).collect();
+            assert_eq!(members, queued);
+            assert_eq!(members.len(), primaries.len());
+        }
+    }
+
+    #[test]
+    fn expand_into_refuses_too_many_or_too_few_of_a_kind_and_names_the_number() {
+        for (primaries, want) in [
+            (
+                &["dev", "dev", "dev", "sonnet"][..],
+                "the map has 3 x dev, and the team takes 1 to 2",
+            ),
+            (&["dev"], "the map has 0 x sonnet, and the team takes 1"),
+            (&["dev", "sonnet", "opus"], "names opus"),
+        ] {
+            let mut w = World::new(MEMBERS, |_| {});
+            let refused = w.refusal(planned(primaries));
+            assert!(refused.contains(want), "{want}: {refused}");
+        }
+    }
+
+    fn seat(line: &str) -> Vec<(String, NewTask)> {
+        vec![item("7", |new| {
+            new.fallback = Some("dev".into());
+            new.ticket_snapshot = Some(ticket(&format!("**Runs on:** {line}")));
+        })]
+    }
+
+    #[test]
+    fn a_map_approves_no_model_that_the_expanded_ticket_does_not_approve() {
+        let approved = "**Fan-out:** `x/MAP.md`\n**Member:** 1 x `dev` · model `fable` · **Approved:** `fable`";
+        for line in [
+            "primary model `fable` · **Approved:** `fable`",
+            "fallback model `fable` · **Approved:** `fable`",
+        ] {
+            for fields in [FAN_OUT, "**Fan-out:** `x/MAP.md`\n**Member:** 1 x `dev`"] {
+                let mut w = World::new(fields, |_| {});
+                let refused = w.refusal(seat(line));
+                for part in ["ticket 7 approves the model fable", "the operator", "T-1"] {
+                    assert!(refused.contains(part), "{part}: {refused}");
+                }
+            }
+        }
+        let mut w = World::new(approved, |_| {});
+        w.expand(seat("primary model `fable` · **Approved:** `fable`"))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_refresh_approves_no_model_for_a_member_that_its_team_does_not_approve() {
+        let mut w = World::new("**Fan-out:** `x/MAP.md`\n**Member:** 1 x `dev`", |_| {});
+        let items = vec![item("7", |_| {})];
+        let member = w.expand(items).unwrap().tasks.remove(0);
+        let line = "**Runs on:** primary model `fable` · **Approved:** `fable`";
+        let text = ticket(&format!("{line}\n**Kind:** report"));
+        let catalog = crate::skills::SkillCatalog::bundled().unwrap();
+        let root = std::path::PathBuf::from(&w.run.project_root);
+        let refused = w
+            .store
+            .immediate(|tx| member.refresh_with(tx, &catalog, &text, &root))
+            .unwrap_err();
+        let refused = format!("{refused:#}");
+        assert!(refused.contains("approves the model fable"), "{refused}");
     }
 
     #[test]

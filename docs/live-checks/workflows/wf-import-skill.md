@@ -14,8 +14,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T220125Z-b58fb8 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T220125Z-b58fb8/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T220125Z-b58fb8 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T220125Z-b58fb8/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -152,8 +152,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T231630Z-fa1fd7 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T231630Z-fa1fd7/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T231630Z-fa1fd7 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261228T231630Z-fa1fd7/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -286,8 +286,8 @@ the script was replaced after 201 minutes, limit raised from 240 to 600 minutes;
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -538,8 +538,8 @@ Old verdict: fail. Changed: no rule.
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T012921Z-61046e/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -795,8 +795,8 @@ The request named the workflow: yes
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T155311Z-cdbcd6 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T155311Z-cdbcd6/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T155311Z-cdbcd6 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T155311Z-cdbcd6/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |
@@ -964,8 +964,8 @@ paused for the weekly limit, continued. The script was replaced after 505 minute
 | model of the orchestrator | opus |
 | fixture | tiny-skill-import |
 | answers | source=../tiny-skill-import-source/regex-from-examples, attach_to=none |
-| folder of the raw logs | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T193757Z-346ef1 |
-| path of the scratch ledger | /Users/matthewscott/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T193757Z-346ef1/ledger/ledger.sqlite3 |
+| folder of the raw logs | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T193757Z-346ef1 |
+| path of the scratch ledger | ~/repo/multi-herdr/.worktrees/_scratch/live-workflow-wf-import-skill/20261229T193757Z-346ef1/ledger/ledger.sqlite3 |
 | deliverables that no active phase writes | none |
 | auto_spawn_max_load_factor of the fire | 4 |
 | auto_spawn_max_pace of the fire | 3 |

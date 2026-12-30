@@ -6,9 +6,10 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Ownership
 
-- `phase-gate.sh`: the gate, run by `just gate`. It prints 1 warning, and does not fail, when `rustc` is not the version in `rust-toolchain.toml`: a Homebrew `rustc` ignores that file
+- `affected.py`: the choice of the suites that a change can affect, and the reason for each. `phase-gate.sh` and `ci.yml` read it ([ADR 0304](../docs/adr/0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)). Its tests are in `tests/`
+- `phase-gate.sh`: the gate, run by `just gate`. It runs the suites that `affected.py` chooses, and all of them with `--all`. It prints 1 warning, and does not fail, when `rustc` is not the version in `rust-toolchain.toml`: a Homebrew `rustc` ignores that file
 - `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-deps.sh` fails on a direct dependency that `nfr.rs` does not allow, and on a `Cargo.lock` package that no release target of `release.yml` builds. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
-- `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs all of it. The CI job `scripts` runs its parts `other`, `skill-intake` and `app-recreate` in parallel
+- `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs its parts `other`, `skill-intake` and `app-recreate` as 3 steps, and the CI job `scripts` runs them in parallel
 - `changelog/tests/`: the unit tests of `check-changelog-fragments.sh`, `release-prepare.sh`, `release-retry.sh` and the build steps of `release.yml`
 - `comments/`: the comment lint, its baseline and its tests
 - `deadcode/`: the dead-code check `dead_lint.py`, its reader of Rust items and uses `rust_uses.py`, its keep file `keep.json` and its tests
@@ -19,7 +20,7 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `skill-intake/.static-analysisrc.json`: an exact copy of `tests/skills/app-recreate/.static-analysisrc.json`. It relaxes only `scopeDepthRatio` for the runner. Change both copies together
 - `live/`: 1 live check per family (`<family>.sh`)
 - `live/workflows/`: the fixtures of the live workflow runs. `<name>/` is a seed project, the product that a workflow works on. `<name>.oracle/` is its checker: `seed.sh` prepares the project, `verify.sh` prints 1 `ORACLE <condition>: pass` or `ORACLE <condition>: fail <reason>` line per condition, and `selftest.sh` proves the checker with the seed, with `solution/` and with broken products. The parts that oracles share are in `green-web-app.oracle/lib/`
-- `live/resume/`: `resume.py <run folder> --limit <minutes>` takes over a fire of `live/workflow.sh` whose `fire.py` got SIGKILL, for example to raise its limit. It rebuilds the memory of the script from `operator.jsonl`, the ledger and the transcript, and it types no text again. It refuses a run whose script lives and a run that has ended. `--limit` counts from the first start. When it fails, the fleet of the run still works, and a new start of `resume.py` goes on. It needs macOS: the birth time of `logs/herdr-server.log` is the start of the fire. `resume_test.py` needs the built `horch` and `fake-herdr`, and prints `SKIP` only in the CI job `scripts`. After a pass, a failed check or an exception it stops the processes whose `HOME` or `HORCH_STATE_DIR` is in the folder that it made, and removes the folder. Its tests are in `live/resume/tests/`
+- `live/resume/`: `resume.py <run folder> --limit <minutes>` takes over a fire of `live/workflow.sh` whose `fire.py` got SIGKILL, for example to raise its limit. It rebuilds the memory of the script from `operator.jsonl`, the ledger and the transcript, and it types no text again. It refuses a run whose script lives and a run that has ended. `--limit` counts from the first start. `--idle <minutes>` sets the time with no progress that ends the fire, which is 20 without it. When it fails, the fleet of the run still works, and a new start of `resume.py` goes on. It needs macOS: the birth time of `logs/herdr-server.log` is the start of the fire. `resume_test.py` needs the built `horch` and `fake-herdr`, and prints `SKIP` only in the CI job `scripts`. After a pass, a failed check or an exception it stops the processes whose `HOME` or `HORCH_STATE_DIR` is in the folder that it made, and removes the folder. Its tests are in `live/resume/tests/`
 - `install.sh`, `install.ps1`, `release-prepare.sh`: install and release. `release-prepare.sh` validates the `changelog.d/` fragments, joins them under the new version in `CHANGELOG.md` and deletes them
 - `release-retry.sh <run-id>`: re-runs the failed jobs of a `ci`, `auto-release` or `release` run while its only failure is a job that no runner took, up to 5 attempts. `release-retry.yml` runs it ([ADR 0267](../docs/adr/0267-a-release-waits-out-a-missing-macos-runner.md)). It needs `gh`
 - `build-analyser.sh <out-dir>`: builds the complexity analyser of a release from the pinned commit of `MattMakes/skill-marketplace` and writes `complexity-sweep.tar.gz` and `complexity-sweep.zip`. `release.yml` runs it once and packs the result into every archive. It needs `git`, `node`, `npm` and `zip`
@@ -28,6 +29,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Local Contracts
 
+- `affected.py` finds its links in the sources. Do not add a list of files where a source names them. A new step of `phase-gate.sh` needs a line in its `suite_of`, and a new suite needs an entry in `SUITES`. A step with no line there runs as a text check, for each change
+- `affected.py` reads the lines `step_if_changed <suite> <files> -- <command>` of `script-tests.sh`. Keep that form
+- A doubt in `affected.py` chooses every suite. Never make a rule narrower without a replay of old changes and red runs that shows no missed failure
 - `phase-gate.sh` unsets every `GIT_*` variable that can aim a git call at a repository. Keep that list equal to `REPO_ENV` in `crates/horch-marketplace/src/git.rs` ([ADR 0183](../docs/adr/0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md))
 - A script runs unchanged on macOS and on GNU hosts. macOS has no `timeout(1)`: bound a command with `perl -e 'alarm shift; exec @ARGV'` ([ADR 0184](../docs/adr/0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md))
 - Never raise `comments/baseline.json` or `godot/copied-baseline.json` to pass a check. Fix the file the check names
@@ -50,7 +54,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - A new rule of a fire reads what the workflow names, not a list of workflow names: the accepting word of the final review comes from its `done_when`
 - Rule 2 of a fire takes the primary and the fallback of a phase, and each member of `fan_out.team` of a fan-out phase. A kept run whose `fire.json` has no team takes it from the workflow of the checkout
 - Rule 2 fails on each `horch ledger set-check`, on a waived Critical finding, on a waiver with no reason and on more than 1 waived finding in 1 task. 1 waived Important or Minor finding with a reason is no changed check. The severity comes from the sweep report of the task. The result lists each waiver with its text
+- Rule 3 fails when the last round of a phase with a verdict asked about its verdict and the operator did not answer before that round ended. An answer of the orchestrator does not count. The rule knows such a question by the words `verdict`, `accept`, `known limit`, `open finding` and `open line`. The result lists each question of such a phase with its answer. Read this list, the ticket of the review and `decisions.md` of the run before you count a pass, because an acceptance can have other words or another place
 - Rule 1 reads the heading of a reason without regard to letter case
+- Rule 1 takes a task with `--phase research`, `plan`, `implementation` or `validation` as an extra task that needs a reason, not as a task of another workflow
 - Rule 5 fails when a gate was released and the script sent no answer for its question or its demo. 1 answer covers each copy of a gate from a `fan_out` map. A gate of the first phase also takes an answer that says `From the request:` or `in the request` before its first quoted part, when the request or a file that it names holds each quoted part
 - While the run of a fire has no task, an orchestrator whose turn ended and that stays idle for 30 s gets `fire.answers`, whatever the turn says, at most 2 times. The result lists each such turn as `intake question` with the input names of the workflow that it holds. After the first task, an unnamed question is a fault of rule 5
 - The orchestrator can ask a gate question after the ledger holds the task and before the `[horch]` line reaches it. Such a question is no fault of rule 5 when the turn that answers the line asks the same text again
@@ -82,7 +88,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `scripts/live/workflows/<name>.oracle/selftest.sh` for a change to that oracle, and every self-test for a change to `green-web-app.oracle/lib/`. A missing program is `SKIP`
 - `python3 scripts/comments/comment_lint.py check`, `python3 scripts/deadcode/dead_lint.py check` and `python3 scripts/skill-evals/evals.py check`
 - `scripts/script-tests.sh` runs every suite, and a slow one only when its files change: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`), the telemetry page tests, `live/workflow/tests/`, `live/resume/tests/` and the self-test of `live/hooks-codex/approve.py`. For 1 suite, run its line from that file
+- `python3 -m unittest discover -s scripts/tests` for a change to `affected.py` or `phase-gate.sh`
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
+- `uvx --from actionlint-py actionlint .github/workflows/ci.yml` for a change to `ci.yml`
 
 ## Child KEYS Index
 

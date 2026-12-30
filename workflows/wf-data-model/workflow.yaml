@@ -9,6 +9,10 @@ triggers:
   - split, merge or move a column of a live table
   - migrate the stored data to a new shape
   - our schema does not fit any more
+  - which tables, keys and relations do we need
+  - add a column or a table and move the existing rows
+  - normalize the tables of our SQL database
+  - a record that belongs to 1 thing must belong to many
 not_for:
   - { case: the schema change is a small part of a new feature, use: wf-new-feature }
   - { case: the model is right and the queries are slow, use: wf-performance-fix }
@@ -62,7 +66,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Write the data model record with the tables, keys, constraints and indexes, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
-    rule: Name the access pattern that each index serves. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    rule: Name the access pattern that each index serves. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write the model of this kind, and write the better kind with its reasons under "Open points" for the gate of phase 06. Send a QUESTION only when this kind cannot serve an access pattern at all.
     done_when: Each access pattern of 01 has its query path, each rule of the data has a constraint or a stated reason for none, and the DDL ran on an empty database or the record says why it did not.
 
   - id: "03"
@@ -77,7 +81,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Write the data model record with the aggregates, keys, indexes and copied fields, the version field, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
-    rule: Name the key or index that serves each access pattern, and how each copied field stays correct. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    rule: Name the key or index that serves each access pattern, and how each copied field stays correct. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write the model of this kind, and write the better kind with its reasons under "Open points" for the gate of phase 06. Send a QUESTION only when this kind cannot serve an access pattern at all.
     done_when: Each access pattern of 01 has its key or index, no partition takes most of the traffic without a stated answer, and each rule that the store cannot enforce names the code that enforces it.
 
   - id: "04"
@@ -92,7 +96,7 @@ phases:
     edits: artifact
     checks: [artifacts]
     goal: Write the data model record with the node types, edge types, properties, identifiers and constraints, the options that you rejected, and the 3 most likely later changes. With live_data = yes, also give the rule that makes each new value from the stored values, and the rule for the way back.
-    rule: Name the traversal that serves each access pattern, with its start node and its depth. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write no model and send a QUESTION to the orchestrator.
+    rule: Name the traversal that serves each access pattern, with its start node and its depth. Write 1 model, for this kind of database only. Change no product file. When the fit check finds that another kind of database fits better, write the model of this kind, and write the better kind with its reasons under "Open points" for the gate of phase 06. Send a QUESTION only when this kind cannot serve an access pattern at all.
     done_when: Each access pattern of 01 has its traversal, each node with very many edges has a stated answer, and each rule of the data has a constraint or names the code that enforces it.
 
   - id: "05"

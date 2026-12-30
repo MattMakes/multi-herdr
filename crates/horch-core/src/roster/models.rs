@@ -31,19 +31,23 @@ fn resolve(model: &str, catalog: Result<&Value, &str>) -> ResolvedModel {
             used_fallback: false,
         };
     };
-    let listed = catalog
-        .ok()
-        .and_then(models)
-        .into_iter()
-        .flatten()
-        .filter(|entry| entry.get("visibility").and_then(Value::as_str) == Some("list"))
-        .filter_map(|entry| entry.get("slug").and_then(Value::as_str));
-    let listed = newest_codex_model(listed, model);
+    let slugs = catalog.map(listed_slugs).unwrap_or_default();
+    let listed = newest_codex_model(slugs.iter().map(String::as_str), model);
     ResolvedModel {
         slug: listed.unwrap_or(fallback).to_string(),
         alias: Some(model.to_string()),
         used_fallback: listed.is_none(),
     }
+}
+
+pub(crate) fn listed_slugs(catalog: &Value) -> Vec<String> {
+    models(catalog)
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("visibility").and_then(Value::as_str) == Some("list"))
+        .filter_map(|entry| entry.get("slug").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect()
 }
 
 fn newest_codex_model<'a>(ids: impl Iterator<Item = &'a str>, family: &str) -> Option<&'a str> {

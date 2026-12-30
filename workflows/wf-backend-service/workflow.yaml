@@ -8,6 +8,9 @@ triggers:
   - create a REST API
   - write a new microservice
   - build a server with these endpoints
+  - an HTTP API with its own database
+  - a server that receives requests and stores the data
+  - a webhook, a queue worker or a backend that other programs call
 not_for:
   - { case: the service exists and gets 1 more capability, use: wf-new-feature }
   - { case: only the stored data changes, use: wf-data-model }

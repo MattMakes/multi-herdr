@@ -8,9 +8,9 @@ const ZOOM_STEP = 1.2;
 const WHEEL_ZOOM = 0.01;
 const DIRECTIONS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const ARROWS = { left: ['← ', ''], up: ['↑ ', ''], down: ['', ' ↓'], right: ['', ' →'] };
-const moreButton = ([side, [before, after]]) => `<button type="button" class="cv-more cv-more-${side}" data-more="${side}" hidden>${before}<b></b> more<span></span>${after}</button>`;
+const moreButton = ([side, [before, after]]) => `<button type="button" class="cv-more cv-more-${side}" id="cv-more-${side}" data-more="${side}" hidden>${before}<b></b> more<span></span>${after}</button>`;
 const SHELL = `<div class="cv-world"></div>${Object.entries(ARROWS).map(moreButton).join('')}<p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
-<div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out">−</button><button type="button" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit" aria-label="Show the whole graph">Fit</button></div>`;
+<div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" id="cv-zoom-out" data-zoom="out" aria-label="Zoom out">−</button><button type="button" id="cv-zoom-full" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" id="cv-zoom-in" data-zoom="in" aria-label="Zoom in">+</button><button type="button" id="cv-zoom-fit" data-zoom="fit" aria-label="Fit: show the whole graph">Fit</button></div>`;
 
 const NO_HOOKS = { onSelect() {}, onMove() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
 const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;

@@ -5,7 +5,7 @@ use horch_core::taskledger::model::{StepName, WorktreeMode};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{prestage, worktree_ops};
 
-use super::{git, worker, World, BRANCH, RUN_BRANCH};
+use super::{commit, git, step, worker, World, BRANCH, RUN_BRANCH};
 
 #[test]
 fn worktree_new_refuses_a_shared_task_and_returns_an_existing_worktree() {
@@ -181,6 +181,38 @@ fn a_worktree_row_that_cannot_be_written_leaves_no_worktree_and_no_branch() {
         1,
         "git still records the worktree"
     );
+}
+
+#[test]
+fn a_second_worktree_is_checked_when_the_next_worker_found_the_first_one_gone() {
+    let mut w = World::new(&[StepName::Check, StepName::Land, StepName::Cleanup], false);
+    let (first_worker, _) = w.task(Some("test ! -f broken.txt"), "feature.txt");
+    assert!(w.finish(&first_worker).complete);
+    let next = next_attempt(&mut w, &first_worker);
+    let r = w.finish(&next);
+    assert_eq!(step(&r, "check").status, "not_applicable", "{r:?}");
+    let second = finish::worktree_new_in(&mut w.store, &w.tools.git, &next, "more", None).unwrap();
+    commit(Path::new(&second.path), "broken.txt", "x\n");
+
+    let r = w.finish(&next);
+
+    assert_eq!(r.stopped_at.as_deref(), Some("check"), "{r:?}");
+}
+
+#[test]
+fn a_first_commit_after_a_finish_with_nothing_to_land_is_checked_and_lands() {
+    let mut w = World::new(&[StepName::Check, StepName::Land], false);
+    let id = w.claimed("opus", |t| t.land_check = Some("true".into()));
+    let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
+    let r = w.finish(&id);
+    assert_eq!(step(&r, "land").status, "not_applicable", "{r:?}");
+    let new = commit(Path::new(&wt.path), "feature.txt", "x\n");
+
+    let r = w.finish(&id);
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(step(&r, "check").rounds, 2, "{r:?}");
+    assert_eq!(w.rev(RUN_BRANCH), new);
 }
 
 fn create(

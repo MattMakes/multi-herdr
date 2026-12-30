@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use horch_core::clock;
-use horch_core::clock::civil::{DateTime, Utc};
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::LedgerWatch;
 use horch_core::routing::snapshot::QuotaEnv;
@@ -26,6 +26,7 @@ use horch_core::usage::Locations;
 use super::server::{self, Server};
 
 pub const SUBSCRIBERS: usize = 16;
+const JOIN_WITHOUT_A_PAGE_EVERY_S: i64 = 30;
 pub type RefreshResult = Result<String, String>;
 
 #[derive(Debug, Default)]
@@ -148,7 +149,6 @@ impl Wake {
         self.lock().closed
     }
 
-    #[cfg(test)]
     pub fn subscribers(&self) -> usize {
         self.lock().acked.len()
     }
@@ -269,6 +269,7 @@ pub struct Running {
 }
 
 struct JoinedLoads {
+    at: DateTime<Utc>,
     records: Arc<Vec<Record>>,
     transcripts_read: u64,
     cli: Vec<MeasuredLoad>,
@@ -334,7 +335,7 @@ impl Running {
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
         let refreshes = self.live.wake.take_refreshes();
         let ticked = self.collector.tick_with_probe(now, !refreshes.is_empty());
-        self.refresh_skill_usage();
+        self.refresh_skill_usage(now);
         self.live.wake.bump();
         if !refreshes.is_empty() {
             reply_to_refreshes(refreshes, &ticked);
@@ -342,8 +343,10 @@ impl Running {
         ticked
     }
 
-    fn refresh_skill_usage(&mut self) {
-        let telemetry = self.joined_loads_if_changed();
+    fn refresh_skill_usage(&mut self, now: DateTime<Utc>) {
+        let telemetry = (self.is_join_due(now))
+            .then(|| self.joined_loads_if_changed(now))
+            .flatten();
         let current = self.live.wake.skill_graph.usage();
         let (steps, searches) = self.skill_records_if_changed(&current.steps);
         if telemetry.is_none() && steps.is_none() && searches.is_none() {
@@ -388,17 +391,25 @@ impl Running {
         (steps, searches.or(is_emptied.then(Vec::new)))
     }
 
-    fn joined_loads_if_changed(&mut self) -> Option<SkillTelemetry> {
+    fn is_join_due(&self, now: DateTime<Utc>) -> bool {
+        let every = TimeDelta::seconds(JOIN_WITHOUT_A_PAGE_EVERY_S);
+        self.live.wake.subscribers() > 0
+            || (self.joined.as_ref()).is_none_or(|joined| now - joined.at >= every)
+    }
+
+    fn joined_loads_if_changed(&mut self, now: DateTime<Utc>) -> Option<SkillTelemetry> {
         let records = {
             let shared = self.live.shared.read();
             Arc::clone(&shared.unwrap_or_else(PoisonError::into_inner).records)
         };
         let next = JoinedLoads {
+            at: now,
             records,
             transcripts_read: self.collector.transcripts_read,
             cli: self.collector.skill_loads(),
         };
         if (self.joined.as_ref()).is_some_and(|joined| joined.is_same(&next)) {
+            self.joined = Some(next);
             return None;
         }
         let transcript = (self.transcripts).refresh(&self.collector.loc, &next.records);
@@ -424,8 +435,6 @@ fn reply_to_refreshes(refreshes: Vec<Sender<RefreshResult>>, tick: &Result<Snaps
 mod tests {
     use super::*;
     use std::sync::mpsc;
-
-    use horch_core::clock::civil::TimeDelta;
 
     #[test]
     fn a_subscription_sees_a_bump_and_a_close() {
@@ -598,6 +607,7 @@ mod tests {
         record_search(&db);
         let mut running = running_over(&state, &home);
         running.ledger_db = Some(db.clone());
+        let _page = running.live().wake.subscribe().unwrap();
         let first = usage_after_a_tick(&mut running);
         assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
 
@@ -614,6 +624,47 @@ mod tests {
         let loaded = usage_after_a_tick(&mut running);
         assert_eq!(loaded.telemetry.loads.len(), 3);
         assert!(Arc::ptr_eq(&loaded, &usage_after_a_tick(&mut running)));
+    }
+
+    fn grow_transcript(home: &std::path::Path, message: &str) {
+        let folder = home.join(".claude/projects/-alpha");
+        let entry = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let first = text.lines().next().unwrap();
+        let grown = format!("{text}{}\n", first.replace("m1", message));
+        std::fs::write(entry.path(), grown).unwrap();
+    }
+
+    fn loads_after(running: &mut Running, now: DateTime<Utc>) -> usize {
+        running.tick(now).unwrap();
+        running
+            .live()
+            .wake
+            .skill_graph
+            .usage()
+            .telemetry
+            .loads
+            .len()
+    }
+
+    #[test]
+    fn a_grown_transcript_is_joined_at_once_for_a_page_and_each_30_s_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        seed_worker(&state, &home);
+        let mut running = running_over(&state, &home);
+        let start = clock::now();
+        let at = |seconds| start + TimeDelta::seconds(seconds);
+        assert_eq!(loads_after(&mut running, start), 2);
+
+        grow_transcript(&home, "m2");
+        assert_eq!(loads_after(&mut running, at(2)), 2, "no page is open");
+        assert_eq!(loads_after(&mut running, at(30)), 3);
+
+        grow_transcript(&home, "m3");
+        let page = running.live().wake.subscribe().unwrap();
+        assert_eq!(loads_after(&mut running, at(32)), 4, "a page is open");
+        drop(page);
     }
 
     #[test]

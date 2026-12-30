@@ -168,6 +168,7 @@ Why this fire ended: the orchestrator of the fleet ended it at 09:49:04Z with th
 Codex: not available
 
 Verdict: fail
+<<<<<<< HEAD
 
 ## 2026-12-30T22:19:19Z
 
@@ -415,3 +416,5 @@ None of them ran in a fire. No agent has run the new texts.
 Codex: not available
 
 Verdict: fail
+=======
+>>>>>>> fleet/ecc-adoption

@@ -16,11 +16,14 @@ A ticket is 1 file, `ai_docs/plans/<slug>/tickets/<NN>-<name>.md`, numbered from
 ### 1.1 Field block
 
 The block is the first lines after the `# NN: Title` heading. One field per line, in this order.
-Unknown fields are an error under `add-map --dry-run`. Values in backticks are literal.
+Unknown fields are an error in `add-map`, `add`, `task` and `refresh` when the ticket has the
+`horch-ticket` line. `add` and `task` take some values from flags, so there a missing field is no
+error. Values in backticks are literal.
 
 ```
 <!-- horch-ticket: 1 -->
 **Persona:** primary `<teammate>`, fallback `<teammate>` · **Parallel:** yes|no
+**Runs on:** primary harness `<harness>` model `<model>` effort `<effort>`, fallback model `<model>` · **Approved:** `<model>`   (optional, each part too)
 **Kind:** feature|quality|refactor|security|docs|report
 **Category:** <category>           (optional, 1 of the 16 category words)
 **Review:** none|light|full
@@ -32,14 +35,43 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Do not touch:** `<path>`         (optional)
 **Phase:** `<workflow id>/<phase id>`        (optional, for example `wf-new-feature/06`)
 **Reviewers:** `<teammate>`, `<teammate>`    (optional)
-**Fan-out:** `<path of the MAP.md>`          (optional, only with Team)
+**Orchestrator:** decide|plan                (optional, a step that no worker does)
+**Fan-out:** `<path of the MAP.md>`          (optional, with Team or Member)
 **Team:** `<teammate>`, `<teammate>`         (optional, only with Fan-out)
+**Member:** <number or range> x `<teammate>` · model `<model>` · skills `<skill-id>`   (optional, 1 line for each kind)
+**Teamwork:** split|same|together · at least <number>   (optional, only with Member)
 **Loop:** fix `<phase id>`, `<phase id>` · max <1 to 5> · report `<path>.md`   (optional, the report part too)
 ```
 
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
   misreading it.
-- `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`.
+- `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`. The 2
+  can be the same teammate only when `Runs on` makes the 2 starts differ in harness, model or effort.
+- `Runs on`: what each teammate of `Persona` runs on for this ticket
+  ([ADR 0301](../adr/0301-a-ticket-says-what-its-teammates-run-on.md)). An absent part is the value
+  of the teammate file.
+  - Each start of the worker obeys it: automatic, by hand, retry, replacement and fallback. A resume
+    keeps what it ran with. horch never replaces the choice with a fallback of the teammate file.
+  - A harness that is not the one of the teammate needs a `model`.
+  - `add-map`, `add-map --dry-run`, `add`, `task` and `refresh` refuse a harness that is not on this
+    computer, a model that horch does not know for the harness, an effort that the model does not
+    have, and another harness for a teammate with `sandbox`, `spawn_only` or
+    `horch_access: report`. The text names the repair.
+  - Text that horch cannot obey is refused too, so it never starts the default: a wrong word, a
+    second line, another spelling (`Run on`, `Runs-on`), no bold, a list item, a place on the line
+    of another field, a line outside the field block, or a ticket with no `horch-ticket` line. Text
+    below the first `##` heading or in a code fence is no field.
+  - When Codex does not list its models, a model that horch does not know is refused with that
+    error and a request to try again.
+  - The commands that queue a ticket and `horch spawn` print a `NOTE` with what the teammate loses
+    on another harness, such as its MCP servers or a denied tool. The event `auto_spawned` names it
+    for an automatic start. `horch spawn` refuses `--model` and `--effort` when the ticket names another value.
+  - `Approved` names a model that needs the approval of the operator: a model of a reserved tier, a
+    model that can cost money outside your subscription, or a model that trains on its input. Only
+    the operator gives it. `horch ledger status`, the commands that queue a ticket and `horch spawn`
+    name each ticket whose approval no workflow of the operator shows. A worker cannot queue a ticket
+    with `Approved`. A ticket that joins a team or replaces a `Fan-out` ticket has only the approvals
+    that the expanded ticket gives to the same teammate, so the map of a lead approves no model.
 - `Kind` sets the default `Review`: `feature`, `docs` and `report` give `none`. `quality`,
   `refactor` and `security` give `full`. An explicit `Review` wins.
 - `Category`: 1 of `godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`,
@@ -94,9 +126,9 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
     and that checkout can have uncommitted changes. `add-map` refuses `none` on any other ticket.
   - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
 - `Do not touch`: optional paths the worker must not edit.
-- `Phase`, `Reviewers`, `Fan-out`, `Team` and `Loop` belong to a workflow. A ticket has at most 1
-  line of each. horch reads them only in the field block of a ticket with a `horch-ticket` line.
-  `add-map` stores `Phase` in `tasks.phase`. The other 4 values stay in the stored ticket text.
+- `Phase`, `Reviewers`, `Orchestrator`, `Fan-out`, `Team`, `Member`, `Teamwork` and `Loop` belong to
+  a workflow. A ticket has at most 1 line of each, except `Member`. horch reads them only in the field block of a ticket with a `horch-ticket` line.
+  `add-map` stores `Phase` in `tasks.phase`. The other values stay in the stored ticket text.
   - `Phase`: the workflow id (`wf-`, then `a-z`, `0-9` and `-`), a `/` and the 2 digits of the
     phase.
   - `Reviewers`: the teammates that review the code first. Each one is in the roster. `add-map`,
@@ -107,7 +139,32 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.
     Each ticket of that map needs a check, so `add-map --into` refuses `Check: none`. A ticket that
     waits at a gate also needs `--answer` ([task-ledger.md](task-ledger.md) section 5.5c).
+  - `Orchestrator`: the orchestrator does this ticket itself, and the body is its prompt
+    ([ADR 0302](../adr/0302-a-ticket-says-that-the-orchestrator-or-a-team-does-it.md)). `decide`
+    ends with a file. `plan` ends with the map of a team, so it needs `Fan-out`. The ticket has no
+    `Persona`, `Runs on`, `Check` or `Own`, and with `decide` also no `Kind`. `add-map` refuses a
+    `Gate` on `decide`: put it on the ticket after it.
+  - `Member`: 1 kind of teammate of a team, for example
+    `2 to 6 x `researcher` · harness `codex` model `sol` effort `high` · skills `tdd``. Only the
+    number and the teammate are needed. ` · **Approved:** `<model>`` can follow, as in `Runs on`. A
+    team has at most 12 members, the sum of the highest numbers. The ticket has no `Persona` or
+    `Runs on`, because each `Member` line names its teammate. `Member` replaces `Team`.
+  - `Teamwork`: `split` (the default) gives each member its own part and needs `Fan-out`. `same`
+    gives each member the same task, for reports only. `together` tells each member the goal and the
+    other members, with or without `Fan-out`. `at least <number>` lets the next ticket start when
+    some members failed. Without it, the next ticket waits for all.
+  - A team with no `Fan-out` has no planner: horch makes 1 ticket for each member. Each number is
+    fixed, and the ticket has `Kind: report`. `{member}` becomes 1, 2, 3 in the text, in `Own`, in
+    `Do not touch` and in `Check`. The name of the report holds it, as in `docs/answer-{member}.md`,
+    and so does each path of `Own`. So each member writes its own report.
+  - `add-map`, `add` (also its `--own`), `task` and `refresh` refuse an `Orchestrator`, `Member` or `Teamwork` line with
+    a wrong word, another spelling, another form or another place, as they do for `Runs on`.
+  - Work that a cancelled member left in a shared worktree never lands by itself: the orchestrator
+    decides, see [task-ledger.md](task-ledger.md).
+  - A ticket with a wrong `Orchestrator`, `Member` or `Teamwork` line is work for nobody. The board
+    and the heartbeat name it to the orchestrator until the ticket is correct.
   - `Loop`: the phases that fix the findings of this review, and the highest number of review rounds.
+    `add-map` refuses a `Loop` that names only `Orchestrator: decide`, because no teammate can fix it.
     The optional last part names the report with the verdict, a `.md` path inside the project.
     `horch workflow plan` writes it when the report is in `ai_docs/`, because `Own` cannot name that
     path. `horch ledger done` reads the first `.md` file of `--output`, else this report, else the

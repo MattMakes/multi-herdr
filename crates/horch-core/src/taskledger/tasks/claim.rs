@@ -5,7 +5,9 @@ use rusqlite::{params, Connection, Transaction};
 use serde::Serialize;
 
 use super::board::Board;
+use super::plan::is_on_the_way;
 use super::{files, get, Task};
+use crate::routing::runs_on::RunChoice;
 use crate::taskledger::handoffs;
 use crate::taskledger::import;
 use crate::taskledger::model::{
@@ -86,6 +88,93 @@ pub fn reserve_for_group(conn: &Connection, worker_id: &str) -> Result<Option<Ta
     }
 }
 
+pub fn reserve_for_choice(conn: &Connection, worker_id: &str) -> Result<Option<Task>> {
+    let w = workers::get(conn, worker_id)?;
+    let has_a_choice = |t: &Task| !t.run_choice().is_default();
+    if let Some(target) = &w.target_task_id {
+        return Ok(Some(get(conn, target)?).filter(has_a_choice));
+    }
+    let (run_id, persona) = check_claimer(&w)?;
+    let predecessor = predecessor_task(conn, &w)?;
+    let open = open_tasks_of(conn, &w, &run_id, &persona)?;
+    let next = match open
+        .iter()
+        .find(|t| predecessor.as_ref() == Some(&t.task_id))
+    {
+        Some(left) => Some(left),
+        None => {
+            let mut taken = untargeted_on_the_way(conn, &w, &run_id, &persona)?;
+            open.iter().find(|t| {
+                let is_taken = taken > 0 && !has_a_choice(t);
+                taken -= usize::from(is_taken);
+                !is_taken
+            })
+        }
+    };
+    let Some(task) = next.filter(|t| has_a_choice(t)) else {
+        return Ok(None);
+    };
+    set_target(conn, &w, task)?;
+    Ok(Some(task.clone()))
+}
+
+pub fn reserve_for_resume(conn: &Connection, worker_id: &str) -> Result<()> {
+    let w = workers::get(conn, worker_id)?;
+    let (run_id, persona) = check_claimer(&w)?;
+    let left = predecessor_task(conn, &w)?;
+    let next = pick_task(conn, &w, &run_id, &persona)?
+        .filter(|t| left.as_ref() == Some(&t.task_id) || !t.run_choice().is_default());
+    match next {
+        Some(task) => set_target(conn, &w, &task),
+        None => Ok(()),
+    }
+}
+
+pub(super) fn unended_task_of_the_session(conn: &Connection, w: &Worker) -> Result<Option<Task>> {
+    let left = match w.resumed_from_session {
+        Some(_) => predecessor_task(conn, w)?,
+        None => None,
+    };
+    let task = left.map(|id| get(conn, &id)).transpose()?;
+    Ok(task.filter(|t| {
+        !t.status()
+            .is_ok_and(|status| sql_words::TASKS_ENDED.contains(&status))
+    }))
+}
+
+pub(super) fn choice_of_the_session(conn: &Connection, w: &Worker) -> Result<RunChoice> {
+    let last = match w.resumed_from_session {
+        Some(_) => predecessor_task(conn, w)?,
+        None => None,
+    };
+    last.map_or(Ok(RunChoice::default()), |id| {
+        Ok(get(conn, &id)?.run_choice())
+    })
+}
+
+fn untargeted_on_the_way(
+    conn: &Connection,
+    w: &Worker,
+    run_id: &str,
+    persona: &str,
+) -> Result<usize> {
+    let stale_s = runs::get(conn, run_id)?.heartbeat_stale_s;
+    let now = util::now();
+    Ok(workers::of_run(conn, run_id)?
+        .iter()
+        .filter(|o| o.worker_id != w.worker_id && o.target_task_id.is_none())
+        .filter(|o| is_on_the_way(o, persona, stale_s, &now))
+        .count())
+}
+
+fn set_target(conn: &Connection, w: &Worker, task: &Task) -> Result<()> {
+    conn.execute(
+        "UPDATE workers SET target_task_id = ?2 WHERE worker_id = ?1",
+        params![w.worker_id, task.task_id],
+    )?;
+    Ok(())
+}
+
 fn reserve(conn: &Connection, w: &Worker, wanted: fn(&Task) -> bool) -> Result<Option<Task>> {
     let (run_id, persona) = check_claimer(w)?;
     let Some(task) = pick_task(conn, w, &run_id, &persona)? else {
@@ -98,10 +187,7 @@ fn reserve(conn: &Connection, w: &Worker, wanted: fn(&Task) -> bool) -> Result<O
     if others.values().any(|t| *t == task.task_id) {
         bail!("{} is reserved by another worker", task.short());
     }
-    conn.execute(
-        "UPDATE workers SET target_task_id = ?2 WHERE worker_id = ?1",
-        params![w.worker_id, task.task_id],
-    )?;
+    set_target(conn, w, &task)?;
     Ok(Some(task))
 }
 
@@ -158,25 +244,43 @@ pub fn skills_to_claim(conn: &Connection, worker_id: &str) -> Result<Vec<String>
 }
 
 fn claimable(conn: &Connection, w: &Worker, run_id: &str, persona: &str) -> Result<Vec<Task>> {
-    let board = Board::load(conn, run_id)?;
-    let startable = board.startable();
+    let mut choice = RunChoice::default();
     if let Some(target) = &w.target_task_id {
-        if let Some(t) = startable.iter().find(|t| &t.task_id == target) {
-            return Ok(vec![(*t).clone()]);
+        let board = Board::load(conn, run_id)?;
+        if let Some(t) = board.startable().into_iter().find(|t| &t.task_id == target) {
+            return Ok(vec![t.clone()]);
         }
+        choice = get(conn, target)?.run_choice();
     }
-    let reserved = reserved_for_others(conn, w, run_id)?;
-    let mine =
-        |t: &&Task| t.claimable_by.as_deref() == Some(persona) && !reserved.contains(&t.task_id);
+    let mut open = open_tasks_of(conn, w, run_id, persona)?;
     let predecessor = predecessor_task(conn, w)?;
-    let all: Vec<Task> = startable.iter().copied().filter(mine).cloned().collect();
-    let left = all
+    if let Some(left) = unended_task_of_the_session(conn, w)? {
+        open.retain(|t| t.task_id == left.task_id);
+        return Ok(open);
+    }
+    if w.resumed_from_session.is_some() {
+        choice = choice_of_the_session(conn, w)?;
+    }
+    let left = open
         .iter()
-        .find(|t| predecessor.as_deref() == Some(t.task_id.as_str()));
+        .find(|t| predecessor.as_ref() == Some(&t.task_id) && t.run_choice() == choice);
     Ok(match left {
         Some(t) => vec![t.clone()],
-        None => all,
+        None => open
+            .into_iter()
+            .filter(|t| t.run_choice() == choice)
+            .collect(),
     })
+}
+
+fn open_tasks_of(conn: &Connection, w: &Worker, run_id: &str, persona: &str) -> Result<Vec<Task>> {
+    let reserved = reserved_for_others(conn, w, run_id)?;
+    Ok(Board::load(conn, run_id)?
+        .startable()
+        .into_iter()
+        .filter(|t| t.claimable_by.as_deref() == Some(persona) && !reserved.contains(&t.task_id))
+        .cloned()
+        .collect())
 }
 
 fn reserved_for_others(conn: &Connection, w: &Worker, run_id: &str) -> Result<BTreeSet<String>> {
@@ -199,11 +303,12 @@ pub(super) fn reservations(
 }
 
 fn predecessor_task(conn: &Connection, w: &Worker) -> Result<Option<String>> {
-    let prev = w.previous_worker_id.as_deref();
-    Ok(prev
-        .map(|p| workers::get(conn, p))
-        .transpose()?
-        .and_then(|p| p.task_id))
+    let prev = match (&w.previous_worker_id, &w.resumed_from_session) {
+        (Some(id), _) => Some(workers::get(conn, id)?),
+        (None, Some(session)) => workers::of_session(conn, w, session)?,
+        (None, None) => None,
+    };
+    Ok(prev.and_then(|p| p.task_id))
 }
 
 fn no_task(conn: &Connection, w: &Worker, persona: &str, run_id: &str) -> Result<ClaimOutcome> {
