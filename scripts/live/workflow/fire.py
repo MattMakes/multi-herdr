@@ -310,6 +310,7 @@ def stopped_section(stage: Stage) -> str:
 
 def record_stopped(job: Job, stage: Stage, fire: dict) -> int:
     collect_logs(stage.run.base, stage.run.state)
+    save_cost(stage.run, stage.env, fire["started"])
     (stage.run.base / "fire.json").write_text(json.dumps(fire, indent=1) + "\n")
     text = stopped_section(stage)
     append(evidence_file(job), job.args.workflow, text)

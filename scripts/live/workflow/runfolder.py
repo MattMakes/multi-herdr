@@ -26,8 +26,14 @@ CHROME = (
     "test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || command -v google-chrome "
     "|| command -v chromium || command -v chromium-browser"
 )
+METAL = (
+    '[ "$(uname -s)" != Darwin ] || '
+    '! "${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/usr/bin/xcodebuild" '
+    "-showComponent MetalToolchain 2>/dev/null | grep -q '^Status: uninstalled'"
+)
 PROBES = {
     "chrome": CHROME,
+    "metal-toolchain": METAL,
     "ffmpeg": "command -v ffmpeg && command -v ffprobe",
     "cargo-mutants": "cargo mutants --version",
     "xcode": "xcodebuild -version",

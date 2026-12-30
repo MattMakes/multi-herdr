@@ -157,6 +157,7 @@ IDLE_LIMIT = "120"
 SHORT_IDLE_LIMIT = "20"
 NEVER_CLOSED_SECS = 600
 SLOT_COUNT = 20
+STARTS_AT_ONCE = 5
 FULL = (WORKFLOW, *(f"wf-stub-{number}" for number in range(2, SLOT_COUNT + 1)))
 HOLDERS = tuple(f"wf-holder-{number:02d}" for number in range(1, SLOT_COUNT + 1))
 OLD_HOLDERS = HOLDERS[:6]
@@ -625,15 +626,26 @@ def has_operator_log(case: Case) -> bool:
     return any(case.folder.glob("scratch/*/*/operator.jsonl"))
 
 
+def has_run_or_ended(case: Case, process: subprocess.Popen) -> bool:
+    return has_operator_log(case) or process.poll() is not None
+
+
+def interrupt_once_it_runs(case: Case, process: subprocess.Popen) -> bool:
+    wait_until(functools.partial(has_run_or_ended, case, process), HANG_SECS)
+    ran = has_operator_log(case)
+    process.send_signal(signal.SIGINT if ran else signal.SIGTERM)
+    return ran
+
+
 def check_stopped_by_hand(case: Case) -> None:
     fired_process = case.start(WORKFLOW, "--trial", "--limit", FIRE_LIMIT)
-    wait_until(functools.partial(has_operator_log, case), 120)
-    fired_process.send_signal(signal.SIGINT)
+    ran = interrupt_once_it_runs(case, fired_process)
     done = finished(fired_process)
     record = case.record()
     stopped = "Reason: stopped by hand" in record and record.rstrip().endswith("Verdict: fail")
-    said = done.stdout[-1500:] + record[-500:]
-    check("a fire stopped with INT appends a section with Verdict: fail", done.returncode == 1 and stopped, said)
+    never = "" if ran else "the fire never ran (it wrote no operator.jsonl), so it got no INT: "
+    said = never + done.stdout[-1500:] + record[-500:]
+    check("a fire stopped with INT appends a section with Verdict: fail", ran and done.returncode == 1 and stopped, said)
 
 
 def check_unrelated_first(case: Case) -> None:
@@ -1773,7 +1785,11 @@ def set_load(path: Path, load: str) -> None:
     written.replace(path)
 
 
-def sharing_case(base: Path, shared: Path, workflow: str) -> Case:
+def load_of(shared: Path, number: int) -> Path:
+    return shared / f"load-{number // STARTS_AT_ONCE}"
+
+
+def sharing_case(base: Path, shared: Path, workflow: str, number: int = 0) -> Case:
     case = Case(base, f"u-{workflow}", "none")
     home = shared / f"h-{workflow}"
     write_home(home)
@@ -1781,7 +1797,7 @@ def sharing_case(base: Path, shared: Path, workflow: str) -> Case:
     case.env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
     case.env["LIVE_WORKFLOW_SCRATCH"] = str(shared / "scratch")
     case.env["LIVE_WORKFLOW_EVIDENCE"] = str(shared / "evidence")
-    case.env["LIVE_WORKFLOW_LOAD"] = str(shared / "load")
+    case.env["LIVE_WORKFLOW_LOAD"] = str(load_of(shared, number))
     return renamed(case, workflow)
 
 
@@ -1863,9 +1879,27 @@ def check_while_load_is_high(base: Path, shared: Path, fires: list) -> None:
     check_run_past_running_fires(base, shared)
 
 
+def have_started(shared: Path, fired: list) -> bool:
+    logs = "scratch/live-workflow-{}/*/logs/horch.log"
+    return all(any(shared.glob(logs.format(case.workflow))) or process.poll() is not None for case, process in fired)
+
+
+def release_turn(shared: Path, fired: list, first: int) -> None:
+    turn = fired[first : first + STARTS_AT_ONCE]
+    set_load(load_of(shared, first), LIMIT_LOAD)
+    wait_until(functools.partial(have_started, shared, turn), HANG_SECS)
+
+
+def release_in_turns(shared: Path, cases: list, fires: list) -> None:
+    fired = list(zip(cases, fires))
+    firsts = range(0, len(fired), STARTS_AT_ONCE)
+    for first in firsts:
+        release_turn(shared, fired, first)
+
+
 def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
-    set_load(shared / "load", LIMIT_LOAD)
-    seen = seen_ports(cases, fires)
+    release = functools.partial(release_in_turns, shared, cases, fires)
+    seen = both_at_once(release, functools.partial(seen_ports, cases, fires))[1]
     ended = [finished(process) for process in fires]
     check_own_ports(seen)
     check_own_records(cases, ended)
@@ -1874,8 +1908,9 @@ def check_after_load_falls(shared: Path, cases: list, fires: list) -> None:
 
 def check_every_slot_at_once(base: Path) -> None:
     shared = base / "u"
-    set_load(shared / "load", HIGH_LOAD)
-    cases = [sharing_case(base, shared, workflow) for workflow in FULL]
+    for first in range(0, len(FULL), STARTS_AT_ONCE):
+        set_load(load_of(shared, first), HIGH_LOAD)
+    cases = [sharing_case(base, shared, workflow, number) for number, workflow in enumerate(FULL)]
     fires = [start_own(case) for case in cases]
     check_while_load_is_high(base, shared, fires)
     check_after_load_falls(shared, cases, fires)
