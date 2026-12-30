@@ -248,11 +248,12 @@ phases:
       Make the old version with git clone in a temporary folder, and check out that commit there. Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
       Measure before you change code. This ticket permits a game window, because a run without a window does not measure drawing. Use 1 window at a time.
       Give each run a private HOME, so that no run touches the save files of the operator.
+      Wait at most 10 minutes for a quiet computer, then measure, quiet or not: 3 takes of the old and of the new version in turn, and the old version is the control. When the computer did not become quiet, a number over the budget is useless if the control is over it too or the 3 takes differ by more than 20 percent, also when a skill asks for more valid takes: write 'not judged, computer busy' with the numbers, the load and the command that repeats the takes, change no code for that number, and go on. Never call it inside the budget.
       Put no time limit into the check of the repository, because a busy host then fails each later phase.
       Change no rule of play, and keep the look and the sound of the overhaul. When the game is inside its budget, change nothing.
     done_when: >-
       The file has the host, the scene, the command, the median and the 99th percentile frame time in milliseconds for both versions, and for each change the number before and after.
-      The game is inside its budget, or the file names what is left and its cost.
+      The game is inside its budget, or the file names what is left and its cost, or it says 'not judged, computer busy' for a number that the load made useless.
   - id: "09"
     title: Tests, bots and old saves
     category: godot
