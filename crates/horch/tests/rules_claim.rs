@@ -127,7 +127,7 @@ impl World {
     }
 }
 
-const OWN_SRC: &str = "**Own:** `src/`\n";
+const OWN_SRC: &str = "**Own:** `src/` (the test writes files there)\n";
 
 fn assert_no_rules_block(claim: &Claim) {
     assert_eq!(claim.code, 0, "{}", claim.text);
