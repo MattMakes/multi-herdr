@@ -9,8 +9,11 @@ to read a failure, and the rules for oracles, goldens and fakes.
 HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate
 ```
 
-`just gate` runs `scripts/phase-gate.sh` (18 steps). It stops at the first failure and
-prints `GATE GREEN` at the end. On a full machine it takes about 4 minutes.
+`just gate` runs `scripts/phase-gate.sh` (21 steps). It stops at the first failure and
+prints `GATE GREEN` at the end. It runs the steps that your change can affect,
+and prints `skipped:` for the others (see [What runs](#what-runs)).
+`just gate --all` runs every step. On a quiet Mac that takes about 4 minutes, and
+on a Mac with many workers it took 57.
 
 The first line is a warning when the local `rustc` is not the version in
 `rust-toolchain.toml`. CI uses that version, so a clippy result can differ. A
@@ -48,12 +51,13 @@ of defence. Do not depend on it.
 | 10 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 9; `just install` builds release | the first `warning:` in the output |
 | 11 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
 | 12 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
-| 13 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
-| 14 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
-| 15 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed, or `Cargo.lock` holds a package that no release target builds | the `Cargo.toml` you changed |
-| 16 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
-| 17 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
-| 18 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
+| 13 | `named_tests` (`cargo test` for each test that reads a changed file, when its crate does not run whole) | a test failed; the step runs every named test before it fails | the failing test file |
+| 14 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
+| 15 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
+| 16 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed, or `Cargo.lock` holds a package that no release target builds | the `Cargo.toml` you changed |
+| 17 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
+| 18 to 20 | `scripts/script-tests.sh other`, `skill-intake` and `app-recreate` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
+| 21 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
 
 `HORCH_REQUIRE_GIT=1` and `HORCH_REQUIRE_SQLITE=1` turn a skip into a
 failure. Without them, a test that cannot find `git` (for example in
@@ -62,6 +66,39 @@ failure. Without them, a test that cannot find `git` (for example in
 `crates/horch-e2e/src/harness.rs`) or a working `sqlite3`
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
+
+## What runs
+
+`scripts/affected.py` compares your change with a base and prints 1 line for
+each suite: `run` or `skip`, the suite, its arguments and the reason. The gate
+prints this table first. CI makes the same choice in the job `choose`
+([ADR 0304](adr/0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)).
+To see the choice without the gate, run `python3 scripts/affected.py`.
+
+| you change | what runs |
+|---|---|
+| Rust code of a crate | build, clippy, docs and all tests of that crate and of each crate that uses it, and the Windows build in CI. `horch-e2e` starts the built `horch`, so it follows each change of `horch` |
+| a file in the `tests/` of a crate | that test file and clippy. A helper that other test files use runs the whole test target |
+| `teammates/` | `horch-core` and each crate that uses it, with `horch-e2e` |
+| `skills/`, `workflows/` | all of `horch-core` and `horch`, and the files of `horch-e2e` that name a skill or a workflow |
+| `crates/horch/ui/`, `crates/horch/review-ui/` | all of `horch`, and the files of `horch-e2e` that name the page |
+| another file that a test names, for example a doc or a script | the tests that name it |
+| a script or its tests | the script suites that read it |
+| any file | the text checks: steps 1 to 5 |
+| `Cargo.lock`, the root `Cargo.toml`, `rust-toolchain.toml`, `.cargo/config.toml`, `ci.yml`, `phase-gate.sh`, `affected.py`, or a file that no rule knows | everything |
+
+The base is the commit where your branch left the branch of its ledger run. The
+script reads the name of that branch from yours, `<run branch>-T<n>-...`. For
+another branch the base is the commit where it left `main`. `just gate <commit>`
+names another base. Files that you did not commit count as changed.
+
+A test must name the file that it reads as 1 string literal, for example
+`"docs/architecture.md"`. The script does not find a path that the test builds
+from parts.
+
+A push to `main` runs everything. It runs nothing when the pull request ran
+every suite on an equal tree and all of them passed: the job
+`Every suite passed on the tree <tree>` of that pull request is the proof.
 
 ## Evaluation records
 
@@ -74,7 +111,7 @@ commit with `--base <ref>`. A change of `graph/` alone needs no record.
 The check exits 2 when the checkout does not have the base, or has no common
 commit with it: run `git fetch origin`. An old `origin/main` makes the check
 compare too much, and a fetch corrects that too. The CI job `scripts` uses the
-base of the slow suites, `HEAD^1`. A manual run of the workflow has no such base:
+base `HEAD^1`. A manual run of the workflow has no such base:
 it checks out the full history and compares with `origin/main`.
 
 The digest is the `content_digest` of `crates/horch-core/src/skills/catalog.rs`,
@@ -100,19 +137,20 @@ in `tests/skills/<id>/reads.txt`, 1 path on each line. A suite with no folder
 `scripts/deadcode/dead_lint.py check` fails on a test file that no suite runs,
 for example `tests/skills/<id>/tool_test.py`.
 
-The base is `SCRIPT_TESTS_BASE`, else the merge base with `main`. A base that
-git cannot read runs every suite. A change to `scripts/script-tests.sh` runs
+The base is `SCRIPT_TESTS_BASE`, else the merge base with `main`. The gate and CI
+set it to the base of `affected.py`. A base that git cannot read runs every suite. A change to `scripts/script-tests.sh` runs
 every suite except the hark engine.
 To run every suite in CI, start the `ci` workflow by hand.
 
-CI runs the script as 3 parallel jobs: `scripts/script-tests.sh skill-intake`,
-`app-recreate` and `other`. With no argument the script runs all 3 parts.
+CI runs the script as at most 3 parallel jobs: `scripts/script-tests.sh skill-intake`,
+`app-recreate` and `other`. The choice leaves out a job whose files did not change. With no argument the script runs all 3 parts.
 
 ## Dependency scan in CI
 
 The CI job `deny` runs `cargo deny check advisories sources` with the rules in
 `deny.toml`. It fails when a crate in `Cargo.lock` has a RustSec advisory, or
-comes from a source other than crates.io. The gate does not run it.
+comes from a source other than crates.io. The gate does not run it. In a pull
+request it runs when `deny.toml` changes, or when everything runs.
 
 Update the crate with `cargo update -p <crate>`. When no fixed version exists,
 add 1 `ignore` entry with its reason to `deny.toml`. A new advisory can turn
@@ -134,10 +172,13 @@ targets with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Those tests start the debug
 runs the unit and doc tests at level 0, because they gain less than the
 optimised compile costs. Debug assertions and overflow checks stay on in both.
 
-Each part runs all its tests with `--no-fail-fast`, and a red step does not skip
-the doc tests or clippy, so 1 CI round shows every failure.
+Each part runs the tests of the chosen crates with `--no-fail-fast`, and a red step does not skip
+the doc tests or clippy, so 1 CI round shows every failure. The job `named-tests`
+runs the tests that read a changed file on Linux, when their crate does not run
+whole.
 
-Only a push to `main` saves the build cache. Every pull request restores it.
+Only a push to `main` saves the build cache. Every pull request restores it. A
+push that runs no suite saves none.
 
 ## Test threads in CI
 
@@ -211,7 +252,7 @@ only the tests it touches while it works. The `check` and `recheck` steps of
 `horch ledger finish` run the task's gate. In shared-checkout mode, the
 worker takes no gate slot.
 
-The rest of this section applies to parallel worktree runs. Run the full gate
+The rest of this section applies to parallel worktree runs. Run `just gate`
 once, just before you report ready. The slot wrapper `.worktrees/gate-slot.sh`
 is an optional, operator-local script. It is git-ignored and absent from a
 fresh clone. When it exists, it lets 3 gates run at a time (set

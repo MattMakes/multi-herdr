@@ -6,9 +6,10 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Ownership
 
-- `phase-gate.sh`: the gate, run by `just gate`. It prints 1 warning, and does not fail, when `rustc` is not the version in `rust-toolchain.toml`: a Homebrew `rustc` ignores that file
+- `affected.py`: the choice of the suites that a change can affect, and the reason for each. `phase-gate.sh` and `ci.yml` read it ([ADR 0304](../docs/adr/0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)). Its tests are in `tests/`
+- `phase-gate.sh`: the gate, run by `just gate`. It runs the suites that `affected.py` chooses, and all of them with `--all`. It prints 1 warning, and does not fail, when `rustc` is not the version in `rust-toolchain.toml`: a Homebrew `rustc` ignores that file
 - `check-deps.sh`, `check-req-coverage.sh`, `check-changelog-fragments.sh`, `verify-telemetry-e2e.sh`: gate steps. `check-deps.sh` fails on a direct dependency that `nfr.rs` does not allow, and on a `Cargo.lock` package that no release target of `release.yml` builds. `check-changelog-fragments.sh` fails when `## Unreleased` in `CHANGELOG.md` is not empty or a `changelog.d/` fragment breaks the rules of `changelog.d/README.md`
-- `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs all of it. The CI job `scripts` runs its parts `other`, `skill-intake` and `app-recreate` in parallel
+- `script-tests.sh`: the runner of every test suite that is not Rust. The gate runs its parts `other`, `skill-intake` and `app-recreate` as 3 steps, and the CI job `scripts` runs them in parallel
 - `changelog/tests/`: the unit tests of `check-changelog-fragments.sh`, `release-prepare.sh`, `release-retry.sh` and the build steps of `release.yml`
 - `comments/`: the comment lint, its baseline and its tests
 - `deadcode/`: the dead-code check `dead_lint.py`, its reader of Rust items and uses `rust_uses.py`, its keep file `keep.json` and its tests
@@ -28,6 +29,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Local Contracts
 
+- `affected.py` finds its links in the sources. Do not add a list of files where a source names them. A new step of `phase-gate.sh` needs a line in its `suite_of`, and a new suite needs an entry in `SUITES`. A step with no line there runs as a text check, for each change
+- `affected.py` reads the lines `step_if_changed <suite> <files> -- <command>` of `script-tests.sh`. Keep that form
+- A doubt in `affected.py` chooses every suite. Never make a rule narrower without a replay of old changes and red runs that shows no missed failure
 - `phase-gate.sh` unsets every `GIT_*` variable that can aim a git call at a repository. Keep that list equal to `REPO_ENV` in `crates/horch-marketplace/src/git.rs` ([ADR 0183](../docs/adr/0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md))
 - A script runs unchanged on macOS and on GNU hosts. macOS has no `timeout(1)`: bound a command with `perl -e 'alarm shift; exec @ARGV'` ([ADR 0184](../docs/adr/0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md))
 - Never raise `comments/baseline.json` or `godot/copied-baseline.json` to pass a check. Fix the file the check names
@@ -75,7 +79,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `scripts/live/workflows/<name>.oracle/selftest.sh` for a change to that oracle, and every self-test for a change to `green-web-app.oracle/lib/`. A missing program is `SKIP`
 - `python3 scripts/comments/comment_lint.py check`, `python3 scripts/deadcode/dead_lint.py check` and `python3 scripts/skill-evals/evals.py check`
 - `scripts/script-tests.sh` runs every suite, and a slow one only when its files change: `changelog/tests`, `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests, the `ddd` CLI tests (`tests/skills/ddd/`, `node --test`), the telemetry page tests, `live/workflow/tests/`, `live/resume/tests/` and the self-test of `live/hooks-codex/approve.py`. For 1 suite, run its line from that file
+- `python3 -m unittest discover -s scripts/tests` for a change to `affected.py` or `phase-gate.sh`
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
+- `uvx --from actionlint-py actionlint .github/workflows/ci.yml` for a change to `ci.yml`
 
 ## Child KEYS Index
 

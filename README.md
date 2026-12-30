@@ -1850,7 +1850,8 @@ New contributors: start with [the handbook in `docs/`](docs/README.md).
 ## Tests
 
 ```bash
-just gate               # the per-commit gate: fmt, build, clippy, tests, roster, coverage
+just gate               # the per-commit gate: the checks and tests that your change can affect
+just gate --all         # every check and every test
 just verify             # build, every test, requirement coverage, the e2e story
 cargo test              # unit tests, no herdr server needed
 horch smoke messaging   # against a live herdr server

@@ -256,6 +256,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0244](0244-a-slow-script-suite-runs-only-when-its-files-change.md) A slow script suite runs only when its files change
+- [0304](0304-a-test-runs-only-when-something-that-it-checks-has-changed.md) A test runs only when something that it checks has changed
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0254](0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md) A release starts only after CI passes on the tip of main
 - [0267](0267-a-release-waits-out-a-missing-macos-runner.md) A release waits out a missing macOS runner
