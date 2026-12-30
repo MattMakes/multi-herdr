@@ -205,6 +205,29 @@ fn list_shows_yours_and_built_in_and_leaves_out_a_draft() {
 }
 
 #[test]
+fn list_prints_yours_before_the_built_in_ones_and_keeps_the_order_of_each_part() {
+    let w = World::new();
+    let ids_of_json = || -> Vec<String> {
+        let rows = w.json(&["workflow", "list", "--json"]);
+        let rows = rows.as_array().unwrap().iter();
+        rows.map(|row| row["id"].as_str().unwrap().into()).collect()
+    };
+    let built_in = ids_of_json();
+    w.save(forks_and_joins("Yellow Door", "Paint a door in yellow."));
+    w.save(forks_and_joins("Blue Door", "Paint a door in blue."));
+    let yours = ["blue-door", "yellow-door"].map(String::from).to_vec();
+    let expected = [yours, built_in].concat();
+    assert_eq!(ids_of_json(), expected);
+    let text = w.ok(&["workflow", "list"]);
+    let ids_of_text: Vec<&str> = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(ids_of_text, expected);
+}
+
+#[test]
 fn an_unknown_name_prints_the_3_nearest() {
     let refused = World::with_graph().refused(&["workflow", "show", "blue dor"]);
     has(
