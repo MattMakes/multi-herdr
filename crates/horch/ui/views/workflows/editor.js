@@ -2,9 +2,10 @@ import { GraphCanvas } from '../../canvas/canvas.js';
 import { NODE_W, PORT_Y } from '../../canvas/layout.js';
 import { rewrite } from '../../canvas/markup.js';
 import { revealing, toGraph } from '../../canvas/viewport.js';
-import { canvasModel, numbered, offersAll, skillsOf, teammateChoices, teammateNow } from './cards.js';
-import { LIMITS, addPicked, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
+import { canvasModel, numbered, offersAll, teammateChoices, teammateNow } from './cards.js';
+import { LIMITS, addPicked, addWork, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
+import { skillsOf } from './kinds.js';
 import {
   KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, inspectorMarkup, listMarkup, outlineMarkup, startMarkup, stateMarkup, titleMarkup, toolbarMarkup
 } from './panels.js';
@@ -90,6 +91,18 @@ function rewriteBesideChoice(region, markup) {
   const twin = live && twinOf(fresh, live);
   return twin && twin.value === live.value ? rewriteAround(region, live, fresh, twin) : rewrite(region, markup);
 }
+
+const PROBLEM_TEXTS = '#wf-problem-texts';
+function refreshProblems(region, markup) {
+  const live = region.querySelector(PROBLEM_TEXTS);
+  if (!live) return;
+  const fresh = region.cloneNode(false);
+  fresh.innerHTML = markup;
+  live.innerHTML = fresh.querySelector(PROBLEM_TEXTS).innerHTML;
+}
+const refreshRegion = (region, markup, keepsDom) => keepsDom ? refreshProblems(region, markup) : rewriteKeepingOpen(region, markup);
+
+const NEW_WORK = { orchestrator: () => ({ work: { orchestrator: { prompt: '' } }, field: 'wf-prompt' }) };
 
 const MATE_SELECT = 'select[data-of]';
 const isWanted = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
@@ -181,7 +194,7 @@ export class Editor {
   write(name, markup, keepsDom) {
     const isNew = this.written[name] !== markup;
     this.written[name] = markup;
-    return isNew && !keepsDom && rewriteKeepingOpen(this.host.querySelector(`[data-region="${name}"]`), markup);
+    return isNew && refreshRegion(this.host.querySelector(`[data-region="${name}"]`), markup, keepsDom);
   }
 
   tell(text) {
@@ -277,7 +290,7 @@ export class Editor {
   showPicker(point, near) {
     const node = nodeOf(this.graph(), near?.id);
     const place = node && { ...near, skill: node.skill, name: numbered(node) };
-    this.startPicker(point, { near: place, label: pickerLabel(place), onPick: this.addSkill.bind(this) });
+    this.startPicker(point, { near: place, label: pickerLabel(place), onPick: this.addRow.bind(this), hasKinds: true });
   }
 
   startPicker(point, options) {
@@ -327,6 +340,17 @@ export class Editor {
     this.picker = null;
   }
 
+  addRow(row, picker) {
+    return row.kind === 'skill' ? this.addSkill(row, picker) : this.addKind(row.kind, picker);
+  }
+
+  addKind(kind, picker) {
+    const { work, field } = NEW_WORK[kind](this, picker);
+    this.closePicker();
+    this.showAdded(addWork(this.graph(), work, picker, picker.near?.side), picker);
+    this.focusField(field);
+  }
+
   async addSkill(row, picker) {
     this.closePicker();
     await model.learnLinks(this.store, [row.id]);
@@ -343,7 +367,10 @@ export class Editor {
   }
 
   addNode(row, picker, teammate) {
-    const added = addPicked(this.graph(), row, picker, teammate);
+    this.showAdded(addPicked(this.graph(), row, picker, teammate), picker);
+  }
+
+  showAdded(added, picker) {
     const { id } = added.nodes.at(-1);
     this.changeAndSay(added, `Added ${numbered(nodeOf(added, id))}${picker.near ? ` and linked it to ${nameIn(this, picker.near.id)}` : ''}.`);
     this.canvas.goTo(id);
@@ -604,6 +631,7 @@ const FIELDS = {
   name: (editor, value) => typeInto(editor, { name: value }, 'name'),
   description: (editor, value) => typeInto(editor, { description: value }, 'description'),
   instructions: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { instructions: value }), `instructions:${of}`, 'inspector'),
+  prompt: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { orchestrator: { prompt: value } }), `prompt:${of}`, 'inspector'),
   teammate: (editor, value, at) => editor.editWorker(at, pickTeammate(editor, value, at)),
   mate: (editor, value, at) => editor.editWorker(at, pickSecond(value)),
   model: (editor, value, at) => editor.editWorker(at, pickModel(editor, value, at)),

@@ -1,7 +1,8 @@
+import { isStep } from './kinds.js';
 import { isOwn, runsIn, secondOf } from './runs-on.js';
 
 const STEP = {
-  read: node => node.team || node.orchestrator ? undefined : node,
+  read: node => isStep(node) ? node : undefined,
   write: (node, worker) => worker
 };
 const teamPart = key => ({ read: node => node.team?.[key], write: (node, worker) => ({ ...node, team: { ...node.team, [key]: worker } }) });

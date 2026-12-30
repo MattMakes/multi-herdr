@@ -264,9 +264,9 @@ test('a skill for a wire into a node links before the node, and a skill with no 
 });
 
 test('the picker names the node that the new skill follows', () => {
-  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'out' }), 'Add a skill after debug (n1)');
-  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'in' }), 'Add a skill before debug (n1)');
-  assert.equal(pickerLabel(null), 'Add a skill');
+  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'out' }), 'Add after debug (n1)');
+  assert.equal(pickerLabel({ name: 'debug (n1)', side: 'in' }), 'Add before debug (n1)');
+  assert.equal(pickerLabel(null), 'Add to the workflow');
 });
 
 test('a workflow that cannot change shows its text without a form', async () => {

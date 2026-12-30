@@ -32,9 +32,9 @@
 .cv-port-in i { left: -11px }
 .cv-port-out i { right: -11px }
 .cv-port.is-linked i { background: color-mix(in srgb, var(--bar-color) 60%, var(--panel)) }
-.cv-node:has(select) .cv-port { cursor: crosshair }
-.cv-node:has(select) .cv-port i::after { content: ""; position: absolute; inset: -12px }
-.cv-node:has(select) .cv-port:hover i, .is-target .cv-port i { border-color: var(--ink) }
+.is-editable .cv-port { cursor: crosshair }
+.is-editable .cv-port i::after { content: ""; position: absolute; inset: -12px }
+.is-editable .cv-port:hover i, .is-target .cv-port i { border-color: var(--ink) }
 .cv-tags { display: flex; align-items: center; gap: var(--s1) }
 .cv-tag { padding: 0 6px; border: 1px solid var(--input); border-radius: var(--s1); color: var(--ink); font-size: var(--xs); line-height: 20px; white-space: nowrap }
 .cv-tag-gate { position: absolute; top: -14px; left: var(--s3); padding-inline: var(--s2); border-color: var(--tight); background: var(--tight); color: var(--bg); font-weight: 700 }
@@ -46,6 +46,17 @@
 .cv-field select { width: 100%; min-width: 0; min-height: 36px; padding-inline-start: var(--s2); border-radius: var(--s2); font-size: var(--sm) }
 .cv-line + .cv-field select { min-height: 28px }
 .cv-runs { margin-top: var(--s1); color: var(--ink) }
+.cv-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 var(--s3); font-size: var(--sm); line-height: 20px; overflow-wrap: anywhere }
+.cv-empty { color: var(--exhausted) }
+.cv-kind { display: grid; flex: none }
+.cv-kind svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.cv-solid { fill: currentColor; stroke: none }
+.cv-color-orchestrator { --bar-color: var(--accent) }
+.cv-node-orchestrator { border-radius: 28px }
+.cv-node-orchestrator .cv-head { padding-inline: var(--s4); border-radius: 26px 26px 0 0; background: var(--accent); color: var(--accent-ink) }
+.cv-node-orchestrator .cv-mark { color: var(--ink) }
+.cv-node-orchestrator .cv-mark-problem { color: var(--exhausted) }
+.cv-node-orchestrator .cv-text { margin-inline: var(--s4) }
 
 .cv-hint { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s6); text-align: center; color: var(--muted); pointer-events: none }
 .cv-hint[hidden] { display: none }

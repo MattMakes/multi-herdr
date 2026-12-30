@@ -1,7 +1,7 @@
 import { SLUG_LENGTH, emptyGraph, slugOf } from './graph.js';
 import { record, startHistory } from './history.js';
 import { placed } from '../../canvas/layout.js';
-import { sized } from './kinds.js';
+import { kindOf, missingIn, sized, skillsOf } from './kinds.js';
 import { EMPTY_PARTS, skillOf } from './parts.js';
 import { matesToAsk } from './workers.js';
 
@@ -179,14 +179,18 @@ export function copyName(store, name) {
 
 const refusedName = store => nameRefusal(store, graphOf(store).name, store.id);
 const nameRule = message => message && { message, field: 'name' };
-const emptyRule = store => graphOf(store).nodes.length ? null : { message: 'Add a skill first.', field: '' };
+const emptyRule = store => graphOf(store).nodes.length ? null : { message: 'Add a step first.', field: '' };
 const brokenRule = store => nameRule(refusedName(store)) || emptyRule(store);
 
 const present = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 const skillsOnDisk = skills => skills?.length > 1 ? { skills } : {};
 const placeOnDisk = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
-const workOnDisk = ({ skill, skills, teammate, phase, instructions, runs_on, fallback }) =>
-  ({ skill, ...skillsOnDisk(skills), teammate, ...present({ phase, instructions, runs_on, fallback }) });
+const WORK_ON_DISK = {
+  step: ({ skill, skills, teammate, phase, instructions, runs_on, fallback }) =>
+    ({ skill, ...skillsOnDisk(skills), teammate, ...present({ phase, instructions, runs_on, fallback }) }),
+  orchestrator: ({ orchestrator: { prompt } }) => ({ orchestrator: { prompt } })
+};
+const workOnDisk = node => WORK_ON_DISK[kindOf(node)](node);
 const onDisk = node => ({ id: node.id, ...workOnDisk(node), ...placeOnDisk(node) });
 const fileOf = (graph, id) => ({ ...graph, id, name: graph.name.trim(), nodes: graph.nodes.map(onDisk) });
 
@@ -258,12 +262,18 @@ const isCurrent = store => ({ node }) => !node || partOf(findNode(store.saved.gr
 export const problemsOf = store => store.saved.problems.filter(isCurrent(store));
 export const hintsOf = store => store.saved.hints.filter(isCurrent(store));
 
+const isSame = (a, b) => a.node === b.node && a.text.replace(/\.$/, '') === b.text;
+const shownProblems = store => {
+  const saved = problemsOf(store);
+  return [...saved, ...missingIn(graphOf(store)).filter(missing => !saved.some(problem => isSame(problem, missing)))];
+};
+
 export const viewOf = store => ({
-  ...store, graph: graphOf(store), problems: problemsOf(store), hints: hintsOf(store), isDirty: isDirty(store),
+  ...store, graph: graphOf(store), problems: shownProblems(store), hints: hintsOf(store), isDirty: isDirty(store),
   isEditable: canEdit(store), isWritable: canWrite(store), isBuiltIn: isBuiltIn(store)
 });
 
-const skillsIn = graph => [...new Set(graph.nodes.flatMap(node => node.skills ?? [node.skill]))];
+const skillsIn = graph => [...new Set(graph.nodes.flatMap(skillsOf))];
 async function learn(store, id) {
   store.known.set(id, null);
   const detail = await store.ctx.api.graphSkill(id, {}).catch(nothing);

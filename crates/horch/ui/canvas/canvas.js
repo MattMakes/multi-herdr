@@ -76,6 +76,7 @@ export class GraphCanvas {
 
   show({ nodes, wires, isEditable = false, hint = '' }) {
     Object.assign(this, { nodes, isEditable });
+    this.stage.classList.toggle('is-editable', isEditable);
     const markup = worldMarkup({ nodes, wires });
     if (markup !== this.markup) this.write(markup);
     placeAll(this.world, nodes);

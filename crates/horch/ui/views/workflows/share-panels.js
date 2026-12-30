@@ -1,7 +1,8 @@
 import { esc } from '../../format.js';
 import { columnsOf } from '../../canvas/layout.js';
-import { afterText, factLine, factsOf, numbered, plural, sentence, skillText } from './cards.js';
+import { afterText, factLine, factsOf, numbered, plural, sentence, workLines } from './cards.js';
 import { LIMITS } from './graph.js';
+import { kindOf } from './kinds.js';
 
 const actions = (keepId, submitId, text, isOff) =>
   `<div class="dialog-actions"><button type="button" data-close="modal" id="${keepId}">Cancel</button><button class="primary" id="${submitId}"${isOff ? ' disabled' : ''}>${text}</button></div>`;
@@ -41,8 +42,19 @@ const originNote = (graph, list) => graph.fork_of
 const draftNote = problems => problems.length ? `<section class="wf-draft"><h3>It imports as a draft</h3><p class="note">The orchestrator does not offer it until these problems are gone.</p>${problemItems(problems)}</section>` : '';
 const hintNote = hints => hints.length ? `<section><h3>Hints</h3>${problemItems(hints)}</section>` : '';
 const textBlock = text => text ? `<p class="wf-their-text">${shown(text)}</p>` : '<p class="note">No instructions.</p>';
-const previewNode = graph => node =>
-  `<li><strong>${shown(numbered(node))}</strong><p class="note">${shown(`Teammate ${node.teammate || 'missing'}. Skills ${skillText(node)}. ${sentence(afterText(graph, node))}`)}</p>${factsOf(node).map(fact => `<p class="note">${shown(factLine(fact))}</p>`).join('')}${textBlock(node.instructions)}</li>`;
+const NO_CHOICES = { choices: new Map() };
+const THEIR_WORK = {
+  step: node => ({ lines: workLines(NO_CHOICES, node), texts: [node.instructions] }),
+  orchestrator: node => ({ lines: ['the orchestrator does this step'], texts: [node.orchestrator.prompt] })
+};
+const noteLine = text => `<p class="note">${shown(text)}</p>`;
+function previewNode(graph) {
+  return node => {
+    const { lines, texts } = THEIR_WORK[kindOf(node)](node);
+    const work = [...lines, afterText(graph, node)].map(sentence).join(' ');
+    return `<li><strong>${shown(numbered(node))}</strong>${noteLine(work)}${factsOf(node).map(factLine).map(noteLine).join('')}${texts.map(textBlock).join('')}</li>`;
+  };
+}
 
 export const previewMarkup = ({ graph, problems, hints }, list) =>
   `<section class="wf-preview"><h3>${shown(graph.name)}</h3><p class="wf-warning">Agents will follow this text. Read all of it, and import it only when you trust it.</p>

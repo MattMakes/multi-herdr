@@ -44,6 +44,7 @@
 .wf-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); justify-items: start }
 .wf-choice > :is(label, details) { width: 100% }
 .wf-choice h3 { margin: 0 }
+#wf-problem-texts:empty { display: none }
 .wf-warn { color: var(--tight); font-size: var(--sm); overflow-wrap: anywhere }
 .wf-second summary { cursor: pointer; padding-block: var(--s1); font-size: var(--sm) }
 .wf-second summary span { display: block; color: var(--muted); overflow-wrap: anywhere }
