@@ -57,6 +57,8 @@ jobs:
         run: cargo test --workspace --locked --test '*' --no-fail-fast
       - if: matrix.part == 'integration' && matrix.os == 'macos-15'
         name: Start the integration tests and a record of the machine
+        env:
+          RUST_TEST_THREADS: 4
         shell: python3 {0}
         run: |
           import os, subprocess
