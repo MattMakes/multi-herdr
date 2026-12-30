@@ -5,7 +5,8 @@ use crate::taskledger::model::{Actor, TaskKind};
 use crate::taskledger::tasks::tests::{
     claim_id, hire, queue, spawn_for, store_with_run, ticket_that_runs_on,
 };
-use crate::taskledger::tasks::{add, NewTask};
+use crate::taskledger::tasks::{add, requeue, NewTask};
+use crate::taskledger::workers::NewWorker;
 
 #[test]
 fn trf_51_a_reserved_task_needs_no_extra_worker() {
@@ -93,5 +94,39 @@ fn trf_31_a_spawn_is_refused_when_workers_on_their_way_cover_the_plan() {
             .unwrap()
             .is_some(),
         "a persona with no startable task gets no worker"
+    );
+}
+
+#[test]
+fn a_resumed_session_may_take_back_its_ticket_with_a_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let task = queue(&mut store, &run, "a", "dev", |new| {
+        new.ticket_snapshot = ticket_that_runs_on("primary model `sonnet`");
+    });
+    let old = spawn_for(&mut store, &run, "dev", Some(&task.task_id));
+    assert_eq!(claim_id(&mut store, &old), Some(task.task_id.clone()));
+    store
+        .conn()
+        .execute("UPDATE workers SET status = 'incomplete'", [])
+        .unwrap();
+    store
+        .immediate(|tx| requeue(tx, &task.task_id, "it died"))
+        .unwrap();
+    let mut refusal_of = |session: Option<&str>| {
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            previous_worker_id: Some(old.clone()),
+            resumed_from_session: session.map(str::to_string),
+            ..Default::default()
+        };
+        let id = store.immediate(|tx| workers::insert(tx, &new)).unwrap();
+        spawn_refusal(store.conn(), &run.run_id, &id).unwrap()
+    };
+    assert_eq!(refusal_of(Some("s-1")), None);
+    assert!(
+        refusal_of(None).is_some(),
+        "a new session has no choice yet"
     );
 }

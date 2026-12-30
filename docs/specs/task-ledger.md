@@ -633,6 +633,8 @@ Older migrations hold 2 more tables:
    ([ticket-format.md](ticket-format.md)), the spawn sets
    `workers.target_task_id` to it and starts with that harness, model and
    effort. A worker claims only a task with the choice that it started with.
+   `ledger refresh` and `ledger fallback` refuse to change the choice while a
+   worker that started for the task is on its way.
    A resumed worker keeps what it ran with, and with `--replaces` it takes
    the task of the old worker whatever its choice is.
 4. Quota: `horch quota` and a REFUSED/NOTE line from spawn are warnings.

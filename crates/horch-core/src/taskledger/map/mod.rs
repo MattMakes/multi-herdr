@@ -193,6 +193,10 @@ impl Selector {
         &self.catalog
     }
 
+    pub fn roster(&self) -> &Roster {
+        &self.roster
+    }
+
     fn search(&self, text: &str) -> SearchResponse {
         let mut request = SearchRequest::new(text);
         request.project = self.project.clone();
@@ -2235,6 +2239,7 @@ mod tests {
                 Computer {
                     installed: vec![HarnessKind::Claude],
                     listed: Vec::new(),
+                    unlisted: Vec::new(),
                 }
             })));
         let (_, problems) = super::check(&p, dir.path(), &without_codex).unwrap();

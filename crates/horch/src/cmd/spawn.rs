@@ -486,8 +486,8 @@ fn chosen_for(
     };
     let chosen = choose(roster, teammate, &choice, &computer).map_err(|why| {
         SpawnRefused::new(format!(
-            "horch spawn refused: Runs on of {short}, {}: {why}. Change the ticket, run horch \
-             ledger refresh {short}, and spawn again.",
+            "horch spawn refused: Runs on of {short}, {}: {why}. After a change of the ticket, \
+             run horch ledger refresh {short} before you spawn again.",
             teammate.name
         ))
     })?;

@@ -102,10 +102,8 @@ fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
         .with_context(|| format!("parsing {} debug models output", codex_bin.display()))
 }
 
-pub(crate) fn listed_models(codex_bin: &Path) -> Vec<String> {
-    model_catalog(codex_bin)
-        .map(|catalog| crate::roster::models::listed_slugs(&catalog))
-        .unwrap_or_default()
+pub(crate) fn listed_models(codex_bin: &Path) -> Result<Vec<String>> {
+    model_catalog(codex_bin).map(|catalog| crate::roster::models::listed_slugs(&catalog))
 }
 
 fn pin_multi_agent_v1(models: &mut [serde_json::Value]) {
@@ -1761,6 +1759,19 @@ mod tests {
         let warm = crate::test_support::write_warmed(&path, &script, &["warm"]);
         assert!(warm.status.success(), "warming {} failed", path.display());
         path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_that_lists_no_models_gives_its_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken = fake_codex(
+            tmp.path(),
+            "codex-broken",
+            "echo 'not logged in' >&2; exit 3",
+        );
+        let why = format!("{:#}", listed_models(&broken).unwrap_err());
+        assert!(why.contains("not logged in"), "{why}");
     }
 
     #[cfg(unix)]

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::harness::codex::listed_models;
 use crate::harness::{HarnessKind, SkillExposure};
+use crate::roster::models::resolve_codex_model;
 use crate::roster::{effort_problem, reserved_tier, HorchAccess, ModelSource, Roster, Teammate};
 use crate::routing::decision::merge;
 use crate::routing::eligible::trains_on_input;
@@ -30,6 +31,7 @@ impl RunChoice {
 pub struct Computer {
     pub installed: Vec<HarnessKind>,
     pub listed: Vec<(HarnessKind, String)>,
+    pub unlisted: Vec<(HarnessKind, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +39,7 @@ pub struct HarnessOption {
     pub harness: HarnessKind,
     pub problem: Option<String>,
     pub models: Vec<ModelOption>,
+    pub unlisted: Option<String>,
     pub falls_away: Vec<String>,
 }
 
@@ -63,6 +66,11 @@ pub fn options(roster: &Roster, teammate: &Teammate, computer: &Computer) -> Vec
             harness,
             problem: harness_problem(roster, teammate, harness, computer),
             models: models_of(roster, harness, computer),
+            unlisted: computer
+                .unlisted
+                .iter()
+                .find(|(of, _)| *of == harness)
+                .map(|(_, why)| why.clone()),
             falls_away: seat_on(roster, teammate, harness)
                 .map(|seat| falls_away(roster, teammate, &onto_seat(teammate, seat)))
                 .unwrap_or_default(),
@@ -105,6 +113,33 @@ pub fn carry(roster: &Roster, teammate: &Teammate, choice: &RunChoice) -> Chosen
     }
 }
 
+pub(crate) fn start_the_same(
+    roster: &Roster,
+    teammate: &Teammate,
+    choices: [&RunChoice; 2],
+) -> bool {
+    let [first, second] = choices.map(|choice| {
+        let carried = carry(roster, teammate, choice).teammate;
+        let model = carried
+            .model
+            .map(|model| resolved_model(carried.agent, &model, roster));
+        (carried.agent, model, carried.effort)
+    });
+    first == second
+}
+
+pub(crate) fn resolved_model(agent: HarnessKind, model: &str, roster: &Roster) -> String {
+    if agent != HarnessKind::Codex {
+        return model.to_string();
+    }
+    roster
+        .teammates
+        .values()
+        .filter(|t| t.agent == agent && roster.model_alias(&t.name) == Some(model))
+        .find_map(|t| t.model.clone())
+        .unwrap_or_else(|| resolve_codex_model(model, Err("no teammate names the family")))
+}
+
 pub(crate) fn onto_seat(teammate: &Teammate, seat: &Teammate) -> Teammate {
     Teammate {
         skills_when: teammate.skills_when.clone(),
@@ -120,6 +155,7 @@ impl Computer {
         Computer {
             installed: HarnessKind::ALL.to_vec(),
             listed: Vec::new(),
+            unlisted: Vec::new(),
         }
     }
 
@@ -133,18 +169,25 @@ impl Computer {
                     .is_some_and(|bin| process::resolve(ctx, &bin).is_some())
             })
             .collect::<Vec<_>>();
-        let codex = if installed.contains(&HarnessKind::Codex) {
-            listed_models(&ctx.bins.harness.codex)
-        } else {
-            Vec::new()
-        };
+        let mut unlisted = Vec::new();
+        let mut codex = Vec::new();
+        if installed.contains(&HarnessKind::Codex) {
+            match listed_models(&ctx.bins.harness.codex) {
+                Ok(models) => codex = models,
+                Err(e) => unlisted.push((HarnessKind::Codex, format!("{e:#}"))),
+            }
+        }
         let listed = codex
             .into_iter()
             .map(|model| (HarnessKind::Codex, model))
             .chain(pool_models(view, POOL_GOOGLE, HarnessKind::Antigravity, ""))
             .chain(pool_models(view, POOL_LOCAL, HarnessKind::Pi, "ollama/"))
             .collect();
-        Computer { installed, listed }
+        Computer {
+            installed,
+            listed,
+            unlisted,
+        }
     }
 }
 
@@ -206,10 +249,16 @@ fn check_model(
 ) -> Result<(), String> {
     let harness = option.harness;
     let Some(known) = option.models.iter().find(|known| known.model == model) else {
-        return Err(format!(
-            "{harness} has no model '{model}' that horch knows; choose 1 of: {}",
-            names(&option.models)
-        ));
+        let names = names(&option.models);
+        return Err(match &option.unlisted {
+            Some(why) => format!(
+                "{harness} did not list its models ({why}), so horch cannot tell whether it has \
+                 '{model}'; try again, or choose 1 of: {names}"
+            ),
+            None => {
+                format!("{harness} has no model '{model}' that horch knows; choose 1 of: {names}")
+            }
+        });
     };
     Roster::model_is_spawnable(model, &teammate.name, ModelSource::Operator)
         .map_err(|e| format!("{e:#}"))?;
@@ -397,6 +446,13 @@ fn falls_away(roster: &Roster, original: &Teammate, carried: &Teammate) -> Vec<S
         .mcp_servers
         .iter()
         .flat_map(|servers| servers.keys());
+    let denied = match original.disallowed_tools.is_empty() {
+        true => "disallowed_tools".to_string(),
+        false => format!(
+            "disallowed_tools ({})",
+            original.disallowed_tools.join(", ")
+        ),
+    };
     [
         lost(
             "MCP servers",
@@ -407,7 +463,7 @@ fn falls_away(roster: &Roster, original: &Teammate, carried: &Teammate) -> Vec<S
             [
                 ("tools", original.tools != carried.tools),
                 (
-                    "disallowed_tools",
+                    denied.as_str(),
                     original.disallowed_tools != carried.disallowed_tools,
                 ),
                 (

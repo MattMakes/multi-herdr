@@ -3,7 +3,7 @@ use std::fmt;
 
 use super::{field_block, field_name, version_of, TICKET_VERSION};
 use crate::roster::Roster;
-use crate::routing::runs_on::{choose, RunChoice, ThisComputer};
+use crate::routing::runs_on::{choose, start_the_same, RunChoice, ThisComputer};
 
 pub(super) const NAME: &str = "Runs on";
 
@@ -14,6 +14,12 @@ const APPROVED: &str = "**Approved:**";
 
 const NO_FALLBACK: &str = "Runs on has a fallback part, but the ticket has no fallback teammate; \
                            add it to Persona";
+
+const TWICE: &str = "the ticket has 2 lines Runs on; keep 1";
+
+const OUTSIDE: &str =
+    "Runs on stands outside the field block, so no worker obeys it; put it directly \
+                       below Persona";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunsOn {
@@ -118,32 +124,91 @@ pub fn problem(
     roster: &Roster,
     computer: &ThisComputer,
 ) -> Option<(usize, String)> {
-    let (number, line) = line_of(text)?;
-    let runs_on = parse(line).ok()?;
+    let (number, line) = readable_line(text)?;
+    let runs_on = match line.and_then(parse) {
+        Ok(runs_on) => runs_on,
+        Err(why) => return Some((number, why)),
+    };
     if fallback.is_none() && !runs_on.fallback.is_default() {
         return Some((number, NO_FALLBACK.to_string()));
     }
     let sides = [
-        ("primary", Some(primary), runs_on.primary),
-        ("fallback", fallback, runs_on.fallback),
+        ("primary", Some(primary), &runs_on.primary),
+        ("fallback", fallback, &runs_on.fallback),
     ];
-    sides.into_iter().find_map(|(side, name, choice)| {
-        let teammate = roster.get(name?)?;
-        let why = choose(roster, teammate, &choice, computer).err()?;
-        Some((number, format!("Runs on, {side} {}: {why}", teammate.name)))
-    })
+    let why = sides
+        .into_iter()
+        .find_map(|(side, name, choice)| {
+            let teammate = roster.get(name?)?;
+            let why = choose(roster, teammate, choice, computer).err()?;
+            Some(format!("Runs on, {side} {}: {why}", teammate.name))
+        })
+        .or_else(|| {
+            let teammate = roster.get(fallback.filter(|name| *name == primary)?)?;
+            let choices = [&runs_on.primary, &runs_on.fallback];
+            start_the_same(roster, teammate, choices).then(|| {
+                format!(
+                    "Runs on: the primary and the fallback {primary} start the same; give 1 of \
+                     them another harness, model or effort"
+                )
+            })
+        })?;
+    Some((number, why))
+}
+
+pub fn is_named(text: &str) -> bool {
+    !lines_above_the_body(text).is_empty()
+}
+
+fn readable_line(text: &str) -> Option<(usize, Result<&str, String>)> {
+    let named = lines_above_the_body(text);
+    let &(number, line) = named.first()?;
+    if !has_known_version(text) {
+        let why = format!(
+            "Runs on needs the line <!-- horch-ticket: {TICKET_VERSION} --> directly above the \
+             fields"
+        );
+        return Some((number, Err(why)));
+    }
+    if let Some((second, _)) = named.get(1) {
+        return Some((*second, Err(TWICE.to_string())));
+    }
+    if line_of(text).is_none() {
+        return Some((number, Err(OUTSIDE.to_string())));
+    }
+    Some((number, Ok(line)))
+}
+
+fn lines_above_the_body(text: &str) -> Vec<(usize, &str)> {
+    text.lines()
+        .map(str::trim)
+        .enumerate()
+        .take_while(|(_, line)| !line.starts_with("## "))
+        .filter(|(_, line)| is_this_field(line))
+        .map(|(i, line)| (i + 1, line))
+        .collect()
+}
+
+fn has_known_version(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    field_block(&lines)
+        .is_ok_and(|(start, _)| version_of(lines[start]).as_deref() == Some(TICKET_VERSION))
+}
+
+fn is_this_field(line: &str) -> bool {
+    field_name(line).is_some_and(|name| name.eq_ignore_ascii_case(NAME))
 }
 
 fn line_of(text: &str) -> Option<(usize, &str)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let (start, block) = field_block(&lines).ok()?;
-    if version_of(lines[start]).as_deref() != Some(TICKET_VERSION) {
+    if !has_known_version(text) {
         return None;
     }
+    let lines: Vec<&str> = text.lines().collect();
+    let (_, block) = field_block(&lines).ok()?;
     block
         .into_iter()
         .map(|i| (i + 1, lines[i].trim()))
-        .find(|(_, line)| field_name(line).is_some_and(|name| name.eq_ignore_ascii_case(NAME)))
+        .find(|(_, line)| is_this_field(line))
 }
 
 impl fmt::Display for RunsOn {

@@ -263,7 +263,7 @@ pub(super) fn reservations(
         .collect())
 }
 
-fn predecessor_task(conn: &Connection, w: &Worker) -> Result<Option<String>> {
+pub(super) fn predecessor_task(conn: &Connection, w: &Worker) -> Result<Option<String>> {
     let prev = w.previous_worker_id.as_deref();
     Ok(prev
         .map(|p| workers::get(conn, p))

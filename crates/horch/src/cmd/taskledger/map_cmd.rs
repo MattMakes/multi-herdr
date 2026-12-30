@@ -29,7 +29,7 @@ use serde::Serialize;
 use tempfile::TempDir;
 
 use super::queue_cmd::{
-    cwd_or_root, note_unshown_approvals, record_shortlist, record_ticket, warn_missing_reviews,
+    cwd_or_root, note_choices, record_shortlist, record_ticket, warn_missing_reviews,
     warn_no_review_for,
 };
 use super::{exit_of, json, project_root, resolve_run, RunArg};
@@ -387,7 +387,7 @@ pub(super) fn add_map(
         output::println(line);
     }
     print_queued(&source.path, &added, &report);
-    note_unshown_approvals(&added);
+    note_choices(&added, selector.roster());
     warn_missing_reviews(&run, &added);
     for line in isolated.iter().chain(&expanded) {
         output::println(line);

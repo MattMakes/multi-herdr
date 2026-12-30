@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::board::startable;
-use super::claim::reservations;
+use super::claim::{predecessor_task, reservations};
 use crate::taskledger::model::{WorkerKind, WorkerStatus};
 use crate::taskledger::runs;
 use crate::taskledger::util;
@@ -91,11 +91,30 @@ pub(super) fn is_on_the_way(w: &Worker, persona: &str, stale_s: i64, now: &str) 
         && !workers::is_stale(w, stale_s, now)
 }
 
+fn takes_back_a_ticket_with_a_choice(conn: &Connection, run_id: &str, w: &Worker) -> Result<bool> {
+    if w.resumed_from_session.is_none() {
+        return Ok(false);
+    }
+    let Some(left) = predecessor_task(conn, w)? else {
+        return Ok(false);
+    };
+    let is_reserved = reservations(conn, run_id, Some(&w.worker_id))?
+        .values()
+        .any(|task| *task == left);
+    Ok(!is_reserved
+        && startable(conn, run_id)?.iter().any(|t| {
+            t.task_id == left && t.claimable_by == w.persona && !t.run_choice().is_default()
+        }))
+}
+
 pub fn spawn_refusal(conn: &Connection, run_id: &str, worker_id: &str) -> Result<Option<String>> {
     let w = workers::get(conn, worker_id)?;
     let Some(persona) = w.persona.as_deref() else {
         return Ok(None);
     };
+    if takes_back_a_ticket_with_a_choice(conn, run_id, &w)? {
+        return Ok(None);
+    }
     let plan = plan_workers_except(conn, run_id, Some(worker_id))?;
     let line = plan.iter().find(|p| p.persona == persona);
     let has_a_choice = match &w.target_task_id {

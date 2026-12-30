@@ -124,3 +124,61 @@ fn a_fallback_part_needs_a_fallback_teammate() {
         "Runs on has a fallback part, but the ticket has no fallback teammate; add it to Persona"
     );
 }
+
+#[test]
+fn a_wrong_word_is_a_problem_of_the_ticket_and_never_the_default() {
+    let (line, why) = problem_of("**Runs on:** primary harness `codx` model `sol`").unwrap();
+    assert_eq!(line, 5);
+    assert!(why.contains("codx"), "{why}");
+}
+
+#[test]
+fn a_line_that_horch_does_not_read_is_refused() {
+    let unversioned = ticket(FULL).replace("<!-- horch-ticket: 1 -->\n", "");
+    let only_line = format!("# 01: A\n\n{FULL}\n");
+    let below = ticket("**Review:** none") + FULL + "\n\n## Goal\n";
+    let twice = ticket(&format!("{FULL}\n{FULL}"));
+    let roster = Roster::builtin().unwrap();
+    for (text, line, part) in [
+        (unversioned, 4, "<!-- horch-ticket: 1 -->"),
+        (only_line, 3, "<!-- horch-ticket: 1 -->"),
+        (below, 10, "field block"),
+        (twice, 6, "2 lines"),
+    ] {
+        let found = problem(
+            &text,
+            "rust-developer",
+            Some("opus"),
+            &roster,
+            &everything(),
+        );
+        let (at, why) = found.expect(&text);
+        assert_eq!(at, line, "{text}");
+        assert!(why.contains(part), "{why}");
+    }
+    let example = ticket("**Review:** none") + "\n## Goal\n\n" + FULL + "\n";
+    let found = problem(
+        &example,
+        "rust-developer",
+        Some("opus"),
+        &roster,
+        &everything(),
+    );
+    assert_eq!(found, None, "a line in the body is an example");
+}
+
+#[test]
+fn the_same_teammate_needs_2_choices_that_start_differently() {
+    let roster = Roster::builtin().unwrap();
+    let of =
+        |name: &str, line: &str| problem(&ticket(line), name, Some(name), &roster, &everything());
+    for (name, line) in [
+        ("opus", "**Runs on:** fallback model `opus`"),
+        ("codex-sol", "**Runs on:** fallback model `sol`"),
+    ] {
+        let (_, why) = of(name, line).expect(line);
+        assert!(why.contains("start the same"), "{why}");
+    }
+    assert_eq!(of("opus", "**Runs on:** fallback model `sonnet`"), None);
+    assert_eq!(of("opus", "**Runs on:** fallback effort `low`"), None);
+}

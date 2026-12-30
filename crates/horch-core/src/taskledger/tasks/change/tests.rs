@@ -398,3 +398,47 @@ fn a_held_task_that_moves_to_the_same_teammate_on_another_model_can_be_queued_ag
         .unwrap();
     release(&mut store, &moved).unwrap();
 }
+
+#[test]
+fn a_worker_on_its_way_keeps_the_choice_of_its_ticket_until_it_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let on = |model: &str| {
+        format!(
+            "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`, fallback `dev`\n\
+             **Runs on:** primary model `{model}`, fallback model `haiku`\n**Kind:** docs\n\
+             **Own:** `src/a.rs`\n"
+        )
+    };
+    let file = dir.path().join("tickets/a.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let task = queue(&mut store, &run, "a", "dev", |new| {
+        new.fallback = Some("dev".into());
+        new.ticket_snapshot = Some(on("sonnet"));
+    });
+    let worker = spawn_for(&mut store, &run, "dev", Some(&task.task_id));
+
+    std::fs::write(&file, on("sonnet") + "\nMore text\n").unwrap();
+    do_refresh(&mut store, &task).expect("the choice is the same");
+    std::fs::write(&file, on("opus")).unwrap();
+    let refused = [
+        do_refresh(&mut store, &task),
+        store.immediate(|tx| fallback(tx, &task, "sonnet is slow")),
+    ];
+    for refused in refused {
+        let why = refused.unwrap_err().to_string();
+        assert!(
+            why.contains(&format!("horch ledger stop {worker}")),
+            "{why}"
+        );
+    }
+    let kept = get(store.conn(), &task.task_id).unwrap();
+    assert_eq!(kept.run_choice().model.as_deref(), Some("sonnet"));
+
+    store
+        .conn()
+        .execute("UPDATE workers SET status = 'stopped'", [])
+        .unwrap();
+    let changed = do_refresh(&mut store, &task).unwrap();
+    assert_eq!(changed.run_choice().model.as_deref(), Some("opus"));
+}

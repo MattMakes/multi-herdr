@@ -286,3 +286,26 @@ fn a_task_cannot_supersede_itself_or_a_task_of_another_run() {
     }
     assert!(of_run(store.conn(), &run.run_id).unwrap().is_empty());
 }
+
+#[test]
+fn a_task_names_what_each_teammate_loses_on_the_harness_of_the_ticket() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let roster = Roster::builtin().unwrap();
+    let mut losses_on = |title: &str, runs_on: &str| {
+        let task = queue(&mut store, &run, title, "rust-developer", |new| {
+            new.fallback = Some("opus".into());
+            new.ticket_snapshot = ticket_that_runs_on(runs_on);
+        });
+        task.losses(&roster)
+    };
+    let losses = losses_on("a", "primary harness `codex` model `sol`");
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert!(
+        losses[0].starts_with(
+            "NOTE: T-1 runs its primary rust-developer on codex without: tool permissions: "
+        ),
+        "{losses:?}"
+    );
+    assert_eq!(losses_on("b", "primary model `sonnet`"), [""; 0]);
+}

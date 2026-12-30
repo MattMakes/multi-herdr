@@ -41,7 +41,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
   misreading it.
 - `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`. The 2
-  can be the same teammate only when `Runs on` gives them a different harness, model or effort.
+  can be the same teammate only when `Runs on` makes the 2 starts differ in harness, model or effort.
 - `Runs on`: what each teammate of `Persona` runs on for this ticket
   ([ADR 0301](../adr/0301-a-ticket-says-what-its-teammates-run-on.md)). An absent part is the value
   of the teammate file.
@@ -52,8 +52,14 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
     computer, a model that horch does not know for the harness, an effort that the model does not
     have, and another harness for a teammate with `sandbox`, `spawn_only` or
     `horch_access: report`. The text names the repair.
-  - `horch spawn` prints a `NOTE` for each thing that the teammate loses on another harness, such as
-    its MCP servers. It refuses `--model` and `--effort` when the ticket names another value.
+  - A line that horch cannot read is refused too, so it never starts the default: a wrong word, a
+    second line, a line outside the field block, or a ticket with no `horch-ticket` line. A line
+    below the first `##` heading is text of the body.
+  - When Codex does not list its models, a model that horch does not know is refused with that
+    error and a request to try again.
+  - The commands that queue a ticket and `horch spawn` print a `NOTE` with what the teammate loses
+    on another harness, such as its MCP servers or a denied tool. The event `auto_spawned` names it
+    for an automatic start. `horch spawn` refuses `--model` and `--effort` when the ticket names another value.
   - `Approved` names a model that needs the approval of the operator: a model of a reserved tier, a
     model that can cost money outside your subscription, or a model that trains on its input. Only
     the operator gives it. `horch ledger status`, the commands that queue a ticket and `horch spawn`

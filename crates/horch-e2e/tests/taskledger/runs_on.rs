@@ -80,6 +80,7 @@ fn the_watchdog_spawns_what_the_ticket_names_and_then_its_fallback() {
     assert_agent_starts(&h, "claude", &["--model", "sonnet"]);
     let events = ok(&h, &["ledger", "events"]);
     assert!(!events.contains("substitutes for"), "{events}");
+    assert!(events.contains("On codex it runs without: "), "{events}");
 }
 
 #[test]
@@ -90,6 +91,7 @@ fn a_ticket_that_cannot_spawn_is_refused_when_it_is_queued() {
         &add(&h, "primary model `opus-9`"),
         "tickets/01-a.md:5: Runs on, primary opus: claude has no model 'opus-9'",
     );
+    refused(&add(&h, "primary harness `codx` model `sol`"), "codx");
     std::fs::remove_file(h.bin.join("codex")).unwrap();
     refused(
         &add(&h, RUNS_ON),
@@ -108,4 +110,49 @@ fn a_spawn_with_an_approval_that_no_workflow_shows_says_so() {
     assert!(status.contains(note), "{status}");
     let spawned = h.run(&spawn_args("w1:p1", &["opus"]));
     assert!(text(&spawned).contains(note), "{}", text(&spawned));
+}
+
+#[test]
+fn a_queued_ticket_that_spawns_on_another_harness_names_what_falls_away() {
+    let h = fleet("tl-on-lost", "exec,stay");
+    ok(&h, &["ledger", "run", "new", "alpha"]);
+    let added = add(&h, RUNS_ON);
+    let note = "NOTE: T-1 runs its primary opus on codex without: ";
+    assert!(out(&added).contains(note), "{}", text(&added));
+}
+
+#[test]
+fn a_refresh_asks_codex_for_its_models_only_when_the_ticket_can_spawn_on_a_choice() {
+    let h = fleet("tl-on-probe", "exec,stay");
+    let asked = h.root.join("asked");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] || echo \"$@\" >> '{}'\necho '{{\"models\":[]}}'\n",
+        asked.display()
+    );
+    h.write_warmed("codex", script.as_bytes());
+    ok(&h, &["ledger", "run", "new", "alpha"]);
+    let plain = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `opus`\n\
+                 **Kind:** docs\n**Own:** `docs/a.md`\n";
+    let file = ticket(&h, "01-a", plain);
+    ok(
+        &h,
+        &[
+            "ledger",
+            "add",
+            "--file",
+            &file.to_string_lossy(),
+            "--primary",
+            "opus",
+        ],
+    );
+    ok(&h, &["ledger", "refresh", "T-1"]);
+    assert!(!asked.exists(), "{:?}", std::fs::read_to_string(&asked));
+    let chosen = plain.replace(
+        "**Kind:**",
+        "**Runs on:** primary model `sonnet`\n**Kind:**",
+    );
+    std::fs::write(&file, chosen).unwrap();
+    ok(&h, &["ledger", "refresh", "T-1"]);
+    let calls = std::fs::read_to_string(&asked).unwrap();
+    assert!(calls.contains("debug models"), "{calls}");
 }

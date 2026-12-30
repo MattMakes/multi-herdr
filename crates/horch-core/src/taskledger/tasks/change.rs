@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
+use super::claim::reservations;
 use super::expand::refuse_requeue;
 use super::{get, ticket_sha, GateAnswer, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
@@ -28,7 +29,29 @@ const TRIES_WITH_THE_SAME_PERSONA: usize = 2;
 const REFRESHED_FROM: &str = "ticket refreshed by horch ledger refresh: sha256 ";
 
 pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
-    move_to_fallback(conn, task, reason, Actor::Orchestrator)
+    let moved = move_to_fallback(conn, task, reason, Actor::Orchestrator)?;
+    refuse_new_choice_of_a_start(conn, task, &moved)?;
+    Ok(moved)
+}
+
+fn refuse_new_choice_of_a_start(conn: &Connection, old: &Task, new: &Task) -> Result<()> {
+    if old.run_choice() == new.run_choice() {
+        return Ok(());
+    }
+    let started = reservations(conn, &old.run_id, None)?
+        .into_iter()
+        .find(|(_, task)| *task == old.task_id);
+    let Some((worker, _)) = started else {
+        return Ok(());
+    };
+    let worker = workers::get(conn, &worker)?;
+    bail!(
+        "{task} has the worker {name} on its way, which started with the present harness, model \
+         and effort of {task}. Nothing changed. Wait until it claims {task}, or stop it with horch \
+         ledger stop {name} \"<reason>\", and run this command again",
+        task = old.short(),
+        name = worker.label()
+    )
 }
 
 fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> Result<Task> {
@@ -299,11 +322,14 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
+pub fn ticket_text(conn: &Connection, task: &Task) -> Result<String> {
     require_refreshable(task)?;
     let path = ticket_path(conn, task)?;
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
+}
+
+pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
+    let text = ticket_text(conn, task)?;
     let root = runs::get(conn, &task.run_id)?.project_root;
     task.refresh_with(conn, catalog, &text, Path::new(&root))
 }
@@ -320,6 +346,7 @@ impl Task {
         require_ticket_format(self, text, catalog, root)?;
         store_ticket(conn, self, text)?;
         let new = get(conn, &self.task_id)?;
+        refuse_new_choice_of_a_start(conn, self, &new)?;
         orchestrator_note(
             conn,
             self,

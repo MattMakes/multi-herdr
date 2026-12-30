@@ -8,6 +8,7 @@ fn computer() -> Computer {
     Computer {
         installed: HarnessKind::ALL.to_vec(),
         listed: Vec::new(),
+        unlisted: Vec::new(),
     }
 }
 
@@ -95,7 +96,7 @@ fn another_harness_says_which_parts_of_the_teammate_fall_away() {
         falls_away,
         [
             "MCP servers: godot",
-            "tool permissions: disallowed_tools, allowed_tools",
+            "tool permissions: disallowed_tools (Agent), allowed_tools",
             "environment variables: BLENDER_PATH",
             "system prompt: sr_eng_system_prompt",
         ]
@@ -167,6 +168,7 @@ fn a_harness_that_this_computer_lacks_is_refused_and_named_in_the_options() {
     let claude_only = Computer {
         installed: vec![HarnessKind::Claude],
         listed: Vec::new(),
+        unlisted: Vec::new(),
     };
     let codex = on(Some(HarnessKind::Codex), Some("sol"), None);
     let why = choose(&roster, developer, &codex, &claude_only).unwrap_err();
@@ -262,4 +264,24 @@ fn the_models_come_from_the_teammates_the_price_table_and_the_list_of_the_harnes
         assert!(codex.models.iter().any(|m| m.model == model), "{model}");
     }
     assert!(!codex.models.iter().any(|m| m.model.contains("claude")));
+}
+
+#[test]
+fn a_model_of_a_harness_that_did_not_list_its_models_asks_for_a_new_try() {
+    let roster = roster();
+    let developer = roster.get("rust-developer").unwrap();
+    let silent = Computer {
+        unlisted: vec![(HarnessKind::Codex, "it timed out after 5s".into())],
+        ..computer()
+    };
+    let on_model = |model| on(Some(HarnessKind::Codex), Some(model), None);
+    let why = choose(&roster, developer, &on_model("gpt-7-sol"), &silent).unwrap_err();
+    assert!(
+        why.starts_with(
+            "codex did not list its models (it timed out after 5s), so horch cannot tell \
+             whether it has 'gpt-7-sol'; try again, or choose 1 of: "
+        ),
+        "{why}"
+    );
+    assert!(choose(&roster, developer, &on_model("sol"), &silent).is_ok());
 }

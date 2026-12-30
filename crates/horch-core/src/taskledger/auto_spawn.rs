@@ -200,19 +200,34 @@ struct Demand {
     persona: String,
     choice: RunChoice,
     teammate: Option<Teammate>,
+    falls_away: Vec<String>,
 }
 
 impl Demand {
     fn of(task: Task, persona: String, roster: &Roster) -> Demand {
         let choice = task.run_choice();
-        let teammate = roster
+        let (teammate, falls_away) = roster
             .get(&persona)
-            .map(|teammate| carry(roster, teammate, &choice).teammate);
+            .map(|teammate| carry(roster, teammate, &choice))
+            .map(|chosen| (chosen.teammate, chosen.falls_away))
+            .unzip();
         Demand {
             task,
             persona,
             choice,
             teammate,
+            falls_away: falls_away.unwrap_or_default(),
+        }
+    }
+
+    fn losses(&self) -> String {
+        match &self.teammate {
+            Some(teammate) if !self.falls_away.is_empty() => format!(
+                " On {} it runs without: {}.",
+                teammate.agent,
+                self.falls_away.join("; ")
+            ),
+            _ => String::new(),
         }
     }
 
@@ -298,6 +313,7 @@ impl Engine<'_> {
                 if let Some(from) = substituted_from {
                     text.push_str(&format!(" It substitutes for {from}."));
                 }
+                text.push_str(&demand.losses());
                 self.store.immediate(|tx| {
                     let about = About {
                         worker: Some(&worker_id),
@@ -1754,6 +1770,30 @@ mod tests {
             .immediate(|tx| workers::insert(tx, &new))
             .unwrap();
         assert_eq!(fleet.pass(Reply::Start).spawned.len(), 1);
+    }
+
+    #[test]
+    fn the_start_report_names_what_the_teammate_loses_on_the_harness_of_the_ticket() {
+        let mut fleet = Fleet::with_a_ticket_on(ON_CODEX);
+        let mut dev = fleet.roster.get("dev").unwrap().clone();
+        dev.disallowed_tools = vec!["Edit".into(), "Write".into()];
+        fleet.roster.insert_for_test(dev);
+        fleet.pass(Reply::Start);
+        let text: String = fleet
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM events WHERE kind = 'auto_spawned'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            text.ends_with(
+                " On codex it runs without: tool permissions: disallowed_tools (Edit, Write)."
+            ),
+            "{text}"
+        );
     }
 
     #[test]

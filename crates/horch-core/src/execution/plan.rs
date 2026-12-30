@@ -12,13 +12,12 @@ use crate::execution::records::IDLE_TASK;
 use crate::execution::store::{to_execution, PANE_CLOSED};
 use crate::harness::HarnessKind;
 use crate::ids::{ExecutionId, IdError, RoleName, SessionId, WorkerId, WorkspaceId};
-use crate::roster::models::resolve_codex_model;
 use crate::roster::validation::model_agent_problem;
 use crate::roster::{effort_problem, ModelSource, Phase, Roster, Teammate};
 use crate::routing::decision::{self, Decision, RoutingDecision, RoutingMode, RoutingProvenance};
 use crate::routing::policy::BalanceMode;
 use crate::routing::quota::QuotaView;
-use crate::routing::runs_on::{onto_seat, Chosen};
+use crate::routing::runs_on::{onto_seat, resolved_model, Chosen};
 use crate::skills::{SkillActivationPlan, SkillResolution};
 
 #[derive(Debug, Clone, Copy)]
@@ -220,7 +219,7 @@ fn resume_teammate(
         };
     }
     teammate.phase = resolve_phase(req.phase, record.phase, teammate.phase);
-    if record.effort.is_some() {
+    if record.effort.is_some() || record.model_override {
         teammate.effort = record.effort.clone();
     }
     if !record.model.is_empty() {
@@ -260,18 +259,6 @@ fn draft_resume(key: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
         routing,
         resumed: Some(resumed),
     })
-}
-
-fn resolved_model(agent: HarnessKind, model: &str, roster: &Roster) -> String {
-    if agent != HarnessKind::Codex {
-        return model.to_string();
-    }
-    roster
-        .teammates
-        .values()
-        .filter(|t| t.agent == agent && roster.model_alias(&t.name) == Some(model))
-        .find_map(|t| t.model.clone())
-        .unwrap_or_else(|| resolve_codex_model(model, Err("no teammate names the family")))
 }
 
 fn apply_model(
@@ -758,6 +745,24 @@ mod tests {
         kept.fallbacks.clear();
         started.fallbacks.clear();
         assert_eq!(kept, started);
+    }
+
+    #[test]
+    fn a_resume_on_a_model_with_no_effort_sets_none() {
+        let roster = Roster::builtin().unwrap();
+        let on_haiku = RunChoice {
+            model: Some("claude-haiku-4-5".into()),
+            ..RunChoice::default()
+        };
+        let first = plan_with(&roster, &request_on(&roster, "opus", on_haiku), None);
+        assert_eq!(first.launch.teammate.effort, None);
+        let mut record = from_execution(&first.execution);
+        record.session_id = Some("s1".into());
+        record.status = "done".into();
+        let mut resume = SpawnRequest::worker(None, "");
+        resume.resume = Some("e1".into());
+        let again = plan_with(&roster, &resume, Some(&record));
+        assert_eq!(again.launch.teammate.effort, None);
     }
 
     #[test]

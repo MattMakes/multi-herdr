@@ -23,7 +23,8 @@ use super::sql_words;
 use super::store::optional;
 use super::util::{self, About};
 use super::workers;
-use crate::routing::runs_on::RunChoice;
+use crate::roster::Roster;
+use crate::routing::runs_on::{carry, RunChoice};
 use crate::skill_graph::Category;
 
 pub(crate) use board::waits_on;
@@ -31,7 +32,7 @@ pub use board::{startable, waits, Wait};
 pub use cancel::{remove_empty_worktrees, CancelledWorktree, EmptyWorktreeRemoval};
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
-    requeue_by_operator, set_check, Requeue,
+    requeue_by_operator, set_check, ticket_text, Requeue,
 };
 pub use claim::{
     claim, handoff, reserve_for_choice, reserve_for_group, reserve_for_worktree, skills_to_claim,
@@ -124,6 +125,29 @@ impl Task {
             .collect();
         models.dedup();
         models
+    }
+
+    pub fn losses(&self, roster: &Roster) -> Vec<String> {
+        let RunsOn { primary, fallback } = self.runs_on();
+        [
+            ("primary", &self.primary_persona, primary),
+            ("fallback", &self.fallback_persona, fallback),
+        ]
+        .into_iter()
+        .filter_map(|(side, name, choice)| {
+            let teammate = roster.get(name.as_deref()?)?;
+            let chosen = carry(roster, teammate, &choice);
+            (!chosen.falls_away.is_empty()).then(|| {
+                format!(
+                    "NOTE: {} runs its {side} {} on {} without: {}.",
+                    self.short(),
+                    teammate.name,
+                    chosen.teammate.agent,
+                    chosen.falls_away.join("; ")
+                )
+            })
+        })
+        .collect()
     }
 
     fn runs_on(&self) -> RunsOn {
