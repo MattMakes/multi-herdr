@@ -291,9 +291,15 @@ def engine_claim(places: Places, workflow: str, record: str, name: str):
     return claimed(places, free, workflow, record)
 
 
+def locked_engines(toolchain: list) -> list:
+    named = ENGINES & set(toolchain)
+    compiler_only = {"xcode"} if "unreal" in named else set()
+    return sorted(named - compiler_only)
+
+
 @contextlib.contextmanager
 def engine(places: Places, workflow: str, record: str, toolchain: list):
-    claims = [engine_claim(places, workflow, record, name) for name in sorted(ENGINES & set(toolchain))]
+    claims = [engine_claim(places, workflow, record, name) for name in locked_engines(toolchain)]
     held = contextlib.ExitStack()
     with held:
         yield [held.enter_context(claim) for claim in claims]
