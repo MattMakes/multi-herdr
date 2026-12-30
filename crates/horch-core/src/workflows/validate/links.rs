@@ -47,6 +47,7 @@ fn after_ids(subject: &Subject) -> Vec<Problem> {
 fn other_ids(subject: &Subject) -> Vec<Problem> {
     let workflow = subject.workflow;
     let spot = subject.spot();
+    let is_unknown = |id: &String| !is_phase(workflow, id) && !subject.is_left_out(id);
     let informs = workflow.questions.iter().flat_map(|q| {
         let key = format!("questions.{}.informs", q.id);
         q.informs.iter().map(move |id| (key.clone(), id))
@@ -58,7 +59,7 @@ fn other_ids(subject: &Subject) -> Vec<Problem> {
                 .iter()
                 .map(|id| ("final_review".to_string(), id)),
         )
-        .filter(|(_, id)| !is_phase(workflow, id))
+        .filter(|(_, id)| is_unknown(id))
         .map(|(key, id)| spot.problem("V4", key, unknown_phase(id)));
     let fixes = workflow.phases.iter().flat_map(|phase| {
         let spot = subject.phase_spot(&phase.id);
@@ -66,7 +67,7 @@ fn other_ids(subject: &Subject) -> Vec<Problem> {
             .review_loop
             .iter()
             .flat_map(|l| &l.fix)
-            .filter(|id| !is_phase(workflow, id))
+            .filter(|id| is_unknown(id))
             .map(|id| spot.problem("V4", "loop.fix", unknown_phase(id)))
             .collect::<Vec<_>>()
     });
@@ -138,7 +139,7 @@ fn condition(workflow: &Workflow, text: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn used_questions(workflow: &Workflow) -> BTreeSet<String> {
+pub(in crate::workflows) fn used_questions(workflow: &Workflow) -> BTreeSet<String> {
     let web = match &workflow.web {
         Web::When(web) => Some(&web.when),
         Web::Always(_) => None,

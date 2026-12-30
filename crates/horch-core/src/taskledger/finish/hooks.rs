@@ -16,6 +16,7 @@ use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers::{self, Worker};
 use crate::telemetry::hook_runs::{read_all, HookOutcome};
 use crate::workflows::catalog::WorkflowCatalog;
+use crate::workflows::named::NamedWorkflows;
 use crate::workspace::paneshell::shell_word;
 
 const BLOCKS_BEFORE_THE_NOTE: usize = 3;
@@ -41,7 +42,8 @@ pub fn after_claim(
     let mut site = Site::of(store.conn(), tools, &worker, &task)?;
     let mut said = Vec::new();
     if let Some(phase) = &task.phase {
-        match task_levels::of_phase(workflows, phase) {
+        let named = NamedWorkflows::in_data_root(&host.data_root);
+        match task_levels::of_phase(workflows, &named, phase) {
             Ok(levels) => site.file.levels = levels,
             Err(e) => said.push(hooks::fault(host, event, None, "workflow", &e)),
         }

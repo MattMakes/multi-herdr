@@ -1390,6 +1390,22 @@ projects. The commands above take its id or its name:
 `list` shows it with the source `yours`. It leaves out a workflow with a
 problem, and `horch workflow check` prints the problem.
 
+**Copy, change and share a workflow.**
+
+- `horch workflow fork wf-bug-fix --name "My fix"` makes a copy that you can
+  change. It keeps the gates, checks, reviews, loops and hooks of the original,
+  and an unchanged copy gives the same plan. The copy names its original and
+  takes these rules from horch each time, so an update of horch updates them.
+- `horch workflow export my-fix --out my-fix.json` writes its file. Change the
+  skills, the teammates, the instructions, the nodes and the links in it. Then
+  `horch workflow save my-fix.json --revision <revision>` replaces the workflow.
+  `horch workflow show my-fix --json` prints the revision, the problems and what
+  a deleted phase takes away.
+- `horch workflow import their.json` shows the instructions in the file, checks
+  it and adds it. `--dry-run` saves nothing. A file cannot bring a command, a
+  check or a hook, and an import never replaces a workflow. Read the
+  instructions before you run it, because agents follow them.
+
 **What happens in the run.**
 
 - **Gates.** A phase with a `Gate` question waits for your answer. The

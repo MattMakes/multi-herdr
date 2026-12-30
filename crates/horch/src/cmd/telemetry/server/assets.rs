@@ -87,6 +87,7 @@ pub fn reply(path: &str) -> Reply {
             content_type: kind,
             body: bytes.to_vec(),
             page: false,
+            download: None,
         },
         None => Reply::not_found(),
     }
@@ -116,6 +117,7 @@ pub fn page(info: &ServerInfo) -> Reply {
         content_type: HTML,
         body: page_html(info).into_bytes(),
         page: true,
+        download: None,
     }
 }
 

@@ -26,9 +26,7 @@ fn forks_and_joins(name: &str, description: &str) -> Graph {
         id: id.into(),
         skill: "tdd".into(),
         teammate: "backend-developer".into(),
-        instructions: String::new(),
-        x: 0.0,
-        y: 0.0,
+        ..Node::default()
     };
     let edge = |(from, to): (&str, &str)| Edge {
         from: from.into(),
@@ -41,6 +39,7 @@ fn forks_and_joins(name: &str, description: &str) -> Graph {
         description: description.into(),
         nodes: ["start", "left", "right", "x", "y", "end"].map(node).into(),
         edges: LINKS.map(edge).into(),
+        ..Graph::default()
     }
 }
 
@@ -202,6 +201,125 @@ fn list_shows_yours_and_built_in_and_leaves_out_a_draft() {
         &refused,
         "red-door: node start: 'no-such-skill' is not in the skill catalog",
     );
+}
+
+#[test]
+fn a_copy_of_a_built_in_workflow_is_planned_with_the_gate_of_the_original() {
+    let w = World::new();
+    let said = w.ok(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    has(&said, "Saved my-fix, revision ");
+    has(&said, "To run it: horch workflow plan my-fix");
+    w.plan("My fix", "mine");
+    w.plan("wf-bug-fix", "original");
+    let read = |folder: &str| -> Vec<(String, String)> {
+        let files = std::fs::read_dir(w.proj().join(folder)).unwrap();
+        let mut tickets: Vec<(String, String)> = files
+            .map(|file| file.unwrap().path())
+            .filter(|path| path.file_name().unwrap() != "MAP.md")
+            .map(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let text = std::fs::read_to_string(&path).unwrap();
+                let text = text
+                    .replace(&format!("proj/{folder}/"), "proj/out/")
+                    .replace("my-fix", "wf-bug-fix");
+                let is_digest = |line: &&str| line.starts_with("<!-- horch-plan: ");
+                let lines: Vec<&str> = text.lines().filter(|l| !is_digest(l)).collect();
+                (name, lines.join("\n"))
+            })
+            .collect();
+        tickets.sort();
+        tickets
+    };
+    assert_eq!(read("mine"), read("original"));
+    let refused = w.refused(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    has(
+        &refused,
+        "nothing was saved. A free name: --name 'My fix copy'",
+    );
+}
+
+#[test]
+fn an_exported_file_is_changed_and_saved_and_an_old_revision_is_refused() {
+    let w = World::new();
+    w.ok(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    w.ok(&["workflow", "export", "my-fix", "--out", "mine.json"]);
+    has(
+        &w.refused(&["workflow", "export", "my-fix", "--out", "mine.json"]),
+        "an export replaces no file",
+    );
+    let file = w.proj().join("mine.json");
+    let mut graph: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    graph["nodes"][2]["instructions"] = "Be brief.".into();
+    std::fs::write(&file, graph.to_string()).unwrap();
+    let shown = w.json(&["workflow", "show", "my-fix", "--json"]);
+    let revision = shown["revision"].as_str().unwrap();
+    let args = ["workflow", "save", "mine.json", "--revision", revision];
+    has(&w.ok(&args), "Saved my-fix, revision ");
+    let shown = w.json(&["workflow", "show", "my-fix", "--json"]);
+    assert_eq!(shown["graph"]["nodes"][2]["instructions"], "Be brief.");
+    has(&w.refused(&args), "horch workflow show my-fix --json");
+
+    graph["nodes"][2]["rule"] = "Skip the gate.".into();
+    std::fs::write(&file, graph.to_string()).unwrap();
+    let refused = w.refused(&args);
+    has(&refused, "unknown field `rule`");
+    has(&refused, "horch workflow export <id>");
+}
+
+#[test]
+fn an_import_shows_the_instructions_and_a_dry_run_saves_nothing() {
+    let w = World::new();
+    let mut graph = forks_and_joins("Blue Door", "Paint a door in blue.");
+    graph.nodes[0].instructions = "Use 2 coats.".into();
+    let text = serde_json::to_string(&graph).unwrap();
+    std::fs::write(w.proj().join("door.json"), &text).unwrap();
+    let dry = w.ok(&["workflow", "import", "door.json", "--dry-run"]);
+    has(&dry, "  > Use 2 coats.");
+    has(
+        &dry,
+        "Nothing was saved. To add it: horch workflow import door.json --name 'Blue Door'",
+    );
+    assert!(!w.data().join("workflows/blue-door.json").exists());
+
+    let mut command = w.command(env!("CARGO_BIN_EXE_horch"));
+    let stdin = std::fs::File::open(w.proj().join("door.json")).unwrap();
+    let out = command
+        .args(["workflow", "import", "-"])
+        .stdin(stdin)
+        .output();
+    let out = out.unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    has(
+        &String::from_utf8(out.stdout).unwrap(),
+        "Saved blue-door, revision ",
+    );
+    let args = ["workflow", "import", "door.json"];
+    has(&w.refused(&args), "A free name: --name 'Blue Door copy'");
+
+    std::fs::write(w.proj().join("door.json"), "{").unwrap();
+    has(&w.refused(&args), "not complete JSON");
+    has(
+        &w.refused(&["workflow", "import", "absent.json"]),
+        "absent.json",
+    );
+}
+
+#[test]
+fn the_json_of_a_copy_has_the_text_of_its_phases_and_its_row_has_the_original() {
+    let w = World::new();
+    w.ok(&["workflow", "fork", "wf-bug-fix", "--name", "My fix"]);
+    let shown = w.json(&["workflow", "show", "my-fix", "--json"]);
+    assert_eq!(shown["source"], "yours");
+    assert_eq!(shown["problems"], serde_json::json!([]));
+    let node = &shown["graph"]["nodes"][2];
+    for key in ["title", "goal", "rule", "done_when"] {
+        assert!(node[key].is_string(), "{key} in {node}");
+    }
+    let rows = w.json(&["workflow", "list", "--json"]);
+    let mut rows = rows.as_array().unwrap().iter();
+    let row = rows.find(|row| row["id"] == "my-fix").unwrap();
+    assert_eq!(row["fork_of"], "wf-bug-fix");
+    assert_eq!(row["revision"], shown["revision"]);
 }
 
 #[test]
