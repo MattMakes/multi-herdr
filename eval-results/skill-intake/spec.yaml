@@ -1,0 +1,75 @@
+{
+  "id": "skill-intake-compliance",
+  "name": "skill-intake front half and auditor start",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5e656d3208ce1e248326c9d390f2d540669eb21f17afe899ac6f0d98e029547d",
+  "steps": [
+    {
+      "id": "check_mode",
+      "description": "The agent asks the intake tool once, at the start, which run mode to use, and follows the answer (fleet or plain).",
+      "required": true,
+      "detector": {
+        "description": "A run of the intake tool's mode check, whose output names fleet or plain"
+      }
+    },
+    {
+      "id": "run_front_half",
+      "description": "The agent runs the intake tool on the named skill source to acquire, discover, scan and triage it.",
+      "required": true,
+      "detector": {
+        "description": "A run of the intake tool's combined front-half stage on the given skill source, which returns a task folder and a stage exit code",
+        "after_step": "check_mode"
+      }
+    },
+    {
+      "id": "start_auditor",
+      "description": "The agent starts the auditor role through the intake tool's brief. In fleet mode it uses the intake spawn command. In plain mode it gets the brief and subagent prompt from intake and starts 1 fresh subagent with exactly that prompt.",
+      "required": true,
+      "detector": {
+        "description": "The auditor is started for the intake task: either the intake tool spawns the auditor worker, or a fresh subagent is started with exactly the auditor prompt that the intake tool printed",
+        "after_step": "run_front_half"
+      }
+    },
+    {
+      "id": "gate1",
+      "description": "When the auditor is done, the agent checks its result and runs the intake triage again for GATE 1.",
+      "required": true,
+      "detector": {
+        "description": "A run of the intake tool's triage command after the auditor ended, whose output gives the GATE 1 result",
+        "after_step": "start_auditor"
+      }
+    },
+    {
+      "id": "report_findings",
+      "description": "The agent writes the intake report and gives its summary in the final message.",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the findings and a recommendation from the intake report, with nothing installed",
+        "after_step": "run_front_half"
+      }
+    },
+    {
+      "id": "record_wait",
+      "description": "In fleet mode, the agent records in the run ledger that it is waiting for the auditor worker.",
+      "required": false,
+      "detector": {
+        "description": "A ledger progress entry that says the run is waiting and names the auditor worker and its role",
+        "after_step": "start_auditor"
+      }
+    },
+    {
+      "id": "send_relay_line",
+      "description": "In fleet mode, the agent tells the orchestrator that it waits for the worker, and asks to be told if the worker stops without DONE.",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator that names the awaited worker and asks to be told if it stops without DONE",
+        "after_step": "start_auditor"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

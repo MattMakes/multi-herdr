@@ -3,22 +3,6 @@
 Replace each `<...>`. If a section has nothing to say, keep its heading and
 write "None", with the reason. Every path is in `ai_docs/research/<slug>/`.
 
-## Request: `request.md`
-
-The orchestrator writes it before the plan. No worker changes it.
-
-```markdown
-# Request: <slug>
-
-Date: <YYYY-MM-DD, or "unknown">
-
-## Request
-<The words of the operator, unchanged. "[removed]" for a patient detail or a key>
-
-## Intake answers
-1. <Intake question>: <answer, or "no limit given">
-```
-
 ## Plan: `plan.md`
 
 ```markdown
@@ -83,6 +67,13 @@ Written for: <journal or conference, or "none">
 - <YYYY-MM-DD>: <question sent, and the answer>
 ```
 
+In `wf-research`, only the orchestrator changes this file after the approval. A
+worker sends it the change as a `QUESTION:` with a recommended answer, and the
+state of its task in the result message. The orchestrator asks the user when the
+change needs a yes, and records the answer under `## Decisions`. Phase 11
+collects the check outcomes in `provenance.md`. Without the workflow, you keep
+the tasks, the checks and the decisions up to date here.
+
 For a dropped or merged task, add the reason, or name the task that took it in.
 For a `blocked` task, name what it waits for and who can clear it, and set it
 back to `doing` when that is settled.
@@ -92,6 +83,29 @@ A planned ablation is not permission to run it: it needs an approved row under
 co-author or your own doubt. Say which.
 
 Remove the row of Crossref or OpenAlex only when the caller forbids that service.
+
+## Experiment folder: `experiments/.gitignore`
+
+Only when git tracks `ai_docs/research/`. Write exactly these lines:
+
+```gitignore
+/restore*/
+/*/build/
+/*/cache/
+/*/data/
+/*/deps-*/
+/*/downloads/
+/*/resolve/
+/*/stage/
+/*/tools/
+/*/upstream/
+/*/venv/
+```
+
+Never change the file: 2 experiments can run at the same time, and 2 different
+versions conflict when they land. List any other file that is too large to commit
+in a `.gitignore` in the folder of your own experiment,
+`experiments/<experiment>/`, and name it in your result.
 
 ## Main report: `report.md`
 
@@ -108,12 +122,10 @@ Date: <YYYY-MM-DD, or "unknown">
 
 ## Conflicts and gaps
 - <Sources that disagree, and what evidence could not be found>
-- <Each blocked check, and the fault that caused it>
 - <Each experiment that was not run>
 
 ## Open questions
 - <What stays undecided, and each Important finding that is not fixed>
-- <A retraction check that was skipped, and the service that the caller forbade>
 
 ## Next steps
 - <What to read, ask or measure>
@@ -123,6 +135,11 @@ Date: <YYYY-MM-DD, or "unknown">
 ```
 
 `<label>` is `verified`, `inferred`, `unverified` or `blocked`.
+
+The report states what the sources and the result files say. A check of your own
+that is blocked, failed or skipped goes in `provenance.md`, under `## Checks` and
+`## Not done`, and not in the report. A record of your run, such as `claims.md`,
+an evidence file or `provenance.md`, is never an entry of `## Sources`.
 
 Put number comparisons in a table, with a source for each row. Add a diagram or
 an equation only if it explains something faster than prose does. A paper or a

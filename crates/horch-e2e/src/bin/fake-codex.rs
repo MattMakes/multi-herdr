@@ -4,7 +4,13 @@ use std::path::{Path, PathBuf};
 use horch_e2e::{hang, hash16, say, scenario, scenario_has, write_skills_report, Call};
 use serde_json::{json, Value};
 
-const ALLOWED: [&str; 3] = ["initialize", "initialized", "account/rateLimits/read"];
+const ALLOWED: [&str; 5] = [
+    "initialize",
+    "initialized",
+    "account/rateLimits/read",
+    "hooks/list",
+    "config/read",
+];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -26,7 +32,7 @@ fn main() {
     if call.argv == ["update"] {
         update(&call);
     }
-    if call.argv.first().map(String::as_str) != Some("app-server") {
+    if !call.argv.iter().any(|a| a == "app-server") {
         if scenario_has("inspect_skills") {
             inspect_skills();
         }
@@ -37,6 +43,7 @@ fn main() {
         return;
     }
     call.flush();
+    refuse_a_profile_that_nothing_selects(&call.argv);
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -67,10 +74,143 @@ fn main() {
                     say(&json!({"id": id, "result": result(s)}).to_string());
                 }
             },
+            "hooks/list" if scenario_has("hooks_hang") => hang(),
+            "hooks/list" if scenario_has("hooks_error") => say(&json!({"id": id, "error": {
+                "code": -32601, "message": "unknown method hooks/list"}})
+            .to_string()),
+            "hooks/list" => {
+                say(&json!({"id": id, "result": listed_hooks(&msg["params"]["cwds"])}).to_string())
+            }
+            "config/read" => {
+                let cwd = msg["params"]["cwd"].as_str().unwrap_or_default();
+                let mut answer = config_layers(Path::new(cwd), &call.argv);
+                answer["id"] = id;
+                say(&answer.to_string());
+            }
             _ => {}
         }
     }
     call.flush();
+}
+
+fn refuse_a_profile_that_nothing_selects(argv: &[String]) {
+    let sets = |key: &str| {
+        argv.windows(2)
+            .any(|w| w[0] == "-c" && w[1].starts_with(key))
+    };
+    if sets("permissions.") && !sets("default_permissions=") {
+        eprintln!(
+            "Error: config defines `[permissions]` profiles but does not set `default_permissions`"
+        );
+        std::process::exit(1);
+    }
+}
+
+fn listed_hooks(cwds: &Value) -> Value {
+    let data: Vec<Value> = cwds
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|cwd| {
+            let project = Path::new(cwd).join(".codex");
+            let mut hooks = hooks_of_json(&project.join("hooks.json"), "project");
+            hooks.extend(hooks_of_toml(&project.join("config.toml"), "project"));
+            if let Some(home) = std::env::var_os("CODEX_HOME") {
+                let home = std::fs::canonicalize(&home).unwrap_or_else(|_| home.into());
+                hooks.extend(hooks_of_json(&home.join("hooks.json"), "user"));
+            }
+            json!({"cwd": cwd, "hooks": hooks, "warnings": [], "errors": []})
+        })
+        .collect();
+    json!({"data": data})
+}
+
+fn is_trusted(project: &Path, argv: &[String]) -> bool {
+    let project = project.to_string_lossy();
+    let config = std::env::var_os("CODEX_HOME").map(|home| Path::new(&home).join("config.toml"));
+    let saved = config.and_then(|file| std::fs::read_to_string(file).ok());
+    argv.iter()
+        .filter(|arg| arg.starts_with("projects="))
+        .chain(&saved)
+        .any(|text| text.contains(&*project) && text.contains("\"trusted\""))
+}
+
+fn config_layers(project: &Path, argv: &[String]) -> Value {
+    let folder = project.join(".codex");
+    let disabled = (!is_trusted(project, argv)).then_some("not a trusted project");
+    let user = json!({"name": {"type": "user", "file": "/fake/config.toml"}, "config": {}});
+    if !folder.is_dir() {
+        return json!({"result": {"layers": [user]}});
+    }
+    let text = std::fs::read_to_string(folder.join("config.toml")).unwrap_or_default();
+    match toml_tables(&text) {
+        Ok(config) => json!({"result": {"layers": [
+            {"name": {"type": "project", "dotCodexFolder": folder}, "config": config,
+             "disabledReason": disabled},
+            user,
+        ]}}),
+        Err(line) => json!({"error": {
+            "code": -32603, "message": format!("TOML parse error at {line}")}}),
+    }
+}
+
+fn toml_tables(text: &str) -> Result<Value, String> {
+    let mut config = json!({});
+    let mut table: Vec<String> = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        if let Some(header) = line.strip_prefix('[') {
+            let header = header.strip_suffix(']').ok_or(line)?;
+            let name = header.trim_start_matches('[').trim_end_matches(']');
+            table = name.split('.').map(str::to_owned).collect();
+            continue;
+        }
+        let (key, value) = line.split_once(" = ").ok_or(line)?;
+        let place = table
+            .iter()
+            .fold(&mut config, |at, name| &mut at[name.as_str()]);
+        place[key] = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+    }
+    Ok(config)
+}
+
+fn hooks_of_json(file: &Path, source: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let commands = parsed["hooks"]["SessionStart"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group["hooks"][0]["command"].as_str());
+    untrusted_hooks(file, source, commands)
+}
+
+fn hooks_of_toml(file: &Path, source: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let commands = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("command = \"")?.strip_suffix('"'));
+    untrusted_hooks(file, source, commands)
+}
+
+fn untrusted_hooks<'a>(
+    file: &Path,
+    source: &str,
+    commands: impl Iterator<Item = &'a str>,
+) -> Vec<Value> {
+    commands
+        .enumerate()
+        .map(|(i, command)| {
+            json!({
+                "key": format!("{}:session_start:{i}:0", file.display()),
+                "source": source, "sourcePath": file, "eventName": "sessionStart",
+                "handlerType": "command", "command": command,
+                "currentHash": format!("sha256:{}", hash16(command)),
+                "trustStatus": "untrusted", "enabled": true, "isManaged": false,
+                "displayOrder": i, "timeoutSec": 600,
+            })
+        })
+        .collect()
 }
 
 fn window(used: i64, mins: i64, resets: i64) -> Value {

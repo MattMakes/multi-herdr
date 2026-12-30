@@ -10,6 +10,10 @@ intent: >-
   churn, metrics and team adoption. It also scores a team's practice from 0 to
   10 and marks each check without evidence as unknown.
 triggers:
+  - phrase: "JTBD"
+    when: "someone names the framework"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "why do customers buy, switch or cancel"
     when: "someone asks why people adopt, switch away from or stop using a product"
     depth: 0

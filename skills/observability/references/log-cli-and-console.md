@@ -55,8 +55,10 @@ Predicate syntax is `NSPredicate` over fields: `subsystem`, `category`,
 --predicate 'messageType == fault'
 ```
 
-`log stream` on a booted simulator: `xcrun simctl spawn booted log stream
---predicate '...'`. The simulator also has a sysdiagnose counterpart:
+`log stream` on a simulator: `xcrun simctl spawn <UDID> log stream
+--predicate '...'`, with the UDID of the simulator you made
+(`ios-simulator-run` skill). Never write `booted` for the UDID: that can be
+the simulator of another worker or of the operator. The simulator also has a sysdiagnose counterpart:
 `xcrun simctl diagnose` dumps a full diagnostic archive of the simulator
 session (system + simulator logs, environment plists). Like a device
 sysdiagnose it contains personal information (accounts, paths, network
@@ -79,19 +81,17 @@ writing timestamped files under `logs/`:
 
 ```bash
 #!/bin/bash
-# scripts/capture-sim-logs.sh - attach to the booted simulator
+# scripts/capture-sim-logs.sh <UDID> - attach to the simulator you made
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-UDID=$(xcrun simctl list devices | grep "(Booted)" \
-    | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \
-    | head -1)
-[ -z "$UDID" ] && { echo "No booted simulator"; exit 1; }
+UDID=$1
+[ -z "$UDID" ] && { echo "Usage: $0 <UDID of your simulator>"; exit 1; }
 
 xcrun simctl spawn "$UDID" log stream --level=debug \
     --predicate 'subsystem == "com.example.app"' \
     2>&1 | tee "logs/sim-${TIMESTAMP}.log"
 ```
 
-- Attaches to the already-booted simulator without relaunching the app.
+- Attaches to your booted simulator without relaunching the app.
 - Captures `Logger` output including `debug` (visible live even though it
   never persists); does **not** capture `print`.
 - Run it in a long-lived background shell; Ctrl-C stops the stream and the
@@ -157,7 +157,7 @@ sudo log config --mode "level:debug" --subsystem com.example.app
 sudo log config --mode "level:debug,persist:info" --subsystem com.example.app  # both knobs in one mode string
 sudo log config --status --subsystem com.example.app
 sudo log config --reset --subsystem com.example.app                 # back to defaults
-xcrun simctl spawn booted log config --status                       # same controls for a simulator
+xcrun simctl spawn <UDID> log config --status                       # same controls for the simulator you made
 ```
 
 Notes: `level:` controls what is captured, `persist:` controls what reaches

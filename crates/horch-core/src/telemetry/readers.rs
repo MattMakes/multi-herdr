@@ -62,7 +62,10 @@ pub(crate) enum Located {
 
 pub(crate) fn locate(loc: &Locations, agent: &str, sid: &str) -> Result<Located, Unreadable> {
     match agent {
-        "claude" => locate_claude(loc, sid),
+        "claude" => {
+            let main = crate::usage::find_claude_transcript(&loc.claude_projects, sid);
+            located_claude(loc, sid, main)
+        }
         "codex" => locate_codex(loc, sid),
         "pi" | "prime" => {
             let path = find_pi_session(&loc.pi_sessions, sid)
@@ -84,14 +87,17 @@ pub(crate) fn locate(loc: &Locations, agent: &str, sid: &str) -> Result<Located,
     }
 }
 
-fn locate_claude(loc: &Locations, sid: &str) -> Result<Located, Unreadable> {
-    let main =
-        crate::usage::find_claude_transcript(&loc.claude_projects, sid).ok_or_else(|| {
-            Unreadable::NoTranscript(format!(
-                "{sid}.jsonl under {}",
-                loc.claude_projects.display()
-            ))
-        })?;
+pub(crate) fn located_claude(
+    loc: &Locations,
+    sid: &str,
+    main: Option<PathBuf>,
+) -> Result<Located, Unreadable> {
+    let main = main.ok_or_else(|| {
+        Unreadable::NoTranscript(format!(
+            "{sid}.jsonl under {}",
+            loc.claude_projects.display()
+        ))
+    })?;
     let mut files = vec![main.clone()];
     files.extend(claude_subagent_files(&main));
     Ok(Located::Files(files))

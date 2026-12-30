@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
 use super::reply::Decided;
-use super::{human_bytes, listed_worktrees, refs, Row};
-use crate::runtime::process::scrub_child_env;
+use super::{facts, human_bytes, listed_worktrees, refs, Row};
 use crate::taskledger::finish::{self, cleanup, locks, WorktreeRow};
+use crate::taskledger::gh;
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, FindingStatus, TriageDecision, WorktreeStatus};
 use crate::taskledger::sql_words::word;
@@ -16,6 +15,7 @@ use crate::taskledger::store::{optional, Store};
 use crate::taskledger::tasks::{self, NewTask};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::{import, runs};
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone)]
 pub struct Env<'a> {
@@ -67,13 +67,7 @@ struct Done {
 }
 
 pub fn pr_remote(git: &Git, root: &Path, gh: &Path) -> Option<String> {
-    let mut version = Command::new(gh);
-    version.arg("--version");
-    scrub_child_env(&mut version);
-    let gh_runs = version.output().is_ok_and(|o| o.status.success());
-    if !gh_runs {
-        return None;
-    }
+    gh::run(git, gh, root, &["--version"]).ok()?;
     if git.has_remote(root, "origin") {
         return Some("origin".into());
     }
@@ -99,6 +93,11 @@ pub fn apply(
 }
 
 fn apply_one(store: &mut Store, env: &Env<'_>, row: &Row, d: &Decided) -> Result<Applied> {
+    if d.decision != TriageDecision::Keep {
+        if let Some(why) = facts::not_a_worktree(env.git, Path::new(&row.path)) {
+            return Ok(refused(d, format!("not a worktree: {why}")));
+        }
+    }
     let wt = adopt(store.conn(), env.root, row)?;
     let result = match d.decision {
         TriageDecision::Keep => Ok(Done {
@@ -130,6 +129,17 @@ fn apply_one(store: &mut Store, env: &Env<'_>, row: &Row, d: &Decided) -> Result
         text,
         queued,
     })
+}
+
+fn refused(d: &Decided, text: String) -> Applied {
+    Applied {
+        id: d.id.clone(),
+        name: d.name.clone(),
+        decision: d.decision,
+        ok: false,
+        text,
+        queued: None,
+    }
 }
 
 fn direction(d: &Decided) -> &str {
@@ -754,24 +764,10 @@ fn pr(
     if !push.ok {
         bail!("git push {remote} {b}:{b} failed: {}", push.stderr);
     }
-    let mut create = Command::new(gh);
-    create
-        .current_dir(env.root)
-        .args(["pr", "create", "--head", b, "--title"])
-        .arg(first_line(direction, 200))
-        .arg("--body")
-        .arg(direction);
-    scrub_child_env(&mut create);
-    let out = create
-        .output()
-        .with_context(|| format!("running {}", gh.display()))?;
-    if !out.status.success() {
-        bail!(
-            "gh pr create failed: {}; {b} is pushed to {remote}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let title = first_line(direction, 200);
+    let text = ["--title", title.as_ref(), "--body", direction];
+    let url = gh::create_pr(env.git, gh, env.root, b, None, &text)
+        .map_err(|fault| anyhow::anyhow!("{fault}; {b} is pushed to {remote}"))?;
     archive_at(
         env,
         row,
@@ -803,7 +799,11 @@ pub fn restore(store: &Store, git: &Git, root: &Path, name: &str) -> Result<Stri
     let path_text = path.to_string_lossy().into_owned();
     if git.branch_exists(root, &branch) {
         if git.rev(root, &branch)? != commit {
-            bail!("the branch {branch} moved since {r}; check it out by hand: git worktree add {path_text} {branch}");
+            bail!(
+                "the branch {branch} moved since {r}; check it out by hand: git worktree add {} {}",
+                shell_word(&path_text),
+                shell_word(&branch)
+            );
         }
         git.run(root, &["worktree", "add", "--quiet", &path_text, &branch])?;
     } else {

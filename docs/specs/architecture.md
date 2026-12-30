@@ -1067,7 +1067,7 @@ pub struct SpawnOutcome { pub plan: ExecutionPlan, pub pane: String }   // the f
 #[derive(Debug, Clone)]
 pub struct ExecutionStore { path: PathBuf }   // <state_root>/<slug>.json; writes take the ledger DirLock
 impl ExecutionStore {
-    pub fn for_project(state_root: impl AsRef<Path>, project: &str) -> Self;
+    pub fn in_db(state_root: &Path, db: &Path, project: &str) -> Self;
     pub fn open(paths: &Paths, project: &Path) -> Self;
     pub fn open_in(ctx: &RuntimeContext) -> anyhow::Result<Self>;
     pub fn read(&self) -> anyhow::Result<Vec<LedgerRecordV1>>;

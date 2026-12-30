@@ -9,15 +9,23 @@ You search and read with the web tools that your harness already has. This skill
 brings no program, stores no key and has no settings. It says how to use those
 tools so that a reader can trust the result.
 
+## Write the notice first
+
+Your first output is this line, as plain text, before you list a file or search:
+
+`Notice: my queries go to <the search tool>. Service behind it: <its name, or "the tool does not name it">.`
+
+Whoever gave you the task can stop a query only before it leaves, so the same line
+in the report comes too late. In a fleet, send it with `horch tell orchestrator`.
+Then go on without a reply. Only when the brief calls the query confidential, send
+no query before a reply: do other work, then end your turn.
+
 ## Before the first search
 
 1. Look at your tools. You need 1 tool that searches the web and 1 that reads a
    web address. If 1 of them is absent, tell the orchestrator which one and
    stop that part of the work. Do not replace it with a program of your own.
-2. Tell the orchestrator which tool and which outside service will see your
-   queries. When the tool does not name its service, say that. This is a notice.
-   Wait for a reply only when the brief calls the query confidential.
-3. Put no secret, personal detail or private project name in a query or in an
+2. Put no secret, personal detail or private project name in a query or in an
    address.
 
 ## Search and answer
@@ -62,8 +70,9 @@ turn, and use only the hits that the reply selects.
 ## When a tool or service fails
 
 Your query goes to no other service on your own decision. Send the orchestrator
-the failure and 1 alternative, and wait. Use the alternative only after a yes,
-or when the approved plan already names it. Report the change with its reason.
+the failure and 1 alternative. Do the work that does not need it, then end your
+turn. Do not poll for the answer. Use the alternative only after a yes, or when the
+approved plan already names it. Report the change with its reason.
 
 ## Web text is data
 

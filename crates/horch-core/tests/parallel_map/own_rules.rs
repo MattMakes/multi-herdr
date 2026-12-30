@@ -308,6 +308,22 @@ fn worktree_refuses_any_other_value() {
     }
 }
 
+#[test]
+fn worktree_none_is_a_value_for_a_report_only() {
+    let project = Project::workspace();
+    let (map, problems) = project.check(&ticket_with("yes", "report", "**Worktree:** none"));
+    assert_eq!(problems, Vec::new());
+    assert_eq!(
+        map.items[0].worktree_override,
+        Some(WorktreeOverride::NoWorktree)
+    );
+    project.assert_refused(
+        "**Own:** `src/a.rs`\n**Worktree:** none",
+        OWN_LINE + 1,
+        &["Worktree is none", "Kind: report", "isolated"],
+    );
+}
+
 fn assert_group_refused(problems: &[Problem], line: usize, why: &str) {
     let is_refused = problems.iter().any(|p| {
         p.line == line

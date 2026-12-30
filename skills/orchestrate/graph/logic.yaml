@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:4a626cfce3f8d9a7439e7ad9993e7fa394dd722c452f418cb5cd8d9c8a727b0b"
+source_digest: "sha256:13e645ae52e7924b4a605f12385e476cf8626a256be55949a1c7080806d393e0"
 kind: workflow
 category: fleet
 intent: >-
@@ -189,13 +189,13 @@ scenes:
         source: {file: SKILL.md, section: 1. Decompose}
       - id: write-tickets
         when: "the units are named"
-        do: "Write 1 ticket per unit under docs/tickets/<slug>/ with the field block and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT; put long text in the ticket; write end your turn, never wait."
+        do: "Write 1 ticket per unit under ai_docs/plans/<slug>/tickets/ with the field block and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT; write none in an empty section; put long text in the ticket; write end your turn, never wait."
         check: "each ticket has all 7 sections and is not summarized into a title"
         needs: [decompose-units]
         source: {file: SKILL.md, section: 2. Write the ticket}
       - id: create-run
         when: "the tickets are ready and no run exists for the slug"
-        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md, and --no-push for a local-only run; a one-off horch ledger task solo run pushes to origin by default; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
+        do: "Run horch ledger run new <slug> once, with --check or the stack check from references/stack-checks.md, --verify full when a ticket asks for a review, and --no-push for a local-only run; a one-off horch ledger task solo run pushes to origin by default; keep decisions in ai_docs/plans/<run-slug>/decisions.md."
         check: "horch ledger run new exits 0 and the run branch exists"
         needs: [write-tickets]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
@@ -215,7 +215,7 @@ scenes:
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: plan-workflow
         when: "the work is a multi-phase engineering, design, testing or release journey"
-        do: "Run horch workflow list, then horch workflow plan <id> to read the intake; answer it with the operator; write the map with horch workflow plan <id> [--scope <path>] --out <dir> and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
+        do: "Run horch workflow list, then horch workflow show <id> to read the questions; answer them with the operator; write the map with horch workflow plan <id> --answer '<question>=<text>'... [--scope <path>] --request @<file> --out <dir>, where the file holds the request of the operator word for word, and queue it; release a gate: hold with horch ledger requeue T-<n> only after the operator approves."
         check: "the map came from horch workflow plan and no gate: task was requeued without operator approval"
         needs: [create-run]
         optional: true
@@ -225,7 +225,7 @@ scenes:
     type: REASON
     goal: "Match each unit to the right teammate, model and effort."
     entry_conditions: ["tasks are queued"]
-    exit_conditions: ["each task has a persona and a spawn line"]
+    exit_conditions: ["each task has a persona"]
     steps:
       - id: read-roster
         when: "a persona must be chosen"
@@ -261,9 +261,9 @@ scenes:
     exit_conditions: ["every startable task has a worker or waits on a named edge"]
     steps:
       - id: spawn-workers
-        when: "horch ledger plan-workers lists workers"
-        do: "Spawn what plan-workers says with horch spawn <persona> and no task text; never type a task into a worker."
-        check: "each spawn line matches the plan-workers output"
+        when: "a task can start"
+        do: "Let horch spawn the worker of each startable task. While automatic spawning is paused, spawn what horch ledger plan-workers says with horch spawn <persona> and no task text. Never type a task into a worker."
+        check: "each startable task has a worker, and each spawn by hand matches the plan-workers output"
         needs: [queue-map, read-roster]
         source: {file: SKILL.md, section: 0. Run the work through the task ledger}
       - id: answer-workers
@@ -317,7 +317,7 @@ scenes:
         source: {file: references/run-controls.md, section: Hold a task}
       - id: repair-task
         when: "a task check or ticket is wrong"
-        do: "Run horch ledger set-check T-<n> \"<cmd>\"|none --reason \"<why>\", or edit the ticket and run horch ledger refresh T-<n>; never edit ~/.horch/ledger.sqlite3 with sqlite3 or hand-edit .git/config remotes."
+        do: "Run horch ledger set-check T-<n> '<cmd>'|none --reason \"<why>\", or edit the ticket and run horch ledger refresh T-<n>; never edit ~/.horch/ledger.sqlite3 with sqlite3 or hand-edit .git/config remotes."
         check: "the ledger events show the set-check or refresh and no ledger or git config file was edited by hand"
         needs: [queue-map]
         optional: true
@@ -373,7 +373,7 @@ scenes:
         source: {file: references/creative-council.md}
       - id: spawn-seats
         when: "the seat tickets exist"
-        do: "Give letters A, B and C to fable-creative, astra-creative and opus-creative in random order; queue each with --check none; run 3 spawn lines at once; keep the map in notes only; run with at least 2 seats if a pool blocks one."
+        do: "Give letters A, B and C to fable-creative, astra-creative and opus-creative in random order; queue each with --check none; horch then starts the 3 seats; keep the map in notes only; run with at least 2 seats if a pool blocks one."
         check: "3 seats run, or at least 2 when a pool blocks, and no other model sits in a seat"
         needs: [write-seat-tickets]
         optional: true

@@ -12,10 +12,11 @@ import sessions from './views/sessions.js';
 import explore from './views/explore.js';
 import system from './views/system.js';
 import skillGraph from './views/skill-graph.js';
+import workflows, { requestWorkflow } from './views/workflows.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph };
+const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph, workflows };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -23,9 +24,12 @@ const STATUS_TEXT = { live: 'collector live', reconnecting: 'reconnecting…', d
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FILTER_SELECTS = [['project', 'Project', 'All projects'], ['pool', 'Pool', 'All pools'], ['teammate', 'Teammate', 'All teammates']];
 const OPTION_LISTS = { project: 'projects', pool: 'pools', teammate: 'teammates' };
+const UNTIMED_VIEWS = new Set(['runs', 'workflows']);
 const TYPING = 'input,select,textarea,[contenteditable="true"]';
 const NATIVE = 'button,a,input,select,textarea,summary';
 const WAITING = 'Waiting for the collector';
+const KEY_HASH = '#key=';
+const LINK_REFUSED = "This page only reads now, because its link was used before or is too old. Run 'horch telemetry open' to open it for writing.";
 
 const $ = (doc, selector) => doc.querySelector(selector);
 const metaContent = (doc, name) => doc.querySelector(`meta[name="${name}"]`)?.content ?? '';
@@ -59,23 +63,39 @@ const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
 const withSettings = (state, pairs) => pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), state);
 const ctxSettings = (app, pairs) => commit(app, withSettings(app.state, pairs));
 
-function ctxNavigate(app, pairs) {
+function travel(app, next) {
+  app.dialogs.closeDrawer();
   app.focusHeading = true;
-  commit(app, withSettings(app.state, pairs), { push: true });
+  commit(app, next, { push: true });
 }
 
-function ctxNavigateToRun(app, params) {
-  app.focusHeading = true;
-  commit(app, model.openRun(app.state, params), { push: true });
+const ctxNavigate = (app, pairs) => travel(app, withSettings(app.state, pairs));
+const ctxNavigateToRun = (app, params) => travel(app, model.openRun(app.state, params));
+const ctxOpenRunCost = (app, params) => travel(app, model.openRunCost(app.state, params));
+const teammatePage = name => [['mode', 'teammate'], ['teammate', name]];
+const ctxOpenTeammatePage = (app, name) => travel(app, withSettings(model.setView(app.state, 'skill-graph'), teammatePage(name)));
+
+const skillPage = id => [['mode', 'skill'], ['skill', id]];
+const ctxOpenSkill = (app, id) => commit(app, withSettings(model.setView(app.state, 'skill-graph'), skillPage(id)), { push: true });
+
+function ctxOpenWorkflow(app, request) {
+  app.dialogs.closeDrawer();
+  requestWorkflow(request);
+  commit(app, model.setView(app.state, 'workflows'), { push: true });
 }
 
 const ctxSetRuns = (app, patch, options) => commit(app, model.setRuns(app.state, patch), options);
-const ctxPushDive = (app, entry) => commit(app, model.pushDive(app.state, entry), { push: true });
-const ctxPopDive = app => commit(app, model.popDive(app.state), { push: true });
+const ctxPushDive = (app, entry) => travel(app, model.pushDive(app.state, entry));
+const ctxPopDive = app => travel(app, model.popDive(app.state));
 const ctxCopy = (app, text) => app.win.navigator.clipboard.writeText(text);
 
+const messageActions = app => ({ openDialog: ctxDialog.bind(null, app), toast: ctxToast.bind(null, app) });
+const linkActions = app => ({
+  openSkill: ctxOpenSkill.bind(null, app), openTeammatePage: ctxOpenTeammatePage.bind(null, app), openWorkflow: ctxOpenWorkflow.bind(null, app)
+});
 const runActions = app => ({
   navigateToRun: ctxNavigateToRun.bind(null, app),
+  openRunCost: ctxOpenRunCost.bind(null, app),
   setRuns: ctxSetRuns.bind(null, app),
   pushDive: ctxPushDive.bind(null, app),
   popDive: ctxPopDive.bind(null, app),
@@ -90,8 +110,8 @@ function contextActions(app) {
     navigate: ctxNavigate.bind(null, app),
     openSession: ctxSession.bind(null, app),
     openTeammate: ctxTeammate.bind(null, app),
-    openDialog: ctxDialog.bind(null, app),
-    toast: ctxToast.bind(null, app),
+    ...linkActions(app),
+    ...messageActions(app),
     refresh: reload.bind(null, app)
   };
 }
@@ -255,7 +275,7 @@ function moveWindow(app, event, direction) {
 const shiftBrush = (app, event) => ARROWS[event.key] && moveWindow(app, event, ARROWS[event.key]);
 
 function showTimeBars(app) {
-  const hidden = app.state.view === 'runs';
+  const hidden = UNTIMED_VIEWS.has(app.state.view);
   $(app.doc, '#brush-wrap').hidden = hidden;
   $(app.doc, '#filters').hidden = hidden;
 }
@@ -281,20 +301,30 @@ function apply(app, next, push) {
   loadView(app, viewChanged);
 }
 
-const commit = (app, next, { push = false } = {}) => next === app.state || apply(app, next, push);
+const holdsUnsaved = (app, next) => next.view !== app.state.view && Boolean(viewModule(app).unsaved?.());
+const askToLeave = (app, next, push) => viewModule(app).askToLeave(contextOf(app), () => apply(app, next, push));
+const leaveOrAsk = (app, next, push) => holdsUnsaved(app, next) ? askToLeave(app, next, push) : apply(app, next, push);
+const commit = (app, next, { push = false } = {}) => next === app.state || leaveOrAsk(app, next, push);
 const applyPair = (state, [key, value]) => model.setFilter(state, key, value);
+
+const filterTarget = state => state.view === 'runs' ? model.setView(state, 'overview') : state;
 
 function crossFilter(app, pairs) {
   app.dialogs.closeDrawer();
-  commit(app, pairs.reduce(applyPair, app.state));
+  commit(app, pairs.reduce(applyPair, filterTarget(app.state)), { push: app.state.view === 'runs' });
 }
 
 const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });
 const viewHtml = (app, view) => view.render(app.view.data, contextOf(app));
 
+const headingSelectors = app => [...(viewModule(app).headings ?? []), 'h1'];
+const headingOf = (app, root) => headingSelectors(app).map(selector => root.querySelector(selector)).find(Boolean);
+
 function focusHeading(app, root) {
+  const heading = headingOf(app, root);
   app.focusHeading = false;
-  root.querySelector('h1[tabindex]')?.focus({ preventScroll: true });
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
 }
 
 const focusedIdIn = (app, root) => root.contains(app.doc.activeElement) ? app.doc.activeElement.id : '';
@@ -571,8 +601,28 @@ const focusTip = (app, element) => placeTip(app, element, focusPoint(element), e
 const focusTipOf = (app, element) => element && focusTip(app, element);
 const onFocusTip = (app, event) => focusTipOf(app, event.target.closest?.('[data-tip]'));
 
+function takeKey(win) {
+  const { hash, pathname, search } = win.location;
+  const key = hash.startsWith(KEY_HASH) ? hash.slice(KEY_HASH.length) : '';
+  if (key) win.history.replaceState(null, '', `${pathname}${search}`);
+  return key;
+}
+
+const linkRefused = app => () => app.dialogs.toast(LINK_REFUSED);
+const unlockWith = (app, key) => key && app.api.unlock(key).catch(linkRefused(app));
+const unlockPage = app => unlockWith(app, takeKey(app.win));
+
+function stayAndAsk(app, next) {
+  writeUrl(app, true);
+  askToLeave(app, next, true);
+}
+
 function onPopState(app) {
   const next = model.decode(app.win.location.search);
+  return holdsUnsaved(app, next) ? stayAndAsk(app, next) : showPopped(app, next);
+}
+
+function showPopped(app, next) {
   const viewChanged = next.view !== app.state.view;
   app.state = next;
   renderChrome(app);
@@ -581,7 +631,7 @@ function onPopState(app) {
 
 const EVENT_BINDINGS = [
   [app => app.doc, { click: onClick, change: onChange, input: onInput, submit: onSubmit, keydown: onKey, pointermove: onPointer, focusin: onFocusTip, focusout: hideTip }],
-  [app => app.win, { popstate: onPopState }],
+  [app => app.win, { popstate: onPopState, hashchange: unlockPage }],
   [app => $(app.doc, '#brush'), { pointerdown: beginBrush, pointermove: moveBrush, pointerup: finishBrush, pointercancel: finishBrush, keydown: shiftBrush }]
 ];
 const bindEvent = (target, app) => ([type, handle]) => target.addEventListener(type, event => handle(app, event));
@@ -598,7 +648,7 @@ function startLiveUpdates(app) {
   connectStream(streamOptions(app));
 }
 
-const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
+const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win) }), dialogs: new Dialogs(doc) });
 const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '', focusHeading: false });
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
@@ -673,12 +723,19 @@ function showServer(node, url) {
   node.setAttribute('aria-label', `Collector at ${url}`);
 }
 
-async function start(doc, win) {
+function openShell(doc, win) {
   const app = createApp(doc, win);
   applyTheme(doc, readTheme(win));
   showServer($(doc, '#server-url'), metaContent(doc, 'horch-url') || win.location.origin);
   listen(app);
   watchCharts(app);
+  return app;
+}
+
+async function start(doc, win) {
+  const key = takeKey(win);
+  const app = openShell(doc, win);
+  await unlockWith(app, key);
   app.snapshot = await app.api.snapshot().catch(orElse(null));
   renderChrome(app);
   loadView(app, true);

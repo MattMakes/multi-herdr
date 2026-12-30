@@ -69,7 +69,7 @@ async function loaded(options) {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const groupOf = (markup, state) => markup.split('<section class="card agent-group"').find(part => part.startsWith(` data-group="${state}"`)) ?? '';
 
-test('the Agents view is the 2nd view of the nav', () => assert.deepEqual(VIEWS[1], ['agents', 'Agents']));
+test('the Agents view is the 2nd view of the nav', () => assert.deepEqual(VIEWS[1].slice(0, 2), ['agents', 'Agents']));
 
 const assertFunction = name => assert.equal(typeof agents[name], 'function', name);
 const callName = call => call[0];
@@ -132,6 +132,19 @@ test('the global filters narrow the rows and the counts', async () => {
   assert.match(markup, /0 need input<\/span> · <span[^>]*>1 working</);
   assert.doesNotMatch(markup, /data-record="p3"/);
   assert.match(markup, /data-record="p4"/);
+});
+
+const NOWHERE = [['project', '/work/gamma']];
+
+test('filters that hide every row say how many live panes they hide, never that none runs', async () => {
+  const { markup } = await loaded({ filters: NOWHERE });
+  assert.match(markup, /The filters hide 6 live panes\./);
+  assert.doesNotMatch(markup, /No live panes|data-group=/);
+});
+
+test('filters that hide the only live pane name 1 pane', async () => {
+  const { markup } = await loaded({ rows: [row('p1', 'working')], filters: NOWHERE });
+  assert.match(markup, /The filters hide 1 live pane\./);
 });
 
 test('no row draws 1 note and no group', async () => {
@@ -210,12 +223,56 @@ test('an older answer never overwrites a newer one', async () => {
   assert.doesNotMatch(root.box.innerHTML, /data-group="idle"/);
 });
 
-test('a failed reload keeps what is shown', async () => {
+const refused = () => Promise.reject(new Error('HTTP 503'));
+const STALE_NOTE = 'Could not refresh: the present state is not known. Last read at 18:00Z.';
+
+async function failedReload(t, options) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { view, ctx } = await loaded(options);
+  const root = fakeRoot();
+  const agentsRoute = ctx.api.agents;
+  ctx.api.agents = refused;
+  t.mock.timers.tick(5 * 60000);
+  await view.live(ctx, root);
+  return { view, ctx, root, agentsRoute };
+}
+
+test('a failed reload keeps the rows and says that the present state is not known', async t => {
+  const { root } = await failedReload(t);
+  assert.ok(root.box.innerHTML.includes(STALE_NOTE), root.box.innerHTML);
+  assert.match(root.box.innerHTML, /data-record="p3"/);
+});
+
+test('a failed reload with no row says only that the state is not known', async t => {
+  const { root } = await failedReload(t, { rows: [] });
+  assert.ok(root.box.innerHTML.includes(STALE_NOTE), root.box.innerHTML);
+  assert.doesNotMatch(root.box.innerHTML, /No live panes|0 need input/);
+});
+
+test('the note of a failed reload stays through a repaint and goes with the next answer', async t => {
+  const { view, ctx, root, agentsRoute } = await failedReload(t);
+  assert.ok(view.render(undefined, ctx).includes(STALE_NOTE));
+  ctx.api.agents = agentsRoute;
+  await view.live(ctx, root);
+  assert.doesNotMatch(root.box.innerHTML, /not known/);
+});
+
+function holdReject(pending, resolve, reject) {
+  pending.push(reject);
+}
+
+test('a reload that fails after a newer load does not call the new rows old', async () => {
   const { view, ctx } = await loaded();
   const root = fakeRoot();
-  ctx.api.agents = () => Promise.reject(new Error('HTTP 503'));
-  await view.live(ctx, root);
-  assert.equal(root.box.innerHTML, '');
+  const agentsRoute = ctx.api.agents;
+  const pending = [];
+  ctx.api.agents = () => new Promise(holdReject.bind(null, pending));
+  const refresh = view.live(ctx, root);
+  ctx.api.agents = agentsRoute;
+  await view.load(ctx, undefined);
+  pending[0](new Error('HTTP 503'));
+  await refresh;
+  assert.doesNotMatch(view.render(undefined, ctx), /not known/);
 });
 
 const okText = () => Promise.resolve('{"ok":true,"rows":[]}');

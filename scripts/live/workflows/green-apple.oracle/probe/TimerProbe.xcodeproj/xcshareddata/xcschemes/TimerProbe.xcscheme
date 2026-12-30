@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7">
+   <TestAction buildConfiguration="Debug">
+      <Testables>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="B00000000000000000000021" BuildableName="TimerProbe.xctest" BlueprintName="TimerProbe" ReferencedContainer="container:TimerProbe.xcodeproj"/>
+         </TestableReference>
+      </Testables>
+   </TestAction>
+</Scheme>

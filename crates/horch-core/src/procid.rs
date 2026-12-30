@@ -64,6 +64,74 @@ pub fn parent(pid: u32) -> Option<u32> {
     raw(pid).and_then(imp::parent)
 }
 
+pub fn working_in(folder: &std::path::Path) -> std::io::Result<Vec<u32>> {
+    let folder = folder.canonicalize()?;
+    let mut working = working_folders(folder.metadata()?.created().ok())?;
+    working.retain(|(_, path)| path.starts_with(&folder));
+    Ok(working.into_iter().map(|(pid, _)| pid).collect())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+const LEAD_OF_AN_OLDER_PROCESS: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn working_folders(
+    made: Option<std::time::SystemTime>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    let may_be_inside = |pid| Ok(imp::is_own(pid)? && !is_older(imp::started_at(pid), made));
+    folders_of(imp::pids()?, imp::working_folder, may_be_inside)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn is_older(
+    process_started: Option<std::time::SystemTime>,
+    folder_made: Option<std::time::SystemTime>,
+) -> bool {
+    let (Some(started), Some(made)) = (process_started, folder_made) else {
+        return false;
+    };
+    made.duration_since(started)
+        .is_ok_and(|lead| lead >= LEAD_OF_AN_OLDER_PROCESS)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn folders_of(
+    pids: Vec<libc::pid_t>,
+    working_folder: impl Fn(libc::pid_t) -> std::io::Result<std::path::PathBuf>,
+    may_be_inside: impl Fn(libc::pid_t) -> std::io::Result<bool>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    let mut found = Vec::new();
+    for pid in pids {
+        let Ok(id) = u32::try_from(pid) else { continue };
+        match working_folder(pid) {
+            Ok(folder) => found.push((id, folder)),
+            Err(e) if has_ended(&e) => {}
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::PermissionDenied && !may_be_inside(pid)? {
+                    continue;
+                }
+                return Err(std::io::Error::new(
+                    e.kind(),
+                    format!("the working folder of the process {pid}: {e}"),
+                ));
+            }
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+fn has_ended(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+fn working_folders(
+    _made: Option<std::time::SystemTime>,
+) -> std::io::Result<Vec<(u32, std::path::PathBuf)>> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(unix)]
 pub fn is_same_group(pgid: u32, started: u64) -> bool {
     let Some(group) = raw(pgid) else {
@@ -76,6 +144,8 @@ pub fn is_same_group(pgid: u32, started: u64) -> bool {
         None => (unsafe { libc::kill(-group, 0) }) == 0,
     }
 }
+
+pub const START_CLOCK_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
 
 pub fn started_by(pid: u32, t: std::time::SystemTime) -> bool {
     raw(pid).and_then(|pid| imp::started_by(pid, t)) == Some(true)
@@ -165,6 +235,64 @@ mod imp {
         (n == size).then_some(info)
     }
 
+    const PROC_UID_ONLY: u32 = 4;
+    const PID_SIZE: usize = std::mem::size_of::<libc::pid_t>();
+    const ROOM_FOR_NEW_PROCESSES: usize = 64;
+
+    pub(super) fn is_own(pid: libc::pid_t) -> std::io::Result<bool> {
+        Ok(pids()?.contains(&pid))
+    }
+
+    pub(super) fn pids() -> std::io::Result<Vec<libc::pid_t>> {
+        // SAFETY: `geteuid` has no preconditions.
+        let user = unsafe { libc::geteuid() };
+        // SAFETY: a null buffer of size 0 asks only for the needed size.
+        let needed = unsafe { libc::proc_listpids(PROC_UID_ONLY, user, std::ptr::null_mut(), 0) };
+        let needed = usize::try_from(needed).unwrap_or(0) / PID_SIZE;
+        let mut pids = vec![0; needed + ROOM_FOR_NEW_PROCESSES];
+        let size = libc::c_int::try_from(pids.len() * PID_SIZE).map_err(std::io::Error::other)?;
+        // SAFETY: `pids` has `size` writable bytes.
+        let used =
+            unsafe { libc::proc_listpids(PROC_UID_ONLY, user, pids.as_mut_ptr().cast(), size) };
+        if used <= 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if used == size {
+            return Err(std::io::Error::other("the list of processes is cut off"));
+        }
+        pids.retain(|pid| *pid > 0);
+        Ok(pids)
+    }
+
+    pub(super) fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        // SAFETY: `proc_vnodepathinfo` is plain data, and an all-zero value is valid.
+        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        // SAFETY: the buffer is a zeroed `proc_vnodepathinfo` of `size` bytes.
+        let n = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                (&mut info as *mut libc::proc_vnodepathinfo).cast(),
+                size,
+            )
+        };
+        if n != size {
+            return Err(std::io::Error::last_os_error());
+        }
+        let path: Vec<u8> = info
+            .pvi_cdir
+            .vip_path
+            .as_flattened()
+            .iter()
+            .map(|byte| *byte as u8)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        Ok(std::ffi::OsStr::from_bytes(&path).into())
+    }
+
     const KINFO_PROC_SIZE: usize = 648;
     const KINFO_PROC_PPID: usize = 560;
 
@@ -226,6 +354,34 @@ mod imp {
     pub(super) fn parent(pid: i32) -> Option<u32> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         stat_field(&stat, 4)
+    }
+
+    pub(super) fn is_own(pid: libc::pid_t) -> std::io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` has no preconditions.
+        let user = unsafe { libc::geteuid() };
+        match std::fs::metadata(format!("/proc/{pid}")) {
+            Ok(process) => Ok(process.uid() == user),
+            Err(e) if super::has_ended(&e) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub(super) fn pids() -> std::io::Result<Vec<libc::pid_t>> {
+        let mut pids = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            pids.extend(
+                entry?
+                    .file_name()
+                    .to_str()
+                    .and_then(|n| n.parse::<libc::pid_t>().ok()),
+            );
+        }
+        Ok(pids)
+    }
+
+    pub(super) fn working_folder(pid: libc::pid_t) -> std::io::Result<std::path::PathBuf> {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
     }
 
     pub(super) fn parse_stat(stat: &str) -> Option<u64> {
@@ -437,6 +593,89 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
+    fn a_process_works_in_its_folder_and_in_the_folders_above_it_only() {
+        let top = tempfile::tempdir().unwrap();
+        let (here, beside) = (top.path().join("a/b"), top.path().join("a/beside"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&beside).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .current_dir(&here)
+            .spawn()
+            .unwrap();
+        let found = [&here, &top.path().join("a"), &beside].map(|f| working_in(f).unwrap());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(found, [vec![child.id()], vec![child.id()], vec![]]);
+        assert_eq!(working_in(&here).unwrap(), Vec::<u32>::new());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn folders_when(
+        error: i32,
+        may_be_inside: bool,
+    ) -> Result<Vec<(u32, std::path::PathBuf)>, String> {
+        let folder = |pid| match pid {
+            7 => Err(std::io::Error::from_raw_os_error(error)),
+            _ => Ok("/work".into()),
+        };
+        folders_of(vec![7, 8], folder, |_| Ok(may_be_inside)).map_err(|e| e.to_string())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn an_unreadable_process_that_cannot_be_inside_or_that_ended_is_skipped() {
+        for (error, may_be_inside) in [
+            (libc::EPERM, false),
+            (libc::EACCES, false),
+            (libc::ESRCH, true),
+            (libc::ENOENT, true),
+        ] {
+            let found = folders_when(error, may_be_inside);
+            assert_eq!(found, Ok(vec![(8, "/work".into())]), "error {error}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn an_unreadable_process_that_may_be_inside_is_an_error_that_names_it() {
+        for (error, may_be_inside) in [
+            (libc::EPERM, true),
+            (libc::EACCES, true),
+            (libc::EIO, false),
+        ] {
+            let refused = folders_when(error, may_be_inside).unwrap_err();
+            assert!(refused.contains("the process 7: "), "{refused}");
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn at(second: u64) -> Option<std::time::SystemTime> {
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(second))
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_that_started_60_s_before_the_folder_is_older() {
+        assert!(is_older(at(1_000), at(1_060)));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_that_started_after_the_folder_or_less_than_60_s_before_it_is_not_older() {
+        assert!(!is_older(at(1_061), at(1_000)), "after the folder");
+        assert!(!is_older(at(1_001), at(1_060)), "59 s before the folder");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_process_or_a_folder_without_a_known_time_is_not_older() {
+        assert!(!is_older(None, at(1_061)));
+        assert!(!is_older(at(1_000), None));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
     fn this_process_is_itself() {
         let me = std::process::id();
         let started = start_time(me).expect("this process runs");
@@ -592,6 +831,21 @@ mod tests {
         child.wait().unwrap();
         assert!(!started_by(pid, after), "gone");
         assert!(!started_by(0, after));
+    }
+
+    #[test]
+    fn a_start_after_the_pause_is_later_than_the_time_before_it_on_every_start_clock() {
+        use std::time::Duration;
+        let linux = Duration::from_millis(10);
+        let windows = Duration::from_micros(15_625);
+        for step in [linux, windows] {
+            for micros in 0..step.as_micros() as u64 {
+                let before = step * 1_000 + Duration::from_micros(micros);
+                let start = before + START_CLOCK_PAUSE;
+                let read = step * (start.as_nanos() / step.as_nanos()) as u32;
+                assert!(read > before, "{step:?}: {read:?} {before:?}");
+            }
+        }
     }
 
     #[cfg(unix)]

@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use horch_core::clock;
 use horch_core::clock::civil::{DateTime, Utc};
+use horch_core::execution::legacy::Record;
+use horch_core::execution::store::LedgerWatch;
 use horch_core::routing::snapshot::QuotaEnv;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skill_graph::{assemble, Inputs, SkillGraph, SkillsFrom, TeammatesFrom};
@@ -16,7 +18,8 @@ use horch_core::taskledger::searches::SearchRecord;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
-    read_searches, read_step_reports, LoadSource, SkillTelemetry, TranscriptLoads,
+    read_searches, read_step_reports, searches_mark, LoadSource, MeasuredLoad, SearchesMark,
+    SkillTelemetry, TranscriptLoads,
 };
 use horch_core::usage::Locations;
 
@@ -257,8 +260,26 @@ pub struct Running {
     pub collector: Collector,
     live: Live,
     ledger_db: Option<PathBuf>,
+    ledger_watch: LedgerWatch,
+    searches_mark: SearchesMark,
+    pub searches_read: u64,
     transcripts: TranscriptLoads,
+    joined: Option<JoinedLoads>,
     _lock: CollectorLock,
+}
+
+struct JoinedLoads {
+    records: Arc<Vec<Record>>,
+    transcripts_read: u64,
+    cli: Vec<MeasuredLoad>,
+}
+
+impl JoinedLoads {
+    fn is_same(&self, other: &JoinedLoads) -> bool {
+        Arc::ptr_eq(&self.records, &other.records)
+            && self.transcripts_read == other.transcripts_read
+            && self.cli == other.cli
+    }
 }
 
 impl Drop for Running {
@@ -293,7 +314,11 @@ impl Running {
             collector,
             live,
             ledger_db: None,
+            ledger_watch: LedgerWatch::default(),
+            searches_mark: SearchesMark::default(),
+            searches_read: 0,
             transcripts: TranscriptLoads::default(),
+            joined: None,
             _lock: lock,
         }
     }
@@ -318,34 +343,70 @@ impl Running {
     }
 
     fn refresh_skill_usage(&mut self) {
-        let cache = &self.live.wake.skill_graph;
-        let shared = self
-            .live
-            .shared
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let transcript = self
-            .transcripts
-            .refresh(&self.collector.loc, &shared.records);
-        let loads = self.collector.skill_loads().into_iter().chain(transcript);
-        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
-        let telemetry = SkillTelemetry::new(&shared.records, loads, &sources);
-        drop(shared);
-        let steps = match self.ledger_db.as_deref().map(read_step_reports) {
-            None => Vec::new(),
-            Some(Ok(steps)) => steps,
-            Some(Err(_)) => cache.usage().steps.clone(),
+        let telemetry = self.joined_loads_if_changed();
+        let current = self.live.wake.skill_graph.usage();
+        let (steps, searches) = self.skill_records_if_changed(&current.steps);
+        if telemetry.is_none() && steps.is_none() && searches.is_none() {
+            return;
+        }
+        let mut usage = SkillUsage::clone(&current);
+        if let Some(telemetry) = telemetry {
+            usage.telemetry = telemetry;
+        }
+        if let Some(steps) = steps {
+            usage.steps = steps;
+        }
+        if let Some(searches) = searches {
+            usage.searches = searches;
+        }
+        self.live.wake.skill_graph.set_usage(usage);
+    }
+
+    fn skill_records_if_changed(
+        &mut self,
+        known_steps: &[SkillStepReport],
+    ) -> (Option<Vec<SkillStepReport>>, Option<Vec<SearchRecord>>) {
+        let Some(db) = self.ledger_db.as_deref() else {
+            return (None, None);
         };
-        let searches = match self.ledger_db.as_deref().map(read_searches) {
-            None => Vec::new(),
-            Some(Ok(searches)) => searches,
-            Some(Err(_)) => cache.usage().searches.clone(),
-        };
-        cache.set_usage(SkillUsage {
-            telemetry,
-            steps,
-            searches,
+        let known_mark = &self.searches_mark;
+        let read = self.ledger_watch.read_if_changed(db, |conn| {
+            let steps = read_step_reports(db)?;
+            let mark = searches_mark(conn)?;
+            let searches = (mark != *known_mark)
+                .then(|| read_searches(db))
+                .transpose()?;
+            Ok((steps, mark, searches))
         });
+        let Some((steps, mark, searches)) = read.ok().flatten() else {
+            return (None, None);
+        };
+        let is_emptied = mark == SearchesMark::default() && self.searches_mark != mark;
+        self.searches_mark = mark;
+        self.searches_read += searches.as_ref().map_or(0, |rows| rows.len() as u64);
+        let steps = (steps != known_steps).then_some(steps);
+        (steps, searches.or(is_emptied.then(Vec::new)))
+    }
+
+    fn joined_loads_if_changed(&mut self) -> Option<SkillTelemetry> {
+        let records = {
+            let shared = self.live.shared.read();
+            Arc::clone(&shared.unwrap_or_else(PoisonError::into_inner).records)
+        };
+        let next = JoinedLoads {
+            records,
+            transcripts_read: self.collector.transcripts_read,
+            cli: self.collector.skill_loads(),
+        };
+        if (self.joined.as_ref()).is_some_and(|joined| joined.is_same(&next)) {
+            return None;
+        }
+        let transcript = (self.transcripts).refresh(&self.collector.loc, &next.records);
+        let loads = next.cli.iter().cloned().chain(transcript);
+        let sources = [LoadSource::SkillsRead, LoadSource::Transcript];
+        let telemetry = SkillTelemetry::new(&next.records, loads, &sources);
+        self.joined = Some(next);
+        Some(telemetry)
     }
 }
 
@@ -419,11 +480,11 @@ mod tests {
 
     fn seed_worker(state: &std::path::Path, home: &std::path::Path) {
         use horch_core::execution::legacy::Record;
-        use horch_core::execution::store::ExecutionStore;
+        use horch_core::execution::store::{ExecutionStore, STATE_DB};
         use horch_core::telemetry::skill_loads::{append, SkillLoadRecord};
 
         let session = "77777777-7777-4777-8777-777777777777";
-        ExecutionStore::for_project(state, "/work/alpha")
+        ExecutionStore::in_db(state, &state.join(STATE_DB), "/work/alpha")
             .start(Record {
                 record_id: WORKER_RECORD.into(),
                 session_id: Some(session.into()),
@@ -462,7 +523,9 @@ mod tests {
         use horch_core::runtime::MapEnv;
         use horch_core::telemetry::lock;
 
-        let env = MapEnv::new("/").with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let env = MapEnv::new("/")
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let loc = Locations {
             claude_projects: home.join(".claude/projects"),
@@ -472,7 +535,7 @@ mod tests {
             sqlite3: PathBuf::from("sqlite3"),
             home: home.to_path_buf(),
         };
-        let collector = Collector::open_at(state, loc, Probing::Never, clock::now()).unwrap();
+        let collector = Collector::open_in(&ctx, loc, Probing::Never, clock::now()).unwrap();
         let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()
             .unwrap();
@@ -505,14 +568,11 @@ mod tests {
         assert_eq!(usage.telemetry.loads.len(), 2);
     }
 
-    #[test]
-    fn a_tick_reads_the_recorded_searches_and_keeps_them_when_the_ledger_breaks() {
+    fn record_search(db: &std::path::Path) {
         use horch_core::taskledger::model::{SearchKind, SearchSource};
         use horch_core::taskledger::searches::{self, Caller, NewSearch};
         use horch_core::taskledger::Store;
 
-        let tmp = tempfile::tempdir().unwrap();
-        let db = tmp.path().join("ledger.sqlite3");
         let search = NewSearch {
             caller: &Caller::default(),
             kind: SearchKind::Skill,
@@ -521,7 +581,64 @@ mod tests {
             hits: &[],
             at: "2026-12-01T10:00:00Z",
         };
-        searches::record_search(&mut Store::open(&db).unwrap(), &search).unwrap();
+        searches::record_search(&mut Store::open(db).unwrap(), &search).unwrap();
+    }
+
+    fn usage_after_a_tick(running: &mut Running) -> Arc<SkillUsage> {
+        running.tick(clock::now()).unwrap();
+        running.live().wake.skill_graph.usage()
+    }
+
+    #[test]
+    fn an_idle_tick_keeps_the_skill_usage_and_each_new_input_changes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let db = tmp.path().join("ledger.sqlite3");
+        seed_worker(&state, &home);
+        record_search(&db);
+        let mut running = running_over(&state, &home);
+        running.ledger_db = Some(db.clone());
+        let first = usage_after_a_tick(&mut running);
+        assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
+
+        record_search(&db);
+        let searched = usage_after_a_tick(&mut running);
+        assert_eq!((first.searches.len(), searched.searches.len()), (1, 2));
+        assert_eq!(searched.telemetry.loads.len(), 2);
+
+        let folder = home.join(".claude/projects/-alpha");
+        let entry = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let second = text.replace("m1", "m2").replace("horch:check", "horch:tdd");
+        std::fs::write(entry.path(), text + &second).unwrap();
+        let loaded = usage_after_a_tick(&mut running);
+        assert_eq!(loaded.telemetry.loads.len(), 3);
+        assert!(Arc::ptr_eq(&loaded, &usage_after_a_tick(&mut running)));
+    }
+
+    #[test]
+    fn a_ledger_write_that_adds_no_search_reads_no_search() {
+        use horch_core::taskledger::Store;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("ledger.sqlite3");
+        record_search(&db);
+        let mut running = running_over(&tmp.path().join("state"), &tmp.path().join("home"));
+        running.ledger_db = Some(db.clone());
+        let first = usage_after_a_tick(&mut running);
+        assert_eq!((first.searches.len(), running.searches_read), (1, 1));
+
+        let write =
+            "INSERT INTO projects (project_id, root, created_at) VALUES ('p1', '/repo', '')";
+        Store::open(&db).unwrap().conn().execute(write, []).unwrap();
+        assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
+        assert_eq!(running.searches_read, 1);
+    }
+
+    #[test]
+    fn a_tick_reads_the_recorded_searches_and_keeps_them_when_the_ledger_breaks() {
+        let tmp = tempfile::tempdir().unwrap();
+        record_search(&tmp.path().join("ledger.sqlite3"));
         let mut running = running_over(&tmp.path().join("state"), &tmp.path().join("home"));
         std::fs::write(tmp.path().join("broken.sqlite3"), "not sqlite ".repeat(9)).unwrap();
 

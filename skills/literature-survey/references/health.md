@@ -58,9 +58,9 @@ date and the reason to the plan and the record. Do not edit it silently.
 2. Read open full texts on Europe PMC (`europepmc.org`).
 3. Use the other services after that, for preprints, guidelines and gaps.
 
-If PubMed does not respond, tell the requester and name the service you will
-use in its place before you query it. Record that the first search was not
-possible there.
+If PubMed does not respond, use the fallback that the plan names for it. If the
+plan names none, ask the requester for 1 service by name, and send it no query
+before a yes. Record that the first search was not possible at PubMed.
 
 ## Keep the classes of evidence apart
 
@@ -128,7 +128,9 @@ Name a question that the request asks and no source answers.
 ## Order and notice
 
 End a health survey in this order: limits, unanswered questions, overall
-conclusion. The conclusion is last. Only the source list follows it.
+conclusion. The conclusion is last. Only the source list follows it. If the
+citation check removed statements, the section `Removed statements` goes before
+the limits.
 
 Put this notice near the top, where nobody can miss it:
 
@@ -136,3 +138,6 @@ Put this notice near the top, where nobody can miss it:
 > cannot replace the judgment of a qualified health professional about any
 > person's care. It is not a systematic review and does not replace a
 > registered review protocol.
+
+For a scoping or systematic review, `formal-review.md` changes the last sentence
+of the notice.

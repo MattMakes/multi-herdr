@@ -2,6 +2,9 @@ schema_version: 1
 synonyms:
   - [sfx, sound effect]
   - [perf, performance]
+  - [prd, product requirements]
+  - [dead code, unused code]
+  - [procgen, procedural generation]
 fold_exceptions:
   - [missing, miss]
   - [stated, stat]

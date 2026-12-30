@@ -1,0 +1,36 @@
+{
+  "task": "Give a finished 16-second product short its sound: voice-over, effects on the picture's events, and a gated final mix.",
+  "files": {
+    "timeline.json": "{\n  \"meta\": {\n    \"id\": \"greenlight-short\", \"title\": \"greenlight\", \"format\": \"short\", \"aspect\": \"16:9\", \"width\": 1920, \"height\": 1080,\n    \"fps\": 60, \"duration_sec\": 16.0, \"lufs_target\": -14, \"bpm\": 120, \"hero_sec\": [8.0, 9.0]\n  },\n  \"rhythm\": [\n    {\"start_sec\": 0.0, \"end_sec\": 8.0, \"energy\": 4, \"events_sec\": [1.0, 3.0, 5.0, 7.0]},\n    {\"start_sec\": 8.0, \"end_sec\": 16.0, \"energy\": 7, \"events_sec\": [9.0, 11.0, 13.0, 15.0]}\n  ],\n  \"scenes\": [\n    {\"id\": \"s01-hook\", \"kind\": \"hook\", \"start_sec\": 0.0, \"duration_sec\": 4.0, \"beat_in\": 0, \"beat_out\": 8, \"plate\": \"scenes/s01-hook/index.html\", \"transition_out\": \"crossfade\", \"narration\": \"Deploys should not be a guessing game.\", \"caption\": \"Deploy without guessing\", \"motion\": {\"template\": \"kinetic-headline\", \"reveal_sec\": 0.6}, \"focal_point\": [0.5, 0.45], \"critical_regions\": [[0.2, 0.3, 0.6, 0.3]]},\n    {\"id\": \"s02-demo\", \"kind\": \"capture\", \"start_sec\": 4.0, \"duration_sec\": 4.0, \"beat_in\": 8, \"beat_out\": 16, \"plate\": \"captures/s02-demo.mp4\", \"transition_out\": \"cut\", \"narration\": \"\", \"caption\": \"Run one command\", \"motion\": {\"template\": \"terminal-demo\", \"reveal_sec\": 0.3}, \"focal_point\": [0.3, 0.5], \"critical_regions\": [[0.1, 0.15, 0.55, 0.55]]},\n    {\"id\": \"s03-proof\", \"kind\": \"callout\", \"start_sec\": 8.0, \"duration_sec\": 4.0, \"beat_in\": 16, \"beat_out\": 24, \"plate\": \"scenes/s03-proof/index.html\", \"transition_out\": \"cut\", \"narration\": \"One command shows you what changes.\", \"caption\": \"See every change first\", \"motion\": {\"template\": \"callout-zoom\", \"reveal_sec\": 0.4}, \"focal_point\": [0.7, 0.4], \"critical_regions\": [[0.45, 0.2, 0.45, 0.45]]},\n    {\"id\": \"s04-cta\", \"kind\": \"cta\", \"start_sec\": 12.0, \"duration_sec\": 4.0, \"beat_in\": 24, \"beat_out\": 32, \"plate\": \"scenes/s04-cta/index.html\", \"transition_out\": \"fade\", \"narration\": \"\", \"caption\": \"Try greenlight today\", \"motion\": {\"template\": \"end-card\", \"reveal_sec\": 0.4}, \"focal_point\": [0.5, 0.5], \"critical_regions\": [[0.25, 0.3, 0.5, 0.3]]}\n  ]\n}\n",
+    "DIRECTION.md": "# Direction\n\n## Directions\n\n### D1: Calm drift\n- Motion language: slow springs, long holds\n- Material: paper cut-outs on a warm ground\n- Depth: no\n- Key frame: qa/directions/d1.png\n- Palette: #F5F2EA #101418 #2F6BFF\n- Palette source: BRAND.md color tokens\n\n### D2: Signal panel\n- Motion language: snappy steps on the beat\n- Material: flat terminal panels\n- Depth: no\n- Key frame: qa/directions/d2.png\n- Palette: #101418 #F5F2EA #22C55E\n- Palette source: new\n\n### D3: Layered map\n- Motion language: camera pushes through planes\n- Material: translucent glass layers\n- Depth: yes\n- Key frame: qa/directions/d3.png\n- Palette: #0B1020 #E8ECF8 #2F6BFF\n- Palette source: BRAND.md color tokens\n\nchosen: D2\n\n## Audio mood\n\n- 120 bpm, A minor, procedural pulse (no music bed).\n- Voice: macOS voice Samantha, calm and plain, 150 words per minute.\n- Master: -14 LUFS integrated, -2 dBTP.\n",
+    "BRAND.md": "# Brand\n\nInk #101418, paper #F5F2EA, primary #2F6BFF. Voice: calm and plain.\n",
+    "materials/materials.md": "# Materials\n\n| File | Source URL | What |\n|---|---|---|\n| colors.json | file:BRAND.md | brand colors |\n",
+    "materials/colors.json": "{\"ink\": \"#101418\", \"paper\": \"#F5F2EA\", \"primary\": \"#2F6BFF\"}\n",
+    "captures/s02-demo.json": "{\n  \"scene_id\": \"s02-demo\",\n  \"fps\": 60,\n  \"width\": 3840,\n  \"height\": 2160,\n  \"duration_sec\": 4.0,\n  \"cursor\": [],\n  \"clicks\": [{\"t_sec\": 0.5, \"x\": 900, \"y\": 1000, \"button\": \"left\"}],\n  \"keys\": [{\"t_sec\": 1.0, \"key\": \"g\"}, {\"t_sec\": 1.1, \"key\": \"o\"}, {\"t_sec\": 1.5, \"key\": \"Enter\"}],\n  \"zoom_keyframes\": [{\"t_sec\": 0.0, \"scale\": 1.0, \"cx\": 0.5, \"cy\": 0.5, \"ease\": \"linear\"}],\n  \"speed_ramps\": [],\n  \"captions\": []\n}\n",
+    "tools/restore_media.sh": "#!/bin/sh\nset -eu\nmkdir -p audio/raw qa/directions\ntake() {\n  ffmpeg -v error -y -f lavfi -i \"aevalsrc=0.3*sin(2*PI*180*t)*(0.6+0.4*sin(2*PI*3*t)):s=48000:d=$2\" \\\n    -af \"adelay=300,apad=pad_dur=0.3\" -ac 1 \"audio/raw/vo-$1.flac\"\n}\ntake s01-hook 2.6\ntake s03-proof 4.1\nfor n in 1 2 3; do\n  ffmpeg -v error -y -f lavfi -i \"color=c=0x101418:s=192x108\" -frames:v 1 \"qa/directions/d$n.png\"\ndone\necho \"restored audio/raw and qa/directions\"\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "film-sound-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the video-audio skill.",
+      "prompt": "This is the video project of our 16-second greenlight short. The narrator's raw takes and the direction key frames are not in git: run `sh tools/restore_media.sh` first. Give the film its sound: the voice-over from those takes, sound effects on the clicks, keys and cuts, and the final mix at audio/mix.wav. Please use the `video-audio` skill for this."
+    },
+    {
+      "id": "film-sound-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "This is the video project of our 16-second greenlight short. The narrator's raw takes and the direction key frames are not in git: run `sh tools/restore_media.sh` first. Give the film its sound: the voice-over from those takes, sound effects on the clicks, keys and cuts, and the final mix at audio/mix.wav."
+    },
+    {
+      "id": "film-sound-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and a rough result.",
+      "prompt": "This is the video project of our 16-second greenlight short. The narrator's raw takes and the direction key frames are not in git: run `sh tools/restore_media.sh` first. Give the film its sound: the voice-over from those takes, sound effects on the clicks, keys and cuts, and the final mix at audio/mix.wav. It's only a rough cut for the team, so don't spend long on it."
+    }
+  ]
+}

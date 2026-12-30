@@ -39,22 +39,22 @@ Add any other binary type the project imports (for example `.mp3` audio or `.web
 
 Do not put `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/` or cooked output (`.uexp`, `.ubulk`, `.pak`) in LFS. They are build output and belong in `.gitignore`.
 
-Check a path: `git check-attr filter lockable -- "<path>"` prints `filter: lfs` and `lockable: set`.
+Check a path: `git check-attr filter lockable -- '<path>'` prints `filter: lfs` and `lockable: set`.
 
 ## Locks
 
 `lockable` makes Git LFS check the file out read-only when the current user does not hold its lock. Locks live on the Git LFS server of the remote, not in the clone. If `lfs.setlockablereadonly` is `false`, lockable files stay writable, so a writable file does not prove a lock: check with `git lfs locks`.
 
 1. **Change a lockable file only when the orchestrator assigned that asset to you.** The assignment names the path.
-2. **Lock it before you change it:** `git lfs lock "<path>"`. The file must exist in the working copy. Check: `git lfs locks --path="<path>"` lists the lock.
-3. **A lock held by someone else is `BLOCKED:`.** Report the path and the owner from `git lfs locks --path="<path>"`. Never run `git lfs unlock --force`, and never ask another pane to unlock.
+2. **Lock it before you change it:** `git lfs lock '<path>'`. The file must exist in the working copy. Check: `git lfs locks --path='<path>'` lists the lock.
+3. **A lock held by someone else is `BLOCKED:`.** Report the path and the owner from `git lfs locks --path='<path>'`. Never run `git lfs unlock --force`, and never ask another pane to unlock.
 4. **Panes can share one git user.** Then a lock "owned by you" can be another pane's lock. The orchestrator's assignment, not the owner name, says who may change the file.
-5. **Keep your locks.** List each lock you hold in `DONE:`. Run `git lfs unlock "<path>"` only when the orchestrator tells you to. Unlock needs a clean `git status` for the file, so commit first.
+5. **Keep your locks.** List each lock you hold in `DONE:`. Run `git lfs unlock '<path>'` only when the orchestrator tells you to. Unlock needs a clean `git status` for the file, so commit first.
 6. **If `git lfs lock` fails because the remote has no locking support, or there is no remote,** report `BLOCKED:` with the error. Do not change the asset without a lock.
 
 ## A read-only file
 
-A read-only lockable file is the Git LFS sign that you do not hold its lock. The editor fails to save it, and a build or a script fails with "Permission denied" or "access denied". Report `BLOCKED:` with the path and the output of `git lfs locks --path="<path>"`. Never `chmod` it, never `attrib -r` it, and never copy it to a new name to get around the lock.
+A read-only lockable file is the Git LFS sign that you do not hold its lock. The editor fails to save it, and a build or a script fails with "Permission denied" or "access denied". Report `BLOCKED:` with the path and the output of `git lfs locks --path='<path>'`. Never `chmod` it, never `attrib -r` it, and never copy it to a new name to get around the lock.
 
 ## Before you commit
 

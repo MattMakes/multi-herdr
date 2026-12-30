@@ -10,7 +10,7 @@ use horch_core::routing::quota::{QuotaFile, POOL_CLAUDE, POOL_CODEX};
 use horch_core::routing::quota_override::QuotaHistoryEntry;
 use horch_core::routing::quota_probe::ProbeBins;
 use horch_core::routing::snapshot::{quota_history_path, read_quota_history};
-use horch_core::telemetry::collect::{Collector, Probing, TICK_SAMPLES};
+use horch_core::telemetry::collect::{read_ledgers, Collector, TICK_SAMPLES};
 use horch_core::telemetry::lock::{self, LockInfo};
 use horch_core::telemetry::store;
 
@@ -23,7 +23,7 @@ fn at(seconds: i64) -> DateTime<Utc> {
 }
 
 fn collector(w: &World) -> Collector {
-    Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap()
+    open_collector(&w.state, w.loc.clone(), now())
 }
 
 fn telemetry(w: &World) -> PathBuf {
@@ -85,7 +85,7 @@ fn the_shared_state_follows_each_tick() {
         let s = shared.read().unwrap();
         assert_eq!(s.tick_count, 1);
         assert_eq!(*s.snapshot, snap);
-        assert_eq!(s.records.len(), c.ledgers().len());
+        assert_eq!(s.records.len(), read_ledgers(&w.state).len());
         assert_eq!(s.tick_samples.len(), 1);
         assert_eq!(s.tick_samples[0].ts, clock::stamp(now()));
         assert!(s.tick_samples[0].phases.contains_key("ledgers"));

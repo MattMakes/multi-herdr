@@ -185,9 +185,9 @@ credentials. Put them in the `DONE:` report as a plan, for example:
 
 ```bash
 # macOS direct distribution, after export (operator runs these)
-codesign --deep --force --options runtime --sign "Developer ID Application: <Team>" MyGame.app
+codesign --deep --force --options runtime --sign 'Developer ID Application: <Team>' MyGame.app
 ditto -c -k --keepParent MyGame.app MyGame.zip
-xcrun notarytool submit MyGame.zip --keychain-profile "<profile>" --wait
+xcrun notarytool submit MyGame.zip --keychain-profile '<profile>' --wait
 xcrun stapler staple MyGame.app
 ```
 

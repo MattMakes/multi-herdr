@@ -45,6 +45,25 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("views/runs/treemap.js", JS),
     asset!("views/runs/dives.js", JS),
     asset!("views/runs/file-viewer.js", JS),
+    asset!("views/runs/workflow-graph.js", JS),
+    asset!("canvas.css", CSS),
+    asset!("workflows.css", CSS),
+    asset!("canvas/canvas.js", JS),
+    asset!("canvas/gestures.js", JS),
+    asset!("canvas/layout.js", JS),
+    asset!("canvas/markup.js", JS),
+    asset!("canvas/viewport.js", JS),
+    asset!("workflow-uses.js", JS),
+    asset!("views/workflows.js", JS),
+    asset!("views/workflows/cards.js", JS),
+    asset!("views/workflows/editor.js", JS),
+    asset!("views/workflows/graph.js", JS),
+    asset!("views/workflows/history.js", JS),
+    asset!("views/workflows/links.js", JS),
+    asset!("views/workflows/panels.js", JS),
+    asset!("views/workflows/parts.js", JS),
+    asset!("views/workflows/picker.js", JS),
+    asset!("views/workflows/store.js", JS),
     asset!("drawers/session.js", JS),
     asset!("drawers/teammate.js", JS),
 ];
@@ -73,8 +92,8 @@ pub fn reply(path: &str) -> Reply {
 
 pub fn page_html(info: &ServerInfo) -> String {
     let meta = format!(
-        "<meta name=\"horch-token\" content=\"{}\">\n<meta name=\"horch-url\" content=\"http://127.0.0.1:{}\">\n",
-        info.token, info.port
+        "<meta name=\"horch-url\" content=\"http://127.0.0.1:{}\">\n",
+        info.port
     );
     match INDEX.find("<head>") {
         Some(at) => {
@@ -151,15 +170,10 @@ mod tests {
     }
 
     #[test]
-    fn ui_assets_page_carries_the_token_and_the_url() {
+    fn ui_assets_page_carries_the_url_in_the_head() {
         let info = super::super::tests::info(4691);
         let html = page_html(&info);
-        assert!(html.contains(&format!(
-            "<meta name=\"horch-token\" content=\"{}\">",
-            info.token
-        )));
-        assert!(html.contains("<meta name=\"horch-url\" content=\"http://127.0.0.1:4691\">"));
-        let head = html.find("<head>").unwrap();
-        assert!(html.find("horch-token").unwrap() > head);
+        let url = "<meta name=\"horch-url\" content=\"http://127.0.0.1:4691\">";
+        assert!(html.find(url).unwrap() > html.find("<head>").unwrap());
     }
 }

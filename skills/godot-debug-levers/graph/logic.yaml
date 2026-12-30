@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debug-levers
-source_digest: "sha256:d95a6d549460beaaec85f1ce2776f2b96a3e6e6ecdef9eb82fe296c45379c114"
+source_digest: "sha256:e2985f3785416ad9424d88316a8df8a6167433b40dc7bb3cbf222c528cd7f3b6"
 kind: procedure
 category: godot
 intent: >-
@@ -162,11 +162,17 @@ scenes:
         check: "the checker prints PARSE_CHECK checked=<n> failed=0"
         needs: [run-each-lever]
         source: {file: SKILL.md, section: Build the levers}
-      - id: commit-and-report
+      - id: commit
         when: "the parse check passes"
-        do: "Commit tools/debug/ and export_presets.cfg in 1 commit; report the levers added with their game functions, the levers left out, and each QUESTION: for a missing game function."
-        check: "git status --short tools/debug export_presets.cfg prints nothing and the report lists every lever"
+        do: "Commit tools/debug/ and export_presets.cfg in 1 commit."
+        check: "git status --short tools/debug export_presets.cfg prints nothing"
         needs: [parse-check]
+        source: {file: SKILL.md, section: Build the levers}
+      - id: report-levers
+        when: "the levers are committed"
+        do: "Put the table of flags, game functions and effects in the last message, with the lines Left out: and Missing game functions:."
+        check: "the table has 1 row for each row of ROUTES, with its node and method"
+        needs: [commit]
         source: {file: SKILL.md, section: Build the levers}
       - id: refuse-in-export
         when: "the project has a debug export build"

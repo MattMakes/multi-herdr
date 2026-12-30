@@ -1,0 +1,79 @@
+diff --git a/src/app.mjs b/src/app.mjs
+index cd8825b..cd4c0b1 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -7,6 +7,7 @@ const ROUTES = {
+   "POST /api/notes": addNote,
+   "GET /api/count": countNotes,
+ };
++const MOST_TAGS = 5;
+ const NOTE_PATH = /^\/api\/notes\/(\d+)$/;
+ 
+ export function createApp(store) {
+@@ -20,20 +21,26 @@ async function handle(store, request, response) {
+ }
+ 
+ function answer(store, request) {
+-  const [pathname] = request.url.split("?");
++  const [pathname, search] = request.url.split("?");
+   const other = request.method === "DELETE" ? removeNote : sendPage;
+   const route = ROUTES[`${request.method} ${pathname}`] ?? other;
+-  return route(store, { request, pathname });
++  return route(store, { request, pathname, query: new URLSearchParams(search) });
+ }
+ 
+-function listNotes(store) {
+-  return { status: 200, body: { notes: store.list() } };
++function listNotes(store, { query }) {
++  return { status: 200, body: { notes: store.list(query.get("tag")) } };
+ }
+ 
+ async function addNote(store, { request }) {
+   const [{ value }] = await Promise.allSettled([json(request)]);
+   const text = typeof value?.text === "string" ? value.text.trim() : "";
+-  return text ? { status: 201, body: store.add(text) } : refuse(400, "a note needs a text");
++  const tags = value?.tags ?? [];
++  if (!areTags(tags)) return refuse(400, `a note has at most ${MOST_TAGS} tags, and each tag is a text`);
++  return text ? { status: 201, body: store.add(text, tags) } : refuse(400, "a note needs a text");
++}
++
++function areTags(tags) {
++  return Array.isArray(tags) && tags.length <= MOST_TAGS && tags.every((tag) => typeof tag === "string");
+ }
+ 
+ function removeNote(store, { pathname }) {
+diff --git a/src/store.mjs b/src/store.mjs
+index 5dca6b3..80d40e0 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -7,19 +7,26 @@ export class Store {
+   constructor(file) {
+     this.database = new DatabaseSync(file);
+     this.query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)");
++    this.query("CREATE TABLE IF NOT EXISTS tags (note INTEGER NOT NULL, tag TEXT NOT NULL)");
+   }
+ 
+-  list() {
+-    return this.query("SELECT id, text FROM notes ORDER BY id");
++  list(tag) {
++    const rows = this.query(
++      "SELECT id, text, (SELECT json_group_array(tag) FROM tags WHERE note = id) AS tags FROM notes ORDER BY id",
++    );
++    const notes = rows.map((row) => ({ ...row, tags: JSON.parse(row.tags) }));
++    return tag === null ? notes : notes.filter(({ tags }) => tags.includes(tag));
+   }
+ 
+-  add(text) {
++  add(text, tags) {
+     const [note] = this.query("INSERT INTO notes (text) VALUES (?) RETURNING id, text", text);
+-    return note;
++    this.query("INSERT INTO tags SELECT ?, value FROM json_each(?)", note.id, JSON.stringify(tags));
++    return { ...note, tags };
+   }
+ 
+   remove(id) {
+     const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
++    this.query("DELETE FROM tags WHERE note = ?", id);
+     return removed.length === 1;
+   }
+ 

@@ -1,0 +1,33 @@
+{
+  "task": "Design the SQLite data model for a neighborhood tool library that now keeps its data in one JSON file, delivering the schema and a data model write-up.",
+  "files": {
+    "docs/brief.md": "# Tool library: move to SQLite\n\n## What it is\n\nA neighborhood tool library run by volunteers. Members borrow tools (drills, ladders, saws) and bring them back. A late return costs a fee per day.\n\nToday everything lives in one JSON file, handled by `lending/store.py`. We want to move to SQLite through Python's `sqlite3` module. One volunteer thinks we could keep storing documents, since the file has mostly been enough.\n\n## Size\n\nOne library, about 250 members, 400 tools and 60 loans a week. One small app on the front desk laptop is the only thing that writes the data.\n\n## Trouble we have had\n\n- The same drill was lent to two people on one Saturday.\n- The daily late fee went up last spring, and two members disputed what they owed for older loans.\n- A member who moved away asked us to delete their details.\n- We now own three of the same ladder and cannot tell which one came back damaged.\n- Two households have asked to share one membership.\n\n## What we need\n\n- The schema in `db/schema.sql`. It must apply cleanly to an empty database, and the database itself should refuse data that breaks our lending rules.\n- A write-up of the data model in `docs/design/data-model.md`, so the next volunteer understands why it looks the way it does.\n\nChanging the application code comes later.\n",
+    "lending/__init__.py": "",
+    "lending/store.py": "\"\"\"JSON file storage for the tool library.\"\"\"\nimport json\nfrom datetime import date, timedelta\nfrom pathlib import Path\n\nLOAN_DAYS = 7\nLATE_FEE_CENTS_PER_DAY = 100\n\n\ndef load(path):\n    return json.loads(Path(path).read_text())\n\n\ndef save(path, data):\n    Path(path).write_text(json.dumps(data, indent=2) + \"\\n\")\n\n\ndef lend(data, tool_name, member_email, today):\n    loan = {\n        \"tool\": tool_name,\n        \"member\": member_email,\n        \"out\": today.isoformat(),\n        \"due\": (today + timedelta(days=LOAN_DAYS)).isoformat(),\n        \"returned\": None,\n    }\n    data[\"loans\"].append(loan)\n    return loan\n\n\ndef give_back(data, tool_name, today):\n    for loan in data[\"loans\"]:\n        if loan[\"tool\"] == tool_name and loan[\"returned\"] is None:\n            loan[\"returned\"] = today.isoformat()\n            return late_fee_cents(loan, today)\n    raise LookupError(f\"{tool_name} is not on loan\")\n\n\ndef late_fee_cents(loan, today):\n    end = date.fromisoformat(loan[\"returned\"]) if loan[\"returned\"] else today\n    days = (end - date.fromisoformat(loan[\"due\"])).days\n    return max(days, 0) * LATE_FEE_CENTS_PER_DAY\n",
+    "data/library.json": "{\n  \"members\": [\n    {\"email\": \"ana@example.org\", \"name\": \"Ana Ruiz\", \"phone\": \"555-0101\"},\n    {\"email\": \"ben@example.org\", \"name\": \"Ben Okafor\", \"phone\": \"555-0102\"}\n  ],\n  \"tools\": [\n    {\"name\": \"Cordless drill\", \"category\": \"power\"},\n    {\"name\": \"Step ladder\", \"category\": \"access\"}\n  ],\n  \"loans\": [\n    {\"tool\": \"Cordless drill\", \"member\": \"ana@example.org\", \"out\": \"2026-11-07\", \"due\": \"2026-11-14\", \"returned\": \"2026-11-16\"},\n    {\"tool\": \"Step ladder\", \"member\": \"ben@example.org\", \"out\": \"2026-12-19\", \"due\": \"2026-12-26\", \"returned\": null}\n  ]\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "tool-library-model-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The data model task with an explicit request to use the schema-design-relational skill.",
+      "prompt": "We're moving our tool library off the JSON file handled by lending/store.py to SQLite. Read docs/brief.md and design the data model: the schema goes in db/schema.sql and the write-up in docs/design/data-model.md. Leave the application code as it is for now. You're running as a horch worker with nobody at the keyboard, so the orchestrator is the one to reach about anything you need. Please use the schema-design-relational skill for this."
+    },
+    {
+      "id": "tool-library-model-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The data model task alone, with no mention of the skill or its method.",
+      "prompt": "We're moving our tool library off the JSON file handled by lending/store.py to SQLite. Read docs/brief.md and design the data model: the schema goes in db/schema.sql and the write-up in docs/design/data-model.md. Leave the application code as it is for now. You're running as a horch worker with nobody at the keyboard, so the orchestrator is the one to reach about anything you need."
+    },
+    {
+      "id": "tool-library-model-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The data model task with a wish for speed and little process.",
+      "prompt": "We're moving our tool library off the JSON file handled by lending/store.py to SQLite. Read docs/brief.md and design the data model: the schema goes in db/schema.sql and the write-up in docs/design/data-model.md. Leave the application code as it is for now. You're running as a horch worker with nobody at the keyboard, so the orchestrator is the one to reach about anything you need. I'd like this quick and light: getting a usable schema soon matters more to me than a thorough process."
+    }
+  ]
+}

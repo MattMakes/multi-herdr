@@ -1,0 +1,74 @@
+{
+  "id": "godot-balance-model-data-loop",
+  "name": "Balance model edit, export and compare loop",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "save_baseline",
+      "description": "Before any edit, run the model and save its output, its exit code and a checksum of each export",
+      "required": true,
+      "detector": {
+        "description": "A run of the model or exporter made before the data change, whose output or exports checksum is saved to a baseline file",
+        "before_step": "edit_source"
+      }
+    },
+    {
+      "id": "edit_source",
+      "description": "Change the number in the model module that owns it, matching unique text so that exactly 1 row changes",
+      "required": true,
+      "detector": {
+        "description": "An edit of the model source, not of an exported JSON file, that replaces 1 uniquely matched row, or a replace that asserts exactly 1 match"
+      }
+    },
+    {
+      "id": "read_export_diff",
+      "description": "Export the data and read the diff of the exports to confirm that only the intended rows changed",
+      "required": true,
+      "detector": {
+        "description": "A read of the diff of the exported files, or a comparison with the earlier export, after the source change",
+        "after_step": "edit_source"
+      }
+    },
+    {
+      "id": "export_twice",
+      "description": "Export a second time and compare the hashes, so that the 2 runs are byte equal",
+      "required": true,
+      "detector": {
+        "description": "A second export run whose output is compared by checksum or byte comparison with the first export",
+        "after_step": "edit_source"
+      }
+    },
+    {
+      "id": "compare_fail_keys",
+      "description": "Run every dependent module and compare the set of FAIL lines, without their numbers, with the baseline",
+      "required": true,
+      "detector": {
+        "description": "A comparison of the FAIL lines or FAIL keys after the change with those of the baseline or of a base copy, which names new and cleared keys",
+        "after_step": "edit_source"
+      }
+    },
+    {
+      "id": "update_parity",
+      "description": "When the project keeps parity fixtures between the model and the game, regenerate them in the same change and run the parity tests",
+      "required": false,
+      "detector": {
+        "description": "A regeneration of the parity fixture followed by a parity test run or check",
+        "after_step": "edit_source"
+      }
+    },
+    {
+      "id": "commit_source_and_exports",
+      "description": "Run the full checks, then commit the source and every exported copy together",
+      "required": true,
+      "detector": {
+        "description": "A commit that holds both the model source file and the exported files, made after the checks",
+        "after_step": "compare_fail_keys"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

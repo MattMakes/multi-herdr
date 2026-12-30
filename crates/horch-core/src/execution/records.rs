@@ -1,7 +1,12 @@
+use std::path::Path;
+
+use crate::digest::Digest;
 use crate::execution::legacy::{HistoryEntry, Record, STATUS_DONE, STATUS_WORKING};
 use crate::execution::store::ExecutionStore;
 use crate::roster::Phase;
-use anyhow::{bail, Result};
+use crate::taskledger::Store;
+use anyhow::{bail, Context, Result};
+use rusqlite::Connection;
 
 pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 
@@ -15,7 +20,85 @@ fn now() -> String {
     crate::clock::now_stamp()
 }
 
+pub fn of_workspace(db: &Path, workspace: &str) -> Result<Vec<Record>> {
+    if !db.is_file() {
+        return Ok(Vec::new());
+    }
+    Store::open_read_only(db)
+        .and_then(|store| rows_of_workspace(store.conn(), workspace))
+        .with_context(|| format!("reading the session records in {}", db.display()))
+}
+
+fn rows_of_workspace(conn: &Connection, workspace: &str) -> Result<Vec<Record>> {
+    let mut stmt = conn.prepare(
+        "SELECT record_json FROM session_records
+         WHERE instr(record_json, ?1) > 0 ORDER BY updated_at, rowid",
+    )?;
+    let rows = stmt
+        .query_map([workspace], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Record>(json).ok())
+        .filter(|r| r.workspace_id.as_deref() == Some(workspace))
+        .collect())
+}
+
+pub fn place_orchestrator(
+    db: &Path,
+    workspace: &str,
+    pane: &str,
+    record_id: Option<&str>,
+) -> Result<()> {
+    let is_live = |r: &Record| r.is_orchestrator() && r.execution_status().is_live();
+    if !of_workspace(db, workspace)?.iter().any(is_live) {
+        return Ok(());
+    }
+    let at = now();
+    Store::open(db)?
+        .immediate(|tx| {
+            let records = rows_of_workspace(tx, workspace)?;
+            let of_the_pane = records
+                .iter()
+                .find(|r| is_live(r) && Some(r.record_id.as_str()) == record_id)
+                .map(|r| r.record_id.clone());
+            let owner = of_the_pane.or_else(|| newest_orchestrator(&records));
+            for mut record in records.into_iter().filter(is_live) {
+                if owner.as_ref() == Some(&record.record_id) {
+                    record.pane_id = Some(pane.to_string());
+                    record.updated_at = at.clone();
+                } else {
+                    supersede(&mut record, &at);
+                }
+                tx.execute(
+                    "UPDATE session_records SET record_json = ?2, updated_at = ?3
+                     WHERE record_id = ?1",
+                    [&record.record_id, &serde_json::to_string(&record)?, &at],
+                )?;
+            }
+            Ok(())
+        })
+        .with_context(|| format!("recording pane {pane} of the orchestrator"))
+}
+
+fn newest_orchestrator(records: &[Record]) -> Option<String> {
+    records
+        .iter()
+        .filter(|r| r.is_orchestrator())
+        .max_by(|a, b| a.created_at.cmp(&b.created_at))
+        .map(|r| r.record_id.clone())
+}
+
+fn supersede(record: &mut Record, at: &str) {
+    record.set_legacy_status(STATUS_DONE);
+    push_event(record, at, "done", "superseded");
+}
+
 impl ExecutionStore {
+    pub(crate) fn set_brief(&self, key: &str, brief: Digest) -> Result<()> {
+        self.update_key(key, |r| r.brief = Some(brief))
+    }
+
     pub fn start(&self, mut record: Record) -> Result<()> {
         let at = now();
         record.session_id = record.session_id.filter(|s| !s.is_empty());
@@ -40,10 +123,7 @@ impl ExecutionStore {
         record.history = Vec::new();
         push_event(&mut record, &at, "spawned", &spawned);
         record.created_at = at;
-        self.update(|records| {
-            records.push(record);
-            Ok(())
-        })
+        self.insert(record)
     }
 
     pub fn supersede_orchestrators(&self, keep: impl Fn(&str) -> bool) -> Result<usize> {
@@ -61,8 +141,7 @@ impl ExecutionStore {
                 .iter_mut()
                 .filter(|r| r.is_orchestrator() && r.execution_status().is_live() && !keep(r))
             {
-                r.set_legacy_status(STATUS_DONE);
-                push_event(r, &at, "done", "superseded");
+                supersede(r, &at);
                 n += 1;
             }
             Ok(n)
@@ -129,8 +208,12 @@ impl ExecutionStore {
     }
 
     pub fn finish_recorded(&self, key: &str) -> Result<bool> {
-        Ok(self
-            .get(key)?
+        let stored = self.read_file()?;
+        let record = stored
+            .iter()
+            .rfind(|r| r.matches(key))
+            .with_context(|| format!("no record matches {key}"))?;
+        Ok(record
             .history
             .iter()
             .rev()
@@ -168,11 +251,11 @@ fn pick_live<'a>(records: &'a [Record], role: &str, workspace: Option<&str>) -> 
 mod tests {
     use super::*;
     use crate::execution::legacy::KIND_ORCHESTRATOR;
-    use crate::execution::store::slug;
+    use crate::execution::store::{slug, STATE_DB};
 
     fn ledger() -> (tempfile::TempDir, ExecutionStore) {
         let tmp = tempfile::tempdir().unwrap();
-        let l = ExecutionStore::for_project(tmp.path(), "/Users/a/proj");
+        let l = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/Users/a/proj");
         (tmp, l)
     }
 
@@ -521,6 +604,64 @@ mod tests {
             STATUS_WORKING,
             "workers untouched"
         );
+    }
+
+    fn start_orchestrator(l: &ExecutionStore, id: &str, workspace: &str, created_at: &str) {
+        l.start(Record {
+            record_id: id.into(),
+            agent: "claude".into(),
+            role: "orchestrator".into(),
+            kind: KIND_ORCHESTRATOR.into(),
+            workspace_id: Some(workspace.into()),
+            pane_id: Some(format!("pane-of-{id}")),
+            ..Record::default()
+        })
+        .unwrap();
+        l.update_key(id, |r| r.created_at = created_at.into())
+            .unwrap();
+    }
+
+    fn in_another_project(l: &ExecutionStore) -> ExecutionStore {
+        ExecutionStore::in_db(l.path().parent().unwrap(), l.db(), "/Users/a/other")
+    }
+
+    #[test]
+    fn placing_an_orchestrator_ends_the_older_one_of_another_project_in_the_workspace() {
+        let (_t, a) = ledger();
+        let b = in_another_project(&a);
+        start_orchestrator(&a, "a-1", "w1", "2026-12-01T00:00:00Z");
+        start_orchestrator(&a, "a-2", "w2", "2026-12-01T00:00:00Z");
+        start_orchestrator(&b, "b-1", "w1", "2026-12-02T00:00:00Z");
+        a.append("a-1", "note", "the newest change is on the old record")
+            .unwrap();
+
+        place_orchestrator(a.db(), "w1", "p9", None).unwrap();
+
+        let role = "orchestrator";
+        assert_eq!(a.live_for_role(role, Some("w1")).unwrap(), None);
+        let old = a.get("a-1").unwrap();
+        assert_eq!(old.pane_id.as_deref(), Some("pane-of-a-1"));
+        assert_eq!(old.history.last().unwrap().text, "superseded");
+        let new = b.live_for_role(role, Some("w1")).unwrap().unwrap();
+        assert_eq!(new.pane_id.as_deref(), Some("p9"));
+        let elsewhere = a.live_for_role(role, Some("w2")).unwrap().unwrap();
+        assert_eq!(elsewhere.pane_id.as_deref(), Some("pane-of-a-2"));
+    }
+
+    #[test]
+    fn an_old_orchestrator_does_not_take_the_pane_of_a_newer_one_that_ended() {
+        let (_t, a) = ledger();
+        let b = in_another_project(&a);
+        start_orchestrator(&a, "a-1", "w1", "2026-12-01T00:00:00Z");
+        start_orchestrator(&b, "b-1", "w1", "2026-12-02T00:00:00Z");
+        b.end_live("b-1", crate::execution::model::ExecutionStatus::Done)
+            .unwrap();
+
+        place_orchestrator(a.db(), "w1", "p9", None).unwrap();
+
+        assert!(!a.get("a-1").unwrap().execution_status().is_live());
+        let ended = b.get("b-1").unwrap();
+        assert_eq!(ended.pane_id.as_deref(), Some("pane-of-b-1"));
     }
 
     #[test]

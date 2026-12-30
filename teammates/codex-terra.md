@@ -15,7 +15,7 @@ compact_window: 150000
 compact_at: 120000
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
-args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+args: ["-c", "features.multi_agent=false"]
 skills: [code-standard]
 skill_links:
   code-standard: {class: gating, when: [always]}

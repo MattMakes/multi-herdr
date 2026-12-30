@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use horch_core::roster::{offered_in, Phase, ProjectFacts, Requirement, Roster, Teammate};
+use horch_core::skills::SkillCatalog;
 
 const SEATS: [&str; 3] = ["rust-developer", "rust-reviewer", "rust-qa-engineer"];
 const RUST_SKILLS: [&str; 7] = [
@@ -66,21 +67,18 @@ fn grs_06_rust_team_seats_are_offered_on_cargo_toml_and_reviewer_is_read_only() 
 
 #[test]
 fn grs_07_seven_rust_skills_are_bundled_own_text_and_assigned_to_seats() {
-    let copied: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(repo().join("skills/copied.json")).unwrap())
-            .unwrap();
-    let entries = copied["skills"].as_array().unwrap();
+    let catalog = SkillCatalog::bundled().unwrap();
     for skill in RUST_SKILLS {
         let md = repo().join("skills").join(skill).join("SKILL.md");
         let len = std::fs::metadata(&md)
             .unwrap_or_else(|e| panic!("{}: {e}", md.display()))
             .len();
         assert!(len <= 12 * 1024, "{skill} SKILL.md is {len} bytes");
-        let entry = entries
-            .iter()
-            .find(|e| e["name"] == skill)
-            .unwrap_or_else(|| panic!("{skill} missing from copied.json"));
-        assert_eq!(entry["copied_files"], serde_json::json!([]), "{skill}");
+        let entry = catalog
+            .lookup(skill)
+            .unwrap_or_else(|| panic!("{skill} is not bundled"));
+        let copied = entry.copied.as_ref().expect("a bundled skill has a record");
+        assert!(copied.copied_files.is_empty(), "{skill}");
     }
     let roster = roster();
     let named: Vec<&str> = SEATS

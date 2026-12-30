@@ -32,7 +32,7 @@ All architectural and product decisions below are final:
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
 - **Quota history**: Append-only `<state_root>/telemetry/quota-history-YYYY-MM.jsonl`. Retention: 400 days.
 - **Manual overrides**: Stored in `<state_root>/telemetry/quota-overrides.json` and merged by a single pure function in `horch-core::routing::quota` so `horch quota`, `horch route`, the spawn gate, `snapshot.json`, and the web UI all see the exact same effective pool state. Hold modes: `until_probe` (default) and `pinned`. Forced pool state (`ok`, `tight`, `exhausted`, including the UI "Mark exhausted" button) uses the same file and merge path. CLI: `horch quota set`, `horch quota clear`.
-- **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. Address and token live in `telemetry/server.json` (mode `0600`). Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
+- **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. The address lives in `telemetry/server.json`, and the write token only in the process of the collector (section 3.4). No page and no `GET` route sends the token. Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
 - **Discovery & CLI**: `horch fleet` prints `telemetry: http://127.0.0.1:<port>/`. New subcommands: `horch telemetry url`, `horch telemetry open`. Existing commands `horch usage`, `horch quota`, `horch cost`, and `horch route` remain supported.
 - **TUI removal**: `ratatui`, `crossterm`, `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs`, and `horch telemetry render` are removed in the final implementation ticket, after the web UI passes end-to-end tests and covers every field in Section 8.
 - **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added or removed (`ratatui`, `crossterm`).
@@ -65,7 +65,7 @@ All architectural and product decisions below are final:
   │   ├─ Record TickSample into ring buffer (last 180 ticks)
   │   └─ Swap/update Arc<RwLock<SharedState>> & notify SSE broadcast hub
   └─ HTTP server (`server/http.rs` on 127.0.0.1:<port>, writes telemetry/server.json)
-      ├─ GET  /                      index.html (injects CSRF token meta + server URL)
+      ├─ GET  /                      index.html (injects the server URL)
       ├─ GET  /assets/*              embedded ES modules & CSS (include_bytes!)
       ├─ GET  /api/snapshot          snapshot + overrides + server/system metadata
       ├─ GET  /api/stream            SSE stream (snapshot events + 15s keepalive)
@@ -77,7 +77,10 @@ All architectural and product decisions below are final:
       ├─ GET  /api/quota/history     quota window/override history time series
       ├─ POST /api/quota/override    set window override(s), force state, or clear
       ├─ POST /api/refresh           trigger immediate tick + quota probe
-      └─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
+      ├─ GET  /api/runs*             Run Board reads (list, board, deep dives, file); reads the task ledger per request
+      ├─ GET  /api/workflows*        built-in and named workflows as graphs
+      ├─ GET  /api/workflow-parts*   the skills and teammates of a graph, and the search in them
+      └─ POST /api/workflows/*       save or delete a named workflow
 ```
 
 ### 2.1 File and module inventory
@@ -107,6 +110,7 @@ All architectural and product decisions below are final:
 | `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `runs.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `views/runs/*.js`, `drawers/*.js` |
 | `crates/horch-core/src/telemetry/query/run_board/` | New | Pure Run Board query engine, its `Fact<T>` extractors (`facts.rs`) and the read-only task-ledger loader |
 | `crates/horch/src/cmd/telemetry/server/runs.rs`, `runs_file.rs` | New | The `GET /api/runs*` routes and the read-only file route |
+| `crates/horch/src/cmd/telemetry/server/workflows.rs` | New | The `/api/workflows*` and `/api/workflow-parts*` routes |
 | `crates/horch/Cargo.toml` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `teammates/_base/fleet-orchestrator.md` & `crates/horch/tests/golden_prompts.rs` | Modified | Add telemetry URL note & sanctioned golden block; note in worker base that workers do not run `horch quota set` |
@@ -381,12 +385,12 @@ horch quota clear <pool> [--window <name>] [--scope <model>] [--state]
   "port": 4690,
   "pid": 46901,
   "pid_start": 1733076000,
-  "token": "0123456789abcdef0123456789abcdef",
   "started_at": "2026-12-01T18:00:00Z"
 }
 ```
 
-- `token`: 128-bit cryptographically random value encoded as 32 lowercase hex characters (generated from OS entropy via `horch_core::mint_uuid()`, without the hyphens).
+- **Write token**: a random UUID as 32 lowercase hex characters, new at each collector start. Only the process of the collector holds it. It is not in `server.json` and not in any other file (ADR 0280).
+- **Link key**: a new 32 hex character nonce, then the SHA-256 hex digest of `horch page key:<nonce>:<token>`. The collector listens on `<state root>-broker/page-key.sock` (mode `0600`, folder mode `0700`), binds it before it writes `server.json` and removes it on clean exit. Each connection gets 1 line, `<url>#key=<key>`. `horch telemetry open` uses the key only when that `url` is the `url` in `server.json`. The server accepts each key 1 time (`POST /api/unlock`, section 6.3). On Windows, and when the socket path is over 103 bytes, there is no socket: the collector prints a warning and the page only reads.
 - **Port selection**:
   1. If `HORCH_TELEMETRY_PORT` env var is set (test seam): bind `127.0.0.1:<val>` only (supports `0` for OS-assigned ephemeral port).
   2. Otherwise, if an existing `server.json` parses a valid `port` in `1024..=65535`: try `127.0.0.1:<port>` first.
@@ -445,8 +449,8 @@ Preserves `SPC-03` (`docs/specs/telemetry.md` §12.1.1) while guaranteeing the s
 | `horch telemetry` | Before TUI removal: acquires lock -> runs collector + HTTP server + TUI (if TTY) or headless status loop (if non-TTY); if locked -> TUI viewer. **After TUI removal**: acquires lock -> runs collector + HTTP server + compact live status display in the pane (`url`, `pid`, `ticks`, `last_tick_ms`, `last_error`, `Ctrl-C to stop`); if locked -> prints `telemetry collector is live (pid <n>): http://127.0.0.1:<port>/` and exits `0`. |
 | `horch telemetry ensure` | Ensures a live collector on the current binary and prints `telemetry: http://127.0.0.1:<port>/` (or starting notice). |
 | `horch telemetry url` | Reads `telemetry/server.json`, verifies the collector `pid` is live, prints `http://127.0.0.1:<port>/` on stdout, exits `0`. If no live collector or no `server.json`, prints an error to stderr (`no live telemetry server; run 'horch telemetry ensure'`) and exits `1`. |
-| `horch telemetry open` | Calls `ensure` if no live collector is running (waiting up to 2 s for `server.json`), then opens the URL in the default browser via `HORCH_BROWSER_BIN` (if set, test seam), else `open` (macOS), `xdg-open` (Linux), or `cmd /C start "" <url>` (Windows). Prints the URL to stdout. |
-| `horch telemetry open --run <slug> [--mode checkin\|triage\|plan] [--board verdict\|map]` | Same, but opens `<url>?view=runs&run=<slug>` plus `&mode=` and `&board=` for each flag given. The slug is percent-encoded. `--mode` and `--board` need `--run`. |
+| `horch telemetry open` | Calls `ensure` if no live collector is running (waiting up to 2 s for `server.json`), then opens the URL in the default browser via `HORCH_BROWSER_BIN` (if set, test seam), else `open` (macOS), `xdg-open` (Linux), or `cmd /C start "" <url>` (Windows). The browser gets `<url>#key=<key>`, which opens the page for writing 1 time. Prints the URL without the key to stdout. With no key for the live server it opens the plain URL, and a line on stderr says that the page only reads. |
+| `horch telemetry open --run <slug> [--mode checkin\|triage\|plan] [--board verdict\|map]` | Same, but opens `<url>?view=runs&run=<slug>` plus `&mode=` and `&board=` for each flag given, then `#key=<key>`. The slug is percent-encoded. `--mode` and `--board` need `--run`. |
 | `horch ledger facts [--run <slug\|id>] [--scope run\|project] [--as-of <rfc3339>] [--task T-<n>] [--json\|--work\|--records [--json]]` | Read-only. Prints the Run Board of a run as text, headline line first. `--json` prints the same bytes as `GET /api/runs/<slug>/board`; with `--task`, the same bytes as `GET /api/runs/<slug>/tasks/T-<n>` ([ADR 0265](../adr/0265-missing-run-board-signals-pass-through-one-fact-adapter-shared-by-cli-and-http.md)). `--work` prints `elapsed_ms`, `rows_read` and `sweep_steps` of 1 board query as JSON, not the board. `--records` prints the recorded run facts of the task ledger instead of the board, as text or with `--json` as JSON. |
 | `horch telemetry collect --once` | Unchanged (`SPC-01`, exits `2` if locked; does not start the HTTP server). |
 | `horch quota [--json] [--refresh]` | Unchanged flags; now reflects active manual overrides with `(manual)` marker in text output and override metadata fields in `--json`. |
@@ -567,7 +571,7 @@ The Run Board shows 1 task-ledger run. Its queries read the task ledger, not the
 **Write protection (every POST request)**:
 1. `Host` check passes.
 2. `Origin` header MUST be present and equal `http://127.0.0.1:<port>` or `http://localhost:<port>`.
-3. `X-Horch-Token` header MUST be present and match `server.token` via constant-time byte comparison.
+3. `X-Horch-Token` header MUST be present and match the write token via constant-time byte comparison. `POST /api/unlock` is the only route that does not need it.
 4. Any failure returns `403 Forbidden` with `{"error":"forbidden"}`.
 5. Request body size capped at `64 KiB` (`413 Payload Too Large` if exceeded).
 
@@ -576,7 +580,7 @@ A `POST` to `/api/runs` or any path under it answers `405` with `{"error":"the r
 **Security headers**:
 - All responses include `X-Content-Type-Options: nosniff` and `Cache-Control: no-store` (except `/api/stream` which sets `Cache-Control: no-cache`).
 - `GET /` includes:
-  `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:`
+  `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'`
 - No CORS (`Access-Control-Allow-Origin`) header is ever sent.
 - Error responses for `/api/*` always return JSON: `{"error": "<human-readable message>"}`.
 
@@ -585,8 +589,12 @@ A `POST` to `/api/runs` or any path under it answers `405` with `{"error":"the r
 #### `GET /`
 - Returns `200 OK`, `Content-Type: text/html; charset=utf-8`.
 - Serves embedded `crates/horch/ui/index.html` with:
-  - `<meta name="horch-token" content="<token>">`
   - `<meta name="horch-url" content="http://127.0.0.1:<port>">`
+- The page takes `#key=` out of the address before it does anything else, sends the key to `POST /api/unlock` and keeps the token in memory only. A page with no token only reads: a write fails with a message that names `horch telemetry open`. So does a page after a reload, and a page of an older collector.
+
+#### `POST /api/unlock`
+- Body `{"key": "<key>"}`. Protected by `Host` and `Origin`.
+- `200` with `{"token": "<token>"}` for a key that was not used before, `403` for a wrong or used key, `400` for a body with no key.
 
 #### `GET /assets/<path>`
 - Serves embedded static files via a compile-time match table (`include_bytes!`):
@@ -845,6 +853,7 @@ All are read-only `GET` routes ([ADR 0264](../adr/0264-the-run-board-is-read-onl
 |---|---|
 | `GET /api/runs[?project=<root>]` | Runs grouped by Herdr workspace (`(no workspace)` for none), active first then newest, with the live orchestrator, `default_run` (newest active, else newest), `default_mode` (`checkin` when a run is active, else `plan`) and `pre_run_ideas`. An active run carries `headline` and `stage_line`; a workspace with more than 1 active run carries `workspace_total_headline`. `pre_run_ideas` lists plan folders that hold a brief, spec or ticket map and match no run; it reads no file content. |
 | `GET /api/runs/<slug>/board` | The board: `run`, `headline`, `time_to_land`, `stage_line`, `time_in_state`, `plan_folder`, `milestones`, `batches`, `groups`, `tasks`, `run_files`, `pr_merge_state` and the `verdicts` for `checkin`, `triage` and `plan`. Query: `scope=run\|project` (default `run`), `as_of=<RFC 3339>` (omitted: live), `project_runs=1..50` (default 20). A running task carries its worker's `record_id`; the page reads pane reachability from `GET /api/agents`. In `verdicts.checkin.who_works`, `worktree_group` and `group_worker_count` name a shared worktree and its workers. In `verdicts.triage`, `lanes.lanes_by_worktree` holds 1 lane per shared worktree and 1 for each of the 24 single-task worktrees with the most wait and work time, `lanes.worktree_lanes_hidden` counts the others, `lanes.default_lanes_mode` names the lanes to show first, and the went-well block holds `worktrees_used` and `workers_per_worktree`. |
+| `GET /api/runs/<slug>/workflow` | The workflow graph of the run, made from its tasks that name a workflow phase: `workflows` (`id`, `name`), `nodes` (1 per phase: `id` = `<workflow id>/<phase id>`, `title`, `state` as in `horch workflow plan --next`, `task` = the newest task, `tasks`, `teammate`, `skills`, `gate`, and `failure` when a task is held after failed attempts) and `edges` (`from`, `to`). The lists are empty for a run without a workflow. It always shows the present state. |
 | `GET /api/runs/<slug>/tasks/<task>` | Task deep dive: trail (no `woke` events; text capped at 240 characters, `DONE` at 4,000), workers, finish steps, waits (`recorded_waits` with the reason and cause of each recorded span, `waits` as derived from claims), `holds`, `questions` with their answers, changed files (recorded first, else from git), `conflicts` with their files, compactions, estimate and the files the run names for the task. `<task>` is `T-<n>` or a task id. |
 | `GET /api/runs/<slug>/resource?path=<encoded>[&scope=]` | File or folder deep dive: the tasks whose `Own` overlaps `path`, their waits, the matching causes with a remedy, and `god_file` when the path is a god file. A missing `path` answers `400`. |
 | `GET /api/runs/<slug>/chains/<id>` | Chain deep dive: the ordered items of a serial chain with link waits and shared paths. `<id>` is `longest` or an index. |
@@ -878,6 +887,29 @@ Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a
 - Protected by `Host`, `Origin`, and `X-Horch-Token`.
 - Signals the tick thread to execute an immediate tick with forced quota probing (`Probing::Force`, respecting probe timeouts).
 - Waits up to 15 s for completion (or returns `202 Accepted` if still running), broadcasts updated SSE `snapshot`, returns `200 OK`: `{"ok": true, "generated_at": "..."}`.
+
+#### `GET /api/skill-graph/skill/<id>` and `GET /api/skill-graph/teammate/<name>`
+- The skill route gives the skill links of the skill in `outgoing` and `incoming`, each with `from`, `to`, `type` (`depends_on`, `specializes`, `composes_with`, `similar_to`, `conflicts_with`), `class`, `when` (a list of conditions) and `reason`. `teammates` holds the links of the teammates to the skill.
+- The teammate route gives the same teammate links from the side of the teammate, in `links`.
+
+#### Workflow routes (`/api/workflows*` and `/api/workflow-parts*`)
+
+`server/workflows.rs` serves the built-in workflows and the named workflows of the operator. A named workflow is a graph file that `horch_core::workflows::named` reads and writes in `<data root>/workflows/`. The server makes no path of its own.
+
+| Route | Answer |
+|---|---|
+| `GET /api/workflows` | `{"workflows": [{"id", "name", "description", "source", "nodes", "skills", "teammates", "problems", "revision"}]}`. `source` is `yours` or `built-in`. `nodes` and `problems` are counts. `skills` and `teammates` are sorted lists of ids. A file that does not parse is in the list with its problem. |
+| `GET /api/workflows/<id>` | `{"source", "revision", "graph", "problems", "hints"}`. A problem or a hint is `{"node": "n1" or null, "text"}`. A hint never stops a run. `graph` is `null` when the file does not parse. In a built-in graph a node also has `title` and `skills`, its `instructions` are the goal of the phase, it has no `x` and `y`, and `hints` is empty. |
+| `GET /api/workflow-parts` | `{"skills": [{"id", "description", "category", "teammates"}], "teammates": [{"id", "description"}]}`. `category` is absent when it is not known. `teammates` of a skill are those that link it, the strongest link first. A teammate that cannot write a report is in neither list. |
+| `GET /api/workflow-parts/search?q=<text>` | `{"hits": [{"kind", "id", "description", "why"}]}`: at most 20 hits, the skills first and then at most 5 teammates, each group in the order of `horch skills search`. No `q` answers `400`. |
+| `POST /api/workflows/save` | Body `{"graph", "revision"}`. With `revision: null` it makes a new workflow, whose id comes from its name; the `id` in the graph can be empty. With a revision it replaces the file. Answers `{"id", "revision", "problems", "hints"}`. A graph with problems is saved as a draft. |
+| `POST /api/workflows/delete` | Body `{"id", "revision"}`. Answers `{"ok": true, "id"}`. |
+
+- `revision` is the digest of the file. A save or a delete with another revision answers `409` and changes nothing.
+- `400`: a body of another shape, an id of a wrong form, a name that is taken, or a graph that breaks a limit or has a cycle. The error names the reason. `403`: the delete of a built-in workflow. `404`: no such workflow. `413`: a body over 64 KiB. `500`: a file, the skills or the roster cannot be read.
+- Both `POST` routes have the write protection of section 6.2.
+- The names and the texts of a graph are data in the JSON answer. The page escapes them.
+- The skill links and the search index load 1 time per collector, so a new skill or teammate file shows in `/api/workflow-parts*` after a restart of the collector.
 
 ---
 
@@ -922,16 +954,16 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 - Tables: a column with a number in any row is numeric. Its header and every cell, `—` included, align right. An empty string cell prints `—`. Header buttons have no inline padding, so a header lines up with its cells. An in-cell bar sits under the number at the cell bottom and does not move the text baseline; a value of `0` draws no bar. A focused row draws a 2px `--accent` ring on all 4 sides. `.clip` clips text at `12ch` and `.clip-wide` at `22ch`; the full value is in the tooltip.
 - Spacing: `--s1: 4px`, `--s2: 8px`, `--s3: 12px`, `--s4: 16px`, `--s6: 24px`, `--s8: 32px`, `--s12: 48px`; `--radius: 12px`; `--pill: 999px`; `--target: 44px` minimum interactive target height; max shell width `1600px`.
 - Breakpoints (verified in design critique at `390px`, `768px`, `1440px`):
-  - `<= 1100px`: the masthead grid becomes 2 columns (brand, connection) and the nav takes its own row; the System `.two-up.pair-wide` collapses to 1 column.
+  - `<= 1100px`: the System `.two-up.pair-wide` collapses to 1 column.
   - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`; the first column of a `.table-scroll` table is sticky, except inside `.drawer-tables`. Wider screens have no sticky column.
   - `<= 540px`: the masthead has 3 rows: brand, then status with the 3 buttons in 1 row, then the nav as 1 horizontally scrolling row with scroll snap and no scrollbar. The server URL is hidden. The active nav pill scrolls into view. Stacked brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid with full-width selects; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`. The page never scrolls sideways.
 - `@media (prefers-reduced-motion: reduce)`: disables all animations and transitions.
 
 ### 7.2 Global chrome, URL state, and interactions
 
-1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
+1. **Masthead (`<header>`)**: a 2-column grid (brand, connection) with `--s3` vertical padding. The nav has its own row under them at every width, because 10 views do not fit beside them. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
-   - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Runs`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`, `Skill Graph`. The `Runs` view hides the time brush and the filter bar. At `<= 1340px` the nav takes its own row under the masthead.
+   - Second row: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Agents`, `Runs`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`, `Skill Graph`, `Workflows`. The `Runs` view hides the time brush and the filter bar.
    - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.
@@ -942,7 +974,7 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
    - Selectors: `Time` (`5h`, `Today`, `7d`, `30d`, plus `Brush selection` when custom), `Project` (`All projects` + disambiguated project names), `Pool` (`All pools` + pools), `Teammate` (`All teammates` + teammates).
    - Active filter chips (`.chips`): 1 removable chip (`<label> ×`) per active filter (including cross-filters like `date`, `hour`, `weekday`, `model`, `phase`, `run`, `plan`, `outcome`, `requested`, `ran_as`) and custom brush range.
    - **URL state sync**: View, time range (`range` or `from`/`to`), all active `filter` pairs, `stack`, and Explore pivot parameters (`metric`, `rows`, `cols`, `bucket`, `plot`) live in `window.location.search` (updated via `history.replaceState` / `pushState` on view change) so any view or pivot is bookmarkable and shareable across tabs.
-   - **Run Board state** (read only on `view=runs`; leaving the view drops it): `run`, `mode=checkin|triage|plan`, `board=verdict|map`, `scope=run|project`, `as_of=<RFC 3339>`, `lanes=worktree|resource` (the Triage lanes; without it, `worktree` when the run has a shared worktree, else `resource`), `chain=1` (longest-chain overlay), `unfold` (repeated) and `dive` (repeated, in stack order: `task:`, `file:`, `chain:`, `group:`). Graph parameters such as `mode=skill` apply only to `view=skill-graph`, so the 2 `mode` values do not collide. A slider move replaces the history entry; a view change or a deep-dive push or pop adds one.
+   - **Run Board state** (read only on `view=runs`; leaving the view drops it): `run`, `mode=checkin|triage|plan`, `board=verdict|map|workflow` (`workflow` opens `verdict` when the run came from no workflow), `scope=run|project`, `as_of=<RFC 3339>`, `lanes=worktree|resource` (the Triage lanes; without it, `worktree` when the run has a shared worktree, else `resource`), `chain=1` (longest-chain overlay), `unfold` (repeated) and `dive` (repeated, in stack order: `task:`, `file:`, `chain:`, `group:`). Graph parameters such as `mode=skill` apply only to `view=skill-graph`, so the 2 `mode` values do not collide. A slider move replaces the history entry; a view change or a deep-dive push or pop adds one.
 4. **Cross-filtering**:
    - Clicking any chart segment (stream layer, stacked bar, heat map cell, calendar day cell, Sankey node/ribbon, pool name, model row, legend pill) adds that `key:value` filter to the global filter bar.
 5. **Keyboard shortcuts**:
@@ -1008,11 +1040,11 @@ Answers: *How close is each limit, when does it run out, and what overrides are 
   - Windowless pools (`opencode-zen`, `local`): display `No quota signal · <note/error>` (e.g. `* public work only`, `cooling until <time>`, or `pi --version exited 1`), unless a manual window was added via `Set usage`. A note that starts with `no signal` is written once: `No quota signal (<reason>)`.
   - **Top teammates by spend**: Top 5 teammates consuming this pool in the selected range (`/api/breakdown?by=teammate&filter=pool:<p>`), each a clickable button opening the Teammate detail drawer. It comes after the windows. In a card with no active window, it comes before the idle or no-signal note.
 - **Override and refusal history** card:
-  - Combined reverse-chronological table (limit 30, sortable) of manual quota history entries (`source == "manual"` from `/api/quota/history`) and refused invocations (`outcome == "refused"` from `/api/invocations?mode=rows&filter=outcome:refused`):
+  - Combined reverse-chronological table (30 rows until `Show all`, sortable; the page asks for at most 1000 refusals and says so when more match) of manual quota history entries (`source == "manual"` from `/api/quota/history`) and refused invocations (`outcome == "refused"` from `/api/invocations?mode=rows&filter=outcome:refused`):
     Columns: `Time (UTC)`, `Pool`, `Action` (`Set usage` / `Mark exhausted` / `Clear override` / `Refused`), `Note`. Clicking a row cross-filters by `pool`.
 - **Set usage modal (`<dialog id="override">`)**:
   - Opened by `Set usage` button on a pool card.
-  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.5` or `1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
+  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
   - For windowless pools (e.g. `opencode-zen`): includes an optional `Window` selector (`5h`, `7d`, `custom`) + slider/number input so the operator can create a manual window.
   - `Reset time (UTC)` (`datetime-local`, optional — blank keeps probe reset time).
   - `Duration` select: `until next probe` (`until_probe`, default) or `pinned` (`pinned`).
@@ -1088,11 +1120,11 @@ Answers: *Which pane needs me now, and how do I get to it?* It is the 2nd button
 
 - Backed by `GET /api/agents`, narrowed by the global filters. The time brush does not apply: the view shows the present.
 - A summary line counts each state: `<N> need input · <N> working · <N> idle · <N> finished`.
-- 1 card per state that has a row, in that order, titled `Needs input · <N>`, `Working · <N>`, `Idle · <N>`, `Finished · <N>`. No row at all gives 1 note.
+- 1 card per state that has a row, in that order, titled `Needs input · <N>`, `Working · <N>`, `Idle · <N>`, `Finished · <N>`. No row at all gives 1 note. Filters that hide every row give a note with the number of live panes that they hide.
 - Each card holds a sortable table with fixed column widths, so the columns of all cards line up:
   Columns: `Session` (swatch + `role`, with `>via` badge; opens the Session detail drawer), `Task` (`task_head`, and under it what the pane host reports: `Waiting at an approval or a question`, `Working`, `At the prompt`, `At the prompt, not seen yet`), `Project`, `Model`, `Cost` (`*` if unpriced), `Age` (since `started_at`), `Last event`, `Pane`. A session with `run` and `task_id` shows a `T-<n>` chip in `Task` that opens its task deep dive on `Runs`; an orchestrator of a run shows a run chip that opens the run in Check-in mode.
 - `Pane` holds a pill button `<pane id> ↗` when `reachable` is true. A click sends `POST /api/focus` and shows the toast `Herdr focused pane <id>. Switch to your terminal window.`, or `Jump failed: <error>`. A row that is not reachable shows the pane id as text with the reason in its tooltip.
-- On each SSE `snapshot` the view reads `/api/agents` again. It rewrites its part only when the markup changed, keeps the keyboard focus on the same Jump button, and drops an answer that is older than the newest request.
+- On each SSE `snapshot` the view reads `/api/agents` again. It rewrites its part only when the markup changed, keeps the keyboard focus on the same Jump button, and drops an answer that is older than the newest request. A read that fails keeps the rows under the note `Could not refresh: the present state is not known. Last read at <HH:MM>Z.`, and the next good answer removes the note.
 
 #### View 8: Runs
 Answers: *Is the run moving, where did the time go, and what to break down next?* It is the 3rd button of the nav. The reference is mockup D of the run board; the run board is read-only, and `Jump` is its only action on the machine.
@@ -1102,7 +1134,7 @@ Answers: *Is the run moving, where did the time go, and what to break down next?
 - **Defaults**: the newest active run, mode `Check-in`; without an active run, `Plan`. Scope is `project` in `Plan`, else `run`. The `Verdict | Map` choice persists in `localStorage` under `horch.telemetry.runBoard.view`; `board` in the URL wins.
 - **Run header**: slug, status, run branch and task counts by state. A live active run reloads on each SSE `snapshot`, except with `as_of` set or a deep dive open.
 - **Verdict and Map**: each of the 3 modes has a `Verdict` view (answer first, evidence below) and a `Map` view (flow strip and the unfolded resource treemap, colored for the mode).
-- **Check-in**: the stage line, the time in each run state (the wait for the merge has its own row) and the headline line (done by work time, tasks and worker-hours left, time to land, waits on you), then `1 · Needs you` (held tasks, open questions to the operator, review and merge gates), `2 · Stuck or blocked` (top 5 rows with who can unblock), `3 · Progress and time left` (with the 3-part time to land: task work, finish tail, expected waiting, labelled `from past runs` until every sample has recorded waits; CI reads `in the merge wait` when past PR merges give that range), the flow strip and `4 · Who works on what, where` with `Jump` and `Copy`. An `as of` slider replays the run.
+- **Check-in**: the stage line, the time in each run state (the wait for the merge has its own row) and the headline line (done by work time, tasks and worker-hours left, time to land, waits on you), then `1 · Needs you` (held tasks, open questions to the operator, review and merge gates), `2 · Stuck or blocked` (top 5 rows with who can unblock), `3 · Progress and time left` (with the 3-part time to land: task work, finish tail, expected waiting, labelled `from past runs` until every sample has recorded waits; CI reads `in the merge wait` when past PR merges give that range), the flow strip and `4 · Who works on what, where` with `Jump` and `Copy`. In place of `Jump`, a pane reads `not known` when the request for the live panes failed. An `as of` slider replays the run.
 - **Triage**: `1 · Hours by state` with the task hours by wait reason, `2 · The 5 costliest problems`, `3 · What went well`, `4 · How tasks ended`, and timeline lanes `By worktree` or `By resource` with a longest-chain overlay.
 - **Plan**: `1 · Verdict`, `2 · Break down first`, `3 · Serial chains`, a folded resource treemap and a `scope` control (this run, or the recent runs of the project).
 - **Deep dives** (full page, with a breadcrumb stack; `← Back` and `Esc` pop 1 level): task (trail, workers, finish steps, waits, `Own` against changed files, read-only view of the files the run names), file or folder, chain, and fan-out group.
@@ -1132,7 +1164,7 @@ Both drawers use 1 order: header with the primary action, a stat strip, the main
 
 #### Fly-out B: Teammate detail drawer
 Backed by `/api/invocations` + `/api/breakdown` + `/api/sessions` filtered to `<teammate>` within the current global time window and filters.
-- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button.
+- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button. The `Runs` view has no filters, so a filter from a drawer there opens `Overview` with that filter as a new history entry, and Back returns to `Runs`.
 - **Summary strip (`.card.stats.drawer-stats`, 6 tiles in 3×2)**:
   `Invocations`, `Invocation share`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median minutes` (`N.N` below 60, else a duration). Values align when a label wraps.
 - **Invocation trend** card:
@@ -1246,12 +1278,13 @@ Every layer is verified hermetically with no network access and no real harness 
    - Port fallback: when candidate port is already bound by a test `TcpListener`, server falls through to the next port and records the bound port in `server.json` (mode `0600`).
    - `GET` with wrong `Host` (e.g. `evil.example:4690`) -> `403`.
    - `POST /api/quota/override` and `POST /api/refresh`: missing `X-Horch-Token` -> `403`; wrong token -> `403`; missing or foreign `Origin` -> `403`; valid `Host` + `Origin` + `X-Horch-Token` -> `200`.
-   - `GET /` returns `200`, injects `<meta name="horch-token">`, sets `Content-Security-Policy` with no `'unsafe-inline'`.
+   - `POST /api/unlock`: the key of `horch telemetry open` -> `200` 1 time, then `403`; missing or foreign `Origin` -> `403`; no value in the page or in `server.json` can write.
+   - `GET /` returns `200`, holds no token, sets `Content-Security-Policy` with `frame-ancestors 'none'` and no `'unsafe-inline'`.
    - `GET /api/stream` delivers initial `event: snapshot` and a second `event: snapshot` after `POST /api/quota/override`.
    - Every `/api/*` route tested end-to-end against fixture transcripts and ledgers; state dir + API responses scanned for `TEL-11` sentinels (`SENTINEL-CONTENT`, fixture emails, `acct_`) -> 0 hits.
 5. **Start wiring (`horch-e2e`)**:
    - `horch fleet` output contains `telemetry: http://127.0.0.1:<port>/`.
-   - `horch telemetry url` prints the URL; `horch telemetry open` invokes `HORCH_BROWSER_BIN` with the exact URL.
+   - `horch telemetry url` prints the URL; `horch telemetry open` invokes `HORCH_BROWSER_BIN` with the URL and a key, and with the plain URL when `server.json` names another address.
 6. **UI & visual verification**:
    - ES module syntax check (`node --check` on every `crates/horch/ui/**/*.js` file).
    - Browser pass over all 6 views, both fly-out drawers, Set usage modal, filter bar, brush, and theme toggle against a live local collector with fixture data.

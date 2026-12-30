@@ -26,7 +26,8 @@ model: gemini-4-hydrogen-medium
 # tests): low is for short answers.
 effort: medium
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
-# nobody watches, and terminal commands stay in agy's OS sandbox.
+# nobody watches. The sandbox does not keep the worker in its worktree: the
+# second flag opens most of the home folder (docs/live-checks/harnesses.md).
 permission_mode: auto
 # No trains_on_input. Whether Google may use these interactions is the
 # operator's Enable Telemetry setting in agy's /config. horch cannot read it

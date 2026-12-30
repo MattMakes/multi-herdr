@@ -334,15 +334,21 @@ fn telemetry_url_exits_1_without_a_server_and_0_with_one() {
     assert_eq!(String::from_utf8_lossy(&some.stdout), format!("{url}\n"));
 }
 
+fn is_page_key(key: &str) -> bool {
+    key.len() == 96 && key.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 #[test]
-fn telemetry_open_passes_the_exact_url_to_the_browser() {
+fn telemetry_open_passes_the_exact_url_with_a_key_to_the_browser() {
     let mut h = Harness::new("tstart-open");
     let argv = fake_browser(&mut h);
     let (_collector, url) = run_collector(&h);
     let out = h.run(&["telemetry", "open"]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{url}\n"));
-    assert_eq!(std::fs::read_to_string(&argv).unwrap(), format!("{url}\n"));
+    let seen = std::fs::read_to_string(&argv).unwrap();
+    let key = seen.trim_end().strip_prefix(&format!("{url}#key="));
+    assert!(key.is_some_and(is_page_key), "{seen}");
 }
 
 #[test]

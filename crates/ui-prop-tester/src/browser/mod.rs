@@ -64,18 +64,6 @@ pub fn open_within(
     Ok(Box::new(BrowserDriver::open(config, endpoints, limits)?))
 }
 
-pub fn open_shared(
-    config: &BrowserConfig,
-    websocket_url: &str,
-) -> Result<Box<dyn Driver>, DriverError> {
-    let limits = OpenLimits::process_wide()?;
-    Ok(Box::new(BrowserDriver::open_shared(
-        config,
-        websocket_url,
-        &limits,
-    )?))
-}
-
 #[derive(Clone)]
 pub struct OpenLimits {
     pub contexts: ContextSemaphore,
@@ -190,21 +178,6 @@ impl BrowserDriver {
         let mut driver =
             BrowserDriver::connect(config, checked, admission, ownership, &websocket_url)?;
         driver.attach(page_hint)?;
-        driver.configure()?;
-        Ok(driver)
-    }
-
-    pub fn open_shared(
-        config: &BrowserConfig,
-        websocket_url: &str,
-        limits: &OpenLimits,
-    ) -> Result<BrowserDriver, DriverError> {
-        let checked = check_config(config)?;
-        let admission = limits.admit();
-        let ownership = Ownership::Isolated;
-        let mut driver =
-            BrowserDriver::connect(config, checked, admission, ownership, websocket_url)?;
-        driver.attach(None)?;
         driver.configure()?;
         Ok(driver)
     }

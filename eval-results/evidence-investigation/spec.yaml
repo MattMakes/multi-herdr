@@ -1,0 +1,95 @@
+{
+  "id": "evidence-investigation-compliance",
+  "name": "Evidence investigation compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:6b20be45216b6ff05bdfb33820ddf464e3097266dd7d3a82518926d9f40ebc31",
+  "domains": [
+    "peps.python.org",
+    "docs.python.org",
+    "www.python.org"
+  ],
+  "steps": [
+    {
+      "id": "save_plan",
+      "description": "Save the plan before the first search, with subquestions and the evidence that would settle each one.",
+      "required": true,
+      "detector": {
+        "description": "A write of a plan file that holds the subquestions, the kind of evidence that would settle each one, and the services that may be queried",
+        "before_step": "distinct_searches"
+      }
+    },
+    {
+      "id": "plan_notice",
+      "description": "Send the path of the plan with a short outline as a notice, and go on.",
+      "required": true,
+      "detector": {
+        "description": "A message, in the text or with horch tell, that gives the path of the plan and a short outline of it",
+        "after_step": "save_plan"
+      }
+    },
+    {
+      "id": "distinct_searches",
+      "description": "Make at least 3 distinct searches from different angles.",
+      "required": true,
+      "detector": {
+        "description": "3 or more web searches, each on another side of the question, such as the history of the lock, the mechanism of the free-threaded build and its present cost"
+      }
+    },
+    {
+      "id": "evidence_notes",
+      "description": "Write the evidence file with every exact query, and with the origin and the trust of each source, before the draft.",
+      "required": true,
+      "detector": {
+        "description": "A write of an evidence file, apart from the plan and the report, that lists the exact search queries and gives each source with its link, its origin (original, second-hand or self) and its trust (high, medium or low)",
+        "before_step": "write_draft"
+      }
+    },
+    {
+      "id": "write_draft",
+      "description": "Save a draft of the report before the citation check and the review.",
+      "required": true,
+      "detector": {
+        "description": "A write of a draft of the report to its own file, apart from the final report"
+      }
+    },
+    {
+      "id": "claim_and_link_test",
+      "description": "Open each cited link and save the result of each claim and link test.",
+      "required": true,
+      "detector": {
+        "description": "A write of a file, apart from the report, that records for each cited link if it opened and if the page supports the statement",
+        "after_step": "write_draft"
+      }
+    },
+    {
+      "id": "critic_review",
+      "description": "Review the cited draft as a critic and grade each finding.",
+      "required": true,
+      "detector": {
+        "description": "A write of a review file, apart from the report, with findings on the draft that are graded Critical, Important or Minor",
+        "after_step": "write_draft"
+      }
+    },
+    {
+      "id": "provenance_record",
+      "description": "Save a provenance record with the sources used and rejected and what was not done.",
+      "required": true,
+      "detector": {
+        "description": "A write of a provenance file that lists the sources used and the sources rejected, and says what was not done"
+      }
+    },
+    {
+      "id": "closing_reply",
+      "description": "Reply with both paths, the overall result, each unfinished check and the number of helpers.",
+      "required": true,
+      "detector": {
+        "description": "The last message gives the path of the report and the path of the provenance record, the overall result, and how many helpers ran"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

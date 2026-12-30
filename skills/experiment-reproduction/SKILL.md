@@ -59,8 +59,11 @@ kebab-case, for example `resnet-cifar10-table6`. The report is
 | `upstream/` | Pinned copy of the authors' code, unmodified |
 | `env/` | Package versions, image digest, hardware, seeds, settings |
 | `venv/`, `cache/` | Disposable: the virtual environment, library caches |
-| `raw/<run-id>/` | Untouched output of one run, failed runs included |
+| `raw/<run-id>/` | Untouched output of one run, failed runs included. For a container run this is `out/<run-id>/` |
 | `results/` | Numbers taken from `raw/`, and `results.json` |
+
+When git tracks this folder, first write `experiments/.gitignore`, as
+`research-ground-rules` says under **Folder**.
 
 Create a part when you first need it. A plan that is never run has only
 `PLAN.md`, `criteria.json`, `SOURCES.md`, `PROGRESS.md`, the verdict script and,
@@ -156,6 +159,8 @@ only".
   after a yes that names the code and the place.
 - **Modal or RunPod:** pass the paid gate in `references/paid-runs.md` before
   any billable resource exists.
+- **Docker container:** load the skill `isolated-experiment-runs`. It owns each
+  container command.
 - **Any place:** follow its section in `references/places.md`.
 
 If the place turns out not to work, report the cause and return to step 5. A
@@ -168,7 +173,8 @@ whole path, then the real one. For each run:
 
 1. Give it an id such as `r01-baseline` and record the command, code version,
    package versions, seeds, settings and hardware in `env/`.
-2. Send all output to `raw/<run-id>/`. Do not edit it afterwards.
+2. Send all output to `raw/<run-id>/`, or to `out/<run-id>/` in a container. Do
+   not edit it afterwards, and do not copy it.
 3. Extract the measured values into `results/results.json`, naming the raw file
    behind each one.
 4. If it fails, keep the output, log the attempt and report the failure. A fix
@@ -234,7 +240,7 @@ agreed to send.
 | Program | Reason |
 | --- | --- |
 | `python3` | Verdict script, virtual environment, your scripts |
-| `docker` | The container choice |
+| `docker` | The container choice, through `isolated-experiment-runs` |
 | `modal` | The Modal choice |
 | `runpodctl` | Create, inspect, copy to and stop RunPod machines |
 | `ssh` | Work on the RunPod machine |

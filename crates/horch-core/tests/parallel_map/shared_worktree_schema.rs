@@ -178,6 +178,8 @@ fn wait(reason: TaskWaitReason, cause: &str) -> TaskWait {
 }
 
 const TO_VERSION_14: &str = "
+    DROP TABLE task_loops;
+    DROP TABLE task_gates;
     DROP TABLE worktree_group_tasks;
     DROP TABLE task_commits;
     DROP INDEX worktrees_one_open_group;

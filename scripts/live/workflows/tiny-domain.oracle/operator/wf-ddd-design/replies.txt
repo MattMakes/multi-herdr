@@ -1,0 +1,2 @@
+06=yes. Take each recommendation. When a blocking question has no answer in README.md, take the answer that you recommend and write it down as an assumption.
+10=yes. Take each recommendation.

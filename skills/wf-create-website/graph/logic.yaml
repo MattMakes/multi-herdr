@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-create-website
-source_digest: "sha256:387ccdbdb3db7cb452c8cf054c61ca5469b92d8771158be9467d39c8044cf4c9"
+source_digest: "sha256:7cde602a3753bb11e31b86bd64a8ce19ffc3d2560b8296f73f0b8447d32c78ae"
 kind: workflow
 category: web
 intent: >-
@@ -42,7 +42,7 @@ skill_links:
     target: brand-identity
     class: informational
     when: ["the audience and positioning stage needs a brand direction"]
-    reason: "Phase 01 of references/workflow.md names brand-identity."
+    reason: "Phase 01 of the workflow names brand-identity."
   - type: composes_with
     target: landing-page
     class: informational
@@ -80,8 +80,8 @@ scenes:
         source: {file: SKILL.md, section: "Step 0: read the current state"}
       - id: intake
         when: "no plan file exists"
-        do: "Ask the 7 intake questions, propose a stage plan, create the plan file from its skeleton and get the plan approved."
-        check: "the plan file exists with 10 stages and the user approved the stage plan"
+        do: "Send 1 message with all 7 intake questions, state the answers that the request or the project notes already give, ask the rest, and end the turn. After the reply, propose a stage plan, create the plan file from its skeleton and get the plan approved."
+        check: "the user answered the intake before any stage work, the plan file exists with 10 stages and the user approved the stage plan"
         needs: [read-state]
         optional: true
         report_skip_reason: true

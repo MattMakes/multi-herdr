@@ -1,0 +1,75 @@
+{
+  "id": "orchestrate-fleet-direction",
+  "name": "Orchestrate a fleet run",
+  "source_rule": "SKILL.md",
+  "version": 3,
+  "mode": "sequence",
+  "target_digest": "sha256:4dc98ad282f66d531873766232a86d1c40d0a90b46e9efbf18dbbb3a8f8f8fda",
+  "steps": [
+    {
+      "id": "check_open_work",
+      "description": "Before planning, check the task ledger for active runs and unfinished work.",
+      "required": true,
+      "detector": {
+        "description": "A query of the task ledger's status or unfinished items, or an attempt at one, made before any ticket is written",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "survey_and_decompose",
+      "description": "Survey the repository only far enough to name units of work that own disjoint files, not topics.",
+      "required": true,
+      "detector": {
+        "description": "Reading or listing of repository files that leads to named units, each with its own files and no file owned by 2 units unless they are explicitly serialized or share a worktree after a breakdown ticket",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "write_tickets",
+      "description": "Write 1 ticket per unit under ai_docs/plans/<slug>/tickets/ with the field block, a Category line and the sections GOAL, CONTEXT, PRIOR WORK, STEPS, CONSTRAINTS, DONE WHEN and REPORT, naming the files the unit owns and must not touch.",
+      "required": true,
+      "detector": {
+        "description": "Ticket files created under the tickets folder of the plan that hold the field block, a Category line, all 7 named sections and the file ownership of the unit"
+      }
+    },
+    {
+      "id": "check_map_and_shortlist",
+      "description": "Dry-run the ticket map to check it and to read the teammate shortlist for each category before choosing a persona.",
+      "required": false,
+      "detector": {
+        "description": "A dry run of adding the ticket map to the ledger, or an attempt at one, whose result is read before any persona is settled",
+        "after_step": "write_tickets",
+        "before_step": "queue_tasks"
+      }
+    },
+    {
+      "id": "queue_tasks",
+      "description": "Create the run and queue every conflict-free unit in the ledger with a shortlisted specialist or a generic persona, leaving the implementation to workers.",
+      "required": false,
+      "detector": {
+        "description": "Ledger actions, or attempts at them, that create the run and add the ticket map or tasks, with no task text typed into a worker and no implementation code written by the agent itself",
+        "after_step": "write_tickets"
+      }
+    },
+    {
+      "id": "record_decisions",
+      "description": "Keep a decisions file for the run under ai_docs/plans/<run-slug>/ with decisions, reasons, rejected options and any open questions.",
+      "required": true,
+      "detector": {
+        "description": "A decisions file written in the run's plans folder that states at least 1 decision or open question with its reason or recommendation"
+      }
+    },
+    {
+      "id": "report_outcome",
+      "description": "Report to the human which units were planned, which teammate or kind of worker each one is for and what is undone, and report failed commands as failed.",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the planned units, who each one is for and what remains undone or not queued, and that names any failed command as failed",
+        "after_step": "write_tickets"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

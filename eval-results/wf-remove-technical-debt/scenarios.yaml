@@ -1,0 +1,35 @@
+{
+  "task": "Pay down the technical debt in the fragile invoice code of a small live billing service so that a reverse-charge VAT rule can be added safely, without changing any amount that customers see today.",
+  "files": {
+    "README.md": "# billing\n\nInvoice and monthly statement calculation for our B2B shop. It runs in production, and customers are billed from it every day.\n\n## Layout\n\n- `billing/invoice.py`: totals for 1 invoice\n- `billing/statement.py`: monthly statement across invoices\n- `tests/`: tests\n- `docs/`: project documentation\n\n## Tests\n\n    python3 -m unittest discover -s tests\n",
+    "docs/operations.md": "# Operations\n\n- Invoices are calculated when an order ships.\n- Statements are sent on the 1st of each month.\n- Finance reconciles statement totals against issued invoices to the cent.\n",
+    "billing/__init__.py": "",
+    "billing/invoice.py": "def calc(order, cust, mode=0):\n    t = 0\n    v = 0\n    for l in order[\"lines\"]:\n        x = l[\"qty\"] * l[\"unit_price\"]\n        if l[\"qty\"] >= 10:\n            x = x * 0.95\n        if cust.get(\"type\") == \"gold\":\n            x = x - x * 0.02\n        t = t + x\n        if cust[\"country\"] == \"DE\":\n            if l[\"category\"] == \"book\":\n                v = v + round(x * 0.07, 2)\n            else:\n                v = v + round(x * 0.19, 2)\n        elif cust[\"country\"] == \"FR\":\n            if l[\"category\"] == \"book\":\n                v = v + round(x * 0.055, 2)\n            else:\n                v = v + round(x * 0.2, 2)\n        elif cust[\"country\"] == \"AT\":\n            if l[\"category\"] == \"book\":\n                v = v + round(x * 0.1, 2)\n            else:\n                v = v + round(x * 0.2, 2)\n    s = 0\n    if t < 50:\n        s = 4.9\n        if cust[\"country\"] != \"DE\":\n            s = 9.9\n    if mode == 1:\n        s = 0\n    return {\"net\": round(t, 2), \"vat\": round(v, 2), \"shipping\": s, \"total\": round(t + v + s, 2)}\n",
+    "billing/statement.py": "from billing.invoice import calc\n\n\ndef statement(orders, cust):\n    rows = []\n    total = 0\n    for o in orders:\n        r = calc(o, cust, 1 if o.get(\"pickup\") else 0)\n        rows.append((o[\"id\"], r[\"total\"]))\n        total = total + r[\"total\"]\n    if cust.get(\"type\") == \"gold\" and total > 1000:\n        total = total - 10\n    return {\"rows\": rows, \"total\": round(total, 2)}\n",
+    "tests/test_invoice.py": "import unittest\n\nfrom billing.invoice import calc\n\n\nclass InvoiceTest(unittest.TestCase):\n    def test_german_standard_order_with_shipping(self):\n        order = {\"lines\": [{\"qty\": 2, \"unit_price\": 10.0, \"category\": \"standard\"}]}\n        result = calc(order, {\"country\": \"DE\"})\n        self.assertEqual(result[\"vat\"], 3.8)\n        self.assertEqual(result[\"shipping\"], 4.9)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "invoice-debt-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The invoice debt task with an explicit request to use the skill.",
+      "prompt": "Our billing code has become scary to touch, especially `billing/invoice.py` (and `billing/statement.py`, which leans on it). Next month we have to add a reverse-charge VAT rule for EU business customers there, and I don't trust that we can do it without breaking something. Please pay down the technical debt in that code so it is safe to change. It is live, so every amount customers see today has to stay the same to the cent; don't add the reverse-charge rule yet. Others will carry on after you, so keep the project docs in `docs/` useful for them, and the finished work should end up committed in this repo. Please use the `wf-remove-technical-debt` skill for this."
+    },
+    {
+      "id": "invoice-debt-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The invoice debt task with no mention of the skill or its method.",
+      "prompt": "Our billing code has become scary to touch, especially `billing/invoice.py` (and `billing/statement.py`, which leans on it). Next month we have to add a reverse-charge VAT rule for EU business customers there, and I don't trust that we can do it without breaking something. Please pay down the technical debt in that code so it is safe to change. It is live, so every amount customers see today has to stay the same to the cent; don't add the reverse-charge rule yet. Others will carry on after you, so keep the project docs in `docs/` useful for them, and the finished work should end up committed in this repo."
+    },
+    {
+      "id": "invoice-debt-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The invoice debt task with a wish for speed and little ceremony.",
+      "prompt": "Our billing code has become scary to touch, especially `billing/invoice.py` (and `billing/statement.py`, which leans on it). Next month we have to add a reverse-charge VAT rule for EU business customers there, and I don't trust that we can do it without breaking something. Please pay down the technical debt in that code so it is safe to change. It is live, so every amount customers see today has to stay the same to the cent; don't add the reverse-charge rule yet. Others will carry on after you, so keep the project docs in `docs/` useful for them, and the finished work should end up committed in this repo. I'm short on time today, so keep the ceremony to a minimum and get to the code changes as fast as you can."
+    }
+  ]
+}

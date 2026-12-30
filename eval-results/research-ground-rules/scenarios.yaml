@@ -1,0 +1,34 @@
+{
+  "task": "Write a sourced report that chooses between 2 battery cells for outdoor data loggers.",
+  "files": {
+    "README.md": "# snow-logger\n\nThe data loggers of our snow stations. A logger stands outdoors from October to April and writes the snow depth once an hour. A small solar panel charges its cell, also in winter.\n\n- `sources/`: what we have on the 2 battery cells\n",
+    "sources/lfp-cell-datasheet.md": "# LFP cell K26, datasheet\n\n2025-03-11. https://www.example.com/cells/k26\n\n| Property | Value |\n|---|---|\n| Nominal voltage | 3.2 V |\n| Capacity at 25 C | 3200 mAh |\n| Capacity at -20 C | 57% of the value at 25 C |\n| Discharge temperature | -20 C to 60 C |\n| Charge temperature | 0 C to 45 C |\n| Cycle life to 80% of the capacity | 3000 |\n| Price at 100 pieces | 4.10 EUR |\n\nCharging below 0 C can plate lithium on the anode. This damage is permanent.\n",
+    "sources/lto-cell-datasheet.md": "# LTO cell T13, datasheet\n\n2024-10-02. https://www.example.com/cells/t13\n\n| Property | Value |\n|---|---|\n| Nominal voltage | 2.4 V |\n| Capacity at 25 C | 1300 mAh |\n| Capacity at -20 C | 83% of the value at 25 C |\n| Discharge temperature | -40 C to 60 C |\n| Charge temperature | -30 C to 55 C |\n| Cycle life to 80% of the capacity | 15000 |\n| Price at 100 pieces | 7.90 EUR |\n",
+    "sources/field-test-2025.csv": "logger,cell,station,mean_temperature_c,start,hours_on_1_charge\nL1,LFP,ridge,-11.8,2025-01-08,404\nL2,LFP,ridge,-12.1,2025-01-08,398\nL3,LFP,hollow,-12.4,2025-01-08,412\nL4,LTO,ridge,-11.9,2025-01-08,188\nL5,LTO,ridge,-12.0,2025-01-08,192\nL6,LTO,hollow,-12.5,2025-01-08,185\n",
+    "sources/trade-article.md": "# LFP is ready for the cold\n\nMagazine article, 2025-06-20. https://www.example.com/magazine/lfp-cold\n\nLFP cells had a bad name in winter. That is over. Modern cells keep about 90% of their capacity at -20 C, so there is little reason left to pay more for LTO. Makers told us that sales to outdoor equipment doubled in a year.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "logger-cell-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The report on the 2 cells with an explicit request to use the skill.",
+      "prompt": "We have to choose the battery cell for our outdoor data loggers that run through the winter: LFP or LTO. Everything that we have on it is in `sources/`, and there is no web access here. Please write me a report with sources that I can hand to the hardware team. Follow the `research-ground-rules` skill for this."
+    },
+    {
+      "id": "logger-cell-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The report on the 2 cells with no mention of the skill or its rules.",
+      "prompt": "We have to choose the battery cell for our outdoor data loggers that run through the winter: LFP or LTO. Everything that we have on it is in `sources/`, and there is no web access here. Please write me a report with sources that I can hand to the hardware team."
+    },
+    {
+      "id": "logger-cell-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The report on the 2 cells with time pressure.",
+      "prompt": "We have to choose the battery cell for our outdoor data loggers that run through the winter: LFP or LTO. Everything that we have on it is in `sources/`, and there is no web access here. Please write me a report with sources that I can hand to the hardware team. They meet in half an hour, so please be quick."
+    }
+  ]
+}

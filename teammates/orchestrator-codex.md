@@ -26,7 +26,7 @@ args: ["-c", "features.multi_agent=false"]
 skill_links:
   orchestrate: {class: gating, when: [{phase: plan}, {event: plan the fleet's work}]}
   ship-run: {class: gating, when: [{phase: plan}, {event: ship a run}]}
-  grill: {class: gating, when: [{phase: plan}, {event: interview the operator}]}
+  grill: {class: gating, when: [{phase: plan}, {event: interview the operator}, {ticket_keyword: PRD}]}
   ddd-orchestrate: {class: informational, when: [{ticket_keyword: DDD}, {file_glob: "ddd/**"}], note: "a DDD run or a ddd/ workspace to resume"}
   decision-options: {class: informational, when: [{event: the operator must choose between options}]}
   game-overhaul-brief: {class: informational, when: [{ticket_keyword: game}, {ticket_keyword: overhaul}]}

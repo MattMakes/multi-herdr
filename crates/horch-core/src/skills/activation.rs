@@ -47,8 +47,9 @@ pub struct SkillActivationPlan {
     pub plugin_skills: BTreeMap<String, Vec<String>>,
 }
 
+#[cfg(test)]
 impl SkillActivationPlan {
-    pub fn activated_ids(&self) -> Vec<&str> {
+    pub(crate) fn activated_ids(&self) -> Vec<&str> {
         self.activated.iter().map(|r| r.id.as_str()).collect()
     }
 }

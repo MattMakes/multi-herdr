@@ -1,4 +1,8 @@
+use std::process::{Child, Command};
+
 use super::*;
+use crate::taskledger::evidence;
+use crate::taskledger::finish::detach;
 use crate::taskledger::model::{StepName, StepStatus};
 use crate::taskledger::runs::Run;
 use crate::taskledger::tasks::tests::{claim_id, hire, queue, store_with_run};
@@ -112,6 +116,18 @@ fn fu_a11_set_check_replaces_the_check_resets_the_check_steps_and_records_why() 
     );
 }
 
+fn finish_process(store: &Store, task: &Task, w: &str) -> Child {
+    let child = Command::new("sleep").arg("600").spawn().unwrap();
+    let root = evidence::root_of(store.conn()).unwrap();
+    detach::record(&detach::run_path(&root, &task.task_id, w), child.id()).unwrap();
+    child
+}
+
+fn kill(mut finish: Child) {
+    finish.kill().unwrap();
+    finish.wait().unwrap();
+}
+
 fn refusal(store: &mut Store, task: &Task) -> String {
     let e = store
         .immediate(|tx| set_check(tx, task, Some("true"), "why"))
@@ -125,7 +141,9 @@ fn fu_a12_set_check_refuses_a_running_or_landed_step_and_a_closed_task() {
     let (mut store, run) = store_with_run(dir.path());
     let (task, w) = running_task(&mut store, &run);
     step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Running);
+    let finish = finish_process(&store, &task, &w);
     let e = refusal(&mut store, &task);
+    kill(finish);
     assert!(
         e.contains("check step is running") && e.contains("finish"),
         "{e}"
@@ -141,6 +159,78 @@ fn fu_a12_set_check_refuses_a_running_or_landed_step_and_a_closed_task() {
         get(store.conn(), &t.task_id).unwrap().land_check.as_deref(),
         Some("just old")
     );
+}
+
+#[test]
+fn set_check_resets_a_running_step_whose_finish_was_killed() {
+    for name in [StepName::Check, StepName::Recheck, StepName::Land] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let (task, w) = running_task(&mut store, &run);
+        step_row(&store, &task, &w, 1, name, StepStatus::Running);
+        kill(finish_process(&store, &task, &w));
+
+        let changed = store.immediate(|tx| set_check(tx, &task, Some("just new"), "why"));
+
+        assert_eq!(changed.unwrap().land_check.as_deref(), Some("just new"));
+        assert_eq!(steps(&store, &task), [pending(name.as_str())]);
+    }
+}
+
+#[test]
+fn set_check_resets_a_running_step_that_no_finish_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (task, w) = running_task(&mut store, &run);
+    step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Running);
+
+    store
+        .immediate(|tx| set_check(tx, &task, Some("just new"), "why"))
+        .unwrap();
+
+    assert_eq!(steps(&store, &task), [pending("check")]);
+}
+
+#[test]
+fn the_steps_show_a_running_step_as_interrupted_only_when_its_finish_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (task, w) = running_task(&mut store, &run);
+    step_row(&store, &task, &w, 1, StepName::Check, StepStatus::Running);
+    step_row(&store, &task, &w, 2, StepName::Land, StepStatus::Pending);
+    let verdicts = || -> Vec<Option<String>> {
+        let steps = finish::steps_of(store.conn(), &task.task_id, &w).unwrap();
+        steps.into_iter().map(|s| s.verdict).collect()
+    };
+    let finish = finish_process(&store, &task, &w);
+    assert_eq!(verdicts(), [None, None]);
+
+    kill(finish);
+
+    assert_eq!(verdicts(), [Some("interrupted".into()), None]);
+}
+
+#[test]
+fn the_steps_show_a_code_sweep_that_waits_for_its_reviews_as_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let (task, w) = running_task(&mut store, &run);
+    step_row(
+        &store,
+        &task,
+        &w,
+        1,
+        StepName::CodeSweep,
+        StepStatus::Running,
+    );
+    store
+        .conn()
+        .execute("UPDATE task_steps SET verdict = 'waiting'", [])
+        .unwrap();
+
+    let steps = finish::steps_of(store.conn(), &task.task_id, &w).unwrap();
+
+    assert_eq!(steps[0].verdict.as_deref(), Some("waiting"));
 }
 
 const OLD_TICKET: &str = "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** feature\n**Check:** `just old`\n**Own:** `src/a.rs`\n";

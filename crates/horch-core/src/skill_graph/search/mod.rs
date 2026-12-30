@@ -14,7 +14,7 @@ use propagate::{add_prerequisites, arcs_of, propagate, Arc};
 use score::TextMatch;
 use synonyms::Synonyms;
 use teammates::{persona_link_names, seeds, strong_links, teammate_hits, StrongLink};
-use tokenize::{Folder, Language, Query};
+use tokenize::{is_whole_id, Folder, Language, Query};
 
 pub mod findability;
 mod index;
@@ -25,6 +25,7 @@ mod score;
 mod synonyms;
 mod teammates;
 mod tokenize;
+mod workflows;
 
 pub use score::ScoreBreakdown;
 pub(crate) use synonyms::check_word_lists;
@@ -32,6 +33,7 @@ pub use synonyms::WordListSource;
 
 pub use teammates::ticket_query;
 pub use tokenize::tokenize;
+pub use workflows::{rank_workflows, SearchedWorkflow, WorkflowHit};
 
 #[derive(Debug, Clone)]
 pub struct SearchRequest {
@@ -201,16 +203,18 @@ impl Detail {
 fn skill_hits(
     graph: &SkillGraph,
     scored: &BTreeMap<String, Scored>,
-    limit: usize,
+    request: &SearchRequest,
     detail: Detail,
 ) -> Vec<SkillHit> {
+    let is_exact = |id: &str| is_whole_id(&request.query, id);
     let mut ranked: Vec<(&String, &Scored, f64)> = scored
         .iter()
-        .filter(|(_, s)| is_candidate(s))
+        .filter(|(id, s)| is_candidate(s) || is_exact(id))
         .map(|(id, s)| (id, s, s.components.total()))
         .collect();
     ranked.sort_by(by_score(|h: &(&String, &Scored, f64)| h.2, |h| h.0));
-    ranked.truncate(limit);
+    ranked.sort_by_cached_key(|(id, _, _)| !is_exact(id));
+    ranked.truncate(request.skill_limit);
     let mut hits: Vec<SkillHit> = ranked
         .into_iter()
         .map(|(id, s, score)| SkillHit {
@@ -225,7 +229,7 @@ fn skill_hits(
             link: None,
         })
         .collect();
-    add_prerequisites(graph, &mut hits, limit);
+    add_prerequisites(graph, &mut hits, request.skill_limit);
     hits
 }
 
@@ -295,7 +299,7 @@ impl Searcher {
         let query = Query::new(&request.query, &self.language);
         let mut scored = seeds(&self.graph, &self.skills, &query, request, detail);
         propagate(&self.arcs, &mut scored);
-        let mut skills = skill_hits(&self.graph, &scored, request.skill_limit, detail);
+        let mut skills = skill_hits(&self.graph, &scored, request, detail);
         if let Some(persona) = &request.persona {
             name_persona_links(&self.graph, persona, &mut skills);
         }

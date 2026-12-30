@@ -1,6 +1,6 @@
 ---
 name: research-critique
-description: Critique a research paper, preprint, manuscript or draft, especially on machine learning or AI, and deliver one graded review with exact quotes, open questions and an ordered repair list. Use when asked to critique or referee a paper, find weak points before submission, or check a paper's claims against its results or citations. Not for reviewing code or pull requests, giving product feedback, or copy-editing text that is not research.
+description: Critique a research paper, preprint, proposal, thesis chapter or draft, especially on machine learning or AI, and deliver one graded review with exact quotes, open questions and an ordered repair list. Use when asked to critique or referee a paper, find weak points before submission, or judge several works by the same criteria. Not for reviewing code or pull requests, giving product feedback, or copy-editing text that is not research.
 ---
 
 # Research critique
@@ -39,8 +39,9 @@ the orchestrator: send it every question and notice by message.
 
 Decide which kind of target you have: an arXiv identifier, a web address or a local file.
 
-- No target, or more than one candidate: ask which work is meant. Create no file
-  until you have the answer.
+- No target, or more than one candidate for 1 work: ask which work is meant.
+  Create no file until you have the answer.
+- Several works to compare: follow "Compare several works" below.
 - Local path that does not exist: say so and ask for the right path.
 
 Once you have 1 target, open it and skim for the title, main claims and links.
@@ -59,11 +60,22 @@ from the title, or from the file name when no title is known, such as
 taken, choose a different slug. Replace older files only when the requester says
 so.
 
+**In `wf-research`** 4 rules differ:
+
+- Use the slug of the ticket, also when the 3 names are taken. They come from an
+  earlier attempt at this phase: read them, and continue or correct them.
+- Write each line of the repair list as `- [ ] <action> (answers F1)`, 1 line for
+  each finding. A blocked check gets no line.
+- After `## Sources`, end `review.md` with `Verdict: accept` when the repair list
+  has no such line, or `Verdict: changes` when it has 1 or more.
+- When the ticket and this skill differ, the ticket wins.
+
 ## 2. Plan
 
 Save the plan with the layout in `references/templates.md`. Choose checks that
 fit this work: which claims to trace, which tables to recompute, which figures to
-inspect, which links or citations matter.
+inspect, which links or citations matter. Name the kind of work first, because it
+decides what each area of `references/criteria.md` means.
 
 If the requester set a focus, such as the statistics or one section, record it.
 Give it the most depth, and later name the areas that you covered lightly.
@@ -127,6 +139,11 @@ Number findings `F1`, `F2`, ... and questions `Q1`, `Q2`, ... Each finding cites
 a section, table, figure, equation or line. Where your evidence is incomplete,
 say how sure you are, or turn the finding into a question.
 
+**Weight as evidence.** Say how far another author can lean on the work, by the
+table at the end of `references/criteria.md`. The venue, the names of the authors
+and the number of citations prove no quality. A statement in the abstract is a
+claim, not evidence.
+
 ## 5. Write the review
 
 Write 1 review file with the layout in `references/templates.md`. Before you
@@ -146,6 +163,15 @@ that the critique failed. Only then reply.
 
 Keep the reply short: the path of the review, the most serious findings, the
 blocked checks, and any passage aimed at automated readers.
+
+## Compare several works
+
+Use 1 slug and the same 3 files. Judge all works by the same areas: go through 1
+area for every work before you start the next area. In the evidence file, give
+each work its own section. In the review, name each work `W1`, `W2`, put that name
+in front of each finding (`W2-F1`), and use the comparison layout of
+`references/templates.md`. Give no points and no average. Good writing does not
+repair a weak method. If 2 works have no difference that matters, call it a tie.
 
 ## Long works
 

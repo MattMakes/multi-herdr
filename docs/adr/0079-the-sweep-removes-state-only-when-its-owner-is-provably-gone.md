@@ -15,6 +15,11 @@ pending mail names a spool. `sweep.rs` holds the list.
 - A Herdr that does not answer leaves all state alone. The sweep removes
   nothing unless at least 1 pane host answered its workspace list, because
   without an answer no owner can be proven gone.
+- A ledger or a record that horch cannot read proves nothing. The sweep then
+  keeps everything whose proof is in a record and prints the reason. Mail that
+  it cannot read counts as pending.
+- A record that only an old JSON session file holds counts as ended when its
+  pane is closed or its launch was abandoned.
 - A skill bundle that no record names stays: its owner is unknown.
 - State younger than the settle period (1 hour) stays, because its owner
   may still be starting while the sweep reads.

@@ -2,12 +2,16 @@ pub mod antigravity;
 pub mod capabilities;
 pub(crate) mod claude;
 pub(crate) mod claude_plugins;
+mod claude_project;
 pub mod codex;
+pub(crate) mod codex_hooks;
 pub mod cooldown;
 pub mod inventory;
 pub mod launch;
 pub(crate) mod none;
 pub mod opencode;
+pub mod pane_check;
+pub mod pane_sandbox;
 pub(crate) mod pi;
 pub mod prime;
 pub mod trust;
@@ -40,6 +44,7 @@ pub struct PrepareRequest<'a> {
     pub model: &'a str,
     pub workdir: &'a Path,
     pub shell_env: &'a [(String, String)],
+    pub hook_spec: Option<&'a Path>,
 }
 
 pub struct WindowInputs<'a> {
@@ -95,6 +100,10 @@ pub trait Harness: Sync {
 
     fn model_takes_effort(&self, _model: &str) -> bool {
         !self.capabilities().effort.is_empty()
+    }
+
+    fn launch_refusal(&self, _ctx: &RuntimeContext, _workdir: &Path) -> Option<String> {
+        None
     }
 
     fn prepare(&self, _ctx: &RuntimeContext, _req: &PrepareRequest<'_>) -> Result<Prepared> {

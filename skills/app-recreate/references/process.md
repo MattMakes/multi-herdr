@@ -14,7 +14,7 @@ observer plan adds `observe-run` **(operator)** at any time after `acquire`.
 
 ### acquire
 
-`recreate acquire <source> [--ref R] [--base DIR] [--max-total-bytes N]
+`recreate acquire '<source>' [--ref R] [--base DIR] [--max-total-bytes N]
 [--max-files N] [--max-file-bytes N] [--max-depth N] [--max-read-bytes N]
 [--web] [--allow-origin ORIGIN]...`
 

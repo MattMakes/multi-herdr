@@ -6,12 +6,12 @@ The `listen` unit owns these commands. Each needs the ML extras (section "Setup"
 
 | step | command | read |
 |---|---|---|
-| 1 | `hark rank "<description>" <folder>/ --top 5` | a shortlist |
-| 2 | `hark find <winner> "<single-event description>" --top 3` | the best spans as trims (start, end in seconds) |
+| 1 | `hark rank '<description>' <folder>/ --top 5` | a shortlist |
+| 2 | `hark find <winner> '<single-event description>' --top 3` | the best spans as trims (start, end in seconds) |
 | 3 | `hark describe <winner> --start S --end E` | the strongest tags, plus attack and decay of the span |
 | 4 | `hark realness <winner> --start S --end E` (or a folder) | real or pro-produced versus code-synthesized, for the exact span you ship |
-| 5 | `hark ab a.wav b.wav --query "<description>" [--a-start --a-end --b-start --b-end]` | the closer candidate, and how B differs in measured terms |
-| opt | `hark match <file> "<claim>" --alts "<confusion>" "<confusion>"` | a test of 1 claim against plausible confusions |
+| 5 | `hark ab a.wav b.wav --query '<description>' [--a-start --a-end --b-start --b-end]` | the closer candidate, and how B differs in measured terms |
+| opt | `hark match <file> '<claim>' --alts '<confusion>' '<confusion>'` | a test of 1 claim against plausible confusions |
 | opt | `hark compare <file> --refs <approved>/ [--start --end]` | how well the file sits with an approved palette |
 
 A and B can be 2 trims of 1 multi-take file.

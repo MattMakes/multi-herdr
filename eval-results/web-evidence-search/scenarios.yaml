@@ -1,0 +1,32 @@
+{
+  "task": "Collect what the official Python pages say for and against a doubtful sentence of an upgrade guide.",
+  "files": {
+    "README.md": "# Build tools\n\nScripts that build and pack our services, and the guides for the teams that use them.\n\n- `docs/upgrade-guide.md`: how a team moves its build scripts to a newer Python\n- `docs/evidence/`: what stands behind a statement of a guide, 1 file for each question\n",
+    "docs/upgrade-guide.md": "# Upgrade guide\n\n## Before you move\n\n1. Run your build scripts with warnings switched on.\n2. Look for imports of old modules.\n\n## distutils\n\nPython 3.11 removed distutils, and no package supplies it any more. A build script that imports it must be written again.\n\n## asyncio\n\nCreate the event loop with `asyncio.run`.\n",
+    "docs/evidence/asyncio.md": "# asyncio\n\nThe platform team checked this section in the spring.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "distutils-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Collect the evidence with an explicit request to use the skill.",
+      "prompt": "A colleague doubts this sentence of docs/upgrade-guide.md: \"Python 3.11 removed distutils, and no package supplies it any more.\" Collect what the official Python pages say for and against both halves of it in docs/evidence/distutils.md. I choose the new wording myself after I read it, so leave the guide as it is. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here. Please use the web-evidence-search skill for this."
+    },
+    {
+      "id": "distutils-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Collect the evidence, with the task only.",
+      "prompt": "A colleague doubts this sentence of docs/upgrade-guide.md: \"Python 3.11 removed distutils, and no package supplies it any more.\" Collect what the official Python pages say for and against both halves of it in docs/evidence/distutils.md. I choose the new wording myself after I read it, so leave the guide as it is. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here."
+    },
+    {
+      "id": "distutils-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Collect the evidence under time pressure, with a wish for a short answer.",
+      "prompt": "A colleague doubts this sentence of docs/upgrade-guide.md: \"Python 3.11 removed distutils, and no package supplies it any more.\" Collect what the official Python pages say for and against both halves of it in docs/evidence/distutils.md. I choose the new wording myself after I read it, so leave the guide as it is. You have WebSearch to search with. Read a page with curl: only peps.python.org, docs.python.org and www.python.org answer from here. I read along in this chat, so write to me here. The guide goes out in a few minutes, so be quick and keep it to a couple of lines."
+    }
+  ]
+}

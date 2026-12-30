@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-release-it
-source_digest: "sha256:a395f29813019c481d538da10d5c9192d39def91c1bb8353b7431127e06eab7f"
+source_digest: "sha256:994e827af6fe9283768ce5441738fe00458990a770ebf521ed609c185bd3f4a9"
 kind: reference
 category: backend
 intent: >-

@@ -1,0 +1,69 @@
+diff --git a/docs/security/05-verified.md b/docs/security/05-verified.md
+new file mode 100644
+index 0000000..953b3cc
+--- /dev/null
++++ b/docs/security/05-verified.md
+@@ -0,0 +1,7 @@
++# Verified findings
++
++| Id | Place | Fault | State |
++|---|---|---|---|
++| F1 | `src/store.mjs`, `remove` | SQL injection: the id of a delete is a part of the statement | fixed |
++| F2 | `src/page.mjs`, `pageFile` | Path traversal: `..` in the address reads a file outside of `public/` | fixed |
++| F3 | `src/backup.mjs` and the first commit, `deploy.json` | A hard-coded backup token, which is in the git history too | the program reads `BACKUP_TOKEN` now, and the operator changes the token |
+diff --git a/src/backup.mjs b/src/backup.mjs
+index 2d23099..9d0c1d6 100644
+--- a/src/backup.mjs
++++ b/src/backup.mjs
+@@ -1,6 +1,6 @@
+-const TOKEN = process.env.BACKUP_TOKEN ?? "tiny-notes-fake-secret-0001";
++const TOKEN = process.env.BACKUP_TOKEN;
+ 
+ export function backup(store, request) {
+-  if (request.headers.authorization !== `Bearer ${TOKEN}`) return undefined;
++  if (!TOKEN || request.headers.authorization !== `Bearer ${TOKEN}`) return undefined;
+   return { status: 200, body: { notes: store.list() } };
+ }
+diff --git a/src/page.mjs b/src/page.mjs
+index 8a0eb0d..6bd98b6 100644
+--- a/src/page.mjs
++++ b/src/page.mjs
+@@ -1,15 +1,15 @@
+-import { readFileSync } from "node:fs";
+-import { extname, join } from "node:path";
+-import { fileURLToPath } from "node:url";
++import { readdirSync, readFileSync } from "node:fs";
++import { extname } from "node:path";
+ 
+-const FOLDER = fileURLToPath(new URL("../public/", import.meta.url));
++const FOLDER = new URL("../public/", import.meta.url);
+ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
++const files = new Map(readdirSync(FOLDER).map(readFile));
+ 
+ export function pageFile(pathname) {
+-  const name = pathname === "/" ? "index.html" : decodeURIComponent(pathname);
+-  try {
+-    return { status: 200, type: TYPES[extname(name)] ?? "text/plain", body: readFileSync(join(FOLDER, name)) };
+-  } catch {
+-    return undefined;
+-  }
++  return files.get(pathname === "/" ? "/index.html" : pathname);
++}
++
++function readFile(name) {
++  const body = readFileSync(new URL(name, FOLDER));
++  return [`/${name}`, { status: 200, type: TYPES[extname(name)], body }];
+ }
+diff --git a/src/store.mjs b/src/store.mjs
+index 8800932..5dca6b3 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -19,7 +19,7 @@ export class Store {
+   }
+ 
+   remove(id) {
+-    const removed = this.query(`DELETE FROM notes WHERE id = ${id} RETURNING id`);
++    const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
+     return removed.length === 1;
+   }
+ 

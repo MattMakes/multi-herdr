@@ -1,5 +1,6 @@
 use crate::mail::{fake, pane_lookups, worker_tell, world, Agent};
 use crate::watchdog_waits::pinned_worker;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::messaging::mail::Mail;
 use horch_e2e::harness::{Harness, DEADLINE};
 use std::time::Duration;
@@ -111,6 +112,53 @@ fn g62_courier_notifies_once_and_resumes_after_login() {
     assert!(h.run(&["inbox"]).status.success());
 }
 
+fn courier_with_unread_mail(name: &str) -> (Harness, Agent, std::path::PathBuf) {
+    use horch_e2e::harness::wait_for;
+    let h = world(name);
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+    let mail = Mail::under(&h.state, "w1");
+    mail.enqueue("worker-1", "NOTE: nobody reads this").unwrap();
+    let courier = Agent(
+        h.horch(&["mail", "courier", "--workspace", "w1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the first round of the courier", || {
+        (pane_lookups(&h) > 0).then_some(())
+    });
+    let lock = mail.dir().join("courier.lock");
+    (h, courier, lock)
+}
+
+fn assert_courier_ends_and_keeps_the_mail(h: &Harness, courier: &mut Agent) {
+    let ended =
+        horch_e2e::harness::wait_for("the courier to end", || courier.0.try_wait().unwrap());
+    assert_eq!(ended.code(), Some(0));
+    assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
+}
+
+#[test]
+fn a_courier_ends_with_exit_0_when_its_lock_file_is_deleted() {
+    let (h, mut courier, lock) = courier_with_unread_mail("courier937-lock-deleted");
+    std::fs::remove_file(&lock).unwrap();
+    assert_courier_ends_and_keeps_the_mail(&h, &mut courier);
+    assert!(!lock.exists(), "the courier made its lock file again");
+}
+
+#[test]
+fn a_courier_ends_with_exit_0_when_another_file_replaces_its_lock_file() {
+    let (h, mut courier, lock) = courier_with_unread_mail("courier937-lock-replaced");
+    let new = lock.with_extension("new");
+    std::fs::write(&new, "another lock").unwrap();
+    std::fs::rename(&new, &lock).unwrap();
+    assert_courier_ends_and_keeps_the_mail(&h, &mut courier);
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "another lock");
+}
+
 #[test]
 fn g60_pinned_two_hour_old_mail_redelivers_and_inbox_stops_courier() {
     use horch_e2e::harness::wait_for;
@@ -174,8 +222,9 @@ fn relay_delivery_case(agent: &str) {
         .unwrap();
     h.state = short.path().to_path_buf();
     if agent == "codex" {
-        horch_core::execution::store::ExecutionStore::for_project(
+        ExecutionStore::in_db(
             &h.state,
+            &h.state.join(STATE_DB),
             &h.project.to_string_lossy(),
         )
         .start(horch_core::execution::legacy::Record {
@@ -310,18 +359,22 @@ fn claimed_review_worker(h: &Harness, db: &std::path::Path, slug: &str) -> Strin
 }
 
 fn start_review_record(h: &Harness, record_id: &str) {
-    use horch_core::execution::{legacy::Record, store::ExecutionStore};
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .start(Record {
-            record_id: record_id.into(),
-            agent: "claude".into(),
-            tier: "sonnet".into(),
-            model: "sonnet".into(),
-            role: "worker-1".into(),
-            task: "review".into(),
-            ..Default::default()
-        })
-        .unwrap();
+    use horch_core::execution::legacy::Record;
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .start(Record {
+        record_id: record_id.into(),
+        agent: "claude".into(),
+        tier: "sonnet".into(),
+        model: "sonnet".into(),
+        role: "worker-1".into(),
+        task: "review".into(),
+        ..Default::default()
+    })
+    .unwrap();
 }
 
 fn finish_review(h: &Harness, worker: &str, record_id: &str) -> std::process::Output {
@@ -697,23 +750,27 @@ fn g60_codex_queue_confirmation_stays_pending_until_inbox() {
 
 #[test]
 fn g60_plain_done_and_tell_without_registration_arrive_after_late_registration() {
-    use horch_core::execution::{legacy::Record, store::ExecutionStore};
+    use horch_core::execution::legacy::Record;
     use horch_e2e::harness::wait_for;
     let mut h = world("g60-plain-done");
     h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "50");
     fake(&h, &["workspace", "create", "--label", "plain-done"]);
     fake(&h, &["pane", "split", "w1:p1", "--direction", "right"]);
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .start(Record {
-            record_id: "plain-worker".into(),
-            agent: "claude".into(),
-            tier: "sonnet".into(),
-            model: "sonnet".into(),
-            role: "worker-1".into(),
-            task: "plain work".into(),
-            ..Default::default()
-        })
-        .unwrap();
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .start(Record {
+        record_id: "plain-worker".into(),
+        agent: "claude".into(),
+        tier: "sonnet".into(),
+        model: "sonnet".into(),
+        role: "worker-1".into(),
+        task: "plain work".into(),
+        ..Default::default()
+    })
+    .unwrap();
     let sent = worker_tell(&h, "NOTE: before registration");
     assert!(sent.status.success());
     assert!(
@@ -882,4 +939,193 @@ fn g60_optional_question_projection_error_does_not_abort_courier_startup() {
         });
     }
     assert_eq!(Mail::under(&h.state, "w1").pending().unwrap().len(), 1);
+}
+
+pub(crate) const REFUSED_HERDR: &str = "#!/bin/sh\n\
+     [ \"$1\" = warm ] && exit 0\n\
+     echo 'Error: Os { code: 1, kind: PermissionDenied, message: \"Operation not permitted\" }' >&2\n\
+     exit 1\n";
+
+const GATE_QUESTION: &str = "QUESTION: which gate answer do you want?";
+
+pub(crate) fn idle_orchestrator(name: &str) -> Harness {
+    let mut h = world(name);
+    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "100");
+    let quota = horch_e2e::harness::fixtures().join("quota/all-ok.json");
+    h.set("HORCH_QUOTA_FILE", quota.to_string_lossy());
+    fake(&h, &["workspace", "create", "--label", name]);
+    fake(
+        &h,
+        &[
+            "pane",
+            "test-state",
+            "w1:p1",
+            "--text",
+            "Ready",
+            "--status",
+            "idle",
+            "--agent",
+            "claude",
+        ],
+    );
+    let mailbox = h.state.join("herdr-orchestration-w1");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    std::fs::write(mailbox.join("orchestrator.id"), "w1:p1").unwrap();
+    h
+}
+
+fn worker_whose_push_is_refused(h: &Harness, then: &str) -> Agent {
+    let refused = h.write_warmed("herdr-refused", REFUSED_HERDR.as_bytes());
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" --settings \"*) ;; *) exec '{}' \"$@\";; esac\n\
+         HORCH_HERDR_BIN='{}' '{}' tell orchestrator '{GATE_QUESTION}' 2> '{}'\n{then}\n",
+        horch_e2e::bin_dir().join("fake-claude").display(),
+        refused.display(),
+        Harness::horch_bin().display(),
+        h.root.join("tell.err").display(),
+    );
+    h.write_bin("claude", script.as_bytes());
+    let spawned = h.run(&["spawn", "sonnet", "--from-pane", "w1:p1", "--no-tile"]);
+    let stderr = String::from_utf8_lossy(&spawned.stderr);
+    assert!(spawned.status.success(), "{stderr}");
+    let pane = String::from_utf8_lossy(&spawned.stdout);
+    let mut worker = h.spawned_worker("sonnet-1");
+    worker.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
+    worker.stdout(std::process::Stdio::null());
+    worker.stderr(std::process::Stdio::null());
+    Agent(worker.spawn().unwrap())
+}
+
+fn wait_for_the_refused_push(h: &Harness) {
+    let log = h.root.join("tell.err");
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    horch_e2e::harness::wait_for_or(
+        "the refused push of the worker",
+        || stderr().contains("PermissionDenied").then_some(()),
+        stderr,
+    );
+}
+
+fn typed_lines(h: &Harness, part: &str) -> usize {
+    let calls = h.calls_of("herdr");
+    let typed = calls
+        .iter()
+        .filter(|c| c["argv"][0] == "agent" && c["argv"][1] == "prompt")
+        .filter(|c| c["argv"][3].as_str().is_some_and(|s| s.contains(part)));
+    typed.count()
+}
+
+fn assert_the_question_arrives_1_time(h: &Harness) {
+    use horch_e2e::harness::wait_for;
+    wait_for("the question in the orchestrator pane", || {
+        (typed_lines(h, GATE_QUESTION) > 0).then_some(())
+    });
+    wait_for("the digest after the question", || {
+        (typed_lines(h, " unread message") > 0).then_some(())
+    });
+    assert_eq!(typed_lines(h, GATE_QUESTION), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_question_that_a_live_worker_could_not_push_still_arrives() {
+    let h = idle_orchestrator("refused-live");
+    let release = h.root.join("release");
+    let wait = format!(
+        "i=0; while [ ! -e '{}' ] && [ $i -lt 1200 ]; do /bin/sleep 0.1; i=$((i+1)); done",
+        release.display()
+    );
+    let mut worker = worker_whose_push_is_refused(&h, &wait);
+    wait_for_the_refused_push(&h);
+    assert_the_question_arrives_1_time(&h);
+    assert!(worker.0.try_wait().unwrap().is_none(), "the worker ended");
+    std::fs::write(&release, "").unwrap();
+    let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_question_that_the_last_worker_could_not_push_still_arrives() {
+    let h = idle_orchestrator("refused-last");
+    let mut worker = worker_whose_push_is_refused(&h, "exit 0");
+    let ended = horch_e2e::harness::wait_for("the worker to end", || worker.0.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+    wait_for_the_refused_push(&h);
+    assert_the_question_arrives_1_time(&h);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_courier_that_cannot_reach_the_pane_leaves_the_mail_to_one_that_can() {
+    use horch_e2e::harness::wait_for;
+    let h = idle_orchestrator("refused-lock");
+    let refused = h.write_warmed("herdr-refused", REFUSED_HERDR.as_bytes());
+    let mail = queue_the_question(&h);
+    let mut unable = courier_with(&h, &refused);
+    wait_for("the first courier to take the lock", || {
+        mail.courier_lock_path().exists().then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let _able = courier_with(&h, &h.bin.join("herdr"));
+    assert_the_question_arrives_1_time(&h);
+    wait_for("the courier that cannot deliver to end", || {
+        unable.0.try_wait().unwrap()
+    });
+}
+
+fn queue_the_question(h: &Harness) -> Mail {
+    let mail = Mail::under(&h.state, "w1");
+    mail.enqueue("worker-1", &format!("[worker-1] {GATE_QUESTION}"))
+        .unwrap();
+    mail
+}
+
+fn courier_with(h: &Harness, herdr: &std::path::Path) -> Agent {
+    let mut courier = h.horch(&["mail", "courier", "--workspace", "w1"]);
+    courier.env("HORCH_HERDR_BIN", herdr);
+    courier.stdout(std::process::Stdio::null());
+    courier.stderr(std::process::Stdio::null());
+    Agent(courier.spawn().unwrap())
+}
+
+#[test]
+fn two_couriers_at_once_deliver_a_question_1_time() {
+    let h = idle_orchestrator("two-couriers");
+    queue_the_question(&h);
+    let herdr = h.bin.join("herdr");
+    let mut couriers = [courier_with(&h, &herdr), courier_with(&h, &herdr)];
+    assert_the_question_arrives_1_time(&h);
+    horch_e2e::harness::wait_for("1 of the 2 couriers to end", || {
+        couriers.iter_mut().find_map(|c| c.0.try_wait().unwrap())
+    });
+    assert_eq!(typed_lines(&h, GATE_QUESTION), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_courier_that_takes_over_does_not_deliver_a_question_again() {
+    use horch_e2e::harness::wait_for;
+    let mut h = idle_orchestrator("take-over");
+    h.set("HORCH_TEST_MAIL_POLL_MS", "100");
+    queue_the_question(&h);
+    let herdr = h.bin.join("herdr");
+    let outage = h.root.join("outage");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n[ -e '{}' ] && exit 1\nexec '{}' \"$@\"\n",
+        outage.display(),
+        herdr.display()
+    );
+    let first_herdr = h.write_warmed("herdr-first", script.as_bytes());
+    let mut first = courier_with(&h, &first_herdr);
+    assert_the_question_arrives_1_time(&h);
+
+    std::fs::write(&outage, "").unwrap();
+    let _second = courier_with(&h, &herdr);
+    wait_for("the first courier to end", || first.0.try_wait().unwrap());
+    let digests = typed_lines(&h, " unread message");
+    wait_for("a digest of the second courier", || {
+        (typed_lines(&h, " unread message") > digests).then_some(())
+    });
+    assert_eq!(typed_lines(&h, GATE_QUESTION), 1);
 }

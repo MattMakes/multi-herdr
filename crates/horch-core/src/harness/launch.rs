@@ -1,5 +1,5 @@
 mod discovery;
-mod host_reads;
+mod hc_status;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,9 +10,11 @@ use anyhow::{bail, Context, Result};
 use crate::compaction::window::{self, WindowDecision, WindowSource};
 use crate::execution::legacy::LedgerWindow;
 use crate::execution::SessionMode;
+use crate::hooks::spec::{Pane, Spec};
 use crate::langrules::deliver;
 use crate::langrules::mirror::SyncReport;
 use crate::messaging::mailbox::Mailbox;
+use crate::roster::hooks::HookMap;
 use crate::roster::{ExecRule, HarnessDefault, Teammate};
 use crate::runtime::bins::{host_tool_bin, BLENDER_APP};
 use crate::runtime::context::DEFAULT_ENV_YIELD;
@@ -25,7 +27,7 @@ use super::{Capabilities, CommandSpec, HarnessKind, PrepareRequest, WindowInputs
 
 pub use discovery::discover_now;
 use discovery::{start_discovery, start_typed_prompt, Discovery};
-pub use host_reads::{host_cli_reads, refusal_on_hc, HostCliReads, HC_STATUS_HARNESSES};
+pub use hc_status::{refusal_on_hc, HC_STATUS_HARNESSES};
 
 #[derive(Debug, Clone)]
 pub struct LaunchEnv {
@@ -42,8 +44,6 @@ pub struct LaunchEnv {
     pub state_root: Option<PathBuf>,
     pub ledger_dir: Option<PathBuf>,
     pub backend: crate::runtime::Backend,
-    pub host_sockets: Vec<PathBuf>,
-    pub host_cli_reads: HostCliReads,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
     pub group_worktrees: Option<PathBuf>,
@@ -54,33 +54,11 @@ pub struct LaunchEnv {
     pub claude_managed_settings: Option<PathBuf>,
     pub workdir: Option<PathBuf>,
     pub compact_window: Option<WindowDecision>,
+    pub hook_spec: Option<PathBuf>,
 }
 
 impl LaunchEnv {
     pub fn from_context(ctx: &RuntimeContext) -> LaunchEnv {
-        let host_sockets = match ctx.herdr.backend {
-            crate::runtime::Backend::Herdr => {
-                ctx.inherited.herdr_socket_path.iter().cloned().collect()
-            }
-            crate::runtime::Backend::Hc => {
-                let core_socket = ctx.inherited.hc_terminal_socket.clone().unwrap_or_else(|| {
-                    ctx.paths
-                        .default_state_root
-                        .parent()
-                        .unwrap_or(ctx.paths.home.as_path())
-                        .join("herdr-core")
-                        .join("default")
-                        .join("default.sock")
-                });
-                let app_socket = ctx
-                    .inherited
-                    .herdr_app_home
-                    .clone()
-                    .unwrap_or_else(|| ctx.paths.home.join(".config").join("herdr-app"))
-                    .join("herdr-app.sock");
-                vec![core_socket, app_socket]
-            }
-        };
         LaunchEnv {
             bins: ctx.bins.harness.clone(),
             horch_exe: ctx.bins.horch_exe.clone(),
@@ -98,13 +76,6 @@ impl LaunchEnv {
             state_root: Some(ctx.paths.state_root.clone()),
             ledger_dir: ctx.paths.ledger_db.parent().map(Path::to_path_buf),
             backend: ctx.herdr.backend,
-            host_sockets,
-            host_cli_reads: host_cli_reads(
-                ctx.herdr.backend,
-                &ctx.bins.harness,
-                ctx.inherited.path.as_deref(),
-                ctx.inherited.pathext.as_deref(),
-            ),
             report_socket: None,
             broker_socket: None,
             group_worktrees: None,
@@ -115,6 +86,7 @@ impl LaunchEnv {
             claude_managed_settings: Some(ctx.paths.claude_managed_settings.clone()),
             workdir: ctx.paths.cwd.clone(),
             compact_window: None,
+            hook_spec: None,
         }
     }
 
@@ -134,8 +106,6 @@ impl LaunchEnv {
             state_root: None,
             ledger_dir: None,
             backend: crate::runtime::Backend::Herdr,
-            host_sockets: Vec::new(),
-            host_cli_reads: HostCliReads::default(),
             report_socket: None,
             broker_socket: None,
             group_worktrees: None,
@@ -146,6 +116,7 @@ impl LaunchEnv {
             claude_managed_settings: None,
             workdir: Some(PathBuf::from("/workdir")),
             compact_window: None,
+            hook_spec: None,
         }
     }
 
@@ -358,7 +329,10 @@ pub fn window_in_effect(
 
 pub(super) fn model_for<'a>(teammate: &'a Teammate, override_: Option<&'a str>) -> Result<&'a str> {
     match override_.or(teammate.model.as_deref()) {
-        Some(m) => Ok(m),
+        Some(m) => {
+            crate::ids::ModelId::new(m)?;
+            Ok(m)
+        }
         None => bail!(
             "teammate '{}' has no model and none was supplied",
             teammate.name
@@ -378,6 +352,8 @@ pub struct LaunchRequest<'a> {
     pub fleet_window: Option<(u64, String)>,
     pub briefing_skill: Option<&'a str>,
     pub group_worktrees: Option<&'a Path>,
+    pub base_hooks: Option<&'a HookMap>,
+    pub attended: bool,
 }
 
 pub const BRIEFING_SKILL: &str = "orchestrator";
@@ -422,6 +398,10 @@ pub(crate) fn run_flow_code(
     let adapter = req.teammate.agent.adapter();
     let launch = prepare_launch(ctx, &req)?;
     let (mut cmd, teammate) = launch_command(ctx, &req, &launch)?;
+    if let Some(socket) = broker_socket(ctx, &req) {
+        let sandbox = super::claude::pane_sandbox(&LaunchEnv::from_context(ctx), &teammate, &cmd);
+        super::pane_sandbox::record(&socket, sandbox)?;
+    }
     let decision = window_in_effect(launch.decision.clone(), &teammate, &cmd);
     record_window(ctx, &req, &decision);
     crate::runtime::process::scrub_child_env(&mut cmd);
@@ -450,6 +430,7 @@ struct PreparedLaunch {
     prepared: super::Prepared,
     decision: WindowDecision,
     v1_catalog_ready: bool,
+    hook_spec: Option<PathBuf>,
 }
 
 fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<PreparedLaunch> {
@@ -462,13 +443,12 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         .or(req.teammate.model.as_deref())
         .unwrap_or_default();
     let workdir = launch_workdir(ctx, req);
-    if super::trust::asks_for_trust(req.teammate.agent) {
-        trust_workdir(ctx, req.teammate.agent, &workdir);
-    }
+    trust_workdir(ctx, req.teammate.agent, &workdir, req.attended)?;
     sync_rules_mirror(ctx, req, &workdir);
     let v1_catalog_ready = codex_v1_catalog_ready(ctx, req.teammate);
     let decision = window_decision(ctx, req.teammate, model, &workdir, req.fleet_window.clone());
     let shell_env = agent_shell_env(ctx, req);
+    let hook_spec = write_hook_spec(ctx, req, &workdir);
     let prepared = req.teammate.agent.adapter().prepare(
         ctx,
         &PrepareRequest {
@@ -480,6 +460,7 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
             model,
             workdir: &workdir,
             shell_env: &shell_env,
+            hook_spec: hook_spec.as_deref(),
         },
     )?;
     Ok(PreparedLaunch {
@@ -487,7 +468,38 @@ fn prepare_launch(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Result<Prepa
         prepared,
         decision,
         v1_catalog_ready,
+        hook_spec,
     })
+}
+
+fn write_hook_spec(
+    ctx: &RuntimeContext,
+    req: &LaunchRequest<'_>,
+    workdir: &Path,
+) -> Option<PathBuf> {
+    let pane = Pane {
+        role: req.role,
+        record_id: req.record.as_ref()?.record_id,
+        worker_id: worker_id(req),
+        ledger: &ctx.paths.ledger_db,
+        workdir,
+    };
+    Spec::of_launch(&pane, req.teammate, req.base_hooks)
+        .write(&ctx.paths.data_root)
+        .inspect_err(|e| {
+            eprintln!(
+                "horch[{}]: NOTE: the hooks of this pane are off: {e:#}",
+                req.role
+            )
+        })
+        .ok()
+}
+
+fn worker_id<'a>(req: &'a LaunchRequest<'_>) -> Option<&'a str> {
+    req.child_env
+        .iter()
+        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
+        .map(|(_, value)| value.as_str())
 }
 
 fn sync_rules_mirror(ctx: &RuntimeContext, req: &LaunchRequest<'_>, workdir: &Path) {
@@ -596,6 +608,7 @@ fn launch_command(
         env.state_root = None;
     }
     env.compact_window = Some(launch.decision.clone());
+    env.hook_spec = launch.hook_spec.clone();
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
     env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
@@ -656,17 +669,7 @@ pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
 
 fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
     let target = req.record.as_ref()?;
-    let worker_id = req
-        .child_env
-        .iter()
-        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
-        .map(|(_, value)| value.as_str());
-    crate::messaging::broker::socket_for(
-        &ctx.paths.state_root,
-        req.teammate,
-        worker_id,
-        target.record_id,
-    )
+    crate::messaging::broker::socket_for(&ctx.paths.state_root, req.teammate, target.record_id)
 }
 
 fn record_window(ctx: &RuntimeContext, req: &LaunchRequest<'_>, decision: &WindowDecision) {
@@ -701,7 +704,15 @@ fn start_discovery_for(
     }
 }
 
-fn trust_workdir(ctx: &RuntimeContext, harness: HarnessKind, workdir: &Path) {
+pub fn trust_workdir(
+    ctx: &RuntimeContext,
+    harness: HarnessKind,
+    workdir: &Path,
+    attended: bool,
+) -> Result<()> {
+    if !super::trust::asks_for_trust(harness) {
+        return Ok(());
+    }
     let outcome = super::trust::ensure_trusted(
         harness,
         workdir,
@@ -709,9 +720,15 @@ fn trust_workdir(ctx: &RuntimeContext, harness: HarnessKind, workdir: &Path) {
         ctx.inherited.claude_config_dir.as_deref(),
         ctx.inherited.codex_home.as_deref(),
     );
+    if !attended {
+        if let Some(why) = super::trust::trust_refusal(harness, workdir, &outcome) {
+            bail!(why);
+        }
+    }
     if let Some(line) = super::trust::trust_note(harness, workdir, &outcome) {
         eprintln!("{line}");
     }
+    Ok(())
 }
 
 fn install_skills(
@@ -953,12 +970,15 @@ mod tests {
             fleet_window: None,
             briefing_skill: None,
             group_worktrees: None,
+            base_hooks: None,
+            attended: false,
         };
         let launch = PreparedLaunch {
             skills: None,
             prepared: Default::default(),
             decision: window::decide(None, None),
             v1_catalog_ready: true,
+            hook_spec: None,
         };
         let (cmd, _) = launch_command(&ctx, &req, &launch).unwrap();
         cmd.get_envs()
@@ -988,7 +1008,7 @@ mod tests {
             broker_env(&claude, Some("w1")).as_deref(),
             Some(std::ffi::OsStr::new("/s/horch-broker/r1.sock"))
         );
-        assert_eq!(broker_env(&claude, None), None);
+        assert_eq!(broker_env(&claude, None), broker_env(&claude, Some("w1")));
         let open = Teammate {
             sandbox: None,
             ..claude
@@ -1409,13 +1429,6 @@ mod tests {
                         .any(|w| w == ["-c", "tui.resume_cwd=\"current\""]),
                     "{name}: {a:?}"
                 );
-                assert_eq!(
-                    a.iter()
-                        .filter(|arg| *arg == "--dangerously-bypass-hook-trust")
-                        .count(),
-                    1,
-                    "{name}: {a:?}"
-                );
                 assert!(
                     a.windows(2)
                         .any(|w| w == ["-c", "default_permissions=\"fleet_write\""]),
@@ -1428,6 +1441,34 @@ mod tests {
                         || arg == "danger-full-access"
                 }));
                 assert_eq!(a.last().unwrap(), "BRIEFING");
+            }
+        }
+    }
+
+    #[test]
+    fn no_codex_launch_bypasses_hook_trust_even_when_the_teammate_file_asks_for_it() {
+        let flag = crate::harness::codex_hooks::BYPASS_HOOK_TRUST;
+        let r = Roster::builtin().unwrap();
+        let codex: Vec<&Teammate> = r
+            .teammates
+            .values()
+            .filter(|t| t.agent == HarnessKind::Codex)
+            .collect();
+        assert_eq!(codex.len(), 10, "every built-in Codex teammate");
+        for t in codex {
+            assert!(
+                !t.args.iter().any(|a| a == flag),
+                "{}: {:?}",
+                t.name,
+                t.args
+            );
+            let mut asks = t.clone();
+            asks.args.push(flag.into());
+            for teammate in [t, &asks] {
+                let env = LaunchEnv::for_test();
+                let cmd = command_in(&env, teammate, Session::Unmanaged, "BRIEFING", None);
+                let a = argv(&cmd.unwrap());
+                assert!(!a.iter().any(|a| a == flag), "{}: {a:?}", t.name);
             }
         }
     }
@@ -2051,6 +2092,20 @@ mod tests {
     }
 
     #[test]
+    fn no_harness_starts_with_a_model_that_reads_as_an_option() {
+        let (_home, env) = fake_home(OPERATOR);
+        for name in ["opus", "codex-sol"] {
+            let teammate = Roster::builtin().unwrap().require(name).unwrap().clone();
+            let started = |model| command_in(&env, &teammate, Session::Unmanaged, "P", Some(model));
+            let refused = started("--settings=x").unwrap_err().to_string();
+            assert!(
+                refused.contains("ModelId must not start with '-'"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
     fn variadic_flags_are_fenced_off_from_the_prompt_by_model() {
         let (_home, env) = fake_home(OPERATOR);
         let r = Roster::builtin().unwrap();
@@ -2376,6 +2431,28 @@ mod tests {
         assert!(none.is_none());
     }
 
+    #[test]
+    fn only_a_pane_with_a_person_goes_on_without_the_trust() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let workdir = tmp.path().join("project");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&workdir).unwrap();
+        let ctx = RuntimeContext::from_env(
+            &crate::runtime::MapEnv::new(&workdir).with("HOME", &home.to_string_lossy()),
+        )
+        .unwrap();
+        let trust = |harness, attended| trust_workdir(&ctx, harness, &workdir, attended);
+
+        trust(HarnessKind::Claude, true).unwrap();
+        let refused = trust(HarnessKind::Claude, false).unwrap_err().to_string();
+        assert!(
+            refused.contains("$CLAUDE_CONFIG_DIR/.claude.json does not exist"),
+            "{refused}"
+        );
+        trust(HarnessKind::Pi, false).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn arc_29_launch_trusts_the_workdir_before_the_agent_starts() {
@@ -2436,6 +2513,8 @@ mod tests {
                     fleet_window: None,
                     briefing_skill: None,
                     group_worktrees: None,
+                    base_hooks: None,
+                    attended: false,
                 },
                 None,
             )

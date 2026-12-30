@@ -24,8 +24,10 @@ Pick the row that fits the request.
 | A specific paper: link, DOI, arXiv number or title | Fetch it before you write any explanation. Work from what you fetched, not from memory. |
 | Only a topic | Look up published work on it and shortlist up to 3 typical papers, at least 1. Make the most readable or most influential of them your anchor, and give its title in the reply. |
 
-Use only the search, fetch and file tools you already have. Run no shell
-command, and do not install or sign in to anything.
+Use only the search, fetch and file tools you already have, and query only the
+services that `research-ground-rules` allows under `Permitted services`. Do not
+install or sign in to anything. Run no shell command, except the 2 git commands of
+step 3 for a saved copy.
 
 For a DOI, open its address on `doi.org`. For an arXiv number, open its page on
 `arxiv.org`. For a title, search for it and check that the title and authors on
@@ -67,7 +69,9 @@ year and link. Put any "Abstract only" or "General knowledge" label there too.
 
 - Use short sentences and common, concrete words.
 - Cut each technical term that the reader can manage without. When you need
-  one, say what it means in the same sentence as its first use.
+  one, say what it means in the same sentence as its first use, for example
+  "0.3 mg/L (a measure of how much is in the water)". Units and
+  words of school science are terms too. The cited title needs no meaning.
 - Use at most one comparison with daily life. Choose the best, follow it
   through, and say where it stops matching if it could mislead.
 - Aim for about 300 to 500 words. Go longer only when the subject needs it.
@@ -92,7 +96,8 @@ Give the full explanation in the chat reply. By default, create no file.
 Save a copy only when the request plainly asks for one:
 
 1. If no location was given, use `ai_docs/research/<slug>/explanation.md`, with
-   the slug and the checkout that `research-ground-rules` describes.
+   the slug and the checkout that `research-ground-rules` describes. Find the
+   checkout with its `git check-ignore` and `git rev-parse` commands.
 2. Check with your file tools if something is already there.
 3. If so, leave it alone. Take the next free name, such as `explanation-2.md`,
    and replace the old file only after a clear yes.
@@ -102,7 +107,8 @@ Save a copy only when the request plainly asks for one:
 
 - Six headings, in order, with one sentence in part 1 and three points in
   part 6.
-- Each technical term is explained where it first shows up, or gone.
+- Go through the six parts and stop at each unit, abbreviation and science word.
+  Its meaning stands in the same sentence at its first use, or it is gone.
 - One comparison at most.
 - Each claim and number can be found in the source, or is marked as a guess.
 - Part 5 names a real limit of this work.
@@ -120,4 +126,5 @@ Fix what fails, then send.
   explain. It also checks if a requested save location is in use.
 - **Writes:** one file at the requested location, only when a saved copy is
   asked for.
-- **Programs:** none.
+- **Programs:** `git check-ignore` and `git rev-parse`, only for a saved copy, to
+  find the folder. No other.

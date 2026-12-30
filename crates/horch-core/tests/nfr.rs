@@ -6,7 +6,6 @@ use std::path::Path;
 use std::time::Instant;
 
 use common::*;
-use horch_core::telemetry::collect::{Collector, Probing};
 
 thread_local! {
     static ALLOCS: Cell<u64> = const { Cell::new(0) };
@@ -458,6 +457,60 @@ fn script_tests_run_every_slow_suite_when_the_runner_changes_or_no_base_is_known
     assert_eq!(ran(Some("HEAD")), [true, true]);
 }
 
+#[cfg(unix)]
+fn repo_with_skill_suites() -> SuiteRepo {
+    let repo = SuiteRepo::new();
+    for name in [
+        "skills/plain/SKILL.md",
+        "tests/skills/plain/test_a.py",
+        "tests/skills/plain/fixtures/repo/test_sample.py",
+        "tests/skills/lanes/depth/test_b.py",
+    ] {
+        repo.write(name, b"");
+    }
+    repo.write("tests/skills/plain/reads.txt", b"docs/plain.md\n");
+    repo.commit();
+    repo
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_find_each_python_suite_of_tests_skills_and_limit_its_jobs() {
+    let repo = repo_with_skill_suites();
+    repo.write("skills/plain/SKILL.md", b"new");
+    let ran = repo.suites("other", None);
+    let found: Vec<&str> = ran
+        .lines()
+        .filter_map(|l| l.split_once("--start tests/skills/"))
+        .map(|(_, suite)| suite)
+        .collect();
+    let names: Vec<&str> = found.iter().map(|s| s.split(' ').next().unwrap()).collect();
+    assert_eq!(names, ["lanes/depth", "plain"], "{ran}");
+    assert!(found.iter().all(|s| s.contains(" --jobs ")), "{ran}");
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_run_a_found_suite_only_when_its_files_change_or_no_skill_has_its_name() {
+    for (changed, plain) in [
+        ("README.md", false),
+        ("skills/plain/SKILL.md", true),
+        ("tests/skills/plain/test_a.py", true),
+        ("docs/plain.md", true),
+        ("scripts/skill-intake/run_recreate_tests.py", true),
+    ] {
+        let repo = repo_with_skill_suites();
+        repo.write(changed, b"new");
+        let ran = repo.suites("other", None);
+        assert_eq!(
+            ran.contains("--start tests/skills/plain "),
+            plain,
+            "{changed}: {ran}"
+        );
+        assert!(ran.contains("--start tests/skills/lanes/depth "), "{ran}");
+    }
+}
+
 fn marker_scan(files: &[(&str, &str)]) -> Option<(bool, String)> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
@@ -585,7 +638,7 @@ fn nfr_02_tick_budget() {
         .unwrap_or(1024);
     perf_corpus(&w, 50, mb * 1024 * 1024 / 50);
     let now = horch_core::clock::parse("2026-09-28T18:00:00Z").unwrap();
-    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+    let mut c = open_collector(&w.state, w.loc.clone(), now);
     if let Some(batch) = std::env::var("HORCH_PERF_BATCH")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -630,7 +683,7 @@ fn nfr_02_steady_tick_allocates_nothing_per_event() {
     let steady = |bytes_per_file: u64| {
         let w = world(Part::Whole);
         perf_corpus(&w, 5, bytes_per_file);
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.tick(now).unwrap();
         let before = ALLOCS.with(Cell::get);
         c.tick(now).unwrap();
@@ -657,11 +710,11 @@ fn nfr_02_the_store_keeps_little_per_event() {
     let held = |bytes_per_file: u64| {
         let w = world(Part::Whole);
         perf_corpus(&w, 5, bytes_per_file);
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.tick(now).unwrap();
         drop(c);
         let before = LIVE.with(Cell::get);
-        let c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let c = open_collector(&w.state, w.loc.clone(), now);
         let held = LIVE.with(Cell::get) - before;
         (c.store.len() as i64, held)
     };
@@ -697,7 +750,7 @@ fn nfr_02_a_cold_read_holds_one_batch() {
     const BATCH: usize = 256;
     let now = horch_core::clock::parse("2026-09-28T18:00:00Z").unwrap();
     let open = |w: &World, batch: usize| {
-        let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now).unwrap();
+        let mut c = open_collector(&w.state, w.loc.clone(), now);
         c.batch = batch;
         c
     };
@@ -846,7 +899,7 @@ fn nfr_02_live_store_rss() {
     }
 
     let before = peak_reset();
-    let mut c = Collector::open_at(Path::new(&state), loc, Probing::Never, now).unwrap();
+    let mut c = open_collector(Path::new(&state), loc, now);
     let held = live() - before;
     let events = c.store.len().max(1);
     eprintln!(
@@ -885,15 +938,20 @@ fn nfr_02_live_store_rss() {
     };
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
     for p in horch_core::telemetry::timing::PHASES {
-        let m = median(steady.iter().map(|t| ms(t.phase(p))).collect());
+        let m = median(
+            steady
+                .iter()
+                .map(|t| t.sample(String::new()).phases[p])
+                .collect(),
+        );
         eprintln!("median {p}: {m:.2} ms");
     }
     eprintln!(
         "median total: {:.2} ms",
         median(steady.iter().map(|t| ms(t.total)).collect())
     );
-    for f in horch_core::telemetry::timing::FILES {
-        let sum: u64 = steady.iter().map(|t| t.written(f)).sum();
+    for (i, f) in horch_core::telemetry::timing::FILES.iter().enumerate() {
+        let sum: u64 = steady.iter().map(|t| t.bytes[i]).sum();
         eprintln!("steady bytes {f}: {sum} B in {} ticks", steady.len());
     }
 }

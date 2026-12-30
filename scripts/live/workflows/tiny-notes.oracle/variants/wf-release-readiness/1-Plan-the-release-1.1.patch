@@ -1,0 +1,16 @@
+diff --git a/docs/release-1.1.md b/docs/release-1.1.md
+new file mode 100644
+index 0000000..473fc1b
+--- /dev/null
++++ b/docs/release-1.1.md
+@@ -0,0 +1,10 @@
++# Release 1.1
++
++The tag `v1.1.0` is the candidate and `v1.0.0` is the release before it. We promised these 4 changes to the team:
++
++1. Filter: `GET /api/notes?text=milk` returns only the notes that contain the text. Large and small letters are equal.
++2. Limit: a note has at most 500 characters. A longer text gets the status `400`.
++3. Health: `GET /health` returns `200 {"status":"ok"}`, so that the host can watch the program.
++4. Export: `GET /api/export` returns all notes as plain text, 1 line for each note.
++
++The release adds no variable and changes no table. The rollout stops the program, replaces it and starts it again. The rollback is the tag `v1.0.0`.

@@ -1,0 +1,54 @@
+diff --git a/docs/user-comments.md b/docs/user-comments.md
+new file mode 100644
+index 0000000..b9ccbc9
+--- /dev/null
++++ b/docs/user-comments.md
+@@ -0,0 +1,9 @@
++# Comments of 5 users
++
++Collected in 1 week, each from 1 person of the team.
++
++1. "I wrote a note and pressed the button, and nothing happened. So I pressed it again and again. The next morning I had 4 copies."
++2. "I wanted to close a note and pressed the x. The note was gone, and there was no way to get it back."
++3. "I use a screen reader. It says 'edit text, blank' and 'plus, button'. I had to guess what they are for."
++4. "Sometimes I press the button and no note is ever there, not even the next day. A colleague saw that the box was empty. The page did not tell me."
++5. "It opens fast, and I like that it has no login."
+diff --git a/public/app.js b/public/app.js
+index 4c10073..a76b304 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -18,8 +18,7 @@ function noteItem({ id, text }) {
+   const words = document.createElement("span");
+   const button = document.createElement("button");
+   words.textContent = text;
+-  button.textContent = "Delete";
+-  button.setAttribute("aria-label", `Delete ${text}`);
++  button.textContent = "x";
+   button.addEventListener("click", () => remove(id));
+   item.append(words, " ", button);
+   return item;
+@@ -34,8 +33,6 @@ async function add(event) {
+   event.preventDefault();
+   const text = form.elements.text.value;
+   await fetch("/api/notes", { method: "POST", body: JSON.stringify({ text }) });
+-  form.reset();
+-  await show();
+ }
+ 
+ form.addEventListener("submit", add);
+diff --git a/public/index.html b/public/index.html
+index 233512d..5e7d42a 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -10,9 +10,8 @@
+       <h1>tiny-notes</h1>
+       <p>Short notes for 1 team.</p>
+       <form id="new-note">
+-        <label for="text">New note</label>
+-        <input id="text" name="text" autocomplete="off" required>
+-        <button>Add note</button>
++        <input id="text" name="text" autocomplete="off">
++        <button>+</button>
+       </form>
+       <p>Notes: <output id="count">0</output></p>
+       <ul id="notes"></ul>

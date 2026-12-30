@@ -52,6 +52,7 @@
 
  "music": {
   "file": "audio/assets/music/SWAP-track.wav",
+  "grid": "out/audio-review/music/arrange.json",
   "src_bpm": 120,
   "target_bpm": 120,
   "stretch": "none",

@@ -89,7 +89,7 @@ pub fn done_then(
             pane: &pane_env,
             workspace: workspace.as_deref(),
             summary,
-            report_to: report_target(ctx, workspace.as_deref(), &role),
+            report_to: report_target(ctx, workspace.as_deref(), &record_id),
             unlanded,
         },
     );
@@ -145,9 +145,11 @@ pub fn close_pane(ctx: &RuntimeContext, pane: &str) -> Result<()> {
     closed
 }
 
-fn report_target(ctx: &RuntimeContext, workspace: Option<&str>, role: &str) -> ReportTarget {
+fn report_target(ctx: &RuntimeContext, workspace: Option<&str>, record_id: &str) -> ReportTarget {
+    let record = ExecutionStore::open_in(ctx).and_then(|store| store.get(record_id));
     workspace
-        .and_then(|w| Mailbox::in_context(ctx, w).read_brief(role).ok())
+        .zip(record.ok())
+        .and_then(|(w, r)| Mailbox::in_context(ctx, w).recorded_brief(&r).ok())
         .map_or(ReportTarget::Orchestrator, |b| b.report_to)
 }
 
@@ -218,7 +220,7 @@ impl CliDone<'_> {
             self.ctx.bins.harness.git.clone(),
             self.ctx.paths.state_root.clone(),
         )
-        .with_recorded_worktrees(worktree::recorded_worktrees(self.ctx))
+        .with_recorded_worktrees(worktree::recorded_worktrees(self.ctx)?)
         .unregistered(dir)
         .map(|scan| {
             worktree::note_skipped("done", &scan.skipped);
@@ -421,16 +423,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mut_02_horch_done_reports_to_the_target_of_the_brief() {
+    fn mut_02_horch_done_reports_to_the_target_of_the_brief_of_its_spawn() {
         let tmp = tempfile::tempdir().unwrap();
         let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv::new(tmp.path()).with(
             "HORCH_STATE_DIR",
             tmp.path().join("state").to_str().unwrap(),
         ))
         .unwrap();
-        let target = || report_target(&ctx, Some("w1"), "sonnet-1");
-        assert_eq!(target(), ReportTarget::Orchestrator, "no brief");
-        let brief: horch_core::messaging::brief::Brief =
+        let target = || report_target(&ctx, Some("w1"), "r1");
+        assert_eq!(target(), ReportTarget::Orchestrator, "no record");
+        let mut brief: horch_core::messaging::brief::Brief =
             serde_json::from_value(serde_json::json!({
                 "role": "sonnet-1",
                 "teammate": "sonnet",
@@ -443,8 +445,21 @@ mod tests {
                 "report_to": "none",
             }))
             .unwrap();
-        Mailbox::in_context(&ctx, "w1").write_brief(&brief).unwrap();
+        let mailbox = Mailbox::in_context(&ctx, "w1");
+        let digest = mailbox.write_brief(&brief).unwrap();
+        ExecutionStore::open_in(&ctx)
+            .unwrap()
+            .start(horch_core::execution::legacy::Record {
+                record_id: "r1".into(),
+                role: "sonnet-1".into(),
+                brief: Some(digest),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(target(), ReportTarget::None, "report_to none");
+        brief.task = "a later text".into();
+        mailbox.write_brief(&brief).unwrap();
+        assert_eq!(target(), ReportTarget::Orchestrator, "another brief");
     }
 
     #[test]

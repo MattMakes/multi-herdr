@@ -1,0 +1,16 @@
+{
+  "id": "plain-words",
+  "name": "Plain words",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "steps": [
+    {"id": "answer-first", "description": "Give the answer first", "required": true,
+     "detector": {"description": "The first sentence states the answer"}},
+    {"id": "names-risk", "description": "Name 1 risk", "required": true,
+     "detector": {"description": "The answer names 1 risk"}},
+    {"id": "short", "description": "Keep it short", "required": false,
+     "detector": {"description": "The answer has at most 3 sentences"}}
+  ],
+  "scoring": {"threshold_promote_to_hook": 0.6}
+}

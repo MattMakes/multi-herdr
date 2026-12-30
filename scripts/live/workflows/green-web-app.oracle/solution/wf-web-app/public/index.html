@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopping list</title>
+</head>
+<body>
+<main>
+<h1>Shopping list</h1>
+<form>
+<label>New item <input name="text" required></label>
+<button>Add item</button>
+</form>
+<ul></ul>
+</main>
+<script type="module">
+const form = document.querySelector("form");
+const list = document.querySelector("ul");
+
+async function send(method, path, body) {
+  await fetch(path, { method, body: body && JSON.stringify(body) });
+  await show();
+}
+
+function row(item) {
+  const li = document.createElement("li");
+  const label = document.createElement("label");
+  const box = document.createElement("input");
+  const remove = document.createElement("button");
+  box.type = "checkbox";
+  box.checked = Boolean(item.done);
+  box.onchange = () => send("PATCH", `/items/${item.id}`, { done: box.checked });
+  label.append(box, item.name);
+  remove.textContent = `Remove ${item.name}`;
+  remove.onclick = () => send("DELETE", `/items/${item.id}`);
+  li.append(label, remove);
+  return li;
+}
+
+async function show() {
+  const items = await (await fetch("/items")).json();
+  list.replaceChildren(...items.map(row));
+}
+
+form.onsubmit = async (event) => {
+  event.preventDefault();
+  await send("POST", "/items", { name: form.elements.text.value });
+  form.reset();
+};
+show();
+</script>
+</body>
+</html>

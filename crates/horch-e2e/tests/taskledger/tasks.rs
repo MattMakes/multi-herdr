@@ -108,7 +108,7 @@ fn queue_claim_and_status_through_the_cli() {
     let none = ok_as(&h, &w2, &["ledger", "claim"]);
     assert!(
         none.contains(
-            "No task for opus. Run this line to close your pane:\nhorch done \"No task for opus.\""
+            "No task for opus. Run this line to close your pane:\nhorch done 'No task for opus.'"
         ),
         "{none}"
     );

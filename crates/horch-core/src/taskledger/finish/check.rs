@@ -7,7 +7,9 @@ use anyhow::{bail, Context, Result};
 use super::group::Part;
 use super::land::require_no_rebase;
 use super::{Ctx, Outcome};
+use crate::harness::pane_check::CheckCommand;
 use crate::messaging::broker;
+use crate::taskledger::evidence;
 use crate::taskledger::git::Git;
 use crate::taskledger::model::StepName;
 use crate::taskledger::tasks::Task;
@@ -32,7 +34,7 @@ pub fn set_check_timeout(evidence_root: &Path, task_id: &str, timeout: Duration)
     }
     let path = check_timeout_path(evidence_root, task_id);
     std::fs::create_dir_all(path.parent().expect("a task folder"))?;
-    std::fs::write(&path, format!("{}\n", timeout.as_secs()))?;
+    evidence::write_log(&path, &format!("{}\n", timeout.as_secs()))?;
     Ok(())
 }
 
@@ -53,23 +55,25 @@ pub(super) enum Checked {
 }
 
 fn run_check(
-    mut cmd: Command,
+    mut cmd: CheckCommand,
     dir: &Path,
     command: &str,
     log: &Path,
     timeout: Duration,
 ) -> Result<Checked> {
     use std::io::Write;
-    let mut file = std::fs::File::create(log)?;
+    let mut file = evidence::create_log(log)?;
     writeln!(file, "$ {command}\n# in {}", dir.display())?;
     cmd.current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?);
     crate::runtime::process::scrub_child_env(&mut cmd);
-    cmd.env_remove(broker::ENV);
+    for key in broker::PANE_ENV {
+        cmd.env_remove(key);
+    }
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    std::os::unix::process::CommandExt::process_group(&mut *cmd, 0);
     let child = cmd
         .spawn()
         .with_context(|| format!("running the check `{command}`"))?;
@@ -222,27 +226,13 @@ pub(super) fn step_timeout(cx: &Ctx<'_>) -> Duration {
     }
 }
 
-fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<Command> {
-    let codex = &cx.tools.codex;
-    let mut cmd = if sandboxed {
-        let role = cx.worker.role.as_deref().unwrap_or(&cx.worker.worker_id);
-        let tmpdir = crate::harness::codex::pane_tmpdir(&codex.state_root, role);
-        std::fs::create_dir_all(&tmpdir)
-            .with_context(|| format!("creating {}", tmpdir.display()))?;
-        let mut tmp_pair = std::ffi::OsString::from("TMPDIR=");
-        tmp_pair.push(&tmpdir);
-        let mut cmd = Command::new(&codex.bin);
-        cmd.args(crate::harness::codex::sandbox_args(&codex.state_root, dir))
-            .arg("/usr/bin/env")
-            .arg(tmp_pair)
-            .arg(&cx.tools.shell)
-            .env_remove("TMPDIR");
-        cmd
-    } else {
-        Command::new(&cx.tools.shell)
-    };
+fn check_process(cx: &Ctx<'_>, dir: &Path, command: &str, sandboxed: bool) -> Result<CheckCommand> {
+    let mut cmd = Command::new(&cx.tools.shell);
     cmd.arg("-c").arg(command);
-    Ok(cmd)
+    if sandboxed {
+        return cx.tools.codex.command(cx.worker, dir, &cmd);
+    }
+    Ok(cmd.into())
 }
 
 pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(Checked, String)>> {
@@ -256,10 +246,11 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
     let why = match checked {
         Checked::Passed => return Ok(None),
         Checked::Failed if sandboxed => format!(
-            "`{cmd}` failed in the codex sandbox, which lets it write only {} and \
-             the horch state dir; read {}",
+            "`{cmd}` failed in the codex sandbox, which lets it write only {} and {}; read {}{}",
             dir.display(),
-            log.display()
+            cx.tools.codex.open_folders(),
+            log.display(),
+            refused_socket_note(cfg!(target_os = "linux"), &std::fs::read(log)?)
         ),
         Checked::Failed => format!("`{cmd}` failed; read {}", log.display()),
         Checked::TimedOut(t) => format!(
@@ -269,6 +260,19 @@ pub(super) fn check_in(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<(C
         ),
     };
     Ok(Some((checked, why)))
+}
+
+fn refused_socket_note(on_linux: bool, log: &[u8]) -> &'static str {
+    let log = String::from_utf8_lossy(log);
+    let refused = ["Operation not permitted", "EPERM"]
+        .iter()
+        .any(|error| log.contains(error));
+    if on_linux && refused {
+        ". The log has `Operation not permitted`: on Linux the codex sandbox refuses every \
+         Unix socket, also one below TMPDIR"
+    } else {
+        ""
+    }
 }
 
 pub(super) fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {
@@ -289,7 +293,9 @@ pub(super) fn require_clean(git: &Git, dir: &Path, shared: bool) -> Result<()> {
 }
 
 pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
-    if let Some(o) = cx.without_worktree() {
+    let runs_in_the_main_checkout =
+        cx.worktree.is_none() && cx.task.declares_no_worktree() && name == StepName::Check;
+    if let Some(o) = cx.without_worktree().filter(|_| !runs_in_the_main_checkout) {
         return Ok(o);
     }
     let cmd = match checked_command(cx) {
@@ -299,7 +305,9 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
     if cx.tools.broker.is_some() {
         require_no_rebase(&cx.tools.git, &cx.dir)?;
     }
-    require_clean(&cx.tools.git, &cx.dir, !cx.task.uses_worktree())?;
+    if !runs_in_the_main_checkout {
+        require_clean(&cx.tools.git, &cx.dir, !cx.task.uses_worktree())?;
+    }
     let log = cx
         .evidence_dir
         .join(format!("{}-{}.log", cx.seq, name.as_str()));

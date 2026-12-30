@@ -2,6 +2,7 @@ mod pane;
 mod respawn;
 mod steward;
 
+use std::io::IsTerminal as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -12,7 +13,9 @@ use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use horch_core::execution::records::ORCHESTRATING_TASK;
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{ExecutionStatus, LaunchStage};
+use horch_core::harness::{launch, HarnessKind};
 use horch_core::ids::SessionId;
+use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, QuotaView, State};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillResolution};
@@ -23,6 +26,7 @@ use horch_core::telemetry::invocations::{
 };
 use horch_core::workspace::model::{Direction, NewWorkspace};
 use horch_core::workspace::paneshell::PaneShell;
+use horch_core::workspace::typed_line;
 use horch_core::workspace::PaneHost;
 
 use super::doctor;
@@ -253,7 +257,9 @@ fn pane_command_for(
         env.push(("HORCH_LEDGER_DB", ledger));
     }
     if let Some(options) = options {
-        env.push((VERIFY_ENV, options.verify().as_str()));
+        if let Some(profile) = options.verify {
+            env.push((VERIFY_ENV, profile.as_str()));
+        }
         if let Some(method) = options.auto_merge {
             env.push((AUTO_MERGE_ENV, "1"));
             env.push((MERGE_METHOD_ENV, method.as_str()));
@@ -293,7 +299,8 @@ fn verify_briefing(profile: VerifyProfile) -> String {
         "== Verification ==\n\
          The operator started this fleet with verification profile `{profile}`: \
          {summary}. `horch ledger run new` takes the run's finish steps from it \
-         ({steps}); do not pass --steps or --verify unless the operator asks. \
+         ({steps}); do not pass --steps or --verify unless the operator asks or \
+         `horch workflow plan` prints it. \
          A task is finished when `horch ledger finish` passed every step of its \
          run. An existing run keeps the steps it was created with.",
         summary = profile.summary(),
@@ -471,6 +478,8 @@ fn launch_fleet(
     let start = orchestrator_start(ctx, cwd, flavor, options)?;
     let record_id = start.record.record_id.clone();
     note_orchestrator_record(row, &start.record);
+    let attended = options.respawn.is_none() && std::io::stdin().is_terminal();
+    launch::trust_workdir(ctx, start.harness, Path::new(cwd), attended)?;
 
     if let Some(respawn) = &options.respawn {
         ledger.supersede_orchestrators(|ws| ws != respawn.workspace_id)?;
@@ -593,6 +602,7 @@ fn print_fleet_ready(workspace_id: &str, ledger: &ExecutionStore) {
 
 struct OrchestratorStart<'a> {
     record: Record,
+    harness: HarnessKind,
     kind: PaneKind,
     flavor: FleetFlavor,
     options: &'a FleetOptions,
@@ -640,6 +650,7 @@ fn orchestrator_start<'a>(
             skills: skills.activated,
             ..Record::default()
         },
+        harness: teammate.agent,
         kind,
         flavor,
         options,
@@ -656,6 +667,7 @@ fn start_orchestrator(
     ctx.herdr.workspace = Some(horch_core::ids::WorkspaceId::new(ws.workspace_id.as_str())?);
     let OrchestratorStart {
         mut record,
+        harness: _,
         kind,
         flavor,
         options,
@@ -673,8 +685,10 @@ fn start_orchestrator(
         ),
         None => println!("Launching orchestrator ({})...", flavor.label()),
     }
-    herdr.pane_run(
+    typed_line::run_in_new_pane(
+        herdr,
         &ws.root_pane_id,
+        Mailbox::in_context(ctx, &ws.workspace_id).dir(),
         &pane_command_for(
             ctx,
             "orchestrator",
@@ -902,9 +916,11 @@ fn lay_out_orchestration(ctx: &RuntimeContext, herdr: &PaneHost, ws: &NewWorkspa
         ),
         (&bottom_right, "codex-1", PaneKind::OrchestrationCodex, None),
     ];
+    let mailbox = Mailbox::in_context(ctx, &ws.workspace_id);
     for (pane, role, kind, model) in panes {
         println!("Launching {role}...");
-        herdr.pane_run(pane, &pane_command(ctx, role, kind, model)?)?;
+        let command = pane_command(ctx, role, kind, model)?;
+        typed_line::run_in_new_pane(herdr, pane, mailbox.dir(), &command)?;
     }
     Ok(())
 }
@@ -923,12 +939,14 @@ pub(super) fn verify_setting(setting: Option<&str>) -> Result<Option<VerifyProfi
 mod tests {
     use super::*;
     use crate::cmd::taskledger_claim::{self, Launch};
+    use horch_core::execution::store::STATE_DB;
     use horch_core::roster::ProjectFacts;
 
     pub(super) fn test_ctx() -> RuntimeContext {
-        RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/").with_exe("/opt/horch/bin/horch"),
-        )
+        RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
+        })
         .unwrap()
     }
 
@@ -1058,11 +1076,10 @@ mod tests {
 
     #[test]
     fn pane_command_sets_the_spawners_data_dir() {
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("XDG_DATA_HOME", "/xdg-data"),
-        )
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/").with("XDG_DATA_HOME", "/xdg-data")
+        })
         .unwrap();
         let cmd = pane_command(
             &ctx,
@@ -1086,11 +1103,10 @@ mod tests {
             ("HORCH_STATE_DIR", "/custom-state", "/custom-state"),
             ("XDG_STATE_HOME", "/xdg-state", "/xdg-state/horch"),
         ] {
-            let ctx = RuntimeContext::from_env(
-                &horch_core::runtime::MapEnv::new("/")
-                    .with_exe("/opt/horch/bin/horch")
-                    .with(variable, root),
-            )
+            let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+                exe: Some("/opt/horch/bin/horch".into()),
+                ..horch_core::runtime::MapEnv::new("/").with(variable, root)
+            })
             .unwrap();
             let cmd =
                 pane_command(&ctx, "orchestrator", PaneKind::FleetOrchestrator, None).unwrap();
@@ -1112,11 +1128,10 @@ mod tests {
         } else {
             format!(" 'HORCH_LEDGER_DB={}' ", ledger.display())
         };
-        let with = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("HORCH_LEDGER_DB", "/scratch/try.sqlite3"),
-        )
+        let with = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/").with("HORCH_LEDGER_DB", "/scratch/try.sqlite3")
+        })
         .unwrap();
         for kind in [PaneKind::FleetOrchestrator, PaneKind::OrchestrationClaude] {
             let cmd = pane_command(&with, "orchestrator", kind, None).unwrap();
@@ -1156,6 +1171,8 @@ mod tests {
         assert!(with.contains(&set), "{with}");
         let without = pane_command(&ctx, "orchestrator", kind, None).unwrap();
         assert!(!without.contains("HORCH_VERIFY"), "{without}");
+        let not_chosen = orchestrator_command(None);
+        assert!(!not_chosen.contains("HORCH_VERIFY"), "{not_chosen}");
     }
 
     fn fleet_auto_merge(argv: &[&str]) -> Result<Option<MergeMethod>, clap::Error> {
@@ -1272,6 +1289,13 @@ mod tests {
         let text = verify_briefing(VerifyProfile::Light);
         assert!(text.starts_with("== Verification ==\n"), "{text}");
         assert!(text.contains("profile `light`"), "{text}");
+        assert!(
+            text.contains(
+                "do not pass --steps or --verify unless the operator asks or \
+                 `horch workflow plan` prints it."
+            ),
+            "{text}"
+        );
         assert!(
             text.contains("(check, comment-sweep, complexity-sweep, land, pr, cleanup)"),
             "{text}"
@@ -1427,15 +1451,15 @@ mod tests {
     }
 
     pub(super) fn ledger_ctx(dir: &Path) -> RuntimeContext {
-        RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with(
                     "HORCH_LEDGER_DB",
                     dir.join("ledger.sqlite3").to_str().unwrap(),
-                ),
-        )
+                )
+        })
         .unwrap()
     }
 
@@ -1530,6 +1554,20 @@ mod tests {
 
     fn launch(respawn: Option<Respawn>, herdr_cases: &str) -> (Result<()>, Invocation) {
         let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo").to_string_lossy().into_owned();
+        let trust = serde_json::json!({
+            "projects": { repo: { "hasTrustDialogAccepted": true } }
+        });
+        std::fs::create_dir(dir.path().join("home")).unwrap();
+        std::fs::write(dir.path().join("home/.claude.json"), trust.to_string()).unwrap();
+        launch_in(&dir, respawn, herdr_cases)
+    }
+
+    fn launch_in(
+        dir: &tempfile::TempDir,
+        respawn: Option<Respawn>,
+        herdr_cases: &str,
+    ) -> (Result<()>, Invocation) {
         let bin = dir.path().join("herdr");
         let script = format!(
             "#!/bin/sh\ncase \"$*\" in\n{herdr_cases}\n\
@@ -1539,16 +1577,18 @@ mod tests {
             .status
             .success());
         let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-        let env = horch_core::runtime::MapEnv::new(dir.path())
-            .with_exe("/opt/horch/bin/horch")
-            .with("HOME", &path("home"))
-            .with("HORCH_STATE_DIR", &path("state"))
-            .with("HORCH_DATA_DIR", &path("data"))
-            .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
-            .with("HORCH_PROJECT_DIR", &path("repo"))
-            .with("HORCH_HERDR_BIN", &path("herdr"))
-            .with("HORCH_CODEX_BIN", &path("no-codex"))
-            .with("HORCH_FAULT", "delivery-probe-ms:100");
+        let env = horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new(dir.path())
+                .with("HOME", &path("home"))
+                .with("HORCH_STATE_DIR", &path("state"))
+                .with("HORCH_DATA_DIR", &path("data"))
+                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+                .with("HORCH_PROJECT_DIR", &path("repo"))
+                .with("HORCH_HERDR_BIN", &path("herdr"))
+                .with("HORCH_CODEX_BIN", &path("no-codex"))
+                .with("HORCH_FAULT", "delivery-probe-ms:100")
+        };
         let mut ctx = RuntimeContext::from_env(&env).unwrap();
         let cwd = path("repo");
         std::fs::create_dir(&cwd).unwrap();
@@ -1556,7 +1596,7 @@ mod tests {
             respawn,
             ..Default::default()
         };
-        let host = PaneHost::herdr_bin(bin);
+        let host = crate::test_support::herdr_at(&bin);
         let row = fleet_invocation(&cwd, FleetFlavor::Opus, false, &options);
         let result = launch_recorded(&mut ctx, &host, FleetFlavor::Opus, &options, row);
         (result, only_invocation(&ctx))
@@ -1591,6 +1631,20 @@ mod tests {
         assert_eq!(row.ran_pool.as_deref(), Some("claude"));
         assert_eq!(row.role.as_deref(), Some("orchestrator"));
         assert!(row.record_id.is_some() && row.launch_ms.is_some());
+    }
+
+    #[test]
+    fn a_respawn_that_cannot_record_the_trust_starts_no_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = format!("{OLD_PANE}\n'pane run '*) ;;");
+        let (result, row) = launch_in(&dir, Some(respawn(Some("p1"))), &cases);
+        let why = format!("{:#}", result.unwrap_err());
+        assert!(
+            why.contains("claude would wait at its trust question"),
+            "{why}"
+        );
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!(row.record_id, None);
     }
 
     #[test]
@@ -1718,7 +1772,7 @@ mod tests {
     #[test]
     fn trf_45_fleet_names_the_task_ledger_for_session_records() {
         let tmp = tempfile::tempdir().unwrap();
-        let ledger = ExecutionStore::for_project(tmp.path(), "/p");
+        let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         let line = session_records_line(&ledger);
         let db = ledger.db().display().to_string();
         assert_eq!(line, format!("Session records (task ledger): {db}"));

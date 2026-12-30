@@ -21,12 +21,6 @@ impl GitCli {
         }
     }
 
-    pub fn with_env(self, key: &str, value: &str) -> Self {
-        Self {
-            runner: self.runner.with_env(key, value),
-        }
-    }
-
     fn run(&self, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput> {
         Ok(self.runner.run(dir, args)?)
     }

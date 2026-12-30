@@ -612,6 +612,7 @@ fn add(roll: &mut Rollup, row: &Row) {
 mod tests {
     use super::*;
     use horch_core::clock::civil::TimeZone;
+    use horch_core::execution::store::STATE_DB;
 
     fn record(
         id: &str,
@@ -651,7 +652,7 @@ mod tests {
             SkillResolution::read(SkillCatalog::bundled().unwrap(), None, None, |_| Ok(()))
                 .unwrap();
         let plan = resolution.plan(&teammate).unwrap();
-        assert!(plan.activated.len() > 1, "{:?}", plan.activated_ids());
+        assert!(plan.activated.len() > 1, "{:?}", plan.activated);
         let r = Record {
             skills: plan.activated,
             ..record("r1", "claude", "baker", None, None)
@@ -1171,7 +1172,11 @@ mod tests {
             serde_json::to_string(&records).unwrap(),
         )
         .unwrap();
-        Collector::open_at(&state, loc.clone(), Probing::Never, now())
+        let env = horch_core::runtime::MapEnv::new("/")
+            .with("HOME", &loc.home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        Collector::open_in(&ctx, loc.clone(), Probing::Never, now())
             .unwrap()
             .tick(now())
             .unwrap();
@@ -1206,7 +1211,7 @@ mod tests {
     #[test]
     fn trf_45_cost_ledger_label_names_the_task_ledger() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = ExecutionStore::for_project(tmp.path(), "/p");
+        let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         let label = ledger_label(&store);
         let db = store.db().display().to_string();
         assert_eq!(label, format!("{db} (task ledger session records)"));

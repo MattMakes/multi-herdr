@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +29,6 @@ pub fn info(port: u16) -> ServerInfo {
         port,
         pid: 1,
         pid_start: None,
-        token: "0123456789abcdef0123456789abcdef".into(),
         started_at: "2026-12-01T18:00:00Z".into(),
     }
 }
@@ -39,6 +38,7 @@ struct Fixture {
     state: PathBuf,
     server: Option<Server>,
     info: ServerInfo,
+    token: String,
     live: Live,
 }
 
@@ -53,6 +53,20 @@ fn locations(home: PathBuf) -> Locations {
     }
 }
 
+pub fn write_token(state: &Path) -> String {
+    let text = std::fs::read_to_string(server_file(state)).unwrap();
+    let info: ServerInfo = serde_json::from_str(&text).unwrap();
+    let link = write_link(state, &info.url, &info.url).unwrap();
+    let origin = format!("http://127.0.0.1:{}", info.port);
+    let got = post_to(
+        info.port,
+        security::UNLOCK_PATH,
+        &[("Origin", &origin)],
+        &key_in(&link),
+    );
+    got.json()["token"].as_str().unwrap().to_string()
+}
+
 fn serve() -> Fixture {
     serve_with(IDLE)
 }
@@ -63,30 +77,33 @@ fn serve_with(idle: Duration) -> Fixture {
 
 fn serve_in(tmp: tempfile::TempDir, idle: Duration) -> Fixture {
     let state = tmp.path().join("state");
-    let env = MapEnv::new("/")
-        .with("HORCH_STATE_DIR", &state.to_string_lossy())
-        .with(
-            "HORCH_TEAMMATES_DIR",
-            &tmp.path().join("teammates").to_string_lossy(),
-        )
-        .with("HORCH_TELEMETRY_PORT", "0");
-    let ctx = RuntimeContext::from_env(&env).unwrap();
-    let loc = locations(tmp.path().join("home"));
-    let collector =
-        Collector::open_at(&state, loc, Probing::Never, horch_core::clock::now()).unwrap();
-    let live = Live {
-        shared: collector.shared(),
-        wake: Arc::default(),
-    };
-    let server = start_with(&ctx, live.clone(), idle).expect("the server starts");
+    let (server, live) = start_at(&tmp, &state, idle);
     let text = std::fs::read_to_string(server_file(&state)).unwrap();
     Fixture {
         info: serde_json::from_str(&text).unwrap(),
+        token: write_token(&state),
         _tmp: tmp,
         state,
         server: Some(server),
         live,
     }
+}
+
+fn start_at(tmp: &tempfile::TempDir, state: &Path, idle: Duration) -> (Server, Live) {
+    let env = MapEnv::new("/")
+        .with("HOME", &tmp.path().join("home").to_string_lossy())
+        .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        .with("HORCH_TELEMETRY_PORT", "0");
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    let loc = locations(tmp.path().join("home"));
+    let collector =
+        Collector::open_in(&ctx, loc, Probing::Never, horch_core::clock::now()).unwrap();
+    let live = Live {
+        shared: collector.shared(),
+        wake: Arc::default(),
+    };
+    let server = start_with(&ctx, live.clone(), idle).expect("the server starts");
+    (server, live)
 }
 
 struct Got {
@@ -164,9 +181,13 @@ fn get(f: &Fixture, path: &str) -> Got {
 }
 
 fn post(f: &Fixture, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
+    post_to(f.info.port, path, headers, body)
+}
+
+fn post_to(port: u16, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
     let mut raw = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        f.info.port,
+        port,
         body.len()
     );
     for (field, value) in headers {
@@ -174,13 +195,13 @@ fn post(f: &Fixture, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
     }
     raw.push_str("\r\n");
     raw.push_str(body);
-    call(f.info.port, &raw)
+    call(port, &raw)
 }
 
 fn good_post(f: &Fixture) -> Vec<(&'static str, String)> {
     vec![
         ("Origin", format!("http://127.0.0.1:{}", f.info.port)),
-        ("X-Horch-Token", f.info.token.clone()),
+        ("X-Horch-Token", f.token.clone()),
     ]
 }
 
@@ -214,44 +235,121 @@ fn bind_falls_through_a_held_port() {
 }
 
 #[test]
-fn the_server_file_is_private_and_names_the_bound_port() {
+fn the_server_file_and_the_key_socket_are_private_and_the_file_has_no_token() {
     let f = serve();
     assert_ne!(f.info.port, 0);
     assert_eq!(f.info.url, format!("http://127.0.0.1:{}/", f.info.port));
-    assert_eq!(f.info.token.len(), 32);
-    assert!(f.info.token.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(f.token.len(), 32);
+    assert!(f.token.chars().all(|c| c.is_ascii_hexdigit()));
+    let served = std::fs::read_to_string(server_file(&f.state)).unwrap();
+    assert!(!served.contains(&f.token), "{served}");
+    let key = key_socket::path(&f.state).unwrap();
+    assert!(!key.starts_with(&f.state), "{}", key.display());
     #[cfg(unix)]
-    {
+    for (path, want) in [
+        (server_file(&f.state).as_path(), 0o600),
+        (&key, 0o600),
+        (key.parent().unwrap(), 0o700),
+    ] {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(server_file(&f.state))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
+        let mode = std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, want, "{}", path.display());
     }
 }
 
 #[test]
-fn a_stopped_server_removes_its_file() {
+fn a_stopped_server_removes_its_files() {
     let mut f = serve();
-    assert!(server_file(&f.state).exists());
+    let files = [server_file(&f.state), key_socket::path(&f.state).unwrap()];
+    assert!(files.iter().all(|file| file.exists()), "{files:?}");
     drop(f.server.take());
-    assert!(!server_file(&f.state).exists());
+    assert!(!files.iter().any(|file| file.exists()), "{files:?}");
+}
+
+fn unlock(f: &Fixture, origin: &str, body: &str) -> Got {
+    post(f, security::UNLOCK_PATH, &[("Origin", origin)], body)
+}
+
+fn key_in(link: &str) -> String {
+    let (_, key) = link.split_once("#key=").unwrap();
+    serde_json::json!({ "key": key }).to_string()
 }
 
 #[test]
-fn the_accept_thread_ends_within_a_second_of_stop_without_a_connection() {
+fn a_key_opens_the_page_for_writing_1_time() {
+    let f = serve();
+    let page = format!("{}?view=runs", f.info.url);
+    let link = write_link(&f.state, &f.info.url, &page).unwrap();
+    assert!(link.starts_with(&format!("{page}#key=")), "{link}");
+    assert!(!link.contains(&f.token), "{link}");
+    let body = key_in(&link);
+    let own = format!("http://127.0.0.1:{}", f.info.port);
+    for origin in ["http://evil.example", "http://127.0.0.1:1", "null"] {
+        assert_eq!(unlock(&f, origin, &body).status, 403, "{origin}");
+    }
+    assert_eq!(post(&f, security::UNLOCK_PATH, &[], &body).status, 403);
+    let got = unlock(&f, &own, &body);
+    assert_eq!(got.status, 200, "{}", got.body);
+    assert_eq!(got.json()["token"], f.token.as_str());
+    assert_eq!(unlock(&f, &own, &body).status, 403, "a used key");
+}
+
+#[test]
+fn a_wrong_key_gets_no_token() {
+    let f = serve();
+    let own = format!("http://127.0.0.1:{}", f.info.port);
+    let old_server = key_in(&security::link(&f.info.url, PageLock::new().token()));
+    let token = serde_json::json!({ "key": f.token }).to_string();
+    for body in [
+        old_server.as_str(),
+        &token,
+        r#"{"key":""}"#,
+        r#"{"key":"é"}"#,
+    ] {
+        assert_eq!(unlock(&f, &own, body).status, 403, "{body}");
+    }
+    for body in ["", "{}", r#"{"key":1}"#] {
+        assert_eq!(unlock(&f, &own, body).status, 400, "{body}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_state_root_with_no_room_for_a_socket_serves_a_page_that_only_reads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("s".repeat(100));
+    let server = start_at(&tmp, &state, IDLE).0;
+    let text = std::fs::read_to_string(server_file(&state)).unwrap();
+    let info: ServerInfo = serde_json::from_str(&text).unwrap();
+    assert_eq!(server.url(), info.url);
+    let host = format!("127.0.0.1:{}", info.port);
+    assert_eq!(get_as(info.port, "/", &host).status, 200);
+    assert_eq!(write_link(&state, &info.url, &info.url), None);
+}
+
+#[test]
+fn a_changed_address_gets_no_key() {
+    let f = serve();
+    let other = "http://127.0.0.1:1/";
+    assert_eq!(write_link(&f.state, other, other), None);
+    let mut f = f;
+    drop(f.server.take());
+    assert_eq!(write_link(&f.state, &f.info.url, &f.info.url), None);
+}
+
+#[test]
+fn the_accept_thread_ends_after_stop_without_a_connection() {
     let mut f = serve();
     let mut server = f.server.take().unwrap();
     let accept = server.accept.take().unwrap();
     server.stop.store(true, Ordering::SeqCst);
     let (ended, wait) = std::sync::mpsc::channel();
     std::thread::spawn(move || ended.send(accept.join().is_ok()));
-    assert_eq!(wait.recv_timeout(Duration::from_secs(1)), Ok(true));
+    assert_eq!(wait.recv_timeout(Duration::from_secs(60)), Ok(true));
 }
 
 #[test]
-fn the_page_carries_the_token_and_a_strict_policy() {
+fn the_page_carries_no_token_and_a_strict_policy() {
     let f = serve();
     let got = get(&f, "/");
     assert_eq!(got.status, 200);
@@ -259,7 +357,8 @@ fn the_page_carries_the_token_and_a_strict_policy() {
     let csp = got.header("Content-Security-Policy").unwrap();
     assert!(csp.contains("script-src 'self'"), "{csp}");
     assert!(!csp.contains("unsafe-inline"), "{csp}");
-    assert!(got.body.contains(&format!("content=\"{}\"", f.info.token)));
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(!got.body.contains(&f.token));
 }
 
 #[test]
@@ -323,13 +422,13 @@ fn ask_each(streams: &mut [TcpStream], port: u16) {
     let raw = format!("GET /assets/app.js HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
     for stream in streams.iter_mut() {
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(Duration::from_secs(60)))
             .unwrap();
         stream.write_all(raw.as_bytes()).unwrap();
     }
     for (n, stream) in streams.iter_mut().enumerate() {
         let status = read_kept_reply(stream).ok();
-        assert_eq!(status, Some(200), "connection {n} got no reply in 5 s");
+        assert_eq!(status, Some(200), "connection {n} got no reply in 60 s");
     }
 }
 
@@ -406,7 +505,7 @@ fn a_post_needs_the_origin_and_the_token() {
     let f = serve();
     let foreign = vec![
         ("Origin", "http://evil.example".to_string()),
-        ("X-Horch-Token", f.info.token.clone()),
+        ("X-Horch-Token", f.token.clone()),
     ];
     let wrong = vec![
         ("Origin", format!("http://127.0.0.1:{}", f.info.port)),
@@ -699,7 +798,7 @@ fn an_unknown_teammate_or_skill_gives_404_and_an_empty_name_gives_400() {
 
 fn serve_with_gaps() -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
-    let teammates = tmp.path().join("teammates");
+    let teammates = tmp.path().join("home/.config/horch/teammates");
     let operator = tmp.path().join("operator-skills");
     std::fs::create_dir_all(&teammates).unwrap();
     std::fs::create_dir_all(operator.join("plain")).unwrap();

@@ -1,12 +1,17 @@
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
+use horch_core::harness::pane_check::PaneCheck;
+use horch_core::hooks::Host;
+use horch_core::messaging::broker::Broker;
 use horch_core::messaging::delivery;
 use horch_core::messaging::message::MAX_INLINE;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish;
+use horch_core::taskledger::finish::hooks::{before_done, LedgerHooks};
+use horch_core::taskledger::finish::{self, codesweep};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs::{self, Run};
@@ -61,6 +66,20 @@ pub(super) fn done_exit(
         bail!("--output needs a worker that holds a task: it records the file on that task");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn deliver_findings(ctx: &RuntimeContext, store: &Store, counts: &str) -> Result<()> {
+    let input = std::io::stdin();
+    if input.is_terminal() {
+        bail!("--findings reads the findings from stdin. Give them in the command that your ticket states");
+    }
+    codesweep::deliver(
+        store.conn(),
+        &evidence_root(ctx),
+        &worker_id(ctx)?,
+        counts,
+        input,
+    )
 }
 
 fn warn_long_summary(summary: &str) {
@@ -119,17 +138,18 @@ pub(super) fn worktree_cmd(
     store: &mut Store,
     command: WorktreeCommand,
 ) -> Result<ExitCode> {
-    let wid = worker_id(ctx)?;
     let git = Git::new(&ctx.bins.harness.git);
     let rules = ctx.paths.config_root.join("rules");
     match command {
         WorktreeCommand::New { name, from } => {
+            let wid = worker_id(ctx)?;
             let from = from.as_deref();
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, from, false, None)?;
             taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             print_created(&wt.path, &wt.branch, &wt.base);
         }
         WorktreeCommand::Scratch { name } => {
+            let wid = worker_id(ctx)?;
             let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true, None)?;
             taskledger::worktree_ops::sync_rules_mirror(&git, &rules, &wt);
             output::println(&format!("path: {}", wt.path));
@@ -142,8 +162,8 @@ pub(super) fn worktree_cmd(
             keep_branch,
             run,
         } => {
-            let run_id = drop_run_id(ctx, store, &wid, &run)?;
-            drop_worktree_cmd(store, &git, &run_id, &name, &reason, keep_branch)?
+            let run = resolve_run(ctx, store, &run)?;
+            drop_worktree_cmd(store, &git, &run.run_id, &name, &reason, keep_branch)?
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -156,15 +176,6 @@ pub(in crate::cmd) fn print_created(path: &str, branch: &str, base: &str) {
     output::println(&format!(
         "Work and commit in {path}. When the work is complete, run: horch ledger finish"
     ));
-}
-
-fn drop_run_id(ctx: &RuntimeContext, store: &Store, wid: &str, run: &RunArg) -> Result<String> {
-    if run.named(ctx).is_some() {
-        return Ok(resolve_run(ctx, store, run)?.run_id);
-    }
-    workers::get(store.conn(), wid)?
-        .run_id
-        .context("worker has no run")
 }
 
 fn drop_worktree_cmd(
@@ -405,7 +416,7 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
         gh: ctx.bins.gh.clone(),
         node: ctx.bins.node.clone(),
         complexity_cli: complexity_cli(ctx, &roots),
-        gdcomplexity_cli: gdcomplexity_cli(ctx, &evidence_root),
+        gdcomplexity_cli: ctx.bins.gdcomplexity_cli.clone(),
         code_sweep_dir: code_sweep_dir(ctx, &roots),
         evidence_root,
         shell: PathBuf::from(if cfg!(unix) { "/bin/sh" } else { "sh" }),
@@ -414,8 +425,30 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
             bin: ctx.bins.harness.codex.clone(),
             state_root: ctx.paths.state_root.clone(),
             personas: Vec::new(),
+            pane: ctx
+                .broker_parent
+                .as_deref()
+                .map(|socket| PaneCheck::of(&ctx.bins.harness.codex, socket)),
         },
-        broker: ctx.broker_socket.clone(),
+        broker: ctx.broker_socket.clone().map(Broker::Socket),
+        hooks: None,
+    }
+}
+
+pub fn tools_with_hooks(ctx: &RuntimeContext) -> finish::Tools {
+    let roster = load_roster_unwarned(ctx, None)
+        .inspect_err(|e| {
+            eprintln!("horch ledger: NOTE: no hook runs, because the roster does not load: {e:#}");
+        })
+        .ok();
+    let tools = tools(ctx);
+    let host = Host {
+        pane_check: tools.codex.pane.clone(),
+        ..Host::from_context(ctx)
+    };
+    finish::Tools {
+        hooks: roster.map(|roster| LedgerHooks { host, roster }),
+        ..tools
     }
 }
 
@@ -445,13 +478,6 @@ fn complexity_cli(ctx: &RuntimeContext, roots: &[PathBuf]) -> Option<PathBuf> {
             })
             .map(|d| d.join("code/cli/dist/index.js"))
         })
-}
-
-fn gdcomplexity_cli(ctx: &RuntimeContext, evidence_root: &Path) -> Option<PathBuf> {
-    ctx.bins
-        .gdcomplexity_cli
-        .clone()
-        .or_else(|| finish::complexity::write_gdcomplexity(evidence_root).ok())
 }
 
 pub(in crate::cmd) fn evidence_root(ctx: &RuntimeContext) -> PathBuf {
@@ -548,6 +574,11 @@ fn done_with_outputs(
     outputs: &[PathBuf],
 ) -> Result<()> {
     let wid = worker_id(ctx)?;
+    if unlanded.is_none() {
+        for line in before_done(&store, &tools_with_hooks(ctx), &wid)? {
+            output::println(&line);
+        }
+    }
     let in_pane = in_worker_pane(ctx);
     let budget = delivery::start_push_budget(delivery::done_push_budget(&ctx.settings.faults));
     if budget.is_some() && in_pane {
@@ -607,7 +638,7 @@ pub fn handoff_cmd(ctx: &RuntimeContext, mut store: Store, path: &Path) -> Resul
     done
 }
 
-fn existing_file(ctx: &RuntimeContext, path: &Path, what: &str) -> Result<PathBuf> {
+pub(super) fn existing_file(ctx: &RuntimeContext, path: &Path, what: &str) -> Result<PathBuf> {
     let full = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -637,6 +668,7 @@ fn wake_after_done(ctx: &RuntimeContext, store: &Store, run: &Run, c: &finish::C
     if c.unlanded {
         wake_unlanded(ctx, store, run, c);
     }
+    taskledger_wake::fix_done(ctx, store, &c.task_id);
     taskledger_wake::after_done(ctx, store, run);
 }
 

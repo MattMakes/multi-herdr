@@ -3,9 +3,13 @@ mod graph;
 #[path = "skills_cli/search.rs"]
 mod search;
 
+#[path = "../../horch-marketplace/tests/support/child.rs"]
+mod child;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use child::assert_decoy_untouched;
 use horch_core::harness::HarnessKind;
 use horch_core::roster::Teammate;
 use horch_core::skills::{MaterializedSkills, SkillCatalog, SkillResolution};
@@ -445,33 +449,10 @@ fn entry_commit(catalog: &SkillCatalog) -> String {
 
 #[test]
 fn git_env_cannot_reach_another_repository() {
-    use horch_marketplace::git::{repo_state, GitRunner};
-    let w = World::new().with_git();
-    let Some(git) = w.git.clone() else { return };
-    let decoy = w.root.join("decoy");
-    std::fs::create_dir(&decoy).unwrap();
-    GitRunner::new(git)
-        .with_env("GIT_CONFIG_GLOBAL", w.root.join("gitconfig"))
-        .run(&decoy, &["init", "--quiet", "-b", "trunk"])
-        .unwrap();
-    let before = repo_state(&decoy.join(".git"));
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "skills_cli::git_env_decoy_child",
-            "--ignored",
-            "--test-threads=1",
-        ])
-        .env("GIT_DIR", decoy.join(".git"))
-        .env("GIT_WORK_TREE", &decoy)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
-        "{}",
-        text(&out)
-    );
-    assert_eq!(repo_state(&decoy.join(".git")), before, "the decoy changed");
+    let Some(git) = World::new().with_git().git else {
+        return;
+    };
+    assert_decoy_untouched(&git, "skills_cli::git_env_decoy_child");
 }
 
 #[test]

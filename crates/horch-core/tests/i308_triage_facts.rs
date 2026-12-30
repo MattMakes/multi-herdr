@@ -212,3 +212,68 @@ fn json_has_the_same_rows() {
     assert_eq!(v["rows"][0]["ahead"], 0);
     assert_eq!(v["pr_offered"], false);
 }
+
+#[test]
+fn a_folder_that_is_no_worktree_is_marked_shows_no_git_facts_and_suggests_keep() {
+    let w = World::new();
+    let base = w.rev("main");
+    let path = w.worktree("empty", "empty", &base);
+    commit(&path, "work.txt", "work\n");
+    ledger_row_at(&w, &path, "empty", "unlanded", None);
+    std::fs::remove_dir_all(&path).unwrap();
+    write(&path, ".claude/.cc-writes", "12345");
+    write(&w.root, "untracked.txt", "untracked\n");
+
+    let rows = collect(&w);
+
+    let r = row(&rows, "empty");
+    let why = r.not_a_worktree.as_deref().unwrap();
+    assert!(why.contains("has no .git file"), "{why}");
+    assert_eq!((r.tip.as_deref(), r.ahead, r.behind), (None, 0, 0));
+    assert_eq!(r.uncommitted.untracked, 0);
+    assert_eq!(r.age.last_commit_at, None);
+    assert_eq!(r.disk.as_ref().unwrap().bytes, 5);
+    let text = triage::render(&rows);
+    assert!(text.contains("not a worktree: "), "{text}");
+    assert!(!text.contains("ahead"), "{text}");
+    assert!(
+        text.contains("| W1 | empty    | KEEP      |          |           |\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_worktree_is_not_marked_and_gets_no_suggestion() {
+    let w = World::new();
+    let base = w.rev("main");
+    w.worktree("feat", "feat", &base);
+
+    let rows = collect(&w);
+
+    assert_eq!(rows[0].not_a_worktree, None);
+    let text = triage::render(&rows);
+    assert!(!text.contains("KEEP"), "{text}");
+}
+
+#[test]
+fn a_scratch_worktree_with_no_live_worker_is_parked_only_after_its_run_ends() {
+    let w = World::new();
+    ledger_row(&w, "perf-base", "open", Some("stopped"));
+    w.store
+        .conn()
+        .execute_batch(
+            "INSERT INTO worktree_modes (worktree_id, run_id, name, scratch)
+             VALUES ('wt-perf-base', 'r1', 'perf-base', 1);",
+        )
+        .unwrap();
+
+    let while_open = collect(&w);
+    w.store
+        .conn()
+        .execute("UPDATE runs SET status = 'done'", [])
+        .unwrap();
+    let after_the_end = collect(&w);
+
+    assert!(while_open.is_empty(), "{while_open:#?}");
+    assert_eq!(row(&after_the_end, "perf-base").origin, "ledger");
+}

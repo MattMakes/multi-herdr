@@ -18,7 +18,7 @@ compact_at: 160000
 permission_mode: auto
 skills: [design-imagery, slide-deck, ui-taste]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
-args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+args: ["-c", "features.multi_agent=false"]
 skill_links:
   design-imagery: {class: gating, when: [{ticket_keyword: image}, {ticket_keyword: hero}, {ticket_keyword: mood}], note: "generated images and the prompt for each image"}
   slide-deck: {class: gating, when: [{ticket_keyword: deck}, {ticket_keyword: slides}, {ticket_keyword: pitch}, {ticket_keyword: presentation}], note: "deck structure, slide copy, layouts and the offline HTML deck template"}

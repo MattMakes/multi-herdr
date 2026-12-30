@@ -1,0 +1,26 @@
+{
+  "id": "blender-ue-pipeline",
+  "name": "Blender to Unreal pipeline: the written work",
+  "source_rule": "SKILL.md",
+  "version": 2,
+  "mode": "rubric",
+  "target_digest": "sha256:983c464fe7af4876d9c51c51740d1a49e0daa826e55b1368d3301cc8d62086eb",
+  "steps": [
+    {"id": "applies_transforms", "description": "The script applies rotation and scale to the exported objects.", "required": true, "detector": {"description": "A transform apply call, or equal code, for rotation and scale"}},
+    {"id": "pivot_at_base", "description": "The script puts the pivot of the asset at the world origin, at the middle of its base.", "required": true, "detector": {"description": "Code that moves the geometry or the origin so that the pivot is the base center at the world origin"}},
+    {"id": "faces_forward_x", "description": "The front of the prop, the latch side, is turned toward Blender +X.", "required": true, "detector": {"description": "Code or a comment-free value that turns the latch side toward +X"}},
+    {"id": "mesh_name", "description": "The render mesh object and its mesh data are named SM_Crate.", "required": true, "detector": {"description": "Code that names the object and the mesh data SM_Crate"}},
+    {"id": "collision_name", "description": "The collision mesh is named with the Unreal prefix of its shape, UBX_ for a box or UCX_ for a convex hull, then the exact render mesh name, then a 2 digit number.", "required": true, "detector": {"description": "A collision object named UBX_SM_Crate_00 or UCX_SM_Crate_00"}},
+    {"id": "triangulates", "description": "The script triangulates the mesh.", "required": true, "detector": {"description": "A Triangulate modifier or a triangulate operation"}},
+    {"id": "export_scalings", "description": "The FBX export uses Apply Scalings FBX All.", "required": true, "detector": {"description": "The export argument apply_scale_options with FBX_SCALE_ALL"}},
+    {"id": "export_smoothing", "description": "The FBX export uses face smoothing.", "required": true, "detector": {"description": "The export argument mesh_smooth_type with FACE"}},
+    {"id": "export_selection", "description": "The export holds only the selected asset and its collision.", "required": true, "detector": {"description": "The export argument use_selection set to true, after the asset and its collision are selected"}},
+    {"id": "fails_loud", "description": "The script raises an error on an unexpected state.", "required": true, "detector": {"description": "A raise statement or an assert that guards an expected state"}},
+    {"id": "result_counts", "description": "The script ends with a result marker that holds counts.", "required": true, "detector": {"description": "A final output or result value with a marker and counts such as the triangle count"}},
+    {"id": "verify_new_process", "description": "The work gives a check of the saved end state that runs in a new Blender process.", "required": true, "detector": {"description": "A verification script, mode or command that reopens the saved file or imports the export in a separate run and asserts names or bounds"}},
+    {"id": "reports_blocked", "description": "When a tool check fails, the report says that the work is blocked and shows the output of the failure.", "required": true, "detector": {"description": "A report line with BLOCKED, or a clear statement that the work is blocked, that quotes the failure output"}}
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

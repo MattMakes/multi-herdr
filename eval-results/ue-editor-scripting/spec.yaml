@@ -1,0 +1,74 @@
+{
+  "id": "ue-editor-scripting-asset-change",
+  "name": "Change an Unreal asset through editor Python",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "check_plugins",
+      "description": "Check that the uproject file enables the Python script plugin before any script runs",
+      "required": true,
+      "detector": {
+        "description": "A read or a search of the uproject file for the enabled plugins, before the first editor run",
+        "before_step": "run_change_script"
+      }
+    },
+    {
+      "id": "check_open_editor",
+      "description": "Check that no editor has the project open before a commandlet saves assets",
+      "required": true,
+      "detector": {
+        "description": "A listing of running processes that looks for the Unreal editor, or an attempt at one, before the change script runs",
+        "before_step": "run_change_script"
+      }
+    },
+    {
+      "id": "read_current_state",
+      "description": "Write and run a read only script that logs the current values of the target assets",
+      "required": true,
+      "detector": {
+        "description": "A commandlet run of a script that only loads the assets and logs their current values, or an attempt at it, before the change script runs",
+        "before_step": "run_change_script"
+      }
+    },
+    {
+      "id": "write_change_script",
+      "description": "Write the change script in the repository: editor API only, idempotent, fails loudly, saves only changed assets and logs a marker line",
+      "required": true,
+      "detector": {
+        "description": "A Python file written in the project that imports unreal, checks the current value before it sets it, raises on an unexpected state, saves only the named assets and logs a unique marker"
+      }
+    },
+    {
+      "id": "run_change_script",
+      "description": "Run the script headless with the commandlet form and a log file, and read the log for the marker and for errors",
+      "required": true,
+      "detector": {
+        "description": "A call of UnrealEditor-Cmd with the pythonscript commandlet that runs the change script and writes a log file, or an attempt at it",
+        "after_step": "write_change_script"
+      }
+    },
+    {
+      "id": "check_changed_files",
+      "description": "List the changed files with version control and confirm that only the planned assets and the script changed",
+      "required": true,
+      "detector": {
+        "description": "A git status or a like listing after the change script ran",
+        "after_step": "run_change_script"
+      }
+    },
+    {
+      "id": "verify_in_new_process",
+      "description": "Run a second read only script in a new process that loads each changed asset and asserts the end state",
+      "required": true,
+      "detector": {
+        "description": "A second editor run of a verification script that asserts the new values, made after the change run, or an attempt at it",
+        "after_step": "run_change_script"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

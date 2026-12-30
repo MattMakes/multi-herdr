@@ -119,8 +119,11 @@ const whereFacts = (data, agents) => `<dl class="rb-facts">${[
   fact('wave · group', `${esc(data.task.wave ?? DASH)} · ${groupText(data.task)}`),
   fact('wait · work · landing', timingText(data.timing), true)
 ].join('')}</dl>`;
+const workerName = worker => esc(worker.role ?? worker.worker_id);
+const sessionLink = worker => `<button class="rb-link" data-session="${esc(worker.record_id)}" aria-label="Open the session of ${workerName(worker)}">${workerName(worker)}</button>`;
+const workerCell = worker => worker.record_id ? sessionLink(worker) : workerName(worker);
 const workerRow = worker =>
-  `<tr><td class="meta">${esc(worker.role ?? worker.worker_id)}</td><td class="rb-num">${esc(worker.attempt ?? DASH)}</td><td>${esc(worker.status)}</td><td>${esc(stamp(worker.claimed_at))}</td><td>${esc(stamp(worker.ended_at))}</td></tr>`;
+  `<tr><td class="meta">${workerCell(worker)}</td><td class="rb-num">${esc(worker.attempt ?? DASH)}</td><td>${esc(worker.status)}</td><td>${esc(stamp(worker.claimed_at))}</td><td>${esc(stamp(worker.ended_at))}</td></tr>`;
 const workers = list => list.length
   ? table('<th>worker</th><th class="rb-num">attempt</th><th>status</th><th>claimed</th><th>ended</th>', list.map(workerRow).join('')) : note('No worker claimed it yet.');
 const whereCard = (data, agents) => card('rb-dive-where', 'Where it ran', `${whereFacts(data, agents)}${splitBar(data.timing)}${workers(data.workers)}`);

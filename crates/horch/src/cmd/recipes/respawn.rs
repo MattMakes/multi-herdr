@@ -144,7 +144,7 @@ mod tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        PaneHost::herdr_bin(bin)
+        crate::test_support::herdr_at(&bin)
     }
 
     #[test]

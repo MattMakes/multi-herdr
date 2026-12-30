@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tiny-notes.example/sitemap.xml

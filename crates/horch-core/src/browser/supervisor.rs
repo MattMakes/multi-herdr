@@ -1,12 +1,12 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::clock::civil::{DateTime, Utc};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 
-use super::endpoint::{is_page, lock, Browser};
+use super::endpoint::{lock, Browser};
 use super::{BrowserRuntime, DevTools, LaunchSpec, Process};
 use crate::exeid::exe_identity;
 use crate::fsx::{self, DirLockGuard, PRIVATE_FILE};
@@ -81,6 +81,9 @@ pub fn stop(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime, force: bool) -> 
         return Ok(Stopped::WasStopped);
     }
     let _lock = browser.wait_for_start_lock()?;
+    if browser.live().is_none() {
+        browser.recorded_state()?;
+    }
     let supervisors = browser.supervisors();
     for supervisor in &supervisors {
         runtime.signal(*supervisor, Stop::Term);
@@ -105,11 +108,16 @@ struct Supervisor<'a> {
 
 impl Supervisor<'_> {
     fn run(mut self) -> Outcome {
+        let mut last_problem = None;
         while !(self.stop)() {
-            match self.poll() {
+            let problem = match self.poll() {
                 Ok(Some(outcome)) => return outcome,
-                Ok(None) => {}
-                Err(e) => eprintln!("horch browser supervise: {e:#}"),
+                Ok(None) => None,
+                Err(e) => Some(format!("horch browser supervise: {e:#}")),
+            };
+            if problem != last_problem {
+                problem.iter().for_each(|text| eprintln!("{text}"));
+                last_problem = problem;
             }
             self.rest();
         }
@@ -157,7 +165,8 @@ impl Supervisor<'_> {
 
     fn is_over(&mut self, live: Option<&DevTools>) -> Result<bool> {
         let Some(live) = live else {
-            let recorded = self.browser.state().and_then(|s| s.chrome.process());
+            let recorded = self.browser.recorded_state()?;
+            let recorded = recorded.and_then(|s| s.chrome.process());
             return Ok(!recorded.is_some_and(|p| self.browser.is_running(p)));
         };
         if self.browser.is_active(live) {
@@ -222,6 +231,11 @@ impl Browser<'_> {
         if self.supervised() {
             return;
         }
+        if let Err(e) = self.recorded_state() {
+            let warning = format!("horch: warning: the shared Chrome has no supervisor: {e:#}");
+            fsx::warn_once_per_file(&self.paths.state_file(), &warning);
+            return;
+        }
         if let Err(e) = self.start_supervisor(live) {
             eprintln!("horch: warning: could not start the supervisor of the shared Chrome: {e:#}");
         }
@@ -230,7 +244,7 @@ impl Browser<'_> {
     fn start_supervisor(&self, live: &DevTools) -> Result<()> {
         let recorded = self.state_of(live);
         let mut state = recorded.unwrap_or_else(|| self.new_state(live, None, None));
-        let bin = self.end_replaced_supervisor()?;
+        self.end_replaced_supervisor()?;
         let timeout = state.chrome.idle_timeout_secs.to_string();
         let mut args: Vec<OsString> = ["browser", "supervise", "--idle-timeout", &timeout]
             .map(Into::into)
@@ -239,7 +253,7 @@ impl Browser<'_> {
             args.extend(["--workspace", fleet.as_str()].map(OsString::from));
         }
         let spec = LaunchSpec {
-            bin: bin.map_or_else(|| self.ctx.bins.exe(), Ok)?,
+            bin: self.ctx.bins.exe()?,
             args,
             log: self.paths.supervisor_log(),
         };
@@ -252,26 +266,53 @@ impl Browser<'_> {
         self.record(&state)
     }
 
-    fn end_replaced_supervisor(&self) -> Result<Option<PathBuf>> {
+    fn end_replaced_supervisor(&self) -> Result<()> {
         let Some(holder) = self.running_holder(&self.paths.supervisor_lock()) else {
-            return Ok(None);
+            return Ok(());
         };
         if let Some(process) = process_of(&holder) {
+            ensure!(
+                self.is_a_supervisor(process),
+                "the lock of the supervisor names pid {}, which is no supervisor of horch. Remove {}",
+                process.pid,
+                self.paths.supervisor_lock().display()
+            );
             self.runtime.signal(process, Stop::Term);
             if !self.wait(|| !self.is_running(process)) {
                 bail!("the old supervisor (pid {}) did not stop", process.pid);
             }
         }
-        let exe = holder.exe.map(|exe| PathBuf::from(exe.path));
-        Ok(exe.filter(|path| path.is_file()))
+        Ok(())
     }
 
     fn supervisors(&self) -> Vec<Process> {
         let recorded = self.state().and_then(|s| s.supervisor);
         let mut found = Vec::from_iter(self.known_supervisor());
         found.extend(recorded.filter(|p| !found.contains(p)));
-        found.retain(|p| self.is_running(*p));
+        found.retain(|p| self.is_running(*p) && self.is_a_supervisor(*p));
         found
+    }
+
+    fn is_a_supervisor(&self, process: Process) -> bool {
+        self.group_has(process, |command| command.contains(" browser supervise"))
+    }
+
+    fn is_the_chrome(&self, process: Process) -> bool {
+        let state_root = &self.ctx.paths.state_root;
+        let profile = self.paths.profile();
+        let profile = profile.strip_prefix(state_root).unwrap_or(&profile);
+        self.group_has(process, |command| {
+            let rest = command.split_once("--user-data-dir=").map(|(_, rest)| rest);
+            let folder = rest.and_then(|rest| rest.split(" --").next());
+            folder.is_some_and(|folder| Path::new(folder.trim()).ends_with(profile))
+        })
+    }
+
+    fn group_has(&self, process: Process, is_ours: impl Fn(&str) -> bool) -> bool {
+        match self.runtime.group_commands(process) {
+            Ok(commands) => commands.iter().any(|command| is_ours(command)),
+            Err(_) => cfg!(not(unix)),
+        }
     }
 
     fn running_holder(&self, lock: &Path) -> Option<LockHolder> {
@@ -279,15 +320,15 @@ impl Browser<'_> {
     }
 
     fn is_active(&self, live: &DevTools) -> bool {
-        self.contexts(live) != Some(0) || self.has_used_target(live) || self.has_recent_activity()
+        self.has_client(live) || self.has_recent_activity()
     }
 
-    fn has_used_target(&self, live: &DevTools) -> bool {
-        let list = self.json(live, "/json/list");
-        let Some(targets) = list.as_ref().and_then(Value::as_array) else {
-            return true;
-        };
-        targets.iter().filter(|t| is_page(t)).count() > 1 || targets.iter().any(is_used)
+    fn has_client(&self, live: &DevTools) -> bool {
+        let reply = self.runtime.cdp(live, "Target.getTargets").ok();
+        let targets = reply
+            .as_ref()
+            .and_then(|r| r.get("targetInfos")?.as_array());
+        targets.is_none_or(|targets| targets.iter().any(may_be_attached))
     }
 
     fn has_recent_activity(&self) -> bool {
@@ -304,9 +345,10 @@ impl Browser<'_> {
         let live = self.live();
         let state = match &live {
             Some(live) => self.state_of(live),
-            None => self.state(),
+            None => self.recorded_state()?,
         };
-        let process = state.and_then(|s| s.chrome.process());
+        let recorded = state.and_then(|s| s.chrome.process());
+        let process = recorded.filter(|p| self.is_the_chrome(*p));
         let ended = || match process {
             Some(process) => !self.runtime.group_alive(process),
             None => self.live().is_none(),
@@ -350,12 +392,8 @@ impl Browser<'_> {
     }
 }
 
-fn is_used(target: &Value) -> bool {
-    let text = |key| target.get(key).and_then(Value::as_str);
-    let attached = target.get("attached").and_then(Value::as_bool) == Some(true);
-    let used_page = is_page(target)
-        && (text("url") != Some("about:blank") || text("webSocketDebuggerUrl").is_none());
-    attached || used_page
+fn may_be_attached(target: &Value) -> bool {
+    target.get("attached").and_then(Value::as_bool) != Some(false)
 }
 
 fn process_of(holder: &LockHolder) -> Option<Process> {
@@ -363,7 +401,7 @@ fn process_of(holder: &LockHolder) -> Option<Process> {
     Some(Process { pid, started })
 }
 
-fn lock_holder(lock: &Path) -> Option<LockHolder> {
+pub(super) fn lock_holder(lock: &Path) -> Option<LockHolder> {
     let read = |name| fsx::read_regular_bounded(&lock.join(name)).ok().flatten();
     let owner: Value = serde_json::from_str(&read("owner")?).ok()?;
     let acquired = owner.get("acquired_at").and_then(Value::as_str);

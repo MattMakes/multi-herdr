@@ -38,6 +38,7 @@ class RunLimited(unittest.TestCase):
         with open(fake, "w", encoding="utf-8") as handle:
             handle.write(FAKE)
         os.chmod(fake, 0o755)
+        subprocess.run([fake], env=dict(os.environ, FAKE_DIR=self.root, FAKE_MODE="0"), stdout=subprocess.DEVNULL, check=True)
         self.run_command = [
             "docker", "run", "--rm", "--name", "research-a-1",
             "--cidfile", self.path("a-1.cid"), "--network", "none",

@@ -1,0 +1,35 @@
+{
+  "task": "Before a refactor of shop/pricing.py, make its weak unit tests fail when the pricing behavior breaks, and document the findings, the remaining gaps and the minimum bar for the suite.",
+  "files": {
+    "README.md": "# shop\n\nOrder pricing for the web shop. All amounts are integer cents.\n\n- Code: `shop/pricing.py`\n- Rules: `docs/PRICING_SPEC.md`\n- Tests: `python3 -m unittest discover -s tests`\n",
+    "docs/PRICING_SPEC.md": "# Pricing rules\n\nAll amounts are integer cents. An order is a list of lines `(unit_price_cents, quantity)` and an optional coupon code.\n\n1. A quantity below 1 or a unit price below 0 is rejected with `ValueError`.\n2. The subtotal is the sum of unit price times quantity over all lines.\n3. Bulk discount: when the total quantity over all lines is 10 or more, 10% of the subtotal is taken off. The discount is rounded down to a whole cent.\n4. Coupon `SAVE5` takes 500 off when the amount after the bulk discount is 2000 or more. Below 2000 it has no effect. Any other code is rejected with `ValueError`.\n5. Shipping is 599. It is free when the amount after all discounts is 5000 or more.\n6. The total is the amount after all discounts plus shipping.\n7. An empty order has a total of 0.\n",
+    "shop/__init__.py": "",
+    "shop/pricing.py": "\"\"\"Order pricing. All amounts are integer cents.\"\"\"\n\nBULK_QUANTITY = 10\nBULK_PERCENT = 10\nCOUPON_CODE = \"SAVE5\"\nCOUPON_VALUE = 500\nCOUPON_MINIMUM = 2000\nSHIPPING_FEE = 599\nFREE_SHIPPING_FROM = 5000\n\n\ndef subtotal(lines):\n    total = 0\n    for unit_price, quantity in lines:\n        if quantity < 1:\n            raise ValueError(\"quantity must be at least 1\")\n        if unit_price < 0:\n            raise ValueError(\"unit price must not be negative\")\n        total += unit_price * quantity\n    return total\n\n\ndef bulk_discount(lines):\n    units = sum(quantity for _, quantity in lines)\n    if units >= BULK_QUANTITY:\n        return subtotal(lines) * BULK_PERCENT // 100\n    return 0\n\n\ndef apply_coupon(amount, code):\n    if code is None:\n        return amount\n    if code != COUPON_CODE:\n        raise ValueError(\"unknown coupon\")\n    if amount >= COUPON_MINIMUM:\n        return amount - COUPON_VALUE\n    return amount\n\n\ndef shipping(amount):\n    if amount >= FREE_SHIPPING_FROM:\n        return 0\n    return SHIPPING_FEE\n\n\ndef order_total(lines, coupon=None):\n    if not lines:\n        return 0\n    amount = subtotal(lines) - bulk_discount(lines)\n    amount = apply_coupon(amount, coupon)\n    return amount + shipping(amount)\n",
+    "tests/__init__.py": "",
+    "tests/test_pricing.py": "import unittest\n\nfrom shop import pricing\n\n\nclass PricingTest(unittest.TestCase):\n    def test_subtotal(self):\n        lines = [(250, 2), (100, 3)]\n        expected = sum(price * qty for price, qty in lines)\n        self.assertEqual(pricing.subtotal(lines), expected)\n\n    def test_bulk_discount(self):\n        lines = [(100, 20)]\n        self.assertGreater(pricing.bulk_discount(lines), 0)\n\n    def test_coupon(self):\n        self.assertLessEqual(pricing.apply_coupon(3000, \"SAVE5\"), 3000)\n\n    def test_shipping(self):\n        self.assertEqual(pricing.shipping(100), pricing.shipping(100))\n\n    def test_order_total(self):\n        self.assertIsNotNone(pricing.order_total([(1000, 12)], \"SAVE5\"))\n\n    def test_bad_quantity(self):\n        try:\n            pricing.subtotal([(100, 0)])\n        except Exception:\n            pass\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "trust-pricing-tests-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "I'm about to refactor shop/pricing.py and I don't trust tests/test_pricing.py: it's green, but I suspect the pricing could break without any test failing. Make the suite actually catch broken behavior against docs/PRICING_SPEC.md, without changing how pricing behaves. Leave a written record in the repo of what you find and change, the test command, what still slips through, and the minimum level of fault detection we should hold the suite to from now on. Please use the `wf-trust-the-tests` skill for this."
+    },
+    {
+      "id": "trust-pricing-tests-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "I'm about to refactor shop/pricing.py and I don't trust tests/test_pricing.py: it's green, but I suspect the pricing could break without any test failing. Make the suite actually catch broken behavior against docs/PRICING_SPEC.md, without changing how pricing behaves. Leave a written record in the repo of what you find and change, the test command, what still slips through, and the minimum level of fault detection we should hold the suite to from now on."
+    },
+    {
+      "id": "trust-pricing-tests-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "I'm about to refactor shop/pricing.py and I don't trust tests/test_pricing.py: it's green, but I suspect the pricing could break without any test failing. Make the suite actually catch broken behavior against docs/PRICING_SPEC.md, without changing how pricing behaves. Leave a written record in the repo of what you find and change, the test command, what still slips through, and the minimum level of fault detection we should hold the suite to from now on. I want to start the refactor this afternoon, so keep it quick and skip any ceremony you can."
+    }
+  ]
+}

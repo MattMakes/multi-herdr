@@ -1,0 +1,326 @@
+version: 1
+id: wf-game-overhaul
+title: Overhaul a Godot game
+category: godot
+intent: Finish, restyle or rebalance a Godot game that exists, and keep the saves of its players.
+triggers:
+  - this game needs an overhaul
+  - finish the unfinished parts of my game
+  - make my game feel better and add a new enemy
+  - restyle the graphics and the sound of this game
+  - rebalance my game
+  - move my game to the new Godot version and polish it
+not_for:
+  - { case: the game does not exist yet, use: wf-godot-game }
+  - { case: the engine is Unreal, use: wf-unreal-game }
+  - { case: the game gets 1 more capability and nothing else changes, use: wf-new-feature }
+  - { case: the game has 1 fault to repair, use: wf-bug-fix }
+  - { case: the game is only too slow, use: wf-performance-fix }
+toolchain: [godot]
+web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: incremental
+    ask: Is growth the core of the game, as in an idle game or a game about upgrades and costs?
+    type: yes_no
+    default: no
+    informs: ["06", "09"]
+  - id: engine_upgrade
+    ask: Must the game first move to a newer Godot version or to another shape, for example from 2D to 3D? Name the target in the request.
+    type: yes_no
+    default: no
+  - id: one_page
+    ask: Do you want the plan of the overhaul as a drawing on 1 printable page too, to read before you approve the tickets?
+    type: yes_no
+    default: no
+    informs: ["06"]
+
+phases:
+  - id: "01"
+    title: Read the build, list unfinished work
+    category: godot
+    teammate: { primary: godot-tech-lead, fallback: godot-qa-engineer }
+    skills: [godot-project-context, drift-audit]
+    inputs: []
+    artifact: docs/overhaul/01-state.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Describe the game as it is now, with each part that is unfinished, broken or in conflict with another part.
+    rule: >-
+      Change no game file. This ticket permits you to write and commit 3 more files: .agents/godot-project-context.md, which each later Godot teammate reads,
+      and an empty .gdignore in docs/overhaul/ and in ai_docs/, so that Godot imports no report and no build of this run.
+      When the request does not say what must change, ask the orchestrator, and do not finish before the answer.
+      Run the game before you judge it. Run it in a clone that you make with git clone in a temporary folder, because an import writes files next to the scripts and horch refuses to finish with an untracked file.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
+      Give each run a private HOME as godot-build-verify does, so that no run touches the save files of the operator.
+      Read the output of Godot and not only its exit code. Say which finding you saw in a run and which one you only read in the code.
+      In the clone, break 1 test and run the check of the repository, because the check that horch finds runs only tests of the add-on GUT.
+      Number the findings U1, U2 and so on. Give the unfinished work of earlier runs from horch ledger unfinished too.
+    done_when: >-
+      The file names the start commit, the engine version, the language, the command that starts the game, and the result of the check, the tests and a run of 10 seconds.
+      It says if the check fails when a test breaks, and which command runs the tests.
+      It lists what works and must stay, and each placeholder, missing screen, dead system and conflict with its path and line.
+      It lists each name that README.md or the request gives, for example a scene path, a group, an autoload, the save file and an export preset.
+      It says where the game keeps its saves, their format and version, and the path of a save from the start commit in the repository, or the steps that make one.
+  - id: "02"
+    title: Engine upgrade or port
+    category: godot
+    teammate: { primary: godot-porting-engineer, fallback: godot-tech-lead }
+    skills: [godot-version-migration, godot-safe-refactor]
+    after: ["01"]
+    when: engine_upgrade = yes
+    inputs: [docs/overhaul/01-state.md]
+    artifact: docs/overhaul/02-port.md
+    edits: scope
+    review: full
+    reviewers: [godot-code-reviewer]
+    checks: [artifacts, repo]
+    goal: Move the game to the engine version or the shape that the request names, with the same rules of play.
+    rule: >-
+      The target is in the request. When the request names no target, take the newest Godot 4 version that this host has.
+      Record the tests and a seeded run on the old version first, and compare them after each step.
+      Fix no other finding of 01-state.md, add no feature, and tune no number.
+      Commit the scenes that Godot only saved again in a commit of their own.
+      Before the first change, keep 1 save of the old version as a test file, and prove that the new version loads it. Never touch the save files of the operator.
+      Keep the name of the project and its user folder, because the folder of the saves follows them.
+      Download no engine. When the target is absent on this host, ask.
+    done_when: >-
+      The check passes on the target version, and the file has the old and the new version, the first commit that runs on the new version, the result of each test and of the seeded run before and after,
+      the path and the result of the old save, and each thing that the port could not carry with the decision that a person must make.
+  - id: "03"
+    title: "Gameplay review: rebalance, add, remove"
+    category: game-design
+    teammate: { primary: addictive-game-design-reviewer, fallback: opus }
+    skills: [addictive-game-design-review]
+    after: ["01"]
+    when: incremental = yes
+    inputs: [docs/overhaul/01-state.md]
+    artifact: docs/overhaul/03-gameplay.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Say what to rebalance, add, remove, automate and reveal, so that each upgrade gives the player a new decision.
+    rule: >-
+      Change no game file. Number the findings G1, G2 and so on, because the operator approves each REMOVE finding by its number.
+      Put all REMOVE findings in 1 section, each with what the player loses. Propose nothing that holds a player by pressure, loss or deceit.
+      Give a direction for each number, not a proved value, because phase 04 proves the numbers.
+    done_when: >-
+      The file has the promise of the game, the map of its loop, the timeline of a new player, the result of each check of the skill, and the list of what to keep.
+      Each finding has its kind, a path and line, 1 change, a test and its cost.
+  - id: "04"
+    title: Rebalance proof
+    category: game-design
+    teammate: { primary: game-design-incremental-specialist, fallback: opus }
+    skills: [incremental-game-design, godot-bot-balance-loop]
+    after: ["03"]
+    when: incremental = yes
+    inputs: [docs/overhaul/01-state.md, docs/overhaul/03-gameplay.md]
+    artifact: docs/overhaul/04-balance.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Prove new numbers for the costs, gains and unlocks that the review wants to change.
+    rule: >-
+      Change no game file. Keep the rules and the number of resets of the game.
+      Write the target ranges before the first simulation, and take the present game as the first row.
+      When the game has a bot or a simulator, use it. Else use the model of the skill and say that no bot confirmed it.
+      Run the game only in a clone that you make with git clone in a temporary folder, and with a private HOME, so that no run touches the save files of the operator.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
+      Put the model and the workbook in the folder of this ticket, and put each number that a builder needs into 04-balance.md.
+      The operator can refuse each REMOVE finding alone. So prove the balance with all of them, with none, and with each one refused, and name each number that depends on one of them.
+    done_when: >-
+      The file has the verdict of the skill (ready, ready (simulated) or not ready), and each row that fails with its fix.
+      It has the old and the new value of each changed number with its path, the target ranges, and the time that each player type needs for each step.
+  - id: "05"
+    title: Juice study
+    category: game-design
+    teammate: { primary: game-design-juicer, fallback: opus }
+    skills: [game-juice]
+    after: ["01", "02"]
+    inputs: [docs/overhaul/01-state.md, docs/overhaul/02-port.md]
+    artifact: docs/overhaul/05-juice.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Study each core action of the game, and propose the feedback in picture, sound and motion that makes it feel right.
+    rule: >-
+      Change no game file. Change no rule of play. Keep the look and the tone of the game, unless the request changes them.
+      Propose less where the game has too much, and name the actions that must stay plain.
+      Number the ideas J1, J2 and so on, from the most to the least useful. Give 5 to 10 ideas, unless the request names a count.
+      Copy no name, character, art or sound of another game.
+      Run the game only in a clone that you make with git clone in a temporary folder, and with a private HOME, so that no run touches the save files of the operator.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree. At the end, delete only that clone.
+    done_when: Each idea has its number, the action, the place in the code, the start values, its cost and a way to check it.
+  - id: "06"
+    title: Overhaul brief and tickets
+    category: godot
+    teammate: { primary: godot-tech-lead, fallback: ticket-writer }
+    skills: [game-overhaul-brief, godot-feature-seams-and-saves]
+    after: ["02", "03", "04", "05"]
+    inputs:
+      - docs/overhaul/01-state.md
+      - docs/overhaul/02-port.md
+      - docs/overhaul/03-gameplay.md
+      - docs/overhaul/04-balance.md
+      - docs/overhaul/05-juice.md
+    artifact: docs/overhaul/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Decide what this overhaul changes, and write the brief as docs/overhaul/tickets/brief.md, with MAP.md and 1 ticket for each part.
+    rule: >-
+      Of the skill game-overhaul-brief use the brief template and the rules. Its stages are the phases of this workflow, so spawn nobody and run no stage.
+      Take the answers to its 3 questions from the request. For an answer that the request does not give, mark 1 of these as assumed:
+      its default for what must change and what must stay, the present length of the game with no demo for what the player gets,
+      and for the platforms the export presets, else only the platform of this host.
+      Number each requirement of the brief R1, R2 and so on, with its source: the request, or a finding U, G or J. Give each finding that you leave out its reason.
+      Read the code again before you name a line, because a port can move it. When 2 inputs do not agree, ask before you write tickets.
+      Give each ticket a primary and a fallback teammate from the Team line of ticket 07, which is in the folder of this ticket, and 1 to 3 skills that fit its work.
+      Name a teammate only when this host has its program, for example a .NET SDK for godot-csharp-engineer.
+      Give each ticket a check command that runs the check of the repository and the test of the ticket, and that fails when its part is absent.
+      When 01-state.md says that the check does not run the tests, the first ticket adds the test runner of the skill godot-test-loop, which needs no download, and each other ticket waits for it.
+      Copy the rule of ticket 07 into each ticket, because a builder does not see ticket 07.
+      Write each name of 01-state.md that a ticket touches into that ticket, and keep the name.
+      2 tickets that can run together own no common file, and project.godot and each autoload are common files.
+      Own names a folder, or each file together with the .uid or .import file that Godot writes next to it, because horch can refuse a commit of a file outside Own.
+      Tell the worker of a sound or a picture to commit each asset file that the game loads, because these teammates commit no generated media by default. Name the ticket that puts the asset into a scene.
+      A ticket that adds content to shared code or changes a save first adds the seam, with a test that the old content or an old save still works.
+      Keep the name of the project and its user folder, because the folder of the saves follows them. Only when the request asks for a new name, 1 ticket changes it and moves the old saves, with a test.
+      Give each REMOVE finding a ticket of its own that no other ticket needs, so that the operator can refuse it alone. Remove nothing else that the request does not name.
+      When incremental is yes, take each balance number from 04-balance.md, and put a number that depends on a REMOVE finding into the ticket of that finding.
+      When its verdict is not ready, write no ticket with a balance number and say so at the top of the brief.
+      When 02-port.md leaves a decision to a person, put that decision at the top of the brief.
+      Write no ticket for an engine upgrade, the frame budget, the final tests or the export.
+      When one_page is yes, also draw the overhaul on 1 page as docs/overhaul/tickets/one-page.html with the skill one-page-design (horch skills read one-page-design).
+      When a port ran, correct .agents/godot-project-context.md. This ticket permits you to write that file.
+    done_when: >-
+      The map check passes, each requirement of the brief is in 1 or more tickets, and each ticket names its scenes, its signals, the test that proves it and what must stay the same.
+      The brief lists what changes, what stays, each REMOVE finding with its ticket, and each assumption.
+  - id: "07"
+    title: Build
+    category: godot
+    teammate: { primary: godot-gameplay-programmer, fallback: godot-systems-programmer }
+    skills: [godot-build-verify, godot-feature-seams-and-saves]
+    after: ["06"]
+    inputs: [docs/overhaul/tickets/]
+    edits: map
+    fan_out:
+      map: docs/overhaul/tickets/MAP.md
+      team:
+        - godot-gameplay-programmer
+        - godot-systems-programmer
+        - godot-csharp-engineer
+        - godot-ai-programmer
+        - godot-ui-developer
+        - godot-technical-artist
+        - godot-animator
+        - godot-world-builder
+        - pixel-vfx-artist
+        - sound-engineer
+    gate: { ask: "Approve the brief and the tickets in docs/overhaul/tickets/, and, if it ran, each REMOVE finding of docs/overhaul/03-gameplay.md?" }
+    review: full
+    reviewers: [godot-code-reviewer]
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: >-
+      Start each ticket with a failing test. Read the output of Godot and not only its exit code, because Godot can exit 0 after a script error.
+      Give each run a private HOME, so that no run touches the save files of the operator.
+      Commit each .uid and .import file that Godot writes for your files.
+      Put no time limit, no long run and no test that needs a window into the check of the repository.
+    done_when: Each ticket of the map is done, and the check of the repository passes.
+  - id: "08"
+    title: Frame budget
+    category: godot
+    teammate: { primary: godot-performance-engineer, fallback: godot-technical-artist }
+    skills: [godot-perf-measure, godot-optimization]
+    after: ["07"]
+    inputs: [docs/overhaul/01-state.md, docs/overhaul/02-port.md, docs/overhaul/tickets/, landed/07]
+    artifact: docs/overhaul/08-perf.md
+    edits: scope
+    review: light
+    reviewers: [godot-code-reviewer]
+    checks: [artifacts, repo]
+    goal: Measure the busiest moment of the game before and after the overhaul, and fix what is over the frame budget.
+    rule: >-
+      Take the budget from the request or from brief.md, else use 16.7 milliseconds on this host.
+      Compare with the start commit of 01-state.md. After an engine upgrade, compare with the first commit of the new version, which 02-port.md names.
+      Make the old version with git clone in a temporary folder, and check out that commit there. Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
+      Measure before you change code. This ticket permits a game window, because a run without a window does not measure drawing. Use 1 window at a time.
+      Give each run a private HOME, so that no run touches the save files of the operator.
+      Put no time limit into the check of the repository, because a busy host then fails each later phase.
+      Change no rule of play, and keep the look and the sound of the overhaul. When the game is inside its budget, change nothing.
+    done_when: >-
+      The file has the host, the scene, the command, the median and the 99th percentile frame time in milliseconds for both versions, and for each change the number before and after.
+      The game is inside its budget, or the file names what is left and its cost.
+  - id: "09"
+    title: Tests, bots and old saves
+    category: godot
+    teammate: { primary: godot-qa-engineer, fallback: opus }
+    skills: [godot-test-loop, godot-bot-balance-loop, godot-save-load]
+    after: ["08"]
+    inputs: [docs/overhaul/01-state.md, docs/overhaul/02-port.md, docs/overhaul/04-balance.md, docs/overhaul/tickets/, docs/overhaul/08-perf.md]
+    artifact: docs/overhaul/09-tests.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["07", "08"], max_rounds: 3 }
+    goal: Prove each requirement of docs/overhaul/tickets/brief.md in the running game, and prove that nothing that must stay is broken.
+    rule: >-
+      Change tests and test tools only. Commit only tests that pass, and put the text of a failing test in the report, because a failing check stops the fix.
+      Play the whole loop with a bot that uses the input actions, from the menu to the end of a run and into a second run.
+      Load the save that 02-port.md names after a port, else a save from the start commit that 01-state.md names.
+      When no file is there, make a clone with git clone in a temporary folder, check out that commit there, and make a save with it. Keep the save as a test file, and play on from it.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back. At the end, delete only that clone.
+      Give each run a private HOME, so that no run touches the save files of the operator.
+      Look at a picture of each screen that changed. This ticket permits a game window for the pictures, 1 at a time.
+      Keep each test that needs a window, a long run or a time limit out of the check of the repository.
+      When incremental is yes, compare the times of the bot with the ranges of 04-balance.md.
+      A ticket that brief.md names and that horch ledger status does not show, or shows as cancelled, is one that the operator refused. Do not test it. List it as refused, and prove that its part still works.
+      In a later round, run each command of the earlier report again, and measure the scene of 08-perf.md again.
+    done_when: >-
+      Each requirement, each item that must stay and the old save have their command or picture and their result, with the path and the seed of the bot, and a run of 10 seconds has no error.
+      Each one that fails, each one that a test on this host could prove and did not, and each placeholder that a player still sees and that brief.md does not leave out, is a line that starts with - [ ] and names the file to change and the fault.
+      A check that only a person or another device can do, and each new or changed sound, because no worker of this run can hear it, is a normal list line in the section Left for a person.
+      The last line is Verdict: accept when no line is open, else Verdict: changes.
+  - id: "10"
+    title: Release exports, no upload
+    category: godot
+    teammate: { primary: godot-release-engineer, fallback: godot-qa-engineer }
+    skills: [godot-release-and-store, godot-export-pipeline]
+    after: ["09"]
+    inputs: [docs/overhaul/01-state.md, docs/overhaul/tickets/, docs/overhaul/09-tests.md]
+    artifact: docs/overhaul/10-release.md
+    edits: scope
+    gate: { ask: "Export the release builds now?" }
+    review: none
+    checks: [artifacts, repo]
+    goal: Export a release build for each target platform, and start each build that this host can run.
+    rule: >-
+      Upload, sign and publish nothing. Change only export settings, the version, the icon and the export script.
+      Keep the name of the project and its user folder, because the folder of the saves follows them.
+      When a build fails because of the game code, do not change that code: report the fault and ask.
+      Take the platforms from brief.md, else from the export presets of the game, else only the platform of this host.
+      Write 1 script that makes all builds again, or correct the one that exists.
+      Put the builds in the folder of this ticket and not in the worktree, because horch deletes the worktree.
+      Download no export template. When one is absent, report its version and ask.
+      Look in each build for test tools, debug levers and the files of docs/, and keep them out.
+      Start each build with a private HOME, first with no save and then with the old save of 09-tests.md.
+      When the last line of 09-tests.md is not Verdict: accept, copy its open lines to the top of the file.
+    done_when: >-
+      The file has for each build its command, absolute path, size and version, and the result of a run of 10 seconds with no error and of the old save.
+      It names each platform that nobody ran, how to go back to the build before, and each step that is left for a person, with the section Left for a person of 09-tests.md.
+
+final_review: "09"
+deliverables: [docs/overhaul/10-release.md]
+final:
+  - docs
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: made-game
+  request: >-
+    Overhaul the game in this repository. Make each action of the player feel better, and add 1 new enemy that moves in another way than the present one.
+    Keep the rules and the look of the game, and keep old saves working. Export it for this computer. README.md names the check command.
+  answers: { incremental: no, engine_upgrade: no, one_page: no }

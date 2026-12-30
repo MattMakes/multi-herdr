@@ -3,7 +3,8 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use horch::project::project_facts;
-use horch_core::execution::SessionMode;
+use horch_core::execution::store::session_db;
+use horch_core::execution::{records, SessionMode};
 use horch_core::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use horch_core::harness::HarnessKind;
 use horch_core::ids::SessionId;
@@ -11,7 +12,7 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::prompts;
 use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::model::VERIFY_ENV;
+use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator;
 use horch_core::workspace::PaneHost;
 
@@ -81,6 +82,8 @@ pub fn pane_launch(
             ),
             briefing_skill: kind.is_fleet().then_some(prompt.as_str()),
             group_worktrees: None,
+            base_hooks: roster.base_hooks(&teammate),
+            attended: respawn_setting(ctx).is_none(),
         },
     )
 }
@@ -142,6 +145,14 @@ fn register_pane_then(
         .then(|| hold_orchestrator_lock(ctx, mailbox.workspace_id()))
         .transpose()?;
     before_route(ctx, mailbox.workspace_id(), &pane)?;
+    if role == orchestrator::ROLE {
+        records::place_orchestrator(
+            &session_db(&ctx.paths),
+            mailbox.workspace_id(),
+            &pane,
+            identity.record_id.as_deref(),
+        )?;
+    }
     mailbox.register_role(role, &pane)?;
     Ok((mailbox, pane, lock))
 }
@@ -183,9 +194,8 @@ fn briefing_for(
     if !kind.is_fleet() {
         return Ok(briefing);
     }
-    if let Some(profile) = verify_setting(ctx.settings.verify.as_deref())? {
-        briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
-    }
+    let profile = verify_setting(ctx.settings.verify.as_deref())?.unwrap_or(VerifyProfile::DEFAULT);
+    briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
     Ok(match respawn_setting(ctx) {
         Some((slug, number)) => format!(
             "{}\n\n{}",
@@ -322,6 +332,8 @@ fn session_for(
 
 #[cfg(test)]
 mod tests {
+    use horch_core::execution::legacy::{Record, KIND_ORCHESTRATOR};
+    use horch_core::execution::store::ExecutionStore;
     use std::path::PathBuf;
 
     use horch_core::taskledger::presence::Lock;
@@ -391,6 +403,25 @@ mod tests {
         let on = briefing(horch_core::runtime::MapEnv::new("/").with("HORCH_AUTO_MERGE", "1"));
         assert!(!on.contains("You do not merge it."), "{on}");
         assert!(on.contains("horch ledger run merge"), "{on}");
+    }
+
+    #[test]
+    fn the_orchestrator_briefing_names_the_profile_also_when_nobody_chose_one() {
+        let roster = Roster::builtin().unwrap();
+        let teammate = roster.require("orchestrator").unwrap();
+        let kind = PaneKind::FleetOrchestrator;
+        let none = horch_core::runtime::MapEnv::new("/");
+        let full = horch_core::runtime::MapEnv::new("/").with(VERIFY_ENV, "full");
+        for (env, profile) in [(none, "`light`"), (full, "`full`")] {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            let handoff = Path::new("/h.md");
+            let text = briefing_for(&ctx, kind, &roster, teammate, "orchestrator", handoff);
+            let text = text.unwrap();
+            assert!(
+                text.contains(&format!("verification profile {profile}")),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -470,17 +501,17 @@ mod tests {
         );
         assert!(warm.status.success());
         let db = dir.path().join("ledger.sqlite3");
-        let mut ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let mut ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with(
                     "HORCH_STATE_DIR",
                     dir.path().join("state").to_str().unwrap(),
                 )
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
+                .with("HERDR_PANE_ID", "p2")
+        })
         .unwrap();
         let lock_dir = orchestrator::lock_dir(&db);
         std::fs::create_dir_all(&lock_dir).unwrap();
@@ -503,6 +534,61 @@ mod tests {
         assert_eq!(pane, "p2");
         assert!(lock.is_some());
         assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
+    }
+
+    #[test]
+    fn the_session_record_of_an_orchestrator_gets_the_pane_that_it_registers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ctx, ..) = held_run_fixture(dir.path());
+        ctx.paths.project_dir = Some(dir.path().join("another-project"));
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        for (id, workspace) in [("here", "w2"), ("there", "w1")] {
+            let record = Record {
+                record_id: id.into(),
+                role: "orchestrator".into(),
+                kind: KIND_ORCHESTRATOR.into(),
+                workspace_id: Some(workspace.into()),
+                ..Record::default()
+            };
+            store.start(record).unwrap();
+        }
+        ctx.paths.project_dir = Some(dir.path().join("repo"));
+
+        register_pane(&mut ctx, "orchestrator", &PaneIdentity::default(), true).unwrap();
+        assert_eq!(store.get("here").unwrap().pane_id.as_deref(), Some("p2"));
+        assert_eq!(store.get("there").unwrap().pane_id, None);
+
+        let mailbox = Mailbox::in_context(&ctx, "w2");
+        mailbox.register_role("orchestrator", "p7").unwrap();
+        assert_eq!(mailbox.pane_for("orchestrator").as_deref(), Some("p2"));
+    }
+
+    #[test]
+    fn a_restarted_orchestrator_keeps_its_record_after_a_newer_one_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ctx, ..) = held_run_fixture(dir.path());
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        for id in ["restarted", "newer"] {
+            let record = Record {
+                record_id: id.into(),
+                role: "orchestrator".into(),
+                kind: KIND_ORCHESTRATOR.into(),
+                workspace_id: Some("w2".into()),
+                ..Record::default()
+            };
+            store.start(record).unwrap();
+        }
+        store.finish("newer", "ended").unwrap();
+        let identity = PaneIdentity {
+            record_id: Some("restarted".into()),
+            ..PaneIdentity::default()
+        };
+
+        register_pane(&mut ctx, "orchestrator", &identity, true).unwrap();
+
+        let restarted = store.get("restarted").unwrap();
+        assert!(restarted.execution_status().is_live());
+        assert_eq!(restarted.pane_id.as_deref(), Some("p2"));
     }
 
     fn held_run_fixture(
@@ -529,14 +615,14 @@ mod tests {
         );
         assert!(warm.status.success());
         let db = dir.join("ledger.sqlite3");
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
+                .with("HERDR_PANE_ID", "p2")
+        })
         .unwrap();
         let root = dir.join("repo");
         std::fs::create_dir_all(&root).unwrap();

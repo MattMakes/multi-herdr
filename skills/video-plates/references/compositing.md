@@ -47,7 +47,7 @@ A grade and a finish:
 
 Rules:
 
-- The local `ffmpeg` of the pipeline has no text filters. All type is rendered in Chrome as a transparent layer by the editor.
+- Draw no text with `ffmpeg`: its text filters depend on how `ffmpeg` was built. All type is rendered in Chrome as a transparent layer by the editor, so it keeps the fonts and the style of the scenes.
 - Convert to planar RGB (`format=gbrp`) before a blend, and back to `yuv420p` only at the final encode. A blend in limited-range YUV shifts colour.
 - Give every noise filter a fixed seed. Check with 2 runs that the output frames match.
 - Keep `shortest=1` on overlays, then count the frames of the result.

@@ -179,6 +179,64 @@ fn a_busy_pi_worker_with_no_timer_is_kept_until_the_cap_then_one_suspect_wake_th
     );
 }
 
+fn idle_pane(h: &Harness) {
+    fake(h, &["workspace", "create", "--label", "idle"]);
+    fake(h, &["pane", "test-state", "w1:p1", "--status", "idle"]);
+}
+
+fn held_wakes_with(store: &Store, words: &str) -> usize {
+    store
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE event = 'held' AND instr(text, ?1) > 0",
+            [words],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_damaged_question_file_stops_no_check_and_reaps_no_live_worker() {
+    let (h, store, run, worker, _agent) = pinned_worker("wd843-bad-question");
+    idle_pane(&h);
+    let questions = h.state.join("mail").join("w1").join("questions");
+    std::fs::create_dir_all(&questions).unwrap();
+    let damaged = questions.join("damaged.json");
+    std::fs::write(&damaged, "{").unwrap();
+    let status = || workers::get(store.conn(), &worker).unwrap().status;
+
+    let verdicts = ["00:10", "00:20", "00:30"]
+        .map(|at| pinned_check(&h, &run, &format!("2030-01-01T{at}:00Z"))["verdict"].clone());
+
+    assert_eq!(verdicts, ["no_progress", "no_progress", "dead"]);
+    assert_eq!(
+        status(),
+        "working",
+        "its open question can be the damaged one"
+    );
+    assert_eq!(held_wakes_with(&store, questions.to_str().unwrap()), 1);
+
+    std::fs::remove_file(&damaged).unwrap();
+    pinned_check(&h, &run, "2030-01-01T00:40:00Z");
+    assert_eq!(status(), "incomplete", "the questions are known again");
+}
+
+#[test]
+fn a_damaged_policy_file_wakes_the_orchestrator_once() {
+    let (h, mut store, run, _worker, _agent) = pinned_worker("wd843-bad-policy");
+    idle_pane(&h);
+    let second = NewTask::work("second", "second.md", "pi-worker");
+    store
+        .immediate(|tx| tasks::add(tx, &run, &second, Actor::Orchestrator))
+        .unwrap();
+    std::fs::write(h.state.join("policy.json"), "{").unwrap();
+
+    pinned_check(&h, &run, "2030-01-01T00:10:00Z");
+    pinned_check(&h, &run, "2030-01-01T00:11:00Z");
+
+    assert_eq!(held_wakes_with(&store, "policy.json"), 1);
+}
+
 fn watchdog_world(name: &str) -> (Harness, String) {
     let mut h = Harness::new(name).with_git();
     let db = h.root.join("ledger.sqlite3");
@@ -204,7 +262,13 @@ fn locks(h: &Harness) -> std::path::PathBuf {
 struct Watchdog {
     pid: u32,
     started: u64,
-    ended: std::sync::mpsc::Receiver<()>,
+    ended: std::sync::mpsc::Receiver<std::process::ExitStatus>,
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        horch_core::procid::signal_same(self.pid, self.started, SIGKILL);
+    }
 }
 
 fn start_watchdog(h: &Harness, run_id: &str) -> Watchdog {
@@ -224,8 +288,7 @@ fn start_watchdog_of(h: &Harness, run_id: &str, bin: &std::path::Path) -> Watchd
     let pid = child.id();
     let (tx, ended) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = child.wait();
-        let _ = tx.send(());
+        let _ = tx.send(child.wait().unwrap());
     });
     let started = horch_e2e::harness::wait_for("the watchdog's identity", || {
         horch_core::procid::start_time(pid)
@@ -279,6 +342,49 @@ fn a_watchdog_of_another_build_is_stopped_by_pid_and_replaced() {
         "the new watchdog runs this build"
     );
     stop_watchdog(&h, &run_id);
+}
+
+fn watchdog_with_a_round_each_second(name: &str) -> (Harness, Watchdog, std::path::PathBuf) {
+    let (h, run_id) = watchdog_world(name);
+    let db = h.root.join("ledger.sqlite3");
+    let store = Store::open(&db).unwrap();
+    store
+        .conn()
+        .execute("UPDATE runs SET check_every_s = 10", [])
+        .unwrap();
+    drop(store);
+    let w = start_watchdog(&h, &run_id);
+    (h, w, db)
+}
+
+fn put_another_file_at(path: &std::path::Path, text: &str) {
+    let new = path.with_extension("new");
+    std::fs::write(&new, text).unwrap();
+    std::fs::rename(&new, path).unwrap();
+}
+
+#[test]
+fn a_watchdog_ends_with_exit_0_when_its_ledger_file_is_deleted() {
+    let (_h, w, db) = watchdog_with_a_round_each_second("wd937-ledger-deleted");
+    std::fs::remove_file(&db).unwrap();
+    let ended = w.ended.recv_timeout(DEADLINE).expect("the watchdog ends");
+    assert_eq!(ended.code(), Some(0));
+    assert!(!db.exists(), "the watchdog made its ledger again");
+}
+
+#[test]
+fn a_watchdog_ends_and_keeps_the_file_that_replaced_its_ledger() {
+    let (h, w, db) = watchdog_with_a_round_each_second("wd937-ledger-replaced");
+    let log = h.root.join("ledger.sqlite3-wal");
+    put_another_file_at(&log, "the log of another ledger");
+    put_another_file_at(&db, "another ledger");
+    let ended = w.ended.recv_timeout(DEADLINE).expect("the watchdog ends");
+    assert_eq!(ended.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&db).unwrap(), "another ledger");
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "the log of another ledger"
+    );
 }
 
 #[test]
@@ -336,12 +442,13 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
         .is_err());
     assert_eq!(watchdog::holder(&locks(&h), &run_id).unwrap().pid, old.pid);
     install_copy(&h, &other, std::time::SystemTime::now());
+    let running = horch_core::exeid::exe_identity(&Harness::horch_bin()).unwrap();
     let o = h.run(&["ledger", "auto-spawn", "resume"]);
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(
         err.contains(&format!(
             "restarted the watchdog of run zeta on {}: PID {} ran another build of horch",
-            other_id.path, old.pid
+            running.path, old.pid
         )),
         "{err}"
     );
@@ -351,7 +458,7 @@ fn a_watchdog_of_another_path_stays_until_its_own_binary_is_replaced() {
     let new = horch_e2e::harness::wait_for("the new watchdog", || {
         watchdog::holder(&locks(&h), &run_id).filter(|w| w.pid != old.pid && w.exe.is_some())
     });
-    assert_eq!(new.exe, horch_core::exeid::exe_identity(&other));
+    assert_eq!(new.exe, Some(running));
     stop_watchdog(&h, &run_id);
 }
 

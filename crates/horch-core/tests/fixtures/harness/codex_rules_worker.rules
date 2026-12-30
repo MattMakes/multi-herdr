@@ -24,6 +24,11 @@ prefix_rule(
     justification = "herdr-fleet: print a stable path to a bundled skill or its script",
 )
 prefix_rule(
+    pattern = ["horch", "context"],
+    decision = "allow",
+    justification = "herdr-fleet: report the context size of the fleet's sessions",
+)
+prefix_rule(
     pattern = ["horch", "done"],
     decision = "allow",
     justification = "herdr-fleet: mark session done and close own pane",
@@ -62,6 +67,16 @@ prefix_rule(
     pattern = ["horch", "ledger", "steps"],
     decision = "allow",
     justification = "herdr-fleet: read the finish steps of the worker's task",
+)
+prefix_rule(
+    pattern = ["horch", "ledger", "debug"],
+    decision = "allow",
+    justification = "herdr-fleet: queue an error outside the worker's task for a debugger; it takes no check command",
+)
+prefix_rule(
+    pattern = ["horch", "ledger", "pr-note"],
+    decision = "allow",
+    justification = "herdr-fleet: record the pull request note of the worker's task",
 )
 prefix_rule(
     pattern = ["horch", "ledger", "finish"],

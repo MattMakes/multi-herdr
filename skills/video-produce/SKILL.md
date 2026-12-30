@@ -5,6 +5,10 @@ description: "Use when a video request arrives and someone must run the producti
 
 # Video produce: workflow, memory, A/B, batch and share kit
 
+An orchestrator first runs `horch workflow list`, unless the run already has a
+workflow. When `wf-video` fits, take it in place of this skill and tell the
+operator its id.
+
 `<skill-dir>` means the directory where this SKILL.md sits. Run every command from
 the video project folder, the folder that holds `timeline.json`, unless a
 step names another folder.

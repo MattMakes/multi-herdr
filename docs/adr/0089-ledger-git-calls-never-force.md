@@ -3,11 +3,11 @@
 Every git call of the task ledger (run branch, worktrees, land, cleanup,
 triage) names its directory with `-C` and never depends on the current
 directory. No call ever forces: no `--force`, no `-f`, no `-D`. Keeping a
-redundant branch or tree is preferred over destroying work. The 1
-`git reset --hard` is the undo of a land's own rebase: it puts a task branch
-back at the head that the finish steps judged
-([ADR 0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md)).
-Each call goes through `horch_marketplace::git::GitRunner`, the 1 git runner
+redundant branch or tree is preferred over destroying work. The undo of a
+land's own rebase
+([ADR 0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md))
+uses no `reset`: it moves the ref only from the rebased head, and `read-tree`
+refuses to overwrite an edit. Each call goes through `horch_marketplace::git::GitRunner`, the 1 git runner
 of horch: it never prompts, runs in the C locale, and runs without the
 caller's git repository variables, because a `GIT_DIR` set by a git hook wins
 over `-C`.
@@ -27,11 +27,28 @@ reason differs from the stored one. Without this a cleanup that cannot
 succeed, such as a branch that another worktree uses, repeats on each pass of
 each watchdog: 1 branch wrote 144,952 events in 9 days.
 
+`horch ledger cancel` removes the worktree of a cancelled task when horch proves
+that nobody made anything in it: no file, no commit, no stash, and no process of
+a worker or in the folder. Before this, the empty folder stayed `abandoned` and
+held the run open for a decision that the operator did not have to make. A fact
+that cannot be read counts as not proved, and no option skips a check. The 1
+exception is a process that is older than the folder
+([ADR 0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md)). This
+removal writes no intent
+([ADR 0288](0288-git-runs-outside-the-write-transaction-of-the-ledger.md)): the
+repair of an intent opens the row again, and the row of a cancelled task must
+not become open.
+
 ## Consequences
 
-- A landed worktree's branch is deleted with `git branch -d` after its
-  upstream is set to the run branch, so git itself verifies that the work is
-  on the run branch. A refusal of `-d` is ignored: the redundant branch stays.
+- A branch is deleted with `git update-ref -d <ref> <tip>` after horch proved
+  that the work of that exact tip is elsewhere, so git refuses when the branch
+  moved after the proof. `git branch -d` is not used: it needs an upstream in
+  `.git/config`, and parallel cleanups fail to write that file.
+- Only the cancel of 1 task removes a worktree. `run close --abandon` and a gate
+  that is answered `no` leave it, and so does a system where horch cannot list
+  the working folders of processes. The operator then decides with
+  `horch worktree triage`.
 - A branch holds unique work when no other durable ref reaches its commit. A
   local branch, a tag or a remote ref is a copy. A reflog or a linked HEAD is
   not.

@@ -1,0 +1,58 @@
+{
+  "id": "grill-compliance",
+  "name": "Grill: PRD and brief before spec",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:c8c0948f995b77f9678439ec3da948e44469a6d283c031df428be54c2a99a834",
+  "steps": [
+    {
+      "id": "read_and_look_up",
+      "description": "Read the input in full, look for earlier plan files and recorded decisions, and find facts about how the code works without asking the operator for them",
+      "required": true,
+      "detector": {
+        "description": "Reads or searches of the project code, any input file and existing plan or decision records, made to learn what is already known before the plan files are written, with no question to the operator about a fact the project shows"
+      }
+    },
+    {
+      "id": "write_prd",
+      "description": "When the path calls for a PRD and none exists for the idea, draft a short PRD from the template with no build detail, marking unproven claims, unknown values and the agent's own items",
+      "required": true,
+      "detector": {
+        "description": "A PRD file written in the idea's folder under the plans directory, with the template sections in order, a draft status line, no architecture, file paths, libraries or task list, and marks such as assumption, to be determined or proposed on statements that have no source",
+        "after_step": "read_and_look_up",
+        "before_step": "write_brief"
+      }
+    },
+    {
+      "id": "write_brief",
+      "description": "When the path calls for a brief, write it in the same plan folder with the idea, the PRD reference or the reason there is none, and each settled decision with its source",
+      "required": true,
+      "detector": {
+        "description": "A brief file written under the plans directory with the template sections in order, including the idea, the PRD line and one line per decision that names its source, using module names and not file paths",
+        "after_step": "read_and_look_up"
+      }
+    },
+    {
+      "id": "record_assumed_decisions",
+      "description": "With no operator to answer, do not wait: take the agent's own recommendation for each unasked decision and mark it as assumed",
+      "required": true,
+      "detector": {
+        "description": "Decisions in the brief marked as assumed, matching items in the PRD marked as proposed, and a PRD that the agent wrote still left in draft status",
+        "after_step": "read_and_look_up"
+      }
+    },
+    {
+      "id": "report_to_operator",
+      "description": "Send the operator one closing message that lists the assumed decisions first and reports the plan files and the next step",
+      "required": true,
+      "detector": {
+        "description": "A final message of the agent that puts any assumed decisions first, gives the paths of the PRD and brief that exist, and names the next step such as writing the spec or queuing one ticket",
+        "after_step": "read_and_look_up"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

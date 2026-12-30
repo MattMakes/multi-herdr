@@ -1,12 +1,14 @@
-import { createApi, readToken } from './api.js';
+import { createApi } from './api.js';
 import { esc } from './escape.js';
 import { barHtml, mainHtml, navHtml, qaHtml, sectionsHtml } from './render.js';
 import {
   addLineNote,
+  changedSinceSend,
   createModel,
   draftBasis,
   draftKey,
   goTo,
+  goToLine,
   markRead,
   pollUpdate,
   recordSend,
@@ -19,14 +21,18 @@ const POLL_MS = 4000;
 const SAVE_MS = 500;
 const TOAST_MS = 4200;
 const FOCUS_KEYS = ['pick', 'flow', 'keep', 'verdict', 'lt', 'lk', 'comment', 'ask', 'go', 'add', 'jump', 'open', 'mode'];
-const STALE_TEXT = 'The document changed. Reload the page to see the new text.';
-const SENT_ELSEWHERE_TEXT = 'This review was sent from another tab or window. Reload the page before you change it.';
-const CONFLICT_TEXT = 'Not sent. The review was sent from another tab, or the document changed. Reload the page, then try again.';
+const KEY_HASH = '#key=';
+const STALE_TEXT = 'The document changed. Load it again to see the new text.';
+const SENT_ELSEWHERE_TEXT = 'This review was sent from another tab or window. Load it again before you change it.';
+const CONFLICT_TEXT = 'Not sent. The review was sent from another tab, or the document changed. Load it again, then try again.';
+const READ_ONLY_TEXT = 'This page only reads now. It does not send or save your changes. Run the same horch review command again to open it for writing.';
+const DRAFT_FAILED_TEXT = 'Could not save to disk. Your review is still kept in this browser.';
+const ASK_FAILED_TEXT = 'Could not send. Is the review server still running?';
 const SEND_FAILED_TEXT = 'Could not send. Your review is saved in this browser. Check that the review server is running, then try again.';
 
 const $ = selector => document.querySelector(selector);
-const api = createApi((path, init) => fetch(path, init), readToken(document));
-const app = { model: null, draft: null, stale: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
+const api = createApi((path, init) => fetch(path, init));
+const app = { model: null, draft: null, stale: false, sending: false, sentElsewhere: false, saveTimer: 0, toastTimer: 0 };
 
 const clearToast = () => $('#live').replaceChildren();
 
@@ -37,6 +43,23 @@ function toast(text) {
   $('#live').replaceChildren(box);
   clearTimeout(app.toastTimer);
   app.toastTimer = setTimeout(clearToast, TOAST_MS);
+  return box;
+}
+
+function againButton() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn main';
+  button.dataset.again = '';
+  button.textContent = 'Load again';
+  return button;
+}
+
+const offerAgain = box => box.append(document.createElement('br'), againButton());
+
+function toastAgain(text) {
+  offerAgain(toast(text));
+  clearTimeout(app.toastTimer);
 }
 
 function attempt(action, fallback) {
@@ -57,11 +80,11 @@ const readLocal = key => attempt(parseStored.bind(undefined, key), null);
 
 const writeLocal = (key, value) => attempt(store.bind(undefined, key, value), undefined);
 
-const failedDraft = () => toast('Could not save to disk. Your review is still kept in this browser.');
+const failedDraft = error => toast(error.readOnly ? READ_ONLY_TEXT : DRAFT_FAILED_TEXT);
 
 function warnSentElsewhere() {
   app.sentElsewhere = true;
-  toast(SENT_ELSEWHERE_TEXT);
+  toastAgain(SENT_ELSEWHERE_TEXT);
 }
 
 const savedToDisk = reply => (reply?.stale && !app.sentElsewhere ? warnSentElsewhere() : undefined);
@@ -71,7 +94,7 @@ const saveToDisk = () => api.draft(app.draft).then(savedToDisk, failedDraft);
 function save() {
   writeLocal(draftKey(app.model), app.draft);
   clearTimeout(app.saveTimer);
-  app.saveTimer = setTimeout(saveToDisk, SAVE_MS);
+  app.saveTimer = app.sending ? 0 : setTimeout(saveToDisk, SAVE_MS);
 }
 
 const hasData = element => name => element.dataset?.[name] !== undefined;
@@ -160,56 +183,95 @@ const answerNotice = update => (update.answeredStep ? `The orchestrator answered
 
 const staleNotice = update => (update.stale ? STALE_TEXT : '');
 
-const announce = update => [answerNotice(update), staleNotice(update)].filter(Boolean).forEach(toast);
+const noticesOf = update => [[toast, answerNotice(update)], [toastAgain, staleNotice(update)]];
 
-async function askAbout(button, step, text) {
+const hasText = ([, text]) => !!text;
+
+const showNotice = ([show, text]) => show(text);
+
+const announce = update => noticesOf(update).filter(hasText).forEach(showNotice);
+
+const unlessSent = (text, typed) => (text === typed ? '' : text);
+
+const isSentBox = (box, stepId, typed) => box?.dataset.ask === stepId && box.value === typed;
+
+function forgetSentQuestion(stepId, typed) {
+  const box = $('#aq');
+  app.draft.ask[stepId] = unlessSent(app.draft.ask[stepId], typed);
+  Object.assign(isSentBox(box, stepId, typed) ? box : {}, { value: '' });
+}
+
+async function askAbout(button, step, typed) {
   button.disabled = true;
-  const reply = await api.ask(step.id, text);
-  app.draft.ask[step.id] = '';
+  const reply = await api.ask(step.id, typed.trim());
+  forgetSentQuestion(step.id, typed);
   save();
   await poll();
-  $('#aq').value = '';
   button.disabled = false;
   toast(reply.ok ? 'Question sent.' : 'Saved, but the terminal did not answer. Tell the orchestrator there.');
 }
 
-function askFailed(button) {
+function askFailed(button, error) {
   button.disabled = false;
-  toast('Could not send. Is the review server still running?');
+  toast(error.readOnly ? READ_ONLY_TEXT : ASK_FAILED_TEXT);
 }
 
 function sendQuestion(button) {
   const step = app.model.steps[app.draft.at];
-  const text = $('#aq').value.trim();
+  const typed = $('#aq').value;
   const failed = askFailed.bind(undefined, button);
-  if (step && text) askAbout(button, step, text).catch(failed);
+  if (step && typed.trim()) askAbout(button, step, typed).catch(failed);
 }
 
-const failText = error => (String(error?.message).includes('409') ? CONFLICT_TEXT : SEND_FAILED_TEXT);
+const isConflict = error => String(error?.message).includes('409');
 
-function sendFailed(button, error) {
-  button.disabled = false;
+const sendFailText = error => (error?.readOnly ? READ_ONLY_TEXT : SEND_FAILED_TEXT);
+
+
+const onSendScreen = () => app.draft.mode === 'walk' && app.draft.at >= app.model.steps.length;
+
+function showSendFailure(text) {
   const message = $('#sendmsg');
   message.className = 'hint err';
-  message.textContent = failText(error);
+  message.textContent = text;
 }
 
-const keepDraftAfter = reply => (reply.ok ? writeLocal(draftKey(app.model), null) : save());
+const showConflict = () => toastAgain(CONFLICT_TEXT);
 
-function submitted(reply) {
-  clearTimeout(app.saveTimer);
-  recordSend(app.model, app.draft, reply);
+function showFailure(error) {
+  const show = onSendScreen() ? showSendFailure : toast;
+  show(sendFailText(error));
+}
+
+function sendFailed(button, error) {
+  app.sending = false;
+  button.disabled = false;
+  save();
+  const show = isConflict(error) ? showConflict : showFailure;
+  show(error);
+}
+
+const arrivedWhole = reply => reply.ok && !changedSinceSend(app.model, app.draft);
+
+const keepDraftAfter = reply => (arrivedWhole(reply) ? writeLocal(draftKey(app.model), null) : save());
+
+function submitted(sent, reply) {
+  app.sending = false;
+  recordSend(app.model, app.draft, reply, sent);
   keepDraftAfter(reply);
-  drawTop();
+  if (onSendScreen()) drawTop();
   toast(sendNotice(reply));
 }
 
 function submit(button) {
+  if (app.sending) return;
   button.disabled = true;
   clearTimeout(app.saveTimer);
+  app.sending = true;
+  const sent = submitPayload(app.model, app.draft);
   api
-    .submit(submitPayload(app.model, app.draft))
-    .then(submitted)
+    .submit(sent)
+    .then(submitted.bind(undefined, sent))
     .catch(sendFailed.bind(undefined, button));
 }
 
@@ -223,6 +285,16 @@ function go(target, data) {
   goTo(app.model, app.draft, data.go);
   save();
   drawTop();
+}
+
+function editLine(target, data) {
+  const line = Number(data.go.slice(1));
+  goToLine(app.model, app.draft, line);
+  save();
+  drawTop();
+  const note = $(`[data-lt="${line}"]`);
+  note.focus({ preventScroll: true });
+  note.scrollIntoView({ block: 'center' });
 }
 
 function next() {
@@ -246,7 +318,15 @@ function addNote(target, data) {
   focusBy(`[data-lt="${start}"]`);
 }
 
-const jump = (target, data) => $(`#L${CSS.escape(data.jump)}`)?.scrollIntoView();
+function showHeading(heading) {
+  heading.hidden = false;
+  heading.scrollIntoView();
+}
+
+function jump(target, data) {
+  const heading = $(`#L${CSS.escape(data.jump)}`);
+  return heading && showHeading(heading);
+}
 
 function dismissOlder() {
   app.draft.older = '';
@@ -255,6 +335,8 @@ function dismissOlder() {
 }
 
 const CLICKS = [
+  [(t, d) => d.again !== undefined, loadAgain],
+  [(t, d) => d.go?.startsWith('L'), editLine],
   [(t, d) => d.go !== undefined, go],
   [t => t.id === 'next', next],
   [(t, d) => t.id === 't-walk' || d.mode === 'walk', () => setMode('walk')],
@@ -328,15 +410,12 @@ const followRow = note => {
   note.hidden = note.previousElementSibling.hidden;
 };
 
-const hideWhen = hidden => heading => {
-  heading.hidden = hidden;
-};
+const FOUND_PARTS = '#full .blk, #full tr[id], #full h3, #full h4, #full h5, #full h6';
 
 function find(target) {
   const query = target.value.trim().toLowerCase();
-  document.querySelectorAll('#full .blk, #full tr[id]').forEach(matchesFind(query));
+  document.querySelectorAll(FOUND_PARTS).forEach(matchesFind(query));
   document.querySelectorAll('#full .blk + .inl, #full tr[id] + tr:not([id])').forEach(followRow);
-  document.querySelectorAll('#full h3, #full h4, #full h5, #full h6').forEach(hideWhen(!!query));
 }
 
 function setComment(target) {
@@ -389,15 +468,46 @@ function onToggle(event) {
   handler?.(event.target);
 }
 
-async function start() {
+function takeKey() {
+  const { hash, pathname, search } = location;
+  const key = hash.startsWith(KEY_HASH) ? hash.slice(KEY_HASH.length) : '';
+  if (key) history.replaceState(null, '', `${pathname}${search}`);
+  return key;
+}
+
+const warnReadOnly = () => toast(READ_ONLY_TEXT);
+
+const unlock = key => api.unlock(key).catch(warnReadOnly);
+
+async function load() {
   const state = await api.state();
   app.model = createModel(state);
   app.draft = restoreDraft(state.draft, readLocal(draftKey(app.model)), { blob: app.model.blob, basis: draftBasis(app.model) });
   document.title = `${app.model.title}: review`;
   $('#title').textContent = app.model.title;
   draw();
+}
+
+const loadAgainFailed = () => toastAgain('Could not load the review. Check that the review server is running, then try again.');
+
+function loadAgain() {
+  if (app.sending) return;
+  clearTimeout(app.saveTimer);
+  clearToast();
+  Object.assign(app, { stale: false, sentElsewhere: false });
+  load().catch(loadAgainFailed);
+}
+
+async function start() {
+  const key = takeKey();
+  await (key ? unlock(key) : warnReadOnly());
+  await load();
   setInterval(poll, POLL_MS);
 }
+
+const unlockAgain = key => (key ? unlock(key) : undefined);
+
+const onHashChange = () => unlockAgain(takeKey());
 
 function loadFailed(error) {
   $('#main').innerHTML = `<h2>The document did not load</h2><p class="err">${esc(error.message)}</p>`;
@@ -407,4 +517,5 @@ addEventListener('click', onClick);
 addEventListener('change', onChange);
 addEventListener('input', onInput);
 addEventListener('toggle', onToggle, true);
+addEventListener('hashchange', onHashChange);
 start().catch(loadFailed);

@@ -1,69 +1,9 @@
 [
   {
     "rule": "rust-test-only",
-    "path": "crates/horch-core/src/roster/repository.rs",
-    "name": "insert_for_test",
-    "reason": "test seam: tests of horch-core and horch add a teammate to a built roster"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/runtime/context.rs",
-    "name": "with_exe",
-    "reason": "test seam: tests name the horch executable of a MapEnv"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/skills/activation.rs",
-    "name": "activated_ids",
-    "reason": "test seam: tests compare the activated skill ids of a plan"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/taskledger/finish/mod.rs",
-    "name": "worktree_new",
-    "reason": "test seam: tests of the finish steps create a worktree with it"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/taskledger/triage/mod.rs",
-    "name": "for_test",
-    "reason": "test seam: tests/i308_triage_reply.rs builds a triage row"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/telemetry/collect.rs",
-    "name": "build_snapshot",
-    "reason": "test seam: tests/telemetry_executions.rs builds a snapshot without a collector"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-core/src/vcs/network.rs",
-    "name": "set_test_bound",
-    "reason": "test seam: tests/git_network_bound.rs shortens the network bound; debug builds only"
-  },
-  {
-    "rule": "rust-test-only",
     "path": "crates/horch-core/src/workspace/testing.rs",
     "name": "*",
     "reason": "the fake workspace client that tests of horch-core and horch drive"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-marketplace/src/git.rs",
-    "name": "repo_state",
-    "reason": "test seam: tests prove that a git call left the repository unchanged"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/horch-marketplace/src/store.rs",
-    "name": "lock_contentions",
-    "reason": "test seam: tests/marketplace.rs counts lock contention"
-  },
-  {
-    "rule": "rust-test-only",
-    "path": "crates/ui-prop-tester/src/browser/shared_local.rs",
-    "name": "with_executable",
-    "reason": "test seam: tests/browser_endpoint.rs points the browser at a fake executable"
   },
   {
     "rule": "rust-test-only",

@@ -404,7 +404,8 @@ reasons:
   minutes after it; each event matches 1 marker; the rest are native.
   SOURCE is the recorded decision's source, or
   `operator (now)`, `fleet (now)`, `harness (now)` when the record has none.
-- STATE, first match: `compact-lost` (the job dir says the job is lost),
+- STATE, first match: `compact-lost` (the job dir holds a lost job of this
+  record; a lost job of an older record of the role does not count),
   `no-session`, `not-read`, `no-transcript`, `unknown`, `compacting` (a
   live job), `pending` (a marker newer than the last usable response),
   `compact-failed` (a `compact-failed` event is later than the newest ask of
@@ -440,7 +441,7 @@ orchestrator briefing and in the worker briefing (TRF-08, TRF-46):
 | `unknown` | `ctx-unknown` | the transcript has no usable token count |
 | `compacting` | `ctx-compacting` | a compaction job runs now |
 | `pending` | `ctx-pending` | the harness compacted; the next response gives the count |
-| `handoff` | `ctx-handoff` | still over the threshold after 1 compaction: the handoff route, not a new compaction |
+| `handoff` | `ctx-handoff` | still over the threshold after 1 compaction with a known token count, or after 2 in a row with no known count (`MAX_UNMEASURED_COMPACTIONS`): the handoff route, not a new compaction |
 | `compact-failed` | `ctx-compact-failed` | a job failed after the newest ask |
 | `request-stale` | `ctx-request-stale` | the newest ask is older than 20 min with no compaction |
 | `requested` | `ctx-requested` | the worker was asked in this cycle |
@@ -530,13 +531,16 @@ those of the text table.
    `horch compact: refused: <harness> uses the fresh route; tell <role> to run horch done`.
 4. Handoff guard (CTX-14), unless `--force`. The path is the handoff path
    of the record (section 6.5), or the legacy path when that file is newer;
-   the request time is the newest
-   `compact-requested` or `context-warned` event of the record. Exit 1 with
-   1 of:
+   the request time is the newest open ask: a `compact-requested` or
+   `context-warned` event of the record that no later `compacted` or
+   `compact-resumed` event answers. Exit 1 with 1 of:
    - `horch compact: refused: handoff <path> is missing`
    - `horch compact: refused: handoff <path> is older than the request at <at>`
-   - `horch compact: refused: handoff <path> is <m> minutes old (limit 60)` (no request: the 60-minute rule)
-   Nothing is typed.
+   - `horch compact: refused: handoff <path> is <m> minutes old (limit 60)` (no open ask: the 60-minute rule)
+   Nothing is typed. When the session is under its threshold and a
+   `compacted` or `compact-resumed` event already used the handoff, step 4
+   does not run: the command prints
+   `<role> already continued from its handoff after its compaction`, exit 0.
 5. Start: under the lock of `<state_root>/compact/`, the parent spawns
    `<exe> compact <role> --foreground [--force] [--timeout N]` detached
    (`spawn_detached`: a new session, stdin null, stdout and stderr appended
@@ -716,21 +720,43 @@ the command); else the detail says `not applied: <reason>`.
 | `lost` | the first reader that finds the job lost, `create_new` | `{"at"}` |
 
 Steps: `start`, `wait-idle`, `send`, `wait-marker`, `wait-idle-after`,
-`resume`, `wait-reading`, `report`. Idle is the 1 predicate
+`restore-mode`, `resume`, `wait-reading`, `report`. Idle is the 1 predicate
 `workspace::model::at_prompt` (`idle` or `done`) on 2 polls in a row, 2 s
 apart; `working`, `blocked`, `unknown`, no status or a failed poll start the
-count again. Timeouts: idle `--timeout` (default 1,800 s), Codex resend
-after 30 s with no marker (at most 3 sends), marker 600 s, idle after the
-marker 600 s, reading 180 s.
+count again. A Claude pane that is `working` also counts as idle when its
+transcript shows that the turn is over, because Claude reports `working` while a
+background command runs
+([ADR 0069](../adr/0069-compaction-runs-as-one-file-claimed-job-per-role.md)).
+Timeouts: idle `--timeout` (default 1,800 s), Codex resend
+after 30 s with no marker (at most 3 sends), marker 600 s from the newest
+send, idle after the marker 600 s, reading 180 s.
+
+- Only a marker that is newer than the send counts as its answer. When the
+  harness compacts the session during `wait-idle`, the job types no compact
+  line and goes on to `wait-idle-after`.
+- A worker that works after the marker is a complete compaction. When it then
+  shows no stop for 600 s without a `working` status, or for the idle timeout
+  in total, the job types no resume line and reports no failure.
+- The job does not stop a background command of the worker. Its notification
+  starts a turn after the compaction.
+- A failed job sends the worker 1 mail: go on with the task, or, after the
+  marker, read the handoff file first. A closed pane gets none.
+- The resume line gets at most 3 tries (`RESUME_TRIES`), 30 s apart. A failure
+  after the marker adds to the report that the session is compacted and got no
+  resume line, and which handoff file the worker must read.
+- A `read-only` Codex pane that is in write mode goes back to plan mode on
+  every way out of the job. When it is busy, a detached
+  `horch mode <role> plan --timeout 1800` switches it at its next stop.
 
 ### 8.2 Liveness and lost jobs
 
 `compaction::jobfile::liveness`: no `job.json` and no starting job is none;
 a fresh heartbeat of a running pid (or a spawn less than 30 s ago with no
 heartbeat yet) is live; `job.json` with a dead pid or a stale heartbeat is
-lost, at the step `job.json` names. A lost job is row state `compact-lost`,
-`horch context --over` prints it, and exactly 1 reader records the
-`compact-failed` event. The next `horch compact <role>` clears the dir.
+lost, at the step `job.json` names. A lost job counts only for the record
+that `job.json` names, or for every record of the role when it names none.
+A lost job is row state `compact-lost`, `horch context --over` prints it,
+and exactly 1 reader records the `compact-failed` event. The next `horch compact <role>` clears the dir.
 
 ### 8.3 The shared heartbeat (`crates/horch-core/src/heartbeat.rs`)
 
@@ -759,9 +785,13 @@ a job that runs in its own herdr pane.
 | an old horch rewrites the ledger | `compact_window` dropped | SOURCE shows `(now)` until the next launch |
 | the `horch note` check errors or panics | caught; no output; the note is recorded; exit 0 | nothing |
 | `horch note` fails in a `read-only` Codex pane (`permission_mode: plan` ignores `--add-dir`) | the worker goes on to `COMPACT-READY`; no warning for that worker | the orchestrator checkpoint only; `workspace-write` Codex panes pass B2 |
-| the pane never idle | the job fails `wait-idle`, `compact-failed`, `[horch] BLOCKED:` | orchestrator line, ledger |
+| the pane never idle | the job fails `wait-idle`, `compact-failed`, `[horch] BLOCKED:`; the worker gets 1 mail to go on | orchestrator line, worker mail, ledger |
+| a background command of a Claude worker runs after its turn | the end of the turn in the transcript counts as idle; the command goes on | none |
 | `/compact` rejected (Codex busy) | sent again after 30 s, at most 3 sends | `job.log` lines |
-| the marker never appears | fails `wait-marker` after 600 s | `[horch] BLOCKED:` line |
+| the marker never appears | fails `wait-marker` 600 s after the newest send | `[horch] BLOCKED:` line |
+| the worker works after the marker and never stops | the compaction is complete after at most the idle timeout; no resume line | `job.log` line |
+| the backend refuses the resume line | tried 3 times, then fails `resume` | `job.log` lines; `[horch] BLOCKED:` line that names the handoff file |
+| a job fails, does not start or is lost while a `read-only` Codex pane is in write mode | the pane goes back to plan mode, at once or at its next stop | `mode-changed` event; the report names `horch mode <role> plan` when it does not go back at once |
 | a concurrent `horch tell` garbles the line | no marker, so BLOCKED | `[horch] BLOCKED:` line |
 | the detached job never starts | the parent kills the child at the start timeout, clears the dir, records `compact-failed` `step start: ...`, prints the `failed` line, exit 1 | the line on stdout, in the orchestrator's turn; ledger |
 | the child refuses on its re-check, or `job.json` fails with an I/O error | the child records `compact-failed` `step start: <reason>`, reports `failed`, exits 3; the parent prints the line, exit 1 | `[horch] BLOCKED:` line; ledger |

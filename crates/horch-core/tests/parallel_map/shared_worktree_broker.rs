@@ -71,7 +71,7 @@ fn serve_in(w: &mut World, member: &Member, git: PathBuf, roots: PaneRoots) -> S
         worker_id: member.worker.clone(),
     };
     let socket = w.top.join(format!("{}.sock", member.task.short()));
-    w.tools.broker = Some(socket.clone());
+    w.tools.broker = Some(broker::Broker::Socket(socket.clone()));
     broker::serve(socket, identity, Box::new(exec)).unwrap()
 }
 

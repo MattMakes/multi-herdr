@@ -1,0 +1,328 @@
+version: 1
+id: wf-improve-app
+title: Improve an application
+category: design
+intent: Improve the user experience of a shipped application.
+triggers:
+  - the app is awkward to use
+  - users get confused by this screen
+  - improve the user experience
+  - review our paywall and in-app text
+not_for:
+  - { case: the page is a marketing site that must convert, use: wf-improve-website }
+  - { case: the code is the problem and not the experience, use: wf-improve-code-quality }
+  - { case: the product needs a new look and people can use it well, use: wf-redesign }
+  - { case: the cause is 1 known defect, use: wf-bug-fix }
+toolchain: []
+web: { when: web_ui = yes }
+hooks:
+  pre_finish:
+    - { use: keep-landed-work }
+  post_check:
+    - { use: check-ran-tests }
+
+questions:
+  - id: app_and_task
+    ask: Which app is in scope, and which task do its users come to it for, in their own words?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+  - id: user_evidence
+    ask: "Which user evidence exists: interviews, support requests, store reviews, session recordings or analytics?"
+    type: text
+    required: true
+    informs: ["01", "02", "03"]
+  - id: worst_flow
+    ask: Which flow loses the most users or causes the most support requests?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "05", "08", "09"]
+  - id: platforms
+    ask: Which platforms and devices do people use the app on?
+    type: text
+    required: true
+    informs: ["02", "03", "04", "05", "08", "09"]
+  - id: prompts
+    ask: Which paywalls, upsell screens and retention prompts does the app have, and is each claim in them true today? Write none when it has none.
+    type: text
+    required: true
+    informs: ["01", "06", "07", "08", "09"]
+  - id: documents
+    ask: Do a customer, design or positioning document already exist under `docs/`?
+    type: text
+    required: true
+    informs: ["01", "04", "06"]
+  - id: check_command
+    ask: What is the check command of the repository?
+    type: text
+    required: true
+    informs: ["04", "05", "06", "08", "09"]
+  - id: paywall
+    ask: Does the app have a paywall, an upsell screen or a retention prompt?
+    type: yes_no
+    default: no
+    informs: ["01", "08", "09"]
+  - id: web_ui
+    ask: Does any part of the app run in a browser?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "03", "04", "05", "08", "09"]
+
+checks:
+  backlog_started: |-
+    grep -q '## Experiment Backlog' docs/EXPERIMENTS.md
+
+phases:
+  - id: "01"
+    title: Diagnose core job and underdelivery
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-jobs-to-be-done, product-requirements]
+    inputs: []
+    artifact: docs/CUSTOMER.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Supply real user feedback or interview evidence for the target job?" }
+    goal: State the job users hire the app for, its practical, emotional and social sides, the alternatives they use, and where the app falls short.
+    rule: >-
+      The operator says at the gate of this task where the evidence is. Read each source that the answer names, and send a QUESTION when 1 does not open.
+      Every finding cites user evidence or is marked as assumed; the job statement does not name the product.
+      Give each comment or complaint a number, U1, U2 and so on, in the words of the user, because each later phase cites it. Do the same for each complaint in the request, with "request" as its source. Keep praise too, because a later change must not break what people like.
+      Write no name, address or account of a user in the file, because horch can push it.
+      Compare the answers paywall and web_ui of this ticket with the code of the app. When 1 is wrong, send the right one as a QUESTION and do not finish before the reply, because it switches a phase or the demo on or off.
+      Change no code. When docs/CUSTOMER.md exists already, keep each section that this run does not own.
+    done_when: "`docs/CUSTOMER.md` holds the job statement, the 3 job sides with their gaps, the competing alternatives, and the numbered user evidence with its source."
+  - id: "02"
+    title: Usability heuristics audit
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [book-ux-heuristics]
+    after: ["01"]
+    inputs: [docs/CUSTOMER.md]
+    artifact: docs/design/02-heuristics.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Rate each screen of the worst flow against the 10 usability heuristics and rank the issues.
+    rule: >-
+      Change no code. Start the file with the full hash of the present commit and with the command that starts the app, because phase 09 compares with that version.
+      The command keeps the data of the app outside the repository, because horch refuses to finish a ticket with an untracked file. When the app listens on a port, the command uses a free one.
+      Write no password in the file, because horch can push it. Say where a worker finds the password.
+      Never open docs/design/03-affordances.md, also when it is in your worktree, because the 2 audits must not lead each other.
+      Use a local copy with made data, never a live account. Make sure that the screen you see is this app, and stop the app by its process id.
+      Walk the worst flow as a first-time user, and then each other screen that a line of the user evidence names. Try the wrong input, the empty input, the double press and the way back.
+      Save the screenshots and the made data in the folder 02-heuristics/ beside the request file, and not in the repository. Give the absolute path of that folder.
+      Give each issue an id, H1, H2 and so on, and a severity from 0 to 4. Cite the line of the user evidence, or write "found in the audit" with the steps that show the issue.
+      Rank by severity, not by ease of fix. A line of the user evidence that you cannot repeat is in the list too, with what you tried.
+      Name the owner of each fix: phase 04 for layout and visual order, 05 for behavior, feedback and undo, 06 for words and labels, 08 for speed, keyboard, screen reader and each fault of a paywall, an upsell screen or a retention prompt.
+    done_when: "`docs/design/02-heuristics.md` holds the commit, the start command, the path of the screenshots, and every issue with its id, heuristic, severity, evidence, proposed fix and owner phase."
+  - id: "03"
+    title: Affordances and mental-model audit
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-design-everyday-things]
+    after: ["01"]
+    inputs: [docs/CUSTOMER.md]
+    artifact: docs/design/03-affordances.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Find the controls whose purpose is unclear, the places where a constraint can prevent an error, and the state users cannot see.
+    rule: >-
+      Change no code. Read the code of each control in the worst flow and of each action that deletes or sends something, and run the app with made data to confirm what you read.
+      Keep the data of the app outside the repository, use a free port, and stop the app by its process id.
+      Never open docs/design/02-heuristics.md, also when it is in your worktree, because the 2 audits must not lead each other.
+      Treat each user error as a design fault; separate slips from mistakes, and prefer undo to a confirmation dialog.
+      Give each finding an id, A1, A2 and so on, a severity from 0 to 4, the line of the user evidence or the file and line that shows it, and the steps that show it in the app.
+      Name the owner of each fix: phase 04 for layout and visual order, 05 for behavior, feedback and undo, 06 for words and labels, 08 for speed, keyboard, screen reader and each fault of a paywall, an upsell screen or a retention prompt.
+    done_when: "`docs/design/03-affordances.md` lists each finding with its id, type, severity, evidence, the guard or model change, and an owner phase."
+  - id: "04"
+    title: Visual clarity and hierarchy fixes
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-refactoring-ui, ui-taste]
+    after: ["02", "03"]
+    inputs: [docs/CUSTOMER.md, docs/design/02-heuristics.md, docs/design/03-affordances.md]
+    artifact: docs/DESIGN.md
+    edits: scope
+    review: light
+    checks: [repo, artifacts, backlog_started]
+    goal: Merge the 2 audits into 1 list of fixes, then fix the visual order of importance with size, weight, contrast and spacing, then add color.
+    rule: >-
+      First write the table "UX Audit Findings" in docs/DESIGN.md. It has each finding of phases 02 and 03 1 time, with its ids, its severity, 1 owner phase (04, 05, 06 or 08) and its fix.
+      Give an owner to each finding of severity 3 or 4 and to each finding that cites a complaint of docs/CUSTOMER.md, because phase 09 keeps these open until they are gone. Another finding of severity 1 or 2 can get the word "later" with a reason. When the 2 audits disagree, look at the app and decide.
+      Then make only the fixes that phase 04 owns, in the code of the app. Change only screens that phases 02 and 03 flagged; the layout works in grayscale before color returns.
+      Keep the look of the product: this is not a redesign. Use its styling method and its tokens, and add no dependency, font or asset from another host.
+      Change no function and no text. Keep each id, field name and accessible name.
+      Look at each changed screen before and after, at a phone width and at a desktop width. For a browser screen, `horch browser binary` prints the path of a Chrome that takes a screenshot from the command line.
+      Create docs/EXPERIMENTS.md with the heading "Experiment Backlog", or add to it when it exists. Each change gets 1 row: its id, the finding, the change, the success metric and the way to measure it. Write no result that nobody measured.
+      When phase 04 owns no fix, change no code and say so. Each file in docs/ that exists already keeps the sections that this run does not own.
+    done_when: "`docs/DESIGN.md` holds the table of all findings with 1 owner each, the spacing scale, the type and color tokens, and the changed components. Each change has a row in `docs/EXPERIMENTS.md` `## Experiment Backlog` with its success metric. `{repo_check}` passes."
+  - id: "05"
+    title: Microinteractions and feedback states
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-microinteractions, motion-gsap]
+    after: ["04"]
+    inputs: [docs/CUSTOMER.md, docs/design/02-heuristics.md, docs/design/03-affordances.md, docs/DESIGN.md]
+    artifact: docs/design/05-microinteractions.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo, backlog_started]
+    goal: Give each frequent interaction a clear trigger, rule, feedback and repeat behavior, and design every view state. Build the fixes in the code of the app.
+    rule: >-
+      Close each finding that docs/DESIGN.md gives to phase 05. Add nothing that no finding asks for.
+      When the orchestrator sends a decision of the operator to leave a finding, of any phase, write its id and the reason under "Left by the operator" in the report. Phases 06, 08 and 09 obey that list.
+      Each direct action shows a response on the control the user touched; the weight of the feedback matches the weight of the event.
+      Design and build the states no data, waiting, partial, done and error for each view of the worst flow. Test a double press, a slow server and a failed save.
+      Give an action that destroys something a way back. Prefer undo, and ask before the action only when an undo is not possible.
+      Write a test for each changed behavior first, in the way of the repository, and see it fail. When the test tools of the repository cannot press a control, test what they reach, put the steps and the result of a check in the browser in the report, and add no tool. Keep each old test. When a finding makes an old expected value wrong, change it and list it with the finding.
+      Prefer a change of the user interface. When a fix needs a new or changed answer of the server, keep the old answers as they are.
+      Use CSS or the animation functions of the platform, and keep an animation library that the app has. Send a QUESTION before you add a dependency.
+      Nothing moves for a person who asked the system for less motion, and no function waits for a motion.
+      Keep a test that depends on time out of the check of the repository, because a busy host makes it fail.
+      Write new text in plain words. Phase 06 can change it.
+    done_when: "`docs/design/05-microinteractions.md` lists each interaction with its finding, its states, its fix, and its test or its steps in the browser, \"Left by the operator\" lists each such decision or says none, each change has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
+  - id: "06"
+    title: In-app wording and sticky copy
+    category: design
+    teammate: { primary: designer, fallback: sonnet }
+    skills: [book-made-to-stick, writing-for-interfaces]
+    after: ["05"]
+    inputs: [docs/CUSTOMER.md, docs/design/02-heuristics.md, docs/design/03-affordances.md, docs/DESIGN.md, docs/design/05-microinteractions.md]
+    artifact: docs/POSITIONING.md
+    edits: scope
+    review: light
+    checks: [repo, artifacts, backlog_started]
+    goal: Rewrite first-run, empty-state, error and button text so each screen carries one clear message. Change the text in the code of the app.
+    rule: >-
+      Close each finding that docs/DESIGN.md gives to phase 06, except those under "Left by the operator" in docs/design/05-microinteractions.md, and read the text that phase 05 added.
+      Replace vague claims with concrete facts, and invent no fact, number or quote; each change cites a finding or a line of the user evidence.
+      Name each control by what it does. A control with only a sign or an icon gets a name that a screen reader reads. The accessible name contains the words that a person sees.
+      An error text says what happened and what the person can do now, and blames nobody.
+      Change text and names only, no layout and no behavior. Keep prices, conditions and legal text word for word. Leave the text of a paywall, an upsell screen or a retention prompt to the later phases.
+      Change the text in each language that the app has, or list each language that a person must translate.
+      When a test holds an old text, change its expected value and list it.
+      When docs/POSITIONING.md exists already, keep each section that this run does not own.
+    done_when: "`docs/POSITIONING.md` holds the key message of each screen and each text with its old words, new words and finding. Each text change has a backlog row with its success metric in `docs/EXPERIMENTS.md`. `{repo_check}` passes."
+  - id: "07"
+    title: Ethical prompts and paywall check
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-cro-methodology, book-hooked-ux]
+    after: ["06"]
+    when: paywall = yes
+    inputs: [docs/CUSTOMER.md, docs/DESIGN.md, docs/POSITIONING.md]
+    artifact: docs/design/07-ethical-prompts.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Check every paywall, upsell and retention prompt for honest claims and an easy way out.
+    rule: >-
+      Change no code. Phase 08 makes the changes that you decide, so give the exact old and new words and the file of each one.
+      Decide each finding of docs/DESIGN.md that is about a prompt too.
+      A scarcity, urgency or popularity claim that is not true today is removed or made true before release.
+      Say what proves each claim: a source in the repository or the answer of the operator. Ask the operator with 1 QUESTION for each claim that you cannot prove, with removal as your recommendation, and do not finish before the reply.
+      Count the steps to buy and the steps to cancel, downgrade and get the money back. A way out that is longer or less visible than the way in is a finding. Its decision gives the new way out: each screen, each control with its words, and the file.
+      Change no price and no contract term. Buy nothing, and use no real account.
+    done_when: "`docs/design/07-ethical-prompts.md` lists each prompt with its claims, their proof, the way out, and the decision: keep, remove, the new words or the new way out, with a success metric for each change."
+  - id: "08"
+    title: Perceived speed and web accessibility
+    category: web
+    teammate: { primary: frontend-developer, fallback: sonnet }
+    skills: [book-high-perf-browser, web-accessibility-audit]
+    after: ["06", "07"]
+    inputs: [docs/CUSTOMER.md, docs/design/02-heuristics.md, docs/design/03-affordances.md, docs/DESIGN.md, docs/design/05-microinteractions.md, docs/POSITIONING.md, docs/design/07-ethical-prompts.md]
+    artifact: docs/design/08-perf-a11y.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo, backlog_started]
+    goal: Measure the slow screens and the accessibility faults of the app, and fix the ones with the most impact.
+    rule: >-
+      This ticket permits you to correct the code and to use the browser.
+      When paywall is yes, first make each change that docs/design/07-ethical-prompts.md decides, with its exact words and its exact way out, and no other change of a prompt.
+      Close each finding that docs/DESIGN.md gives to phase 08, except those under "Left by the operator" in docs/design/05-microinteractions.md.
+      Write a test for each changed behavior first, in the way of the repository, and see it fail. When the test tools cannot reach it, put the steps and the result of a check in the browser in the report.
+      Record a baseline before each fix and the result after it. Browser screens use field data at the 75th percentile per device type; native screens use the platform's own measures (cold start, tap to response, dropped frames).
+      When no field data exists, load each screen 5 times on this computer, give the median, and mark the value as a laboratory value.
+      A screen that is fast enough needs no fix. Say so and change nothing for speed.
+      Test each screen of the worst flow against WCAG 2.2 AA: with the keyboard only, at 200 % zoom, at 320 px, for contrast, and for the name and the role of each control. On a native platform, use its own accessibility tests.
+      A message that appears after an action is announced to a screen reader.
+      Fix each failure in the worst flow, because phase 09 keeps it open until it is gone, and each failure on another screen that stops a task. Keep the visible words of docs/POSITIONING.md, and list a word that you must change.
+      Commit no test with a time limit, because a busy host makes it fail.
+      Write what only a person can check, for example how a screen reader sounds, under "Left for a person".
+    done_when: "`docs/design/08-perf-a11y.md` holds the baselines, the fixes and the results with their commands, each accessibility failure with its criterion, and \"Left for a person\". Each fix has a backlog row with its success metric in `docs/EXPERIMENTS.md`, and `{repo_check}` passes."
+  - id: "09"
+    title: Finish-gate design review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [finish-gate-review]
+    after: ["07", "08"]
+    inputs:
+      - docs/CUSTOMER.md
+      - docs/design/02-heuristics.md
+      - docs/design/03-affordances.md
+      - docs/DESIGN.md
+      - docs/design/05-microinteractions.md
+      - docs/POSITIONING.md
+      - docs/design/07-ethical-prompts.md
+      - docs/design/08-perf-a11y.md
+    artifact: docs/design/09-finish-gate.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["05", "04", "06", "08"], max_rounds: 3 }
+    goal: Walk the whole app as a first-time user and give a PASS or HOLD verdict.
+    rule: >-
+      Change no code. Trust no report of an earlier phase: start the app with the command and the made data of docs/design/02-heuristics.md, and do each task yourself.
+      Save the screenshots in the folder 09-finish-gate/ beside the request file, and not in the repository.
+      Hidden surfaces (empty states, errors, billing, cancel flow, receipts) meet the same bar as the main screen.
+      Repeat the steps of each line of the user evidence and of each finding in the table of docs/DESIGN.md, and say for each one if it is gone.
+      Run the check of the repository. Read the diff from the commit in docs/design/02-heuristics.md to HEAD, and look for a function that is gone and for a test that is weaker.
+      Read the history of each test file from that commit with git log -p too, because the diff shows a test that this run added as 1 addition and hides a later change of it.
+      These are open findings and no others: a complaint of the user evidence or a finding of severity 3 or 4 that is still there, a task that a person cannot finish, a lost function, a weaker test without a reason, a failed check of the repository,
+      a failure of WCAG 2.2 AA in the worst flow, a claim that is not true, a way out that is hidden, a change that the request forbids, a screen that was fast enough in docs/design/08-perf-a11y.md and is not any more, with paywall = yes a change that docs/design/07-ethical-prompts.md decided and nobody made, and a shipped change from phases 04 to 08 without a backlog row and its success metric.
+      A finding under "Left by the operator" in docs/design/05-microinteractions.md is not open. List it with its reason.
+      Give the score of the skill as information. The verdict does not come from the score: it is PASS when no finding is open, and HOLD when 1 or more are open.
+      Put the features to remove and each smaller wish under "Ideas for later", because the fix task must not remove a function without the operator.
+      Put each step that you could not test, for example a real payment, under "Not tested", and not as an open finding.
+      The fix task sees only the open lines. So each one names the screen, the element, the fault, the evidence and what closes it, and ends with "add a test for a changed behavior and a row in docs/EXPERIMENTS.md, and weaken no test".
+      Try to refute each finding before you list it. Put each command and the shortest steps that show each fault in the report, because a new session does the next round. In a later round, walk the whole worst flow again, and repeat the speed commands and the accessibility checks of docs/design/08-perf-a11y.md on each changed screen.
+    done_when: "`docs/design/09-finish-gate.md` holds the result of each user complaint and of each finding, the result of `{repo_check}`, the score, \"Ideas for later\" and \"Not tested\". Each open finding is 1 line that starts with `- [ ]`. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`. Write no `Decision:` line."
+  - id: "10"
+    title: Release decision
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [finish-gate-review]
+    after: ["09"]
+    inputs: [docs/design/07-ethical-prompts.md, docs/design/09-finish-gate.md]
+    artifact: docs/design/10-release.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Release now? Phase 09 must show PASS with no open blocker, and phase 07, if it ran, no false claim or dark pattern." }
+    goal: Record the operator's release decision after the verdict exists.
+    rule: >-
+      Record the decision of the operator, and do not make another one. Copy the answer of the operator word for word.
+      Release only on a PASS with every blocker closed. When the verdict is HOLD, the decision is "no release", unless the answer of the operator says to release with the open findings. A yes alone does not say that, because the question then also asks to continue. When the answer says it, list each accepted finding with its effect on the users.
+      List what phase 09 did not test, because the operator decides without that proof.
+      Change no code, and deploy or publish nothing. The operator releases the app.
+    done_when: "`docs/design/10-release.md` holds the decision in the words of the operator, the verdict it rests on, the blockers that were closed, each finding that is still open, and what nobody tested."
+
+final_review: "09"
+deliverables: [docs/design/10-release.md, docs/design/09-finish-gate.md]
+final:
+  - docs
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: Users find tiny-notes awkward. Use the 5 comments in docs/user-comments.md, find the faults and fix them. README.md names the check command.
+  answers:
+    app_and_task: "tiny-notes. Users come to write down a short note and find it again."
+    user_evidence: "docs/user-comments.md has 5 user comments."
+    worst_flow: "Adding and deleting a note."
+    platforms: "A browser on a phone and on a laptop."
+    prompts: "None."
+    documents: "No. docs/ has only the user comments."
+    check_command: "node --test"
+    paywall: no
+    web_ui: yes
+  demo: no

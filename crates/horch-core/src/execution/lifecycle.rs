@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 
+use crate::digest::Digest;
 use crate::execution::store::ExecutionStore;
 use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
@@ -16,6 +17,7 @@ use crate::langrules::deliver::{self, Delivered};
 use crate::langrules::injections::{self, Channel, Injection};
 use crate::langrules::select::Scope;
 use crate::messaging::brief::Brief;
+use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
 use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::messaging::{broker, report};
@@ -23,10 +25,12 @@ use crate::roster::{Roster, Teammate};
 use crate::runtime::context::WorkerEnv;
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::git::Git;
+use crate::taskledger::safeguard;
 use crate::taskledger::supervisor::{Checkins, Ended};
 use crate::taskledger::tasks;
 use crate::vcs::outside_root;
 use crate::workspace::host::PaneHost;
+use crate::workspace::paneshell::shell_word;
 
 pub use done::{done, ClaimLine, DoneRequest, DoneSteps, ReportStatus, ReportTarget};
 use parent_servers::{broker_socket, start_broker, start_report_server};
@@ -34,6 +38,8 @@ pub use startup::{
     await_worker, record_early_exit, startup_error_path, take_startup_error, write_startup_error,
     StartupKey, WorkerStart, EVENT_EXITED, EVENT_STARTUP_FAILED,
 };
+
+const LEDGER_WAIT: Duration = Duration::from_secs(5 * 60);
 
 fn warn_err(result: Result<()>, what: impl std::fmt::Display) {
     if let Err(e) = result {
@@ -54,6 +60,9 @@ pub trait WorkerSteps {
     fn agent_exited(&mut self, brief: &Brief, code: Option<i32>) -> Result<()>;
     fn startup_failed(&mut self, _brief: &Brief, _error: &str) -> Result<()> {
         Ok(())
+    }
+    fn launch_failed(&mut self, brief: &Brief, _error: &str) -> Result<()> {
+        self.agent_exited(brief, None)
     }
     fn close_pane(&mut self) -> Result<()> {
         Ok(())
@@ -79,19 +88,32 @@ pub fn run_worker(steps: &mut dyn WorkerSteps) -> Result<i32> {
         "recording the start failed",
         steps.set_running(&brief),
     );
-    let code = steps.launch(&brief).inspect_err(|_| {
-        warn_worker(
-            &brief.role,
-            "recording the exit failed",
-            steps.agent_exited(&brief, None),
-        )
-    })?;
+    let code = steps
+        .launch(&brief)
+        .inspect_err(|e| fail_launch(steps, &brief, e))?;
     warn_worker(
         &brief.role,
         "recording the exit failed",
         steps.agent_exited(&brief, code),
     );
     Ok(code.unwrap_or(1))
+}
+
+fn fail_launch(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
+    let role = &brief.role;
+    let error = format!("{e:#}");
+    eprintln!("horch worker[{role}]: the agent did not start: {error}");
+    warn_worker(
+        role,
+        "recording the launch failure failed",
+        steps.startup_failed(brief, &error),
+    );
+    warn_worker(
+        role,
+        "recording the exit failed",
+        steps.launch_failed(brief, &error),
+    );
+    warn_worker(role, "could not close the pane", steps.close_pane());
 }
 
 fn fail_startup(steps: &mut dyn WorkerSteps, brief: &Brief, e: &anyhow::Error) {
@@ -133,7 +155,7 @@ fn run_agent(
             warn_worker(
                 &brief.role,
                 "the task ledger did not record the agent PID",
-                checkins.agent_started(pid),
+                checkins.agent_started(ctx, pid),
             );
         }
     };
@@ -156,6 +178,8 @@ fn run_agent(
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
             group_worktrees: plan.group_worktrees,
+            base_hooks: roster.base_hooks(teammate),
+            attended: false,
         },
         Some(&observe),
     );
@@ -168,6 +192,7 @@ fn run_agent(
 pub struct PaneWorker<'a> {
     pub ctx: &'a mut RuntimeContext,
     pub role: &'a str,
+    pub brief: Option<Digest>,
     pub enter_dir: &'a dyn Fn(&Path) -> Result<()>,
     mailbox: Option<Mailbox>,
     path: Option<std::ffi::OsString>,
@@ -180,11 +205,13 @@ impl<'a> PaneWorker<'a> {
     pub fn new(
         ctx: &'a mut RuntimeContext,
         role: &'a str,
+        brief: Option<Digest>,
         enter_dir: &'a dyn Fn(&Path) -> Result<()>,
     ) -> Self {
         Self {
             ctx,
             role,
+            brief,
             enter_dir,
             mailbox: None,
             path: None,
@@ -211,23 +238,20 @@ impl<'a> PaneWorker<'a> {
         match ended? {
             Ended::Requeued { task, persona } => Some(format!(
                 " The task ledger queued {task} again. Spawn {persona} with: \
-                 horch spawn {persona} --replaces {id}"
+                 horch spawn {} --replaces {id}",
+                shell_word(&persona)
             )),
             Ended::Held { task } => Some(format!(
                 " QUESTION: {task} used up its attempts and is held. Ask the operator: \
                  requeue it (horch ledger requeue {task} \"<reason>\"), change the ticket, \
                  or cancel it. Spawn no replacement."
             )),
+            Ended::SafeguardStop { task } => Some(format!(" {}", safeguard::question(&task))),
             Ended::Clean | Ended::Finished => None,
         }
     }
 
-    fn tell_early_exit(
-        &self,
-        brief: &Brief,
-        code: Option<i32>,
-        requeued: Option<String>,
-    ) -> Result<()> {
+    fn tell_orchestrator(&self, brief: &Brief, line: &str) -> Result<()> {
         let workspace = WorkspaceId::new(self.mailbox()?.workspace_id())?;
         let mut ctx = self.ctx.in_workspace(Some(workspace));
         ctx.worker = Some(WorkerEnv {
@@ -235,14 +259,12 @@ impl<'a> PaneWorker<'a> {
             worker_id: brief.worker_id.clone(),
             ..WorkerEnv::default()
         });
-        let mut line = early_exit_line(brief, code);
-        line.extend(requeued);
         let sent = post::send(
             &ctx,
             &Line {
                 from: Sender::Role(&brief.role),
                 to: "orchestrator",
-                text: &line,
+                text: line,
                 event: EventBy::Post,
             },
         );
@@ -390,8 +412,13 @@ impl<'a> PaneWorker<'a> {
 
 impl WorkerSteps for PaneWorker<'_> {
     fn load_brief(&mut self) -> Result<Brief> {
+        let digest = self.brief.context(
+            "another version of horch started this pane and gave no digest of its brief, so the \
+             worker does not start; start it again with horch spawn, or with \
+             horch spawn --resume <record id>",
+        )?;
         let mailbox = Mailbox::resolve_in(&self.herdr(), self.ctx)?;
-        let brief = mailbox.read_brief(self.role)?;
+        let brief = mailbox.read_spawned_brief(self.role, &digest)?;
         self.mailbox = Some(mailbox);
         Ok(brief)
     }
@@ -410,6 +437,7 @@ impl WorkerSteps for PaneWorker<'_> {
             self.ctx.paths.set_state_dir(state_dir);
         }
         self.ctx.herdr.backend = brief.backend;
+        self.ctx.settings.ledger_wait.get_or_insert(LEDGER_WAIT);
         self.ctx.apply_overrides(&brief.overrides());
         if !project.is_dir() {
             bail!("project dir '{}' is missing", brief.project_dir);
@@ -433,11 +461,10 @@ impl WorkerSteps for PaneWorker<'_> {
     }
 
     fn set_running(&mut self, brief: &Brief) -> Result<()> {
-        if let Some((db, id)) = &self.ledger {
-            crate::taskledger::Store::open(db).and_then(|store| {
-                crate::taskledger::workers::set_record(store.conn(), id, &brief.record_id)
-            })?;
-            if let Err(e) = crate::taskledger::supervisor::started(db, id, &brief.role) {
+        if let Some((_, id)) = &self.ledger {
+            let mut store = crate::taskledger::open(self.ctx)?;
+            crate::taskledger::workers::set_record(store.conn(), id, &brief.record_id)?;
+            if let Err(e) = crate::taskledger::supervisor::started(&mut store, id, &brief.role) {
                 eprintln!(
                     "horch worker[{}]: the task ledger did not record the start: {e:#}",
                     brief.role
@@ -458,9 +485,10 @@ impl WorkerSteps for PaneWorker<'_> {
         }
         let env = child_env(mailbox, brief, &ctx.paths.state_root, self.path.clone());
         let workspace = mailbox.workspace_id();
+        let _missed_mail = mail::watch_missed(ctx, workspace);
         let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
         let group_worktrees = group_worktrees(ctx, brief, &teammate);
-        let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref())?;
+        let _broker = start_broker(ctx, brief, &teammate, group_worktrees.as_deref(), &env)?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
             self.run_smoke_agent(&env, checkins)
@@ -485,10 +513,27 @@ impl WorkerSteps for PaneWorker<'_> {
         if ended && self.launched && !finished {
             record_early_exit(&store, &brief.record_id, code)?;
             if brief.report_to == ReportTarget::Orchestrator {
-                self.tell_early_exit(brief, code, self.requeue_note(in_ledger))?;
+                let mut line = early_exit_line(brief, code);
+                line.extend(self.requeue_note(in_ledger));
+                self.tell_orchestrator(brief, &line)?;
             }
         }
         Ok(())
+    }
+
+    fn launch_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
+        let next = self
+            .requeue_note(self.ledger_exit(brief, None))
+            .unwrap_or_else(|| format!(" Then spawn {} again.", shell_word(&brief.teammate)));
+        let recorded = self
+            .store()
+            .and_then(|store| store.record_exit(&brief.record_id, None));
+        if brief.report_to == ReportTarget::Orchestrator {
+            let role = &brief.role;
+            let line = format!("[{role}] BLOCKED: horch did not start my agent: {error}.{next}");
+            self.tell_orchestrator(brief, &line)?;
+        }
+        recorded.map(|_| ())
     }
 
     fn startup_failed(&mut self, brief: &Brief, error: &str) -> Result<()> {
@@ -537,9 +582,12 @@ fn add_broker_rules(
     teammate: &Teammate,
     prompt: String,
 ) -> String {
-    match broker_socket(ctx, brief, teammate) {
+    if broker_socket(ctx, brief, teammate).is_none() {
+        return prompt;
+    }
+    match brief.worker_id {
         Some(_) => crate::prompts::with_broker_block(&prompt),
-        None => prompt,
+        None => crate::prompts::with_read_only_git_block(&prompt),
     }
 }
 
@@ -664,7 +712,7 @@ fn early_exit_line(brief: &Brief, code: Option<i32>) -> String {
 }
 
 fn run_horch_quiet(env: &[(String, String)], args: &[&str]) -> Result<()> {
-    let out = horch_command(env)
+    let out = horch_command("horch", env)
         .args(args)
         .output()
         .context("running horch")?;
@@ -675,16 +723,18 @@ fn run_horch_quiet(env: &[(String, String)], args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn horch_command(env: &[(String, String)]) -> Command {
-    let mut cmd = Command::new("horch");
+fn horch_command(program: impl AsRef<std::ffi::OsStr>, env: &[(String, String)]) -> Command {
+    let mut cmd = Command::new(program);
     process::inherit_env(&mut cmd, env.iter().map(|(k, v)| (k, v)));
     cmd.env_remove(report::ENV);
-    cmd.env_remove(broker::ENV);
+    for key in broker::PANE_ENV {
+        cmd.env_remove(key);
+    }
     cmd
 }
 
 fn run_horch(env: &[(String, String)], args: &[&str]) -> Result<()> {
-    let mut cmd = horch_command(env);
+    let mut cmd = horch_command("horch", env);
     let status = cmd.args(args).status().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             anyhow::anyhow!(
@@ -713,6 +763,7 @@ fn with_persona(mut teammate: Teammate, roster: &Roster) -> Teammate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::store::STATE_DB;
     use crate::execution::SessionMode;
     use crate::harness::launch::{agent_command, Session};
     use crate::messaging::brief::SCHEMA;
@@ -824,7 +875,9 @@ mod tests {
             ..Teammate::default()
         };
         let rules = |brief: &Brief, t: &Teammate| add_broker_rules(&ctx, brief, t, "p".into());
-        assert_eq!(rules(&brief, &t), "p");
+        let no_task = rules(&brief, &t);
+        assert!(no_task.contains("This pane has no ledger task"));
+        assert!(!no_task.contains("horch ledger commit"));
 
         brief.worker_id = Some("w1".into());
         assert!(rules(&brief, &t).contains("horch ledger commit -m"));
@@ -900,8 +953,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_horch_command_of_the_parent_has_no_agent_socket() {
-        let cmd = horch_command(&[]);
-        for key in [report::ENV, broker::ENV] {
+        let cmd = horch_command("horch", &[]);
+        for key in [report::ENV, broker::ENV, broker::PARENT_ENV] {
             let removed = cmd.get_envs().any(|(k, v)| k == key && v.is_none());
             assert!(removed, "{key}");
         }
@@ -942,12 +995,12 @@ mod tests {
         }
         brief.set_overrides(BinOverrides::from_env(&env));
 
-        let mut ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let mut ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..MapEnv::new("/")
                 .with("PATH", "/usr/bin")
-                .with("ANTHROPIC_API_KEY", "must-not-leak"),
-        )
+                .with("ANTHROPIC_API_KEY", "must-not-leak")
+        })
         .unwrap();
         ctx.apply_overrides(&brief.overrides());
         let path = ctx.prepend_own_dir_to_path();
@@ -1062,6 +1115,9 @@ mod tests {
             }
             fn launch(&mut self, _: &Brief) -> Result<Option<i32>> {
                 self.calls.push("launch");
+                if self.fail_at == "launch" {
+                    bail!("launch failed");
+                }
                 Ok(Some(0))
             }
             fn agent_exited(&mut self, _: &Brief, _: Option<i32>) -> Result<()> {
@@ -1071,6 +1127,11 @@ mod tests {
             fn startup_failed(&mut self, _: &Brief, error: &str) -> Result<()> {
                 self.calls.push("startup_failed");
                 self.startup_error = Some(error.to_string());
+                Ok(())
+            }
+            fn launch_failed(&mut self, _: &Brief, error: &str) -> Result<()> {
+                self.calls.push("launch_failed");
+                self.left_error = Some(error.to_string());
                 Ok(())
             }
             fn close_pane(&mut self) -> Result<()> {
@@ -1117,6 +1178,28 @@ mod tests {
             assert!(ws.pane_ids().is_empty(), "the pane is closed");
             assert_eq!(steps.left_error.as_deref(), Some("enter_context failed"));
             assert_eq!(steps.left_for, Some(Some("r1".to_string())));
+        }
+
+        #[test]
+        fn a_failed_launch_reports_its_error_and_then_closes_the_pane() {
+            let ws = FakeWorkspace::new();
+            let mut steps = steps(&ws, "launch");
+            let e = run_worker(&mut steps).unwrap_err();
+            assert_eq!(e.to_string(), "launch failed");
+            assert_eq!(
+                steps.calls,
+                [
+                    "enter_context",
+                    "register",
+                    "set_running",
+                    "launch",
+                    "startup_failed",
+                    "launch_failed",
+                    "close_pane"
+                ]
+            );
+            assert_eq!(steps.left_error.as_deref(), Some("launch failed"));
+            assert!(ws.pane_ids().is_empty(), "the pane is closed");
         }
 
         #[test]
@@ -1233,8 +1316,11 @@ mod tests {
             let state = tmp.path().join("state");
             let project = tmp.path().join("missing");
             let project_text = project.to_string_lossy().into_owned();
-            let ledger =
-                crate::execution::store::ExecutionStore::for_project(&state, &project_text);
+            let ledger = crate::execution::store::ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project_text,
+            );
             ledger
                 .start(crate::execution::legacy::Record {
                     record_id: "r1".into(),
@@ -1249,7 +1335,7 @@ mod tests {
             let home = tmp.path().join("home");
             let mut ctx = RuntimeContext::from_env(&MapEnv::new(&home)).unwrap();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             let mut brief = Steps::brief();
             brief.project_dir = project_text.clone();
             brief.state_dir = Some(state.to_string_lossy().into_owned());
@@ -1258,7 +1344,7 @@ mod tests {
             worker.startup_failed(&brief, &format!("{e:#}")).unwrap();
             worker.agent_exited(&brief, None).unwrap();
 
-            let r = ExecutionStore::for_project(&state, &project_text)
+            let r = ExecutionStore::in_db(&state, &state.join(STATE_DB), &project_text)
                 .get("r1")
                 .unwrap();
             let h = r.history.last().unwrap();
@@ -1293,7 +1379,7 @@ mod tests {
             )
             .unwrap();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let mut worker = PaneWorker::new(&mut ctx, "orchestrator", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "orchestrator", None, &enter_dir);
             let e = format!("{:#}", worker.register(&Steps::brief()).unwrap_err());
             assert_eq!(
                 e,
@@ -1334,12 +1420,12 @@ mod tests {
             backend: Default::default(),
         };
         let mailbox = Mailbox::under(tmp.path(), "w1");
-        mailbox.write_brief(&brief).unwrap();
-        let loaded = mailbox.read_brief("codex-1").unwrap();
+        let digest = mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_spawned_brief("codex-1", &digest).unwrap();
         assert!(loaded.resolved.as_ref().unwrap().persona.is_empty());
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let worker = PaneWorker::new(&mut ctx, "codex-1", None, &enter_dir);
         let (_, teammate) = worker.load_roster(&loaded).unwrap();
         assert!(!teammate.persona.is_empty());
         assert_eq!(teammate.persona, original.persona);
@@ -1356,11 +1442,11 @@ mod tests {
         brief.resolved = Some(original.clone());
         brief.persona = persona.map(str::to_owned);
         let mailbox = Mailbox::under(tmp.path(), "w1");
-        mailbox.write_brief(&brief).unwrap();
-        let loaded = mailbox.read_brief("codex-1").unwrap();
+        let digest = mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_spawned_brief("codex-1", &digest).unwrap();
         let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
         let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let worker = PaneWorker::new(&mut ctx, "codex-1", None, &enter_dir);
         let (_, teammate) = worker.load_roster(&loaded).unwrap();
         teammate.persona
     }
@@ -1422,14 +1508,16 @@ mod tests {
                 let tmp = tempfile::tempdir().unwrap();
                 let project = tmp.path().join("project");
                 std::fs::create_dir_all(&project).unwrap();
-                let env = MapEnv::new(tmp.path())
-                    .with(
-                        "HORCH_STATE_DIR",
-                        &tmp.path().join("own-state").to_string_lossy(),
-                    )
-                    .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
-                    .with("HORCH_HERDR_BIN", "/nonexistent/herdr")
-                    .with_exe("/opt/horch/bin/horch");
+                let env = MapEnv {
+                    exe: Some("/opt/horch/bin/horch".into()),
+                    ..MapEnv::new(tmp.path())
+                        .with(
+                            "HORCH_STATE_DIR",
+                            &tmp.path().join("own-state").to_string_lossy(),
+                        )
+                        .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
+                        .with("HORCH_HERDR_BIN", "/nonexistent/herdr")
+                };
                 WorkerPane { tmp, project, env }
             }
 
@@ -1464,7 +1552,7 @@ mod tests {
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let entered = |brief: &Brief| {
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
                 worker.enter_context(brief).unwrap();
                 let ledger = worker.ledger.clone();
                 drop(worker);
@@ -1535,7 +1623,7 @@ mod tests {
             .unwrap();
             let mut ctx = pane.ctx();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let worker = PaneWorker::new(&mut ctx, "custom-x-1", &enter_dir);
+            let worker = PaneWorker::new(&mut ctx, "custom-x-1", None, &enter_dir);
             let mut brief = pane.brief();
             brief.teammate = "custom-x".into();
 
@@ -1556,7 +1644,7 @@ mod tests {
             let pane = WorkerPane::new();
             let mut ctx = pane.ctx();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
-            let worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             let roster_entry = Roster::builtin()
                 .unwrap()
                 .require("sonnet")
@@ -1589,7 +1677,7 @@ mod tests {
             let launched = |brief: &Brief| {
                 entered.borrow_mut().clear();
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "smoke-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "smoke-1", None, &enter_dir);
                 worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.path = Some(pane.path("no-bin").into_os_string());
                 let err = worker.launch(brief).err().unwrap();
@@ -1623,23 +1711,27 @@ mod tests {
             let project = pane.project.to_string_lossy().into_owned();
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let exited = |report_to: ReportTarget, record_id: &str| {
-                crate::execution::store::ExecutionStore::for_project(&state, &project)
-                    .start(crate::execution::legacy::Record {
-                        record_id: record_id.into(),
-                        agent: "claude".into(),
-                        tier: "sonnet".into(),
-                        model: "sonnet".into(),
-                        role: "sonnet-1".into(),
-                        task: "t".into(),
-                        ..Default::default()
-                    })
-                    .unwrap();
+                crate::execution::store::ExecutionStore::in_db(
+                    &state,
+                    &state.join(crate::execution::store::STATE_DB),
+                    &project,
+                )
+                .start(crate::execution::legacy::Record {
+                    record_id: record_id.into(),
+                    agent: "claude".into(),
+                    tier: "sonnet".into(),
+                    model: "sonnet".into(),
+                    role: "sonnet-1".into(),
+                    task: "t".into(),
+                    ..Default::default()
+                })
+                .unwrap();
                 let mut brief = pane.brief();
                 brief.record_id = record_id.into();
                 brief.report_to = report_to;
                 brief.state_dir = Some(state.to_string_lossy().into_owned());
                 let mut ctx = pane.ctx();
-                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
                 worker.enter_context(&brief).unwrap();
                 worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.launched = true;
@@ -1689,6 +1781,67 @@ mod tests {
                 .unwrap()
         }
 
+        fn session_r1() -> crate::execution::legacy::Record {
+            crate::execution::legacy::Record {
+                record_id: "r1".into(),
+                agent: "claude".into(),
+                tier: "sonnet".into(),
+                model: "sonnet".into(),
+                role: "sonnet-1".into(),
+                task: "t".into(),
+                ..Default::default()
+            }
+        }
+
+        fn start_worker(pane: &WorkerPane, brief: &Brief, wait: Duration) -> Result<()> {
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            ctx.settings.ledger_wait = Some(wait);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
+            worker.enter_context(brief)?;
+            worker.set_running(brief)
+        }
+
+        #[test]
+        fn a_worker_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
+            let pane = WorkerPane::new();
+            let db = pane.path("ledger.sqlite3");
+            let id = ledger_worker(&db, "spawning");
+            let mut brief = pane.brief();
+            brief.ledger_db = Some(db.to_string_lossy().into_owned());
+            brief.worker_id = Some(id.clone());
+            let project = pane.project.to_string_lossy().into_owned();
+            let state = pane.path("brief-state");
+            brief.state_dir = Some(state.to_string_lossy().into_owned());
+            ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project,
+            )
+            .start(session_r1())
+            .unwrap();
+            let status = || {
+                let ledger = crate::taskledger::Store::open_read_only(&db).unwrap();
+                let row = crate::taskledger::workers::get(ledger.conn(), &id).unwrap();
+                row.status
+            };
+            let holder = crate::taskledger::Store::open(&db).unwrap();
+            holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+
+            let (refused, while_locked, started) = std::thread::scope(|scope| {
+                let patient = scope.spawn(|| start_worker(&pane, &brief, LEDGER_WAIT));
+                let refused = start_worker(&pane, &brief, Duration::from_millis(50));
+                let while_locked = status();
+                drop(holder);
+                (refused, while_locked, patient.join().unwrap())
+            });
+
+            assert!(refused.is_err());
+            assert_eq!(while_locked, "spawning");
+            started.unwrap();
+            assert_eq!(status(), "starting");
+        }
+
         struct LedgerExit {
             told: Vec<String>,
             message_events: i64,
@@ -1699,17 +1852,13 @@ mod tests {
             let pane = WorkerPane::new();
             let state = pane.path("brief-state");
             let project = pane.project.to_string_lossy().into_owned();
-            crate::execution::store::ExecutionStore::for_project(&state, &project)
-                .start(crate::execution::legacy::Record {
-                    record_id: "r1".into(),
-                    agent: "claude".into(),
-                    tier: "sonnet".into(),
-                    model: "sonnet".into(),
-                    role: "sonnet-1".into(),
-                    task: "t".into(),
-                    ..Default::default()
-                })
-                .unwrap();
+            crate::execution::store::ExecutionStore::in_db(
+                &state,
+                &state.join(crate::execution::store::STATE_DB),
+                &project,
+            )
+            .start(session_r1())
+            .unwrap();
             let db = pane.path("ledger.sqlite3");
             let id = ledger_worker(&db, status);
             let mut brief = pane.brief();
@@ -1719,7 +1868,7 @@ mod tests {
             brief.worker_id = Some(id.clone());
             let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
             let mut ctx = pane.ctx();
-            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
             worker.enter_context(&brief).unwrap();
             worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
             worker.launched = true;
@@ -1736,10 +1885,27 @@ mod tests {
             LedgerExit {
                 told: told_orchestrator(&state),
                 message_events,
-                record: ExecutionStore::for_project(&state, &project)
+                record: ExecutionStore::in_db(&state, &state.join(STATE_DB), &project)
                     .get("r1")
                     .unwrap(),
             }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn the_command_to_replace_a_worker_quotes_the_persona() {
+            let pane = WorkerPane::new();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let mut ctx = pane.ctx();
+            let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", None, &enter_dir);
+            worker.ledger = Some((pane.path("ledger.sqlite3"), "w-1".into()));
+            let requeued = Ended::Requeued {
+                task: "T-1".into(),
+                persona: "a $(b) `c` d'e".into(),
+            };
+            let note = worker.requeue_note(Some(requeued)).unwrap();
+            let command = "horch spawn 'a $(b) `c` d'\\''e' --replaces w-1";
+            assert!(note.ends_with(command), "{note}");
         }
 
         #[test]

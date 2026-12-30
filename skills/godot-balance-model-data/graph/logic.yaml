@@ -1,15 +1,15 @@
 schema_version: 1
 skill: godot-balance-model-data
-source_digest: "sha256:3ee728c3c8b5f44614987d082593b2207622bc2cdb9c261dbabf50023935a731"
+source_digest: "sha256:4a1d0c1e3701c244bfd71b40d10cd87be9a41cf191e412ffb5941d73d3c02cd8"
 kind: procedure
 category: godot
 intent: >-
   Change game numbers through a scripted balance model that owns every number,
   prints numbered PASS or FAIL target lines and exports the JSON that Godot
   loads. The loop is baseline, edit the source, export twice, diff, compare FAIL
-  keys, regenerate parity fixtures. Deep branches in references cover model and
+  keys with scripts/fail_keys.py, regenerate parity fixtures. Deep branches in references cover model and
   game parity (MEASURED tables, guard rules), what-if and lever searches in a
-  temp copy, design docs that must match the model, a FAIL-key differ script,
+  temp copy, design docs that must match the model, a key pattern for the differ,
   and a full pitfalls table.
 triggers:
   - phrase: "change a price, yield, pacing curve, content table or upgrade row that a script exports"
@@ -106,18 +106,18 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: save-baseline
         when: "the owner module is known"
-        do: "Run every module and the fast simulator. Save each output, each exit code and a checksum of each export, for example shasum exports/*.json > before.sha."
-        check: "the baseline files exist and are non-empty"
+        do: "Run every module and the fast simulator, write their output and exit codes to before.txt outside the repository, and save the export checksums with shasum exports/*.json > before.sha."
+        check: "both files exist and are non-empty"
         needs: [find-owner-module]
         source: {file: SKILL.md, section: Method}
       - id: reduce-fail-keys
         when: "the baseline is saved"
-        do: "Reduce FAIL lines to keys (check name plus subject, no numbers) and record the pre-existing key set; copy the differ from references/script-fail_keys.md into a file."
-        check: "the baseline key set prints"
+        do: "Read the old FAIL keys (check name plus subject, no numbers) in before.txt."
+        check: "each key that fails before the edit is named"
         needs: [save-baseline]
         source: {file: SKILL.md, section: Method}
       - id: make-base-copy
-        when: "the baseline key set exists"
+        when: "the old FAIL keys are known"
         do: "Make a base copy with git archive HEAD of every folder the model reads, or a detached base worktree."
         check: "the base copy prints the same FAIL keys as the baseline"
         needs: [reduce-fail-keys]
@@ -194,7 +194,7 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: export-twice
         when: "the export diff is clean"
-        do: "Export a second time and compare hashes."
+        do: "Run shasum exports/*.json > run1.sha, export again, then run shasum -c run1.sha."
         check: "shasum -c passes on the second run"
         needs: [export-and-diff]
         source: {file: SKILL.md, section: Method}
@@ -213,7 +213,7 @@ scenes:
     steps:
       - id: diff-fail-keys
         when: "the export is stable"
-        do: "Run every dependent module and diff the FAIL keys against the baseline and the base copy; report new keys and cleared keys."
+        do: "Run every dependent module again into after.txt, run python3 <skill folder>/scripts/fail_keys.py before.txt after.txt, and report the new and the cleared keys."
         check: "the new-key list is empty, or each new key has a written cause and a question to the design owner"
         needs: [export-twice]
         source: {file: SKILL.md, section: Method}
@@ -239,7 +239,7 @@ scenes:
     steps:
       - id: restore-generated-files
         when: "a module run rewrote exports outside the change scope"
-        do: "Restore with git checkout -- <file> or a row-level restore script that keeps unowned rows byte-equal."
+        do: "Restore with git checkout -- '<file>' or a row-level restore script that keeps unowned rows byte-equal."
         check: "git status lists only own files"
         needs: [regenerate-parity]
         source: {file: SKILL.md, section: Method}

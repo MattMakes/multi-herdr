@@ -12,6 +12,10 @@ intent: >-
   named run. WebMCP support is reported per browser and build, and its markup
   stays optional unless the target browser requires it.
 triggers:
+  - phrase: "search engine optimization"
+    when: "a site needs an SEO pass"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "can AI crawlers and language models read my site"
     when: "a task asks whether AI tools can reach, parse or cite a website"
     depth: 0

@@ -21,6 +21,7 @@ flowchart TB
         HI --> AL["horch agent-list<br/>(which agent CLIs are installed;<br/>no herdr, no model call)"]
         MK["horch skills install / horch marketplace<br/>(install a skill once, pinned)"]
         RU["horch rules<br/>(language rules: 2 stores, Claude mirror, retro verdicts;<br/>no herdr, no model call)"]
+        HK["horch hook list / off / on<br/>(checks around the actions of a worker;<br/>no herdr, no model call)"]
     end
 
     subgraph fleet["horch: the fleet"]
@@ -38,12 +39,14 @@ flowchart TB
     WK -->|"horch ledger claim / finish / done"| LEDGER
     MK -.->|"skills exposed at launch"| SVC
     RU -.->|"rules: mirror at launch, text at claim"| SVC
+    HK -.->|"off switch: read at each hook event"| WK
 
     LEDGER --> SESS["horch sessions"]
     LEDGER --> COST["horch cost / horch usage"]
 ```
 
 An old JSON session ledger (`<state dir>/<project>.json`) is read only.
+horch shows a record that only this file has, and does not update or resume it.
 `horch ledger import` copies its records into `session_records` once.
 `<project>` is a slug of the project path. The state dir is
 `$HORCH_STATE_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/horch`.
@@ -121,7 +124,8 @@ from another pane of the fleet prints the reports and leaves them pending too.
   the same `[<role> #<id>]` tag and
   `(redelivery <n>: not acknowledged; run horch inbox)`.
 - The courier waits 30 s, 1 min, 2 min, 4 min, then 5 min between retries.
-  It then retries every 5 min until `inbox` acknowledges the mail. A relay
+  A worker pane gets each mail at most 6 times. Then the orchestrator gets
+  1 NOTE, and the mail stays unread for `inbox`. A relay
   write is queued delivery, not proof of acknowledgement.
   Retry gaps start at the actual attempt. A busy pane or a login pause skips
   missed slots instead of replaying a backlog on consecutive courier polls.
@@ -186,7 +190,7 @@ The panes that get it:
 | Pane | Command | Built in |
 |---|---|---|
 | orchestrator | `horch pane-launch` | `crates/horch/src/cmd/recipes.rs` |
-| worker | `horch worker <role>` | `crates/horch-core/src/execution/service.rs` |
+| worker | `horch worker <role> --brief sha256:<hex>` | `crates/horch-core/src/execution/service.rs` |
 | telemetry collector | `horch telemetry` | `crates/horch/src/cmd/telemetry/mod.rs` `collector_command` |
 | smoke checks | `horch register <role>` | `crates/horch/src/cmd/smoke.rs` |
 
@@ -214,9 +218,9 @@ An `antigravity`, `spec-writer` or `ticket-writer` worker draws on the
 command that runs no model turn. Each window is scoped to the model group
 `agy` reports it for (`argon`, `gemini`, the `3p` Claude and GPT models), so
 an empty Argon bucket moves only the Argon teammates to their fallback.
-Without `agy` the probe fails, the pool is `unknown`, and those teammates run
-on their fallback. The same probe keeps the ids that `agy models` lists. agy
-runs its own default model for an id it does not know, so `horch route` and
+Without `agy`, or when `agy models` says that `agy` has no login, the probe
+fails, the pool is `unknown`, and those teammates run on their fallback. The
+same probe keeps the ids that `agy models` lists. agy runs its own default model for an id it does not know, so `horch route` and
 `horch spawn` treat an unlisted id like a depleted pool: the teammate runs on
 its fallback (`SUBSTITUTED: ... agy has no model <id>`), or `REFUSED:` when it
 has none. When `agy models` fails, the spawn goes ahead with 1 `NOTE:` that
@@ -269,4 +273,5 @@ in a run), unless `horch fleet stop` or `run close` recorded a stop.
 | `horch ledger` board, queue, gate and close commands | no | no | no (`run gate` runs the run check) |
 | `horch sessions`, `cost`, `usage`, `quota`, `route` | no | no | no (`quota --refresh` probes) |
 | `horch rules` | no | no | no |
+| `horch hook` | no | no | no |
 | `horch agent-list` | no | no | no (it runs each agent CLI's `--version` unless `--no-probe`) |

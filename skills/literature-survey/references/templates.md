@@ -29,6 +29,11 @@ Slug: <slug>   Date: <YYYY-MM-DD>   Years covered: <from> to <to>
 - Let in: <rules>
 - Keep out: <rules>
 
+## Parts of the question (only for a technical question)
+System: <...>   Method: <...>   Baseline: <...>   Metric: <...>
+
+## Protocol (only for a formal review, see formal-review.md)
+
 ## Expected sections
 - <section>
 
@@ -58,17 +63,27 @@ These are working notes, not the survey. Repeat the rest for each question.
 # Q<n>: <question>, <state>
 
 ## Queries
-- Round <n>, <date>, <service>: `<query>`, <number of results looked at>
+| No. | Round | Date | Service | Exact query | Filters and order | Total | Looked at | Ids kept |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 ## <Title> (<year>)
 - Authors and venue: <...>
 - Address: <link or DOI>
 - Opened: <full text, abstract, record page, or not opened with the reason>
-- Finding: <...>
+- Finding: <...> [<label>]
 - Method: <...>
 - Weak points: <...>
 - Keep or drop: <choice and reason>
 ```
+
+`<label>` is a status label of `research-ground-rules`: `verified` when you opened
+the source and quote the passage or the number, `inferred` when it is your own
+conclusion, `unverified` when you did not check it, and `blocked` when a fault
+stopped the check.
+
+`Total` is the number that the index reports. `Ids kept` are the DOIs or other ids
+of the records that you kept, or the file that holds them. Write a row for a search
+with 0 results too. A second person must be able to repeat the search from its row.
 
 ## Survey
 

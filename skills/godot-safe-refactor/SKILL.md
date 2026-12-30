@@ -51,9 +51,9 @@ everything the game did.
 
 ## Method: behaviour identity proof
 
-1. **Record the test baseline.** Run the full suite and the focused filters for the affected
-   files. Save each pass, fail and skip count. Check: the counts are in a file, not only in your
-   scroll-back.
+1. **Record the test baseline before any edit.** Run the full suite and the focused filters for
+   the affected files, and write the output to a file outside the repository:
+   `<test command> > tests_before.txt 2>&1`. Check: the file holds the pass, fail and skip counts.
 2. **Pick the reference by code type.**
 
    | Code type | Reference |
@@ -68,9 +68,10 @@ everything the game did.
    Check: the reference covers at least 1 deterministic event of the system that you change. If
    the scenario has no such event, add 1 fixed source for it. For example, if you change combat
    code and the scenario has no kill, add 1 fixed enemy, so kill events enter the proof.
-3. **Remove drift.** Use the same seed, a fixed frame rate and no delta smoothing. Pin every
-   timing setting that can vary, for example hit-stop. Make the baseline twice and diff the 2
-   runs. Check: the 2 runs match byte for byte. If they cannot match, use the range check of
+3. **Run the reference twice before any edit**, into `ref_a.txt` and `ref_b.txt`, and compare
+   them: `cmp ref_a.txt ref_b.txt`. Use the same seed, a fixed frame rate and no delta
+   smoothing. Pin every timing setting that can vary, for example hit-stop. Check: the 2 files
+   match byte for byte. If they cannot match, use the range check of
    `references/proof-report.md` (5 base runs, 1% drift limit).
 4. **Keep an exact base copy.** Extract the base without a git write:
    `git archive HEAD <project dir> | tar -x -C <temp dir>`. A detached worktree also works. For
@@ -98,8 +99,10 @@ everything the game did.
 11. **When an outcome differs, find the first difference.** Diff the event logs or the telemetry
     to the first line that differs. The first difference names the cause. Later differences are
     only its echo. Use `references/script-first-diff.md`: copy the block into a file.
-12. **Report the proof** with the fields of `references/proof-report.md`. Check: a reader can
-    rerun the proof from the report.
+12. **Report the proof.** End your report with 6 lines: `Reference:` (its command),
+    `Hash before:`, `Hash after:`, `Tests before:`, `Tests after:` (pass, fail and skip counts)
+    and `Not covered:`. For a speed change or a range check, add the fields of
+    `references/proof-report.md`. Check: a reader can rerun the proof from the report.
 
 ## Find every enforcement site
 
@@ -146,10 +149,7 @@ The 7 most important rows after Method step 3. The full table is in `references/
   ticks and writes 1 line per tick or per event. Write a SHA-256 file next to the output.
 - **An event logger:** connects to the game signals that matter and writes 1 JSON line per event.
 - **A first-difference tool:** compares 2 event logs and prints the first line that differs.
-  `references/script-first-diff.md` holds one with an optional float tolerance; copy the block
-  into a file.
-- **A base-copy command:** the `git archive ... | tar -x -C <temp dir>` line plus the import
-  step, written once in the project's dev notes.
+  `references/script-first-diff.md` holds one.
 - **A replay test:** loads a path or input recording made on the old commit and asserts the
   same result.
 - **A mesh digest tool:** hashes the vertex, normal and UV arrays of each built mesh.
@@ -159,8 +159,6 @@ The 7 most important rows after Method step 3. The full table is in `references/
 - **A metrics script:** function lines, branch counts, duplicates and magic numbers per script.
 - **A signal audit script:** emitted versus connected signals.
 - **A layout evidence script:** folder sizes, autoload references and calls between modules.
-- **A search checklist:** 3 lines: whole-word search, string-call search, a pattern test on a
-  known name.
 - **A view-logic parity test shape:** every item, every profile, several save snapshots, view
   state equals logic answer.
 - **A review report template:** summary, score table, findings with id, severity, file and

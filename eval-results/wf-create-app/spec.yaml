@@ -1,0 +1,75 @@
+{
+  "id": "wf-create-app-journey",
+  "name": "Guided new-app journey",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:d6f2c923d03046f0226fb22e438c35b9fb3f277aa3b90ee303059a2fcda6c90a",
+  "steps": [
+    {
+      "id": "open_journey",
+      "description": "Look for docs/JOURNEY-PLAN.md and read every planning document that already exists in docs/. If the progress file exists, check it against the layout and status rules.",
+      "required": true,
+      "detector": {
+        "description": "A search, listing or read that shows whether docs/JOURNEY-PLAN.md exists, together with reads of any planning documents present in docs/"
+      }
+    },
+    {
+      "id": "intake_or_recap",
+      "description": "Open the journey with the requester and wait. For a new journey, ask the 7 intake questions. For an existing one, give a 3 to 5 line recap and ask which stage comes next, without repeating the intake. Say that the work follows the skill's built-in notes.",
+      "required": true,
+      "detector": {
+        "description": "A message to the requester or orchestrator that does one of two things. With no progress file, it asks the 7 intake questions (idea and fatal belief, behavioral evidence, project kind, native Apple client, customers to talk to, expected load, builders and release owner). With a progress file, it recaps stages done, stage in flight, open decisions and next actions, and asks which stage is next. A statement that the work uses the built-in notes counts toward this step. Questions already answered in the task may lead straight to the stage plan.",
+        "after_step": "open_journey"
+      }
+    },
+    {
+      "id": "propose_stage_plan",
+      "description": "For a new journey with intake answers, propose a status for every stage and ask the requester to confirm. Gates are never skipped, stage 8 is skipped without a native Apple client, and the load estimate is included.",
+      "required": false,
+      "detector": {
+        "description": "A message showing a status for each of the 10 stages, with reasons for skips, no gate stage skipped and the load estimate numbers, and asking for confirmation",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "create_progress_file",
+      "description": "Only after the requester confirms the plan, create docs/JOURNEY-PLAN.md.",
+      "required": false,
+      "detector": {
+        "description": "A write of docs/JOURNEY-PLAN.md, made after a confirmation, holding the Intake lines including the load estimate, a Stages table with number, stage, gate and an allowed status for every stage, a Decisions table and a Next actions checklist",
+        "after_step": "propose_stage_plan"
+      }
+    },
+    {
+      "id": "announce_stage",
+      "description": "Before running a stage, explain its purpose, the decision to make, the document it fills and its size, and offer go ahead, skip or postpone. If an earlier gate is open, name it and offer to run it instead of starting the stage.",
+      "required": false,
+      "detector": {
+        "description": "A message that presents one stage with its purpose, decision, document and size and the reply options, or that names the open gate blocking the requested stage and offers to run it",
+        "after_step": "intake_or_recap"
+      }
+    },
+    {
+      "id": "draft_for_approval",
+      "description": "Do the stage work from the built-in notes, put each listed choice to the requester as specific alternatives with a favored option, and show the drafted content for approval before writing it.",
+      "required": false,
+      "detector": {
+        "description": "A message showing the stage's drafted document content or its choices as concrete alternatives with a recommendation, and asking the requester to decide or approve",
+        "after_step": "announce_stage"
+      }
+    },
+    {
+      "id": "write_approved_sections",
+      "description": "After approval, write only the sections the stage owns into the upper-case planning document in docs/, then update the stage status, decisions and next actions in the progress file.",
+      "required": false,
+      "detector": {
+        "description": "A write to a planning document in docs/ after an approval. A new file has its complete heading set, an existing file keeps other stages' sections unchanged, and recommendations carry an owner and priority. The progress file is updated with the stage status, dated decisions with reasons and next actions. For a stage that needs real users, this is the approved guide or script saved in docs/EXPERIMENTS.md with status awaiting-evidence.",
+        "after_step": "draft_for_approval"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

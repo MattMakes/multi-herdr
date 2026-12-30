@@ -409,8 +409,8 @@ pub fn progress(
         params![worker_id, util::now(), source.as_str()],
     )?;
     if source == ProgressSource::Agent {
-        if let Some(reason) = text.trim_start().strip_prefix("waiting:") {
-            set_wait(conn, worker_id, "background", reason.trim(), &[], 24 * 3600)?;
+        if let Some(reason) = wait_reason(text) {
+            set_wait(conn, worker_id, "background", reason, &[], 24 * 3600)?;
         } else {
             clear_wait(conn, worker_id, "background")?;
         }
@@ -420,6 +420,43 @@ pub fn progress(
         _ => Actor::Watchdog,
     };
     util::event(conn, &w.about(), actor, kind, text)
+}
+
+pub fn mentions_an_unrecorded_wait(text: &str) -> bool {
+    let is_wait_word = |word: &str| {
+        ["waits", "waiting", "awaits", "awaiting"]
+            .iter()
+            .any(|wait| word.eq_ignore_ascii_case(wait))
+    };
+    wait_reason(text).is_none() && text.split(|c: char| !c.is_alphanumeric()).any(is_wait_word)
+}
+
+fn wait_reason(text: &str) -> Option<&str> {
+    text.to_ascii_lowercase()
+        .match_indices("waiting:")
+        .map(|(at, mark)| (&text[..at], text[at + mark.len()..].trim()))
+        .find(|(before, reason)| {
+            starts_a_sentence(before) && !is_inside_quotes(before) && !names_nothing(reason)
+        })
+        .map(|(_, reason)| reason)
+}
+
+fn starts_a_sentence(before: &str) -> bool {
+    let earlier = before.trim_end();
+    let gap = &before[earlier.len()..];
+    earlier.is_empty()
+        || gap.contains('\n')
+        || (!gap.is_empty() && earlier.ends_with(['.', '!', '?']))
+}
+
+fn is_inside_quotes(before: &str) -> bool {
+    let count = |quote: char| before.matches(quote).count();
+    count('"') % 2 == 1 || count('`') % 2 == 1 || count('\u{201c}') > count('\u{201d}')
+}
+
+fn names_nothing(reason: &str) -> bool {
+    let reason = reason.trim_end_matches('.');
+    reason.eq_ignore_ascii_case("nothing") || reason.eq_ignore_ascii_case("none")
 }
 
 pub fn end(
@@ -686,6 +723,18 @@ pub fn clear_wait(conn: &Connection, worker: &str, kind: &str) -> Result<()> {
 }
 
 pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
+    let (open, over) = waits(conn, worker)?;
+    for wait in over {
+        clear_wait(conn, worker, &wait.kind)?;
+    }
+    Ok(open)
+}
+
+pub(crate) fn live_waits(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
+    waits(conn, worker).map(|(open, _)| open)
+}
+
+fn waits(conn: &Connection, worker: &str) -> Result<(Vec<Wait>, Vec<Wait>)> {
     let mut stmt=conn.prepare("SELECT kind,reason,started_at,deadline,task_ids FROM worker_waits WHERE worker_id=?1 ORDER BY kind")?;
     let rows = stmt
         .query_map([worker], |r| {
@@ -698,7 +747,7 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut open = Vec::new();
+    let (mut open, mut over) = (Vec::new(), Vec::new());
     for (kind, reason, started_at, deadline, ids) in rows {
         let wait = Wait {
             kind,
@@ -708,12 +757,12 @@ pub fn waiting(conn: &Connection, worker: &str) -> Result<Vec<Wait>> {
             task_ids: serde_json::from_str(&ids)?,
         };
         if wait.deadline <= util::now() || reviews_are_closed(conn, &wait) {
-            clear_wait(conn, worker, &wait.kind)?;
+            over.push(wait);
         } else {
             open.push(wait);
         }
     }
-    Ok(open)
+    Ok((open, over))
 }
 
 fn reviews_are_closed(conn: &Connection, wait: &Wait) -> bool {
@@ -1916,6 +1965,47 @@ mod tests {
 
         say(ProgressSource::Agent, "built").unwrap();
         assert!(waiting(s.conn(), &id).unwrap().is_empty());
+    }
+
+    fn wait_after(text: &str) -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("l.sqlite3")).unwrap();
+        let id = author(&mut s);
+        let agent = ProgressSource::Agent;
+        progress(s.conn(), &id, agent, EventKind::Progress, text).unwrap();
+        let waits = waiting(s.conn(), &id).unwrap();
+        waits.into_iter().next().map(|wait| wait.reason)
+    }
+
+    #[test]
+    fn a_wait_that_starts_a_later_sentence_or_line_is_recorded() {
+        for (text, reason) in [
+            (
+                "2 of 4 graders differ, so 8 pairs are needed. waiting: 12 more web-qa runs in the background",
+                "12 more web-qa runs in the background",
+            ),
+            ("review done\n  waiting: the runner", "the runner"),
+            ("Fix sent. Waiting: the answer. Then I land.", "the answer. Then I land."),
+            ("I read \"a.md\" and `b`. waiting: the build", "the build"),
+        ] {
+            assert_eq!(wait_after(text).as_deref(), Some(reason), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_or_negated_wait_is_not_recorded() {
+        for text in [
+            "\"waiting: the build\" was my last line",
+            "I wrote \"Tests ran. waiting: the build\" before",
+            "I wrote \u{201c}Tests ran. waiting: the build\u{201d} before",
+            "The brief says `Run it. waiting: <what>` here",
+            "I am not waiting: the build passed",
+            "Build passed. No longer waiting: I continue",
+            "Build passed. waiting: nothing",
+            "waiting: none.",
+        ] {
+            assert_eq!(wait_after(text), None, "{text}");
+        }
     }
 
     #[test]

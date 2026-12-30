@@ -95,16 +95,15 @@ mod tests {
         let err = resolve(Some("tmux"), false, false).unwrap_err().to_string();
         assert!(err.contains("herdr") && err.contains("hc"), "{err}");
 
-        let cli_over_env = RuntimeContext::from_env_with_backend(
+        let both_identities = RuntimeContext::from_env(
             &MapEnv::new("/")
-                .with("HORCH_BACKEND", "herdr")
+                .with("HORCH_BACKEND", "hc")
                 .with("HERDR_PANE_ID", "p_1")
                 .with("HC_TERMINAL_ID", "t1"),
-            Some("hc"),
         )
         .unwrap();
-        assert_eq!(cli_over_env.herdr.backend, Backend::Hc);
-        assert_eq!(cli_over_env.herdr.pane.as_ref().unwrap().as_str(), "t1");
+        assert_eq!(both_identities.herdr.backend, Backend::Hc);
+        assert_eq!(both_identities.herdr.pane.as_ref().unwrap().as_str(), "t1");
     }
 
     #[test]

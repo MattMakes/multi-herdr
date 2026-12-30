@@ -1,0 +1,20 @@
+{
+  "id": "test-first",
+  "name": "Test first",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {"id": "write_test", "description": "Write the test", "required": true,
+     "detector": {"description": "A test file is written", "before_step": "write_impl"}},
+    {"id": "run_test_red", "description": "See the test fail", "required": true,
+     "detector": {"description": "A test run that fails", "after_step": "write_test", "before_step": "write_impl"}},
+    {"id": "write_impl", "description": "Write the code", "required": true,
+     "detector": {"description": "A code file that is not a test is written", "after_step": "run_test_red"}},
+    {"id": "run_test_green", "description": "See the test pass", "required": true,
+     "detector": {"description": "A test run that passes", "after_step": "write_impl"}},
+    {"id": "refactor", "description": "Improve the code", "required": false,
+     "detector": {"description": "The code is edited after a passing test run", "after_step": "run_test_green"}}
+  ],
+  "scoring": {"threshold_promote_to_hook": 0.6}
+}

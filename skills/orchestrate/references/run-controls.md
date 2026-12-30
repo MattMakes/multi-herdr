@@ -2,11 +2,11 @@
 
 ## Workflows
 
-1. Run `horch workflow list` for a multi-phase engineering, design, testing or release journey. It lists every skill that ships `references/workflow.md`.
-2. Run `horch workflow plan <id>` to print the intake questions and the phases. Answer the intake with the operator.
-3. Write the map: `horch workflow plan <id> [--scope <path>]... --out ai_docs/plans/<slug>/`. It writes `MAP.md` and 1 ticket per phase. `--check`, `--include` and `--skip` change the check and the phases. `--next` shows the phases of the active run.
+1. Run `horch workflow list` for a multi-phase engineering, research, design, testing or release journey. It lists the workflows that are built into horch and the workflows of the operator.
+2. Run `horch workflow show <id>` to print the guide, the questions, the phases and the gates. Answer the questions with the operator.
+3. Save the request of the operator, word for word, in a file. Then write the map: `horch workflow plan <id> --answer '<question>=<text>'... [--scope <path>]... --request @<file> --out ai_docs/plans/<slug>/`. It needs an answer to each question without a default. It writes `MAP.md`, `request.md` and 1 ticket per phase. `--dry-run` prints the plan and writes nothing. `--check`, `--include` and `--skip` change the check and the phases. `--next` shows the phases of the active run.
 4. Queue the map with `horch ledger add-map --dry-run`, then `horch ledger add-map`.
-5. A phase with `gate:` waits at an operator gate. `horch ledger status` prints its question. Take the question to the operator. After the operator approves, release it with `horch ledger requeue T-<n> "<approval>"`. Never release a gate without the approval.
+5. A phase with `gate:` waits at an operator gate. `horch ledger status` prints its question. Take the question to the operator. After the operator approves, release it with `horch ledger requeue T-<n> '<approval>'`. Never release a gate without the approval.
 
 ## Hold a task
 
@@ -21,7 +21,7 @@
 
 ## Repair a task or a run
 
-1. Replace a wrong check: `horch ledger set-check T-<n> "<cmd>"|none --reason "<why>" [--timeout <seconds>]`. The check and recheck steps run again.
+1. Replace a wrong check: `horch ledger set-check T-<n> '<cmd>'|none --reason "<why>" [--timeout <seconds>]`. The check and recheck steps run again.
 2. Fix a ticket of a queued or held task: edit the ticket file, then run `horch ledger refresh T-<n>`.
 3. Never edit `~/.horch/ledger.sqlite3` with `sqlite3`. Never hand-edit the remotes in `.git/config`.
 4. For a local-only run, create it with `horch ledger run new <slug> --no-push`: no push and no PR. A one-off solo run from `horch ledger task` pushes to `origin` by default.

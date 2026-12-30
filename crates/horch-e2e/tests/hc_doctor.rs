@@ -27,12 +27,6 @@ fn hcb_13_doctor_passes_on_hc_with_both_programs() {
     assert!(o.status.success(), "{text}");
     assert!(text.contains("hc is installed and reachable."), "{text}");
     assert!(text.contains("also found: herdr (reachable)"), "{text}");
-    assert!(
-        text.contains(
-            "note: on hc, a sandboxed agent can reach the herdr-core socket, which can run programs outside the sandbox"
-        ),
-        "{text}"
-    );
 }
 
 #[test]
@@ -102,10 +96,6 @@ fn hcb_13_doctor_on_herdr_is_unchanged() {
     );
     assert!(
         both_text.contains("also found: hc (reachable)"),
-        "{both_text}"
-    );
-    assert!(
-        !both_text.contains("can reach the herdr-core socket"),
         "{both_text}"
     );
 

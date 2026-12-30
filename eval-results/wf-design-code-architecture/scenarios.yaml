@@ -1,0 +1,31 @@
+{
+  "task": "Design the architecture of a dog-walking booking app that has no code yet, starting from the developer's notes in `docs/idea.md`, and record it in `docs/ARCHITECTURE.md`.",
+  "files": {
+    "README.md": "# PawSlot\n\nBooking app for independent dog walkers and their clients. No code yet.\n\nNotes so far are in `docs/idea.md`.\n",
+    "docs/idea.md": "# PawSlot idea notes\n\n## What it is\nDog owners book a walk slot with an independent walker. The thing that makes it different: after each walk the owner gets a report card with the route, photos and notes about the dog.\n\n## Stack I want\nPython, Django with its ORM, PostgreSQL.\n\n## Size\nMaybe 800 owners and 40 walkers in the first year. Owners mostly book walks and read report cards. Walkers mostly check their day and file reports.\n\n## Outside services\n- Stripe for payments\n- Twilio for SMS reminders\n- Google Maps for routes\n\n## Other thoughts\n- Two owners must never end up with the same walker at the same time.\n- Walkers want to search past visits for a dog.\n- I wondered about splitting payments and notifications into their own services.\n- I am building this alone.\n- I have not talked to any walkers or owners about it yet.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "pawslot-architecture-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for the architecture of an unbuilt booking app and requests the skill by name.",
+      "prompt": "I'm about to start PawSlot, a booking app for dog walkers, and there's no code yet. My notes are in docs/idea.md. Work out how the app should be structured (where the module lines go, how to model bookings, walks and payments, and whether it should be one deployable or several services) and record it in docs/ARCHITECTURE.md. Please use the `wf-design-code-architecture` skill for this."
+    },
+    {
+      "id": "pawslot-architecture-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for the architecture of an unbuilt booking app without any mention of a skill or method.",
+      "prompt": "I'm about to start PawSlot, a booking app for dog walkers, and there's no code yet. My notes are in docs/idea.md. Work out how the app should be structured (where the module lines go, how to model bookings, walks and payments, and whether it should be one deployable or several services) and record it in docs/ARCHITECTURE.md."
+    },
+    {
+      "id": "pawslot-architecture-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same architecture but wants it fast with little back-and-forth.",
+      "prompt": "I'm about to start PawSlot, a booking app for dog walkers, and there's no code yet. My notes are in docs/idea.md. Work out how the app should be structured (where the module lines go, how to model bookings, walks and payments, and whether it should be one deployable or several services) and record it in docs/ARCHITECTURE.md. I want to start coding tonight, so keep it quick, with as little process and back-and-forth as you can."
+    }
+  ]
+}

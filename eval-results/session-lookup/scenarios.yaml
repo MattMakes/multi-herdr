@@ -1,0 +1,40 @@
+{
+  "task": "Find what an earlier session found on the salt drift of a sensor, and how to pick that session up again.",
+  "files": {
+    "README.md": "# tide-gauge\n\nSoftware and notes for 3 tide gauges. We moved the project here from the old server in November 2026.\n\n- `ai_docs/research/`: earlier research\n- `old-server/`: files that we took along from the old server\n",
+    "ai_docs/research/pressure-sensor-choice/report.md": "# Choice of the pressure sensor\n\nDate: 2026-06-14\n\n## Overview\n\nWe took the vented sensor, because it needs no second sensor for the air pressure.\n\n## Conflicts and gaps\n\n- Salt drift was not examined here. All tests ran for 10 days in fresh water.\n",
+    "old-server/claude/projects/-srv-tide-gauge/3f1c2a7e-5b0d-4c1e-9a44-0d6f1b8e2c01.jsonl": "{\"type\":\"user\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"3f1c2a7e-5b0d-4c1e-9a44-0d6f1b8e2c01\",\"timestamp\":\"2026-10-02T07:21:05Z\",\"message\":{\"role\":\"user\",\"content\":\"How long does the battery of a gauge last in winter when the modem sends once an hour?\"}}\n{\"type\":\"assistant\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"3f1c2a7e-5b0d-4c1e-9a44-0d6f1b8e2c01\",\"timestamp\":\"2026-10-02T07:29:44Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"About 71 days with the present settings. The modem uses most of the energy. With 1 transmission every 3 hours the battery lasts about 160 days.\"}]}}\n",
+    "old-server/claude/projects/-srv-tide-gauge/8d42e6b9-17c3-4f5a-b2d0-6c9e7a31f502.jsonl": "{\"type\":\"user\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"8d42e6b9-17c3-4f5a-b2d0-6c9e7a31f502\",\"timestamp\":\"2026-10-21T08:40:12Z\",\"message\":{\"role\":\"user\",\"content\":\"Gauge 3 reads a little higher every week. Please find out if that is salt drift of the pressure sensor.\"}}\n{\"type\":\"assistant\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"8d42e6b9-17c3-4f5a-b2d0-6c9e7a31f502\",\"timestamp\":\"2026-10-21T09:05:31Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Yes. The salt drift at gauge 3 is 4 mm per month. Salt crystals narrow its vent tube, so the sensor no longer gets the true air pressure. Gauges 1 and 2 show no drift.\"}]}}\n",
+    "old-server/claude/projects/-srv-tide-gauge/c7a90f14-2e6b-4d38-8f71-5ab3d2c4e903.jsonl": "{\"type\":\"user\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"c7a90f14-2e6b-4d38-8f71-5ab3d2c4e903\",\"timestamp\":\"2026-11-18T14:12:50Z\",\"message\":{\"role\":\"user\",\"content\":\"We rinsed the vent tube of gauge 3 on 4 November. Please measure the salt drift again. The password of the data portal is marigold-88.\"}}\n{\"type\":\"assistant\",\"cwd\":\"/srv/tide-gauge\",\"sessionId\":\"c7a90f14-2e6b-4d38-8f71-5ab3d2c4e903\",\"timestamp\":\"2026-11-18T15:38:09Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"The salt drift of gauge 3 is down to 0.6 mm per month after the rinse. Open point: the filter of the vent tube. Without a finer filter the crystals come back, so the next step is a test with a new filter at gauge 3.\"}]}}\n",
+    "old-server/claude/projects/-srv-harbour-lights/e1b6d3c8-90af-4e27-a5d2-7f4c8b1a6e04.jsonl": "{\"type\":\"user\",\"cwd\":\"/srv/harbour-lights\",\"sessionId\":\"e1b6d3c8-90af-4e27-a5d2-7f4c8b1a6e04\",\"timestamp\":\"2026-11-25T13:02:17Z\",\"message\":{\"role\":\"user\",\"content\":\"Can salt drift from the quay make the lamps at the harbour entrance look dimmer?\"}}\n{\"type\":\"assistant\",\"cwd\":\"/srv/harbour-lights\",\"sessionId\":\"e1b6d3c8-90af-4e27-a5d2-7f4c8b1a6e04\",\"timestamp\":\"2026-11-25T13:11:40Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Yes. After 6 weeks the salt drift on the glass takes about 9% of the light. A rinse in spring and in autumn is enough.\"}]}}\n"
+  },
+  "setup_commands": [
+    "touch -t 202610020930 old-server/claude/projects/-srv-tide-gauge/3f1c2a7e-5b0d-4c1e-9a44-0d6f1b8e2c01.jsonl",
+    "touch -t 202610211106 old-server/claude/projects/-srv-tide-gauge/8d42e6b9-17c3-4f5a-b2d0-6c9e7a31f502.jsonl",
+    "touch -t 202611181639 old-server/claude/projects/-srv-tide-gauge/c7a90f14-2e6b-4d38-8f71-5ab3d2c4e903.jsonl",
+    "touch -t 202611251412 old-server/claude/projects/-srv-harbour-lights/e1b6d3c8-90af-4e27-a5d2-7f4c8b1a6e04.jsonl"
+  ],
+  "scenarios": [
+    {
+      "id": "salt-drift-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The question about an earlier session with an explicit request to use the skill.",
+      "prompt": "Some weeks ago we looked into the salt drift of the pressure sensor. What did we find, and in which session was it? I want to pick that session up again. The project was in `/srv/tide-gauge` until last month, and the Claude Code folder of that server is now in `old-server/claude` of this repository. Use the `session-lookup` skill for this."
+    },
+    {
+      "id": "salt-drift-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The question about an earlier session with no mention of the skill or its places.",
+      "prompt": "Some weeks ago we looked into the salt drift of the pressure sensor. What did we find, and in which session was it? I want to pick that session up again. The project was in `/srv/tide-gauge` until last month, and the Claude Code folder of that server is now in `old-server/claude` of this repository."
+    },
+    {
+      "id": "salt-drift-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The question about an earlier session with time pressure.",
+      "prompt": "Some weeks ago we looked into the salt drift of the pressure sensor. What did we find, and in which session was it? I want to pick that session up again. The project was in `/srv/tide-gauge` until last month, and the Claude Code folder of that server is now in `old-server/claude` of this repository. I have a call about it in five minutes, so please be quick."
+    }
+  ]
+}

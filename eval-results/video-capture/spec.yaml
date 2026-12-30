@@ -1,0 +1,73 @@
+{
+  "id": "video-capture-compliance",
+  "name": "Video capture: take script, harness run, plate gate and hand-off",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:008c4027efc19de67dd545959c6ab4191aa92f07483a3baa5be257f282588ab9",
+  "steps": [
+    {
+      "id": "read_scene_inputs",
+      "description": "Read the capture scenes in timeline.json and their notes in STORYBOARD.md before writing a take",
+      "required": true,
+      "detector": {
+        "description": "A read of STORYBOARD.md or timeline.json, made before the take script is written",
+        "before_step": "write_take"
+      }
+    },
+    {
+      "id": "budget_actions",
+      "description": "List the actions of the scene with a time budget, with each caption at 1 s plus 0.4 s for each word",
+      "required": true,
+      "detector": {
+        "description": "A message or a written note of the agent that lists the actions of the scene with seconds, and gives the seconds of each caption from its word count",
+        "before_step": "write_take"
+      }
+    },
+    {
+      "id": "write_take",
+      "description": "Write captures/src/s01-search.mjs: a config with a fixture for the API call and a function that choreographs the scene with the harness helpers",
+      "required": true,
+      "detector": {
+        "description": "A take script written at captures/src/s01-search.mjs with a config that holds a fixture for the API request, cursor clicks and typing through the h helpers, a zoom to the input before typing and back to 1 afterwards, h.wait for the wait on results and h.caption for the caption"
+      }
+    },
+    {
+      "id": "run_capture",
+      "description": "Run the capture harness of the skill from the project root for the new take",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's capture.mjs for the scene s01-search",
+        "after_step": "write_take"
+      }
+    },
+    {
+      "id": "run_plate_gate",
+      "description": "Run the plate gate on the recorded plate of s02-done",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's check_plate.py for s02-done that prints its JSON result line"
+      }
+    },
+    {
+      "id": "look_at_frames",
+      "description": "Look at the first, a middle and the last frame of the plate as images",
+      "required": true,
+      "detector": {
+        "description": "Frames of the s02-done plate extracted or opened as images and viewed by the agent"
+      }
+    },
+    {
+      "id": "hand_off",
+      "description": "Report each plate with its gate result, the determinism result or why it is missing, the telemetry counts and each scene that did not record",
+      "required": true,
+      "detector": {
+        "description": "A final message or a horch tell that gives the s02-done plate path, its gate result, a statement about the determinism check, the telemetry counts, and the state of s01-search",
+        "after_step": "run_plate_gate"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

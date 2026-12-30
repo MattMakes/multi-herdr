@@ -12,6 +12,10 @@ intent: >-
   pass, fail and incomplete outcomes. Files change and tools start only on an
   explicit request or consent, which the orchestrator gives in a fleet.
 triggers:
+  - phrase: "OWASP"
+    when: "someone names a vulnerability class"
+    depth: 1
+    source: {file: references/secure-patterns.md}
   - phrase: "threat model with STRIDE and trust boundaries"
     when: "a system or a change needs a threat model"
     depth: 0

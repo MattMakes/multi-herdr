@@ -23,7 +23,7 @@ skills: [code-standard, swiftui-pro, swift-concurrency-pro]
 # edit" is carried by the persona below.
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
-args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+args: ["-c", "features.multi_agent=false"]
 skill_links:
   code-standard: {class: gating, when: [always]}
   swiftui-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: SwiftUI}], note: "SwiftUI identity, state and deprecated API checks"}

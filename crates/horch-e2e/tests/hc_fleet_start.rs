@@ -1,4 +1,4 @@
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::Backend;
 use horch_e2e::harness::{fixtures, Harness};
@@ -97,7 +97,7 @@ fn hc_fleet_start_makes_a_space_and_records_the_backend() {
         .unwrap()
         .to_string();
 
-    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::in_db(&h.state, &h.state.join(STATE_DB), &cwd(&h))
         .read()
         .unwrap();
     let orch: Vec<_> = records.iter().filter(|r| r.is_orchestrator()).collect();
@@ -221,7 +221,7 @@ fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
         Some(worker_term.as_str())
     );
 
-    let records = ExecutionStore::for_project(&h.state, &cwd(&h))
+    let records = ExecutionStore::in_db(&h.state, &h.state.join(STATE_DB), &cwd(&h))
         .read()
         .unwrap();
     let worker = records
@@ -231,10 +231,10 @@ fn hc_the_first_worker_opens_a_worker_tab_and_leaves_the_view_alone() {
     assert_eq!(worker.backend, Backend::Hc);
     assert_eq!(worker.pane_id.as_deref(), Some(worker_term.as_str()));
 
-    let brief = mailbox.read_brief("sonnet-1").unwrap();
+    let brief = mailbox.recorded_brief(worker).unwrap();
     assert_eq!(brief.backend, Backend::Hc);
 
-    let mut wcmd = h.horch(&["worker", "sonnet-1"]);
+    let mut wcmd = h.spawned_worker("sonnet-1");
     wcmd.env("HC_TERMINAL_ID", &worker_term)
         .env("HORCH_BACKEND", "hc")
         .env_remove("HERDR_PANE_ID")

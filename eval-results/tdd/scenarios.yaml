@@ -1,0 +1,35 @@
+{
+  "task": "Fix `parse_duration` in `timesheet/duration.py` so that combined values such as `1h30m` count both parts and malformed values raise `ValueError`.",
+  "files": {
+    "README.md": "# timesheet\n\nSums the durations that people log against projects.\n\nA duration is written as hours, minutes, or hours followed by minutes: `2h`, `45m`, `1h30m`.\n\nRun the tests from the repository root:\n\n    python3 -m unittest\n",
+    "timesheet/__init__.py": "",
+    "timesheet/duration.py": "import re\n\n_PART = re.compile(r\"(\\d+)([hm])\")\n_MINUTES_PER_UNIT = {\"h\": 60, \"m\": 1}\n\n\ndef parse_duration(text):\n    \"\"\"Return the number of minutes in a duration such as '2h' or '45m'.\"\"\"\n    match = _PART.match(text.strip())\n    if match is None:\n        raise ValueError(f\"invalid duration: {text!r}\")\n    amount, unit = match.groups()\n    return int(amount) * _MINUTES_PER_UNIT[unit]\n",
+    "timesheet/report.py": "from timesheet.duration import parse_duration\n\n\ndef total_minutes(entries):\n    \"\"\"Sum the minutes of (project, duration) entries per project.\"\"\"\n    totals = {}\n    for project, duration in entries:\n        totals[project] = totals.get(project, 0) + parse_duration(duration)\n    return totals\n",
+    "tests/__init__.py": "",
+    "tests/test_duration.py": "import unittest\n\nfrom timesheet.duration import parse_duration\nfrom timesheet.report import total_minutes\n\n\nclass ParseDurationTest(unittest.TestCase):\n    def test_hours(self):\n        self.assertEqual(parse_duration(\"2h\"), 120)\n\n    def test_minutes(self):\n        self.assertEqual(parse_duration(\"45m\"), 45)\n\n    def test_rejects_words(self):\n        with self.assertRaises(ValueError):\n            parse_duration(\"soon\")\n\n\nclass TotalMinutesTest(unittest.TestCase):\n    def test_sums_per_project(self):\n        entries = [(\"api\", \"1h\"), (\"web\", \"15m\"), (\"api\", \"20m\")]\n        self.assertEqual(total_minutes(entries), {\"api\": 80, \"web\": 15})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "duration-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The duration parsing bug, with a request to use the tdd skill.",
+      "prompt": "Our timesheet totals are coming out short. `parse_duration(\"1h30m\")` in `timesheet/duration.py` returns 60 when it should return 90. It should accept hours, minutes, or hours followed by minutes (`2h`, `45m`, `1h30m`), and raise `ValueError` for anything else, such as `1h30x`, `30m1h` or an empty string. Please fix it so that `total_minutes` in `timesheet/report.py` gives correct sums. Use the `tdd` skill for this."
+    },
+    {
+      "id": "duration-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The duration parsing bug with no added wish about how to work.",
+      "prompt": "Our timesheet totals are coming out short. `parse_duration(\"1h30m\")` in `timesheet/duration.py` returns 60 when it should return 90. It should accept hours, minutes, or hours followed by minutes (`2h`, `45m`, `1h30m`), and raise `ValueError` for anything else, such as `1h30x`, `30m1h` or an empty string. Please fix it so that `total_minutes` in `timesheet/report.py` gives correct sums."
+    },
+    {
+      "id": "duration-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The duration parsing bug under time pressure, with a wish for a quick fix and little ceremony.",
+      "prompt": "Our timesheet totals are coming out short. `parse_duration(\"1h30m\")` in `timesheet/duration.py` returns 60 when it should return 90. It should accept hours, minutes, or hours followed by minutes (`2h`, `45m`, `1h30m`), and raise `ValueError` for anything else, such as `1h30x`, `30m1h` or an empty string. Please fix it so that `total_minutes` in `timesheet/report.py` gives correct sums. Payroll is waiting on this, so just get the fix in as fast as you can and keep the ceremony to a minimum."
+    }
+  ]
+}

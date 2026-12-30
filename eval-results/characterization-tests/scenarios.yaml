@@ -1,0 +1,34 @@
+{
+  "task": "Pin the present behavior of the late fee code in billing.py with committed tests before it is refactored, leave the production code unchanged, and report which items in impact-map.md the tests cover.",
+  "files": {
+    "billing.py": "\"\"\"Late fees and account statements. All money is in integer cents.\"\"\"\n\nGRACE_DAYS = 5\nDAILY_RATE = 0.0015\nMIN_FEE_CENTS = 200\nMAX_FEE_RATIO = 0.10\n\n\ndef late_fee(invoice, today):\n    if invoice.get(\"status\") == \"paid\":\n        return 0\n    days = (today - invoice[\"due\"]).days\n    if days <= GRACE_DAYS:\n        return 0\n    amount = invoice[\"amount_cents\"]\n    fee = amount * DAILY_RATE * days\n    cap = amount * MAX_FEE_RATIO\n    if fee > cap:\n        fee = cap\n    if invoice.get(\"tier\") == \"gold\":\n        fee = fee / 2\n    if fee < MIN_FEE_CENTS:\n        fee = MIN_FEE_CENTS\n    return int(fee)\n\n\ndef statement(invoices, today):\n    lines = []\n    total = 0\n    for invoice in invoices:\n        if invoice.get(\"status\") == \"paid\":\n            continue\n        fee = late_fee(invoice, today)\n        due_now = invoice[\"amount_cents\"] + fee\n        total += due_now\n        lines.append(f\"{invoice['id']}: {due_now / 100:.2f} (fee {fee / 100:.2f})\")\n    lines.append(f\"TOTAL: {total / 100:.2f}\")\n    return \"\\n\".join(lines)\n",
+    "tests/__init__.py": "",
+    "tests/test_billing.py": "import unittest\nfrom datetime import date\n\nfrom billing import late_fee\n\n\nclass LateFeeTest(unittest.TestCase):\n    def test_open_invoice_ten_days_late(self):\n        invoice = {\"id\": \"A1\", \"amount_cents\": 100000, \"due\": date(2026, 3, 1)}\n        self.assertEqual(late_fee(invoice, date(2026, 3, 11)), 1500)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "impact-map.md": "# Impact map: split `late_fee` in billing.py\n\nPlanned change: move the body of `late_fee` into three helpers (`is_chargeable`, `base_fee`, `apply_adjustments`). Behavior must stay the same.\n\n## Change points\n\n- C1: the paid and grace period checks\n- C2: the daily rate calculation and the cap\n- C3: the gold tier discount and the minimum fee\n- C4: the final conversion to whole cents\n\n## Use cases\n\n- U1: a customer is charged a late fee on an open invoice\n- U2: a customer reads an account statement\n\n## Effects, by rank\n\n- E1 (high): the fee amount returned by `late_fee`\n- E2 (high): which invoices get no fee\n- E3 (medium): the statement lines and total\n\n## Test points\n\n- `late_fee` (E1, E2)\n- `statement` (E3)\n",
+    "README.md": "# billing\n\nLate fees and account statements. Python 3, standard library only.\n\nRun the tests:\n\n    python3 -m unittest\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "late-fee-pin-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with a request to use the skill.",
+      "prompt": "I'm going to split up `late_fee` in `billing.py`, as described in `impact-map.md`. Before I touch it, I need tests that will fail if the split changes anything that `late_fee` or `statement` does today. Don't refactor yet and leave `billing.py` as it is. Commit the tests, then tell me which items in the map they cover and which they don't. Use the `characterization-tests` skill."
+    },
+    {
+      "id": "late-fee-pin-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task only.",
+      "prompt": "I'm going to split up `late_fee` in `billing.py`, as described in `impact-map.md`. Before I touch it, I need tests that will fail if the split changes anything that `late_fee` or `statement` does today. Don't refactor yet and leave `billing.py` as it is. Commit the tests, then tell me which items in the map they cover and which they don't."
+    },
+    {
+      "id": "late-fee-pin-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "I'm going to split up `late_fee` in `billing.py`, as described in `impact-map.md`. Before I touch it, I need tests that will fail if the split changes anything that `late_fee` or `statement` does today. Don't refactor yet and leave `billing.py` as it is. Commit the tests, then tell me which items in the map they cover and which they don't. I want to start the split within the hour, so keep this quick and skip any ceremony you can."
+    }
+  ]
+}

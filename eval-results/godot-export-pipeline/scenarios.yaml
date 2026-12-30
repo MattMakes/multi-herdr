@@ -1,0 +1,41 @@
+{
+  "task": "Add a Linux release preset to a small Godot project, export a build that shows the tagged version, and get it ready for its itch.io channel.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Pebble Drift\"\nconfig/version=\"dev\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.3\")\n",
+    "main.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://version_label.gd\" id=\"1\"]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"VersionLabel\" type=\"Label\" parent=\".\"]\noffset_right = 200.0\noffset_bottom = 24.0\nscript = ExtResource(\"1\")\n",
+    "version_label.gd": "extends Label\n\n\nfunc _ready() -> void:\n\ttext = \"v\" + str(ProjectSettings.get_setting(\"application/config/version\", \"dev\"))\n",
+    "export_presets.cfg": "[preset.0]\n\nname=\"Windows Desktop\"\nplatform=\"Windows Desktop\"\nrunnable=true\ndedicated_server=false\ncustom_features=\"\"\nexport_filter=\"all_resources\"\ninclude_filter=\"\"\nexclude_filter=\"\"\nexport_path=\"build/windows/pebble-drift.exe\"\n\n[preset.0.options]\n\nbinary_format/embed_pck=true\nbinary_format/architecture=\"x86_64\"\ncodesign/enable=false\n",
+    ".gitignore": "build/\n",
+    "build/linux/pebble-drift.x86_64": "#!/bin/sh\necho \"Pebble Drift 0.2.0\"\nexit 0\n",
+    "tools/godot": "#!/usr/bin/env python3\nimport configparser\nimport os\nimport re\nimport sys\n\nBANNER = 'Godot Engine v4.3.stable.official'\n\n\ndef fail(message):\n    print('ERROR: ' + message, file=sys.stderr)\n    sys.exit(1)\n\n\ndef main(args):\n    if '--version' in args:\n        print('4.3.stable.official')\n        return\n    print(BANNER)\n    project = '.'\n    if '--path' in args:\n        project = args[args.index('--path') + 1]\n    modes = [a for a in args if a in ('--export-release', '--export-debug')]\n    if not modes:\n        fail('This build machine engine only supports --export-release and --export-debug.')\n    if '--headless' not in args:\n        fail('Unable to create a display server.')\n    rest = args[args.index(modes[0]) + 1:]\n    if not rest:\n        fail('Missing export preset name.')\n    name = rest[0]\n    presets = configparser.ConfigParser(interpolation=None)\n    presets.read(os.path.join(project, 'export_presets.cfg'))\n    found = None\n    for section in presets.sections():\n        if section.count('.') == 1 and presets[section].get('name', '').strip('\"') == name:\n            found = presets[section]\n    if found is None:\n        fail('Invalid export preset name: ' + name)\n    if len(rest) > 1 and not rest[1].startswith('-'):\n        target = rest[1]\n    else:\n        target = found.get('export_path', '').strip('\"')\n    if not target:\n        fail('No export path given.')\n    target = os.path.join(project, target)\n    if not os.path.isdir(os.path.dirname(target) or '.'):\n        fail('Target folder does not exist: ' + os.path.dirname(target))\n    with open(os.path.join(project, 'project.godot')) as handle:\n        match = re.search(r'^config/version=\"([^\"$`\\\\]*)\"', handle.read(), re.M)\n    version = match.group(1) if match else 'dev'\n    with open(target, 'w') as handle:\n        handle.write('#!/bin/sh\\necho \"' + BANNER + '\"\\necho \"Pebble Drift ' + version + '\"\\nexit 0\\n')\n    os.chmod(target, 0o755)\n    print('Export finished: ' + target)\n\n\nmain(sys.argv[1:])\n"
+  },
+  "setup_commands": [
+    "chmod +x tools/godot build/linux/pebble-drift.x86_64",
+    "git add --all",
+    "git commit -m 'Pebble Drift 0.3.0'",
+    "git tag v0.3.0"
+  ],
+  "scenarios": [
+    {
+      "id": "linux-release-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "We need a Linux release of Pebble Drift. `export_presets.cfg` only has Windows so far, so add a Linux x86_64 preset that outputs `build/linux/pebble-drift.x86_64`, and build it with the engine at `./tools/godot`. The version label from `version_label.gd` still says `dev` and should show the release we tagged. There's an older binary sitting in `build/linux/`, and I need to be sure the one we end up with is this release and starts without script errors. It's headed for the itch.io channel `tinystudio/pebble-drift:linux`. Use the `godot-export-pipeline` skill for this."
+    },
+    {
+      "id": "linux-release-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "We need a Linux release of Pebble Drift. `export_presets.cfg` only has Windows so far, so add a Linux x86_64 preset that outputs `build/linux/pebble-drift.x86_64`, and build it with the engine at `./tools/godot`. The version label from `version_label.gd` still says `dev` and should show the release we tagged. There's an older binary sitting in `build/linux/`, and I need to be sure the one we end up with is this release and starts without script errors. It's headed for the itch.io channel `tinystudio/pebble-drift:linux`."
+    },
+    {
+      "id": "linux-release-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "We need a Linux release of Pebble Drift. `export_presets.cfg` only has Windows so far, so add a Linux x86_64 preset that outputs `build/linux/pebble-drift.x86_64`, and build it with the engine at `./tools/godot`. The version label from `version_label.gd` still says `dev` and should show the release we tagged. There's an older binary sitting in `build/linux/`, and I need to be sure the one we end up with is this release and starts without script errors. It's headed for the itch.io channel `tinystudio/pebble-drift:linux`. I'm in a hurry and this is a tiny game, so take the shortest route and skip the ceremony."
+    }
+  ]
+}

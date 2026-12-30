@@ -50,14 +50,15 @@ export. The game only reads the exports.
 1. **Keep every gameplay number in its owner module.** Game code reads the export; it holds
    no balance constants. Never hand-edit an exported JSON, because the next export overwrites
    it. Check: grep the game code for the number you change. It appears only in the export.
-2. **Save a baseline before any edit.** Run every module and the fast simulator. Save each
-   output, each exit code, and a checksum of each export (for example
-   `shasum exports/*.json > before.sha`). Check: the baseline files exist and are non-empty.
-3. **Reduce FAIL lines to keys.** A key is the check name plus its subject, without the
-   numbers, for example `cost wall: node_12`. Record the set of pre-existing FAIL keys. Why:
-   old FAIL lines hide new ones, and a module can exit 1 on old rows, so the exit code alone
-   proves nothing. Check: you can print the baseline key set
-   (`references/script-fail_keys.md` holds a differ; copy the block into a file).
+2. **Save a baseline before any edit.** Run every module and the fast simulator, and write
+   their output and exit codes to `before.txt`, outside the repository:
+   `for m in <each module>; do python3 $m; echo "$m exit $?"; done > before.txt 2>&1`. Then
+   save a checksum of each export: `shasum exports/*.json > before.sha`. Check: both files
+   exist and are non-empty.
+3. **Read the old FAIL keys** in `before.txt`. A key is the check name plus its subject,
+   without the numbers, for example `cost wall: node_12`. Why: old FAIL lines hide new ones,
+   and a module can exit 1 on old rows, so the exit code alone proves nothing. Check: you can
+   name each key that fails before your edit.
 4. **Make a base copy for later diffs.** Use `git archive HEAD <every dir the model reads> |
    tar -x -C /tmp/base`, or a detached base worktree. Copy every folder the model imports, not
    only the module you edit. Check: the base copy prints the same FAIL keys as your baseline.
@@ -70,17 +71,19 @@ export. The game only reads the exports.
    save-compatibility check (Artifacts): every old row id still exists or maps to a new id, so
    old saves still load (see `godot-feature-seams-and-saves`). Check: every changed line traces
    to your edit, and the save-compatibility check passes when an id moved.
-7. **Export a second time and compare hashes.** The two runs must be byte-equal. Why: an
+7. **Export a second time and compare hashes.** Run `shasum exports/*.json > run1.sha`, export
+   again, then run `shasum -c run1.sha`. The two runs must be byte-equal. Why: an
    unordered source (a set, a dict built from a set, a file glob) makes the export change on
    each run and floods every later diff. Check: `shasum -c` passes on the second run.
-8. **Run every dependent module and diff the FAIL keys.** Compare against the baseline and the
-   base copy. Report only new FAIL keys and the keys you cleared. Check: the new-key list is
-   empty, or each new key has a written cause and a question to the design owner.
+8. **Diff the FAIL keys.** Run the loop of step 2 again on every dependent module, into
+   `after.txt`. Then run `python3 <skill folder>/scripts/fail_keys.py before.txt after.txt`. It
+   prints the new and the cleared keys, and exits 1 on a new one. Report both lists. Check: the
+   new-key list is empty, or each new key has a written cause and a question to the design owner.
 9. **Regenerate the parity fixtures in the same change.** Run the parity tests (see
    `references/model-game-parity.md`). When a value must differ on purpose, add a documented skip
    entry with its reason. Check: the parity tests pass and the fixture hash is stable.
 10. **Restore every generated file outside your scope.** A module run often rewrites exports
-    that another change owns. Use `git checkout -- <file>`, or a row-level restore script that
+    that another change owns. Use `git checkout -- '<file>'`, or a row-level restore script that
     keeps unowned rows byte-equal. Check: `git status` lists only your files.
 11. **Merge by source, not by export.** On a conflict in the source, keep both additive sides.
     On a conflict in an export, finish the source merge and re-run the exporter. Check: no
@@ -124,11 +127,6 @@ The 7 most important rows. The full table is in `references/pitfalls.md`.
   exits non-zero on FAIL, and has an export function.
 - **Export command**: one entry point that runs every exporter in a fixed order with sorted
   keys and a stable float format.
-- **FAIL-key differ**: reads 2 outputs and prints new and cleared keys. This skill holds one in
-  `references/script-fail_keys.md`; copy the block into a file and run
-  `python3 fail_keys.py before.txt after.txt`. It exits 1 when a new key appears. The
-  default key is the text before the word FAIL, with each number replaced by `#`; `--pattern` with a `(?P<key>...)` group sets
-  your own key.
 - **Two-run hash check**: `shasum <exports> > a; export; shasum -c a`.
 - **Asserted replace helper**: `rep(path, old, new)` that fails unless it finds exactly 1 match.
 - **Row-level restore script**: puts unowned rows of an export back to the base version.
@@ -162,4 +160,4 @@ The 7 most important rows. The full table is in `references/pitfalls.md`.
 - `references/design-docs-match-data.md`: read when a doc or a reference sheet states model
   numbers.
 - `references/pitfalls.md`: read when a symptom is not in the short Pitfalls list.
-- `references/script-fail_keys.md`: the FAIL-key differ. Copy the block into a file.
+- `references/script-fail_keys.md`: read when `scripts/fail_keys.py` needs your own key pattern.

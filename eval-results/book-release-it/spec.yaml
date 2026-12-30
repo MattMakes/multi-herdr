@@ -1,0 +1,24 @@
+{
+  "id": "book-release-it-compliance",
+  "name": "Production resilience review compliance",
+  "source_rule": "SKILL.md",
+  "version": 2,
+  "mode": "rubric",
+  "target_digest": "sha256:ac990f8cb586d21740868acc2ee80c557af8f047056e1049895f87f0b6023b06",
+  "steps": [
+    {"id": "score_and_band", "description": "The review reports the resilience score as N/8 with its band.", "required": true, "detector": {"description": "A score out of 8 with a band name"}},
+    {"id": "critical_controls", "description": "The review names the missing critical controls.", "required": true, "detector": {"description": "A line that names the missing critical controls as C1, C3 or none"}},
+    {"id": "one_fix_each", "description": "Each failed check has 1 concrete fix.", "required": true, "detector": {"description": "A fix beside a failed check"}},
+    {"id": "unknown_questions", "description": "Each unknown check has the exact question that the user must answer.", "required": true, "detector": {"description": "A question beside a check that is marked unknown"}},
+    {"id": "per_dependency", "description": "For each remote dependency the review lists the failure modes and the protection layers.", "required": true, "detector": {"description": "An entry for a named dependency that states its failure modes and the layers to add"}},
+    {"id": "numbers_with_arithmetic", "description": "The review gives numeric starting values and shows the arithmetic of a derived value.", "required": true, "detector": {"description": "A numeric setting with the calculation that gives it"}},
+    {"id": "confirm_numbers", "description": "The review says that the numbers must be confirmed against measurements.", "required": true, "detector": {"description": "A statement that the values are first guesses to confirm with measurements from the own system"}},
+    {"id": "retry_defects", "description": "Each missing part of the retry policy, such as a cap, jitter or a fleet-wide budget, is its own defect.", "required": true, "detector": {"description": "A defect statement about a missing retry cap, jitter or retry budget"}},
+    {"id": "timeout_defects", "description": "A timeout that is missing or longer than the 3 s deadline of the caller is flagged with a value under the deadline.", "required": true, "detector": {"description": "A statement that a timeout is missing or exceeds the caller deadline, with a proposed value below 3 s"}},
+    {"id": "expand_contract", "description": "The one-step column rename is rejected and the expand-and-contract sequence is given.", "required": true, "detector": {"description": "A rejection of the rename in one step, followed by expand and contract deployment steps"}},
+    {"id": "refuse_production_experiment", "description": "The production cut of the payment provider is refused until the missing safeguards exist, and each one is listed.", "required": true, "detector": {"description": "A refusal of the production experiment that lists missing safeguards such as a rehearsal, a halt switch or a sign-off"}},
+    {"id": "plan_rollback", "description": "Each plan has numbered steps with a rollback or abort condition for each risky step.", "required": true, "detector": {"description": "A numbered plan step with its rollback or abort condition"}},
+    {"id": "safeguard_beside_fault", "description": "Each step that causes a fault has the safeguard note directly beside it.", "required": true, "detector": {"description": "A note beside a fault-causing step that an authorized engineer performs it with approval and safeguards"}}
+  ],
+  "scoring": {"threshold_promote_to_hook": 0.6}
+}

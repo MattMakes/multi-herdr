@@ -94,6 +94,7 @@ function startRequest(store) {
 
 async function load(store, ctx, signal) {
   startRequest(store);
+  store.pending = null;
   const request = requestOf(ctx, { ...store.query, offset: 0 });
   store.query = request.query;
   const parts = await fetchParts(ctx, request, signal, ['records', 'timeline']);
@@ -109,16 +110,17 @@ const liveRows = (ctx, q) => (ctx.snapshot?.snapshot?.live ?? []).filter(keepsRo
 const section = (name, body, { part, control = '', note = '' }) =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2><p data-part="${part}-note">${esc(note)}</p></div>${control}</div><div data-part="${part}">${body}</div></section>`;
 
+const counted = (count, noun) => `${integer(count)} ${noun}${count === 1 ? '' : 's'}`;
 const timelineNote = data => {
   const shown = data.timeline.rows.length;
   const more = data.timeline.total > shown ? ` · first ${integer(shown)}` : '';
-  return `${integer(data.timeline.total)} sessions · bubble size represents spend${more}`;
+  return `${counted(data.timeline.total, 'session')} · bubble size represents spend${more}`;
 };
 const timelineBody = (data, ctx) => timeline(data.timeline.rows, data.query.day, { roster: rosterOf(ctx) });
 const dayInput = data =>
   `<label>Day (UTC)<input type="date" data-action="day" min="${firstDay(data.window)}" max="${lastDay(data.window)}" value="${esc(data.query.day)}"></label>`;
 
-const liveNote = rows => `${integer(rows.length)} live panes`;
+const liveNote = rows => counted(rows.length, 'live pane');
 const liveOptions = ctx => ({ id: LIVE, projects: knownProjects(ctx), roster: rosterOf(ctx), sort: ctx.state.sorts?.[LIVE], ...shownRows(ctx.state, LIVE, LIVE_LIMIT) });
 const liveBody = (rows, ctx) => liveTable(rows, liveOptions(ctx));
 
@@ -150,7 +152,7 @@ function recordsTable(records, query, ctx) {
 
 const recordsPart = (data, ctx) => data.records.rows.length ? recordsTable(data.records, data.query, ctx) : '';
 const recordsBody = (data, ctx) => recordsPart(data, ctx) + pager(data.records, data.query.offset);
-const recordsNote = data => `${integer(data.records.total)} matching sessions`;
+const recordsNote = data => counted(data.records.total, 'matching session');
 
 const HEAD = { title: 'Sessions', intro: 'Follow each pane through the day and inspect its turns.' };
 
@@ -183,6 +185,7 @@ const paint = (data, ctx, root, names) => names.flatMap(name => PAINTS[name](dat
 const focusAfter = (root, selector) => selector && root.querySelector(selector)?.focus({ preventScroll: true });
 
 function applied(store, plan, data) {
+  store.pending = null;
   Object.assign(store.data, { query: plan.request.query }, data);
   paint(store.data, plan.ctx, plan.root, plan.paints);
   focusAfter(plan.root, plan.focus);
@@ -199,9 +202,13 @@ function run(store, plan) {
   return settle(fetched).then(show.bind(null, store, seq, plan));
 }
 
+const union = (before = [], after) => [...new Set([...before, ...after])];
+const withPending = (pending, edit) => ({ fetch: union(pending?.fetch, edit.fetch), paints: union(pending?.paints, edit.paints) });
+
 function change(store, ctx, element, edit) {
   store.query = { ...store.query, ...edit.query };
-  const plan = { ...edit, ctx, root: element.closest('#view'), request: requestOf(ctx, store.query) };
+  store.pending = withPending(store.pending, edit);
+  const plan = { ...edit, ...store.pending, ctx, root: element.closest('#view'), request: requestOf(ctx, store.query) };
   store.query = plan.request.query;
   return run(store, plan);
 }
@@ -244,7 +251,7 @@ const bindEntry = store => ([name, handle]) => [name, handle.bind(null, store)];
 const bindAll = (actions, store) => Object.fromEntries(Object.entries(actions).map(bindEntry(store)));
 
 export function createSessionsView() {
-  const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null };
+  const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null, pending: null };
   const actions = { search, sortRecords, page, day };
   return { ...HEAD, load: load.bind(null, store), render, live: live.bind(null, store), actions: bindAll(actions, store) };
 }

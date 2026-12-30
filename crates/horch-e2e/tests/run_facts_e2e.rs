@@ -292,12 +292,12 @@ fn a_pool_pace_hold_leaves_the_task_queued_and_records_the_refusal() {
 }
 
 #[test]
-fn an_exhausted_pool_leaves_the_task_queued_and_records_the_usage_limit() {
-    let h = fleet("rf-usage-limit");
+fn an_exhausted_pool_leaves_the_task_queued_until_the_pool_resets() {
+    let mut h = fleet("rf-usage-limit");
     write_quota(&h, |q| {
         for (pool, window) in [("claude", 1), ("codex", 0)] {
             q["pools"][pool]["windows"][window]["used"] = json!(0.99);
-            q["pools"][pool]["windows"][window]["resets_at"] = json!("2026-09-28T18:30:00Z");
+            q["pools"][pool]["windows"][window]["resets_at"] = json!("2026-09-28T18:00:20Z");
         }
     });
     queue(&h, "01-a", "opus");
@@ -309,8 +309,12 @@ fn an_exhausted_pool_leaves_the_task_queued_and_records_the_usage_limit() {
         reason.starts_with("REFUSED: opus cannot start."),
         "{reason}"
     );
-    write_quota(&h, |_| {});
+    h.set("HORCH_NOW", "2026-09-28T18:00:19Z");
+    assert_refused(&h, "usage_limit", "claude");
+    assert_eq!(refused_launches(&h), launches, "no new try");
+    h.set("HORCH_NOW", "2026-09-28T18:00:20Z");
     assert_spawned_after_release(&h, "usage_limit");
+    assert_eq!(refused_launches(&h), launches);
 }
 
 #[test]

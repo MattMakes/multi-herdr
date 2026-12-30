@@ -24,7 +24,7 @@ The `timeline` unit owns `timeline`, `sheet` and `critique`. `measure` is model-
 
 ## Loop 3: A/B a change
 
-- `hark ab before.wav after.wav --query "<description>"`, or `--refs <pro refs>/` instead of a query. The result
+- `hark ab before.wav after.wav --query '<description>'`, or `--refs <pro refs>/` instead of a query. The result
   names the closer file and describes B against A in measured terms (louder, brighter, longer decay).
 - When the sounds sit inside longer files, give the trim times (`--a-start --a-end --b-start --b-end`). 2 whole
   multi-take files compare all takes and the gaps together.

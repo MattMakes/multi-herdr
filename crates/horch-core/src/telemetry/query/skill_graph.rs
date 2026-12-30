@@ -26,6 +26,7 @@ use crate::taskledger::Store;
 use crate::telemetry::cursor::SkillLoadTail;
 use crate::telemetry::invocations::{Invocation, InvocationOutcome};
 use crate::telemetry::skill_loads::SkillLoadRecord;
+use crate::telemetry::transcripts::ClaudeTranscripts;
 use crate::usage::{self, Locations};
 
 pub const LOW_USAGE_SESSIONS: u64 = 3;
@@ -101,6 +102,14 @@ struct CachedSession {
 }
 
 impl CachedSession {
+    fn missing(r: &Record) -> CachedSession {
+        CachedSession {
+            updated_at: r.updated_at.clone(),
+            file: None,
+            loads: Vec::new(),
+        }
+    }
+
     fn read(loc: &Locations, r: &Record) -> CachedSession {
         let found = usage::read_session_events(loc, &r.agent, r.session_id.as_deref());
         let (file, loads) = match found {
@@ -130,22 +139,37 @@ impl CachedSession {
 #[derive(Debug, Default)]
 pub struct TranscriptLoads {
     sessions: HashMap<String, CachedSession>,
+    claude: ClaudeTranscripts,
 }
 
 impl TranscriptLoads {
     pub fn refresh(&mut self, loc: &Locations, records: &[Record]) -> Vec<MeasuredLoad> {
         let ids: HashSet<&str> = records.iter().map(|r| r.record_id.as_str()).collect();
         self.sessions.retain(|id, _| ids.contains(id.as_str()));
+        let mut indexed = false;
         for r in records {
             let current = (self.sessions.get(&r.record_id)).is_some_and(|c| c.is_current(r));
-            if !current {
-                self.sessions
-                    .insert(r.record_id.clone(), CachedSession::read(loc, r));
+            if current {
+                continue;
             }
+            if !std::mem::replace(&mut indexed, true) {
+                self.claude.refresh(&loc.claude_projects);
+            }
+            let session = if self.has_no_transcript(r) {
+                CachedSession::missing(r)
+            } else {
+                CachedSession::read(loc, r)
+            };
+            self.sessions.insert(r.record_id.clone(), session);
         }
         (self.sessions.values())
             .flat_map(|c| c.loads.iter().cloned())
             .collect()
+    }
+
+    fn has_no_transcript(&self, r: &Record) -> bool {
+        let session = r.session_id.as_deref().unwrap_or_default();
+        r.agent == "claude" && self.claude.find(session).is_none()
     }
 }
 
@@ -163,6 +187,24 @@ fn open_ledger_with(ledger_db: &Path, table: &str) -> Result<Option<Store>> {
         )
         .context("reading the task ledger tables")?;
     Ok(has_table.then_some(store))
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchesMark {
+    newest: i64,
+    followed: i64,
+}
+
+pub fn searches_mark(conn: &rusqlite::Connection) -> Result<SearchesMark> {
+    let sql = "SELECT (SELECT coalesce(max(search_id), 0) FROM searches),
+                      (SELECT count(followed_at) FROM search_hits)";
+    conn.query_row(sql, [], |r| {
+        Ok(SearchesMark {
+            newest: r.get(0)?,
+            followed: r.get(1)?,
+        })
+    })
+    .context("reading how many searches are recorded")
 }
 
 pub fn read_searches(ledger_db: &Path) -> Result<Vec<SearchRecord>> {
@@ -351,7 +393,8 @@ impl SkillTelemetry {
             loads.into_iter().map(|l| (l.id.clone(), l)).collect();
         let mut loads: Vec<MeasuredLoad> = by_id.into_values().collect();
         loads.sort_by(|a, b| (&a.ts, &a.id).cmp(&(&b.ts, &b.id)));
-        let owners = loads.iter().map(|l| owner_of(&sessions, l)).collect();
+        let index = SessionIndex::new(&sessions);
+        let owners = loads.iter().map(|l| index.owner_of(l)).collect();
         SkillTelemetry {
             sessions,
             loads,
@@ -371,16 +414,35 @@ impl SkillTelemetry {
     }
 }
 
-fn owner_of(sessions: &[SessionRef], load: &MeasuredLoad) -> Option<usize> {
-    if let Some(id) = &load.record_id {
-        return sessions.iter().position(|s| &s.record_id == id);
+struct SessionIndex<'s> {
+    sessions: &'s [SessionRef],
+    by_record: HashMap<&'s str, usize>,
+    by_role: HashMap<&'s str, Vec<usize>>,
+}
+
+impl<'s> SessionIndex<'s> {
+    fn new(sessions_by_start: &'s [SessionRef]) -> SessionIndex<'s> {
+        let mut index = SessionIndex {
+            sessions: sessions_by_start,
+            by_record: HashMap::new(),
+            by_role: HashMap::new(),
+        };
+        for (i, s) in sessions_by_start.iter().enumerate() {
+            index.by_record.entry(&s.record_id).or_insert(i);
+            index.by_role.entry(&s.role).or_default().push(i);
+        }
+        index
     }
-    let role = load.role.as_deref()?;
-    let ts = clock::parse(&load.ts)?;
-    (sessions.iter().enumerate())
-        .filter(|(_, s)| s.role == role && s.start <= ts)
-        .max_by_key(|(_, s)| s.start)
-        .map(|(i, _)| i)
+
+    fn owner_of(&self, load: &MeasuredLoad) -> Option<usize> {
+        if let Some(id) = &load.record_id {
+            return self.by_record.get(id.as_str()).copied();
+        }
+        let ts = clock::parse(&load.ts)?;
+        let of_role = self.by_role.get(load.role.as_deref()?)?;
+        let started = of_role.partition_point(|&i| self.sessions[i].start <= ts);
+        of_role[..started].last().copied()
+    }
 }
 
 fn in_window(ts: &str, w: &TimeWindow) -> bool {

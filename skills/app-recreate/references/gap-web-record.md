@@ -47,7 +47,7 @@ The operator runs the command, because only a person can work in the tab.
 The controller sends the operator the exact command. No role runs it: a role
 pane has no Chrome with a window, and the window needs a person.
 
-1. Make a web task: `recreate acquire <origin> --web --allow-origin ORIGIN`.
+1. Make a web task: `recreate acquire '<origin>' --web --allow-origin 'ORIGIN'`.
    Add the origin of each sign-in page: a page load outside the list is
    blocked.
 2. Write the secrets file: each password, code or token that you will type.

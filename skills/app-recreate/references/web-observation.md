@@ -6,7 +6,7 @@ context. The controller or the operator runs these commands. Each `web`
 command except `web sourcemap` needs a task.
 
 `web capture` and `web scenario` work only on a web task, which
-`recreate acquire <origin> --web --allow-origin ORIGIN` makes. Each
+`recreate acquire '<origin>' --web --allow-origin 'ORIGIN'` makes. Each
 `--allow-origin` and each `navigate` URL must be in `web.allowed_origins` of
 that task. A task from source has no such list, so both commands refuse it.
 `web har` and `web bundle` work on both task kinds.

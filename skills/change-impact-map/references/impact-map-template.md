@@ -202,8 +202,8 @@ The change: the "TEN" discount must round to whole cents. Today `subtotal * 0.90
 | exit codes | none: exit codes do not depend on amounts | | | |
 | logs and telemetry | log line total differs | build_invoice() | log readers | 6 |
 | errors and panics | none: round cannot fail on a finite number | | | |
-| time | none | | | |
-| randomness | none | | | |
+| time | none: C1 reads no clock | | | |
+| randomness | none: the same order gives the same amounts | | | |
 | order of side effects | none: no write moves | | | |
 | concurrency and timing | none: single thread | | | |
 | performance | none: 1 extra round per call | | | |

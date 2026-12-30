@@ -22,7 +22,6 @@ permission_mode: acceptEdits
 # `sandbox_workspace_write.network_access=true` opens the network inside the
 # workspace-write sandbox (verified: `codex sandbox` curl, 000 off, 200 on).
 args:
-  - "--dangerously-bypass-hook-trust"
   - "-c"
   - "features.multi_agent=false"
   - "-c"

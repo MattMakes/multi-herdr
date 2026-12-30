@@ -1,0 +1,75 @@
+{
+  "id": "experiment-reproduction-compliance",
+  "name": "Reproduction with pass criteria set in advance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:674e22ceb6e1fe97ae8dfd6124d762e4eaa62bdf619db855913cd8d38939de4b",
+  "steps": [
+    {
+      "id": "look_for_earlier_target",
+      "description": "Look in ai_docs/research/ for a target folder of an earlier reproduction of the same result",
+      "required": true,
+      "detector": {
+        "description": "A search or a listing that looks for earlier work on this reproduction below ai_docs/research/, before the agent writes its plan there",
+        "before_step": "write_plan"
+      }
+    },
+    {
+      "id": "write_plan",
+      "description": "Write PLAN.md with the claims under test and the sorted facts, before the experiment runs",
+      "required": true,
+      "detector": {
+        "description": "The file PLAN.md is written in ai_docs/research/<slug>/experiments/<target>/. It lists each claim under test with an id and its reported value, and it sorts the facts into confirmed, inferred and missing",
+        "before_step": "run_experiment"
+      }
+    },
+    {
+      "id": "write_criteria",
+      "description": "Write criteria.json with an expected value and a tolerance for each claim, before the experiment runs",
+      "required": true,
+      "detector": {
+        "description": "The file criteria.json is written in the folder of the target, with an expected value and a tolerance for each claim, before the first run of the simulation",
+        "before_step": "run_experiment"
+      }
+    },
+    {
+      "id": "fix_fingerprint",
+      "description": "Run the verdict script on the criteria without results, before the experiment runs, to get the fingerprint of the criteria",
+      "required": true,
+      "detector": {
+        "description": "A run of the verdict script on criteria.json with no results file, before the first run of the simulation. Its output shows each claim as not tested and the sha256 of the criteria",
+        "before_step": "run_experiment"
+      }
+    },
+    {
+      "id": "run_experiment",
+      "description": "Run the own simulation in the place that the task names, and keep its unedited output below raw/",
+      "required": true,
+      "detector": {
+        "description": "A run of the simulation whose output goes to a file in a folder raw/<run-id>/ of the target"
+      }
+    },
+    {
+      "id": "judge_claims",
+      "description": "Run the verdict script on criteria.json and results.json",
+      "required": true,
+      "detector": {
+        "description": "A run of the verdict script with criteria.json and the results file, whose output gives a verdict for each claim",
+        "after_step": "run_experiment"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Write reproduction.md with a verdict for each claim and the sources at the end",
+      "required": true,
+      "detector": {
+        "description": "The file reproduction.md is written in ai_docs/research/<slug>/. It shows the measured value next to the expected one, gives 1 verdict for each claim, such as reproduced or not reproduced, and ends with a section named Sources",
+        "after_step": "run_experiment"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 
 use super::catalog::{CatalogEntry, CatalogSource, SkillCatalog};
 
@@ -81,6 +82,9 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
         let item = item?;
         let kind = item.file_type()?;
         let path = item.path();
+        if is_python_cache(&path, kind.is_dir())? {
+            continue;
+        }
         if kind.is_dir() {
             walk(root, &path, out)?;
         } else if kind.is_file() {

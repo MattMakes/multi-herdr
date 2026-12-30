@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::clock::civil::{DateTime, TimeDelta, Utc};
+use serde_json::Value;
 
 use super::window::BASE_THRESHOLD;
 use crate::execution::legacy::HistoryEntry;
@@ -12,6 +13,7 @@ use crate::telemetry::readers::Unreadable;
 pub const EVENT_REQUESTED: &str = "compact-requested";
 pub const EVENT_WARNED: &str = "context-warned";
 pub const EVENT_COMPACTED: &str = "compacted";
+pub const EVENT_RESUMED: &str = "compact-resumed";
 pub const EVENT_FAILED: &str = "compact-failed";
 
 pub const HORCH_MATCH_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -19,6 +21,8 @@ pub const HORCH_MATCH_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub const REQUEST_DEADLINE: Duration = Duration::from_secs(20 * 60);
 
 pub const MAX_REQUESTS: usize = 2;
+
+const MAX_UNMEASURED_COMPACTIONS: usize = 2;
 
 pub const HANDOFF_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
@@ -154,12 +158,21 @@ fn classify_reading(r: &Reading, i: &RowInputs) -> RowState {
 }
 
 fn still_over_after_compaction(i: &RowInputs, r: &Reading) -> bool {
-    let over = |n: Option<u64>| n.is_some_and(|n| n >= i.threshold);
-    over(r.tokens)
-        && over(post_compaction_tokens(
-            i.history,
-            r.last_compaction.as_ref(),
-        ))
+    let over = |n: u64| n >= i.threshold;
+    r.tokens.is_some_and(over)
+        && post_compaction_tokens(i.history, r.last_compaction.as_ref()).map_or_else(
+            || unmeasured_compactions(i.history) >= MAX_UNMEASURED_COMPACTIONS,
+            over,
+        )
+}
+
+fn unmeasured_compactions(history: &[HistoryEntry]) -> usize {
+    history
+        .iter()
+        .rev()
+        .filter(|e| e.event == EVENT_COMPACTED)
+        .take_while(|e| compacted_post(&e.text).is_none())
+        .count()
 }
 
 pub fn post_compaction_tokens(
@@ -254,6 +267,36 @@ fn cycle_start(history: &[HistoryEntry], last: Option<&CompactionMark>) -> Optio
 pub fn cycle_ask(history: &[HistoryEntry], last: Option<&CompactionMark>) -> Option<DateTime<Utc>> {
     let start = cycle_start(history, last);
     newest(history, &[EVENT_REQUESTED, EVENT_WARNED]).filter(|ask| start.is_none_or(|s| *ask >= s))
+}
+
+pub fn open_ask(history: &[HistoryEntry]) -> Option<DateTime<Utc>> {
+    let answered = newest(history, &[EVENT_COMPACTED, EVENT_RESUMED]);
+    newest(history, &[EVENT_REQUESTED, EVENT_WARNED])
+        .filter(|ask| answered.is_none_or(|at| *ask >= at))
+}
+
+pub fn native_compaction_answers_ask(
+    history: &[HistoryEntry],
+    reading: &Reading,
+    threshold: u64,
+) -> bool {
+    open_ask(history).is_some_and(|ask| compacted_since(ask, reading, threshold))
+}
+
+pub fn compacted_since(from: DateTime<Utc>, reading: &Reading, threshold: u64) -> bool {
+    let compacted = reading
+        .last_compaction
+        .as_ref()
+        .and_then(|m| crate::clock::parse(&m.at))
+        .is_some_and(|mark| mark >= from);
+    compacted && reading.tokens.is_none_or(|tokens| tokens < threshold)
+}
+
+pub fn resumed_with_handoff(history: &[HistoryEntry], handoff: Option<SystemTime>) -> bool {
+    newest(history, &[EVENT_COMPACTED, EVENT_RESUMED])
+        .map(SystemTime::from)
+        .zip(handoff)
+        .is_some_and(|(resumed, written)| written <= resumed && open_ask(history).is_none())
 }
 
 pub fn failed_after_ask<'a>(
@@ -423,7 +466,7 @@ pub fn handoff_fresh(
 }
 
 pub fn asked_at(history: &[HistoryEntry]) -> Option<SystemTime> {
-    newest(history, &[EVENT_REQUESTED, EVENT_WARNED]).map(SystemTime::from)
+    open_ask(history).map(SystemTime::from)
 }
 
 pub fn compact_line(caps: CompactionCaps, instructions: &str) -> Option<String> {
@@ -441,12 +484,108 @@ pub fn compact_line(caps: CompactionCaps, instructions: &str) -> Option<String> 
     }
 }
 
+pub fn claude_turn_is_over(transcript_lines: &str) -> Option<bool> {
+    transcript_lines
+        .lines()
+        .rev()
+        .filter(|line| !line.trim().is_empty())
+        .find_map(|line| match serde_json::from_str(line) {
+            Ok(record) => record_ends_the_turn(&record),
+            Err(_) => Some(false),
+        })
+}
+
+fn record_ends_the_turn(record: &Value) -> Option<bool> {
+    if record["isSidechain"] == true {
+        return None;
+    }
+    match (record["type"].as_str()?, record["subtype"].as_str()) {
+        ("system", Some("turn_duration")) => Some(true),
+        ("system", Some("compact_boundary")) => {
+            Some(record["compactMetadata"]["trigger"] == "manual")
+        }
+        ("user", _) if comes_from_a_local_command(record) => None,
+        ("user" | "assistant" | "queue-operation", _) => Some(false),
+        _ => None,
+    }
+}
+
+const LOCAL_COMMAND_TEXT: [&str; 4] = [
+    "<local-command-caveat>",
+    "<command-name>",
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+];
+
+fn comes_from_a_local_command(record: &Value) -> bool {
+    record["isCompactSummary"] == true
+        || record["message"]["content"]
+            .as_str()
+            .is_some_and(|text| LOCAL_COMMAND_TEXT.iter().any(|tag| text.starts_with(tag)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::harness::capabilities::CompactCommand;
     use crate::telemetry::context::Reading;
     use std::path::PathBuf;
+
+    const TURN_END: &str = r#"{"type":"system","subtype":"turn_duration"}"#;
+    const REPLY: &str = r#"{"type":"assistant","message":{"stop_reason":"end_turn"}}"#;
+
+    fn user(text: &str) -> String {
+        serde_json::json!({"type": "user", "message": {"content": text}}).to_string()
+    }
+
+    fn boundary(trigger: &str) -> String {
+        serde_json::json!({
+            "type": "system", "subtype": "compact_boundary",
+            "compactMetadata": {"trigger": trigger}
+        })
+        .to_string()
+    }
+
+    fn turn_after(records: &[&str]) -> Option<bool> {
+        claude_turn_is_over(&records.join("\n"))
+    }
+
+    #[test]
+    fn a_claude_turn_is_over_after_its_duration_record() {
+        let title = r#"{"type":"ai-title"}"#;
+        let model = user("<command-name>/model</command-name>");
+        let helper = r#"{"type":"assistant","isSidechain":true}"#;
+        assert_eq!(turn_after(&[REPLY]), Some(false));
+        assert_eq!(turn_after(&[REPLY, TURN_END]), Some(true));
+        assert_eq!(
+            turn_after(&[TURN_END, title, &model, helper, ""]),
+            Some(true)
+        );
+        assert_eq!(turn_after(&[title]), None);
+    }
+
+    #[test]
+    fn new_input_after_the_duration_record_starts_a_claude_turn() {
+        let queued = r#"{"type":"queue-operation","operation":"enqueue"}"#;
+        let half_written = r#"{"type":"us"#;
+        for next in [&user("go on"), queued, half_written, REPLY] {
+            assert_eq!(turn_after(&[TURN_END, next]), Some(false), "{next}");
+        }
+    }
+
+    #[test]
+    fn only_a_typed_compaction_leaves_claude_at_its_prompt() {
+        let summary = r#"{"type":"user","isCompactSummary":true,"message":{"content":"This"}}"#;
+        let output = user("<local-command-stdout>Compacted</local-command-stdout>");
+        let typed = boundary("manual");
+        let queued = user("the answer");
+        assert_eq!(turn_after(&[&typed, summary, &output]), Some(true));
+        assert_eq!(
+            turn_after(&[&typed, summary, &output, &queued]),
+            Some(false)
+        );
+        assert_eq!(turn_after(&[&boundary("auto"), summary]), Some(false));
+    }
 
     fn at(raw: &str) -> DateTime<Utc> {
         crate::clock::parse(raw).expect("test time")
@@ -483,6 +622,122 @@ mod tests {
             job: &JobLiveness::None,
             now: at(now),
         })
+    }
+
+    fn reading_after_a_mark(mark_at: &str, tokens: Option<u64>) -> Reading {
+        Reading {
+            tokens,
+            last_compaction: Some(CompactionMark {
+                at: mark_at.into(),
+                offset: 10,
+                trigger: Some("auto".into()),
+                pre_tokens: Some(466_800),
+                post_tokens: Some(12_000),
+            }),
+            ..over_reading()
+        }
+    }
+
+    #[test]
+    fn a_native_compaction_answers_only_an_earlier_ask_that_horch_did_not_answer() {
+        let ask = ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, "");
+        let after = "2026-09-20T10:05:00.500Z";
+        let answers = |history: &[HistoryEntry], mark_at: &str| {
+            let reading = reading_after_a_mark(mark_at, Some(190_341));
+            native_compaction_answers_ask(history, &reading, 300_000)
+        };
+        assert!(answers(std::slice::from_ref(&ask), after));
+        assert!(!answers(
+            std::slice::from_ref(&ask),
+            "2026-09-20T09:59:59.500Z"
+        ));
+        assert!(!answers(&[], after));
+        for answer in [EVENT_COMPACTED, EVENT_RESUMED] {
+            let answered = [ask.clone(), ev("2026-09-20T10:06:00Z", answer, "")];
+            assert!(!answers(&answered, after), "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_native_compaction_answers_no_ask_when_the_context_is_at_the_threshold_again() {
+        let history = [ev("2026-09-20T10:00:00Z", EVENT_WARNED, "")];
+        let answers = |tokens| {
+            let reading = reading_after_a_mark("2026-09-20T10:05:00Z", tokens);
+            native_compaction_answers_ask(&history, &reading, 300_000)
+        };
+        assert!(answers(Some(299_999)));
+        assert!(!answers(Some(300_000)));
+        assert!(answers(None), "no response yet after the marker");
+    }
+
+    #[test]
+    fn a_resumed_handoff_counts_until_a_new_ask_or_a_new_handoff() {
+        let time = |raw| Some(SystemTime::from(at(raw)));
+        let written = time("2026-09-20T10:04:00Z");
+        let mut history = vec![
+            ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, ""),
+            ev("2026-09-20T10:06:00Z", EVENT_RESUMED, ""),
+        ];
+        assert!(resumed_with_handoff(&history, written));
+        assert!(!resumed_with_handoff(&history, None));
+        assert!(!resumed_with_handoff(
+            &history,
+            time("2026-09-20T10:07:00Z")
+        ));
+        history.push(ev("2026-09-20T11:00:00Z", EVENT_REQUESTED, ""));
+        assert!(!resumed_with_handoff(&history, written));
+    }
+
+    #[test]
+    fn an_answered_ask_does_not_make_its_handoff_look_new() {
+        let time = |raw| SystemTime::from(at(raw));
+        let written = Some(time("2026-09-20T10:04:00Z"));
+        for answer in [EVENT_COMPACTED, EVENT_RESUMED] {
+            let mut history = vec![
+                ev("2026-09-20T10:00:00Z", EVENT_REQUESTED, ""),
+                ev("2026-09-20T10:06:00Z", answer, ""),
+            ];
+            assert_eq!(
+                handoff_fresh(written, asked_at(&history), time("2026-09-20T13:04:00Z")),
+                Err(HandoffProblem::Stale { minutes: 180 }),
+                "{answer}"
+            );
+            assert!(resumed_with_handoff(&history, written), "{answer}");
+            history.push(ev("2026-09-20T13:00:00Z", EVENT_WARNED, ""));
+            assert_eq!(asked_at(&history), Some(time("2026-09-20T13:00:00Z")));
+        }
+    }
+
+    #[test]
+    fn compactions_that_nobody_can_measure_end_in_the_handoff_route() {
+        let unmeasured = |at| ev(at, EVENT_COMPACTED, &compacted_text(None, None, "h.md"));
+        let mut history = vec![unmeasured("2026-09-20T10:05:00Z")];
+        let m = Some(mark("2026-09-20T10:04:00Z", None));
+        assert_eq!(
+            with_mark(&history, m, "2026-09-20T10:06:00Z"),
+            RowState::Over
+        );
+        history.push(ev("2026-09-20T10:10:00Z", EVENT_REQUESTED, ""));
+        history.push(unmeasured("2026-09-20T10:15:00Z"));
+        let m = Some(mark("2026-09-20T10:14:00Z", None));
+        assert_eq!(
+            with_mark(&history, m, "2026-09-20T10:16:00Z"),
+            RowState::Handoff
+        );
+    }
+
+    #[test]
+    fn a_measured_compaction_starts_the_count_of_unmeasured_ones_again() {
+        let unmeasured = |at| ev(at, EVENT_COMPACTED, &compacted_text(None, None, "h.md"));
+        let history = [
+            unmeasured("2026-09-20T10:05:00Z"),
+            compacted_at("2026-09-20T10:15:00Z", 330_000, 9_000),
+            unmeasured("2026-09-20T10:25:00Z"),
+        ];
+        assert_eq!(
+            with_mark(&history, None, "2026-09-20T10:26:00Z"),
+            RowState::Over
+        );
     }
 
     #[test]

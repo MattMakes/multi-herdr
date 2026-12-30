@@ -6,6 +6,7 @@ use anyhow::Result;
 use super::check::{step_timeout, CHECK_TIMEOUT, MAX_CHECK_TIMEOUT};
 use super::land::about;
 use super::{Ctx, WorktreeRow};
+use crate::taskledger::evidence;
 use crate::taskledger::git::Git;
 use crate::taskledger::model::{Actor, EventKind};
 use crate::taskledger::store::Store;
@@ -22,6 +23,8 @@ const STOP_CHECK_EVERY: Duration = Duration::from_millis(500);
 pub(super) const LAND_LOCK: &str = "land";
 
 pub(super) const PUSH_LOCK: &str = "push";
+
+const PR_LOCK: &str = "pr";
 
 pub(super) fn lock_stale_age(check_timeout: Duration) -> Duration {
     check_timeout.min(MAX_CHECK_TIMEOUT) + LOCK_STALE_MARGIN
@@ -43,8 +46,8 @@ fn lock_notice_every() -> Duration {
     LOCK_NOTICE_EVERY
 }
 
-pub(crate) fn land_lock(cx: &Ctx<'_>) -> Result<crate::fsx::DirLockGuard> {
-    task_land_lock(cx, |_| Ok(()))
+pub(super) fn pr_lock(cx: &Ctx<'_>) -> Result<crate::fsx::DirLockGuard> {
+    task_lock(PR_LOCK, cx, |_| Ok(()))
 }
 
 pub(super) fn land_lock_noted(
@@ -53,7 +56,7 @@ pub(super) fn land_lock_noted(
     log: &Path,
 ) -> Result<crate::fsx::DirLockGuard> {
     let mut noted = false;
-    task_land_lock(cx, |line| {
+    task_lock(LAND_LOCK, cx, |line| {
         append_line(log, line)?;
         if !std::mem::replace(&mut noted, true) {
             util::event(
@@ -68,7 +71,8 @@ pub(super) fn land_lock_noted(
     })
 }
 
-fn task_land_lock(
+fn task_lock(
+    kind: &str,
     cx: &Ctx<'_>,
     tell: impl FnMut(&str) -> Result<()>,
 ) -> Result<crate::fsx::DirLockGuard> {
@@ -79,7 +83,14 @@ fn task_land_lock(
         std::process::id()
     );
     let stale = lock_stale_age(step_timeout(cx));
-    lock_of_repo(&cx.tools.evidence_root, &cx.root, &holder, stale, tell)
+    lock_of_repo(
+        kind,
+        &cx.tools.evidence_root,
+        &cx.root,
+        &holder,
+        stale,
+        tell,
+    )
 }
 
 pub(crate) fn repo_land_lock(
@@ -88,6 +99,7 @@ pub(crate) fn repo_land_lock(
     holder: &str,
 ) -> Result<crate::fsx::DirLockGuard> {
     lock_of_repo(
+        LAND_LOCK,
         evidence_root,
         root,
         holder,
@@ -97,6 +109,7 @@ pub(crate) fn repo_land_lock(
 }
 
 fn lock_of_repo(
+    kind: &str,
     evidence_root: &Path,
     root: &Path,
     holder: &str,
@@ -105,14 +118,14 @@ fn lock_of_repo(
 ) -> Result<crate::fsx::DirLockGuard> {
     take_lock(
         &evidence_root.join("locks"),
-        &lock_name(LAND_LOCK, root),
+        &lock_name(kind, root),
         holder,
         stale,
         lock_notice_every(),
         lock_wait(),
         |held_by| {
-            tell_wait(LAND_LOCK, held_by);
-            tell(&wait_line(LAND_LOCK, held_by))
+            tell_wait(kind, held_by);
+            tell(&wait_line(kind, held_by))
         },
     )
 }
@@ -158,10 +171,7 @@ fn tell_wait(kind: &str, held_by: &str) {
 
 fn append_line(log: &Path, line: &str) -> Result<()> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)?;
+    let mut file = evidence::append_to_log(log)?;
     writeln!(file, "{line}")?;
     Ok(())
 }
@@ -174,7 +184,7 @@ pub(super) fn write_note_keeping_waits(log: &Path, note: &str) -> Result<()> {
         .filter(|l| l.starts_with(&prefix))
         .map(|l| format!("{l}\n"))
         .collect();
-    std::fs::write(log, format!("{waits}{note}\n"))?;
+    evidence::write_log(log, &format!("{waits}{note}\n"))?;
     Ok(())
 }
 

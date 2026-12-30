@@ -58,6 +58,7 @@ fn harness_codex_rules_snapshot() {
                     model: "gpt-6.2-sol",
                     workdir: tmp.path(),
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
             .unwrap();
@@ -108,6 +109,7 @@ fn harness_prime_daemon_args_snapshot() {
                     model: "anthropic/claude-opus-5-5",
                     workdir: tmp.path(),
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
             .unwrap();

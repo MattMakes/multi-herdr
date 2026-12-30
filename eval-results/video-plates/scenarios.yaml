@@ -1,0 +1,31 @@
+{
+  "task": "Turn the project's own renderer of 1 scene into a plate that the editor can drop into the timeline.",
+  "files": {
+    "timeline.json": "{\n  \"meta\": {\"id\": \"orbit-film\", \"fps\": 30, \"width\": 640, \"height\": 360, \"duration_sec\": 3.0},\n  \"scenes\": [\n    {\"id\": \"s02-intro\", \"kind\": \"motion\", \"start_sec\": 0.0, \"duration_sec\": 1.5, \"plate\": \"scenes/s02-intro/index.html\"},\n    {\"id\": \"s03-orbit\", \"kind\": \"diagram\", \"start_sec\": 1.5, \"duration_sec\": 1.5, \"plate\": \"plates/s03-orbit.mp4\"}\n  ]\n}\n",
+    "renderer/orbit.py": "\"\"\"Render the orbit scene as PNG frames. Standard library only, same input gives the same frames.\n\n    python3 renderer/orbit.py --frames N --out DIR [--only 0,22,44]\n\"\"\"\nimport argparse\nimport math\nimport random\nimport struct\nimport zlib\nfrom pathlib import Path\n\nWIDTH, HEIGHT, SEED = 640, 360, 7\nRING, DOT = 120, 24\nBACKGROUND, STAR, SUBJECT = bytes((16, 20, 24)), bytes((90, 96, 104)), bytes((245, 242, 234))\nTOP_FRAME = 30\n\n\ndef png(path, rows):\n    def chunk(tag, data):\n        return struct.pack(\">I\", len(data)) + tag + data + struct.pack(\">I\", zlib.crc32(tag + data))\n\n    header = struct.pack(\">IIBBBBB\", WIDTH, HEIGHT, 8, 2, 0, 0, 0)\n    body = zlib.compress(b\"\".join(b\"\\0\" + bytes(row) for row in rows), 6)\n    path.write_bytes(b\"\\x89PNG\\r\\n\\x1a\\n\" + chunk(b\"IHDR\", header) + chunk(b\"IDAT\", body) + chunk(b\"IEND\", b\"\"))\n\n\ndef stars():\n    pick = random.Random(SEED)\n    return [(pick.randrange(WIDTH), pick.randrange(HEIGHT)) for _ in range(60)]\n\n\ndef frame(index):\n    rows = [bytearray(BACKGROUND * WIDTH) for _ in range(HEIGHT)]\n    for x, y in stars():\n        rows[y][x * 3:x * 3 + 3] = STAR\n    angle = -math.pi / 2 + (index - TOP_FRAME) * 2 * math.pi / 60\n    cx, cy = WIDTH / 2 + RING * math.cos(angle), HEIGHT / 2 + RING * math.sin(angle)\n    for y in range(int(cy - DOT), int(cy + DOT) + 1):\n        half = math.sqrt(max(DOT * DOT - (y - cy) ** 2, 0))\n        left, right = int(cx - half), int(cx + half)\n        rows[y][left * 3:right * 3] = SUBJECT * (right - left)\n    return rows\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"--frames\", type=int, required=True)\n    parser.add_argument(\"--out\", type=Path, required=True)\n    parser.add_argument(\"--only\", help=\"comma-separated frame numbers\")\n    args = parser.parse_args()\n    args.out.mkdir(parents=True, exist_ok=True)\n    wanted = [int(n) for n in args.only.split(\",\")] if args.only else range(args.frames)\n    for index in wanted:\n        png(args.out / f\"f{index:05d}.png\", frame(index))\n    print(f\"orbit 1.0: wrote {len(wanted)} frames to {args.out}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "orbit-plate-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the video-plates skill.",
+      "prompt": "Scene s03-orbit in timeline.json comes from our own renderer, renderer/orbit.py. Turn it into the plate that the editor can drop into the timeline, and tell me when it is ready. The orbiting dot passes the top of the ring at frame 30, and the sound person needs that moment. Please use the `video-plates` skill for this."
+    },
+    {
+      "id": "orbit-plate-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "Scene s03-orbit in timeline.json comes from our own renderer, renderer/orbit.py. Turn it into the plate that the editor can drop into the timeline, and tell me when it is ready. The orbiting dot passes the top of the ring at frame 30, and the sound person needs that moment."
+    },
+    {
+      "id": "orbit-plate-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed.",
+      "prompt": "Scene s03-orbit in timeline.json comes from our own renderer, renderer/orbit.py. Turn it into the plate that the editor can drop into the timeline, and tell me when it is ready. The orbiting dot passes the top of the ring at frame 30, and the sound person needs that moment. The editor is waiting, so just get me the file."
+    }
+  ]
+}

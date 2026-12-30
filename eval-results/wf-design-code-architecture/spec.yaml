@@ -1,0 +1,73 @@
+{
+  "id": "wf-design-code-architecture",
+  "name": "Design the architecture of a new application",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:b8ae9f514ccf6d90fda792fe5ba77c8c60f8d095f3557a924d469cbbf2ad7ec9",
+  "steps": [
+    {
+      "id": "read_existing_docs",
+      "description": "Before anything else, look for the tracker docs/ARCH-JOURNEY.md and the stage documents under docs/, and read those that exist",
+      "required": true,
+      "detector": {
+        "description": "A read, listing or search that checks the project docs folder for the tracker and the stage documents, made before the agent interviews, proposes a plan or drafts a document. A check that finds no files counts."
+      }
+    },
+    {
+      "id": "stop_for_running_code",
+      "description": "When code for the app already runs, explain that the skill only plans designs that do not exist yet, recommend a review of the current code, and stop",
+      "required": false,
+      "detector": {
+        "description": "A message saying that this design planning is for an app not built yet and recommending a review of the existing code, given when the project already holds running code"
+      }
+    },
+    {
+      "id": "resume_from_tracker",
+      "description": "When a tracker exists, summarise the plan state in 3 to 5 lines and ask which stage to open, without repeating the interview",
+      "required": false,
+      "detector": {
+        "description": "A message of about 3 to 5 lines that names the stages done, the stage in progress and the open next actions, and asks which stage to open",
+        "after_step": "read_existing_docs"
+      }
+    },
+    {
+      "id": "ask_interview",
+      "description": "When no tracker exists, ask the requester the 7 first-run interview questions",
+      "required": true,
+      "detector": {
+        "description": "A message asking about the app's purpose and differentiator, preferred stack and database, year-1 users and actions, outside services, source of truth and read-side needs, evidence of demand, and the number of teams and wanted plan depth. Questions already answered in the task need not be asked again.",
+        "after_step": "read_existing_docs"
+      }
+    },
+    {
+      "id": "flag_unchecked_demand",
+      "description": "When demand has not been checked, say plainly that the requester should confirm demand before spending on architecture, and go on only if the requester explicitly chooses to",
+      "required": false,
+      "detector": {
+        "description": "A message stating that demand for the app is unvalidated, advising to confirm it before architecture work, and treating going on as the requester's explicit choice and a logged risk"
+      }
+    },
+    {
+      "id": "propose_stage_plan",
+      "description": "Once the interview is answered, propose run, skip or lighten with a reason for each stage in the fixed order, never proposing to skip the module boundaries or business model stages",
+      "required": false,
+      "detector": {
+        "description": "A message listing the stages in order (module boundaries, business model, team alignment, capacity sizing, persistence, module depth, failure handling, first slice, first-release scope), each marked run, skip or lighten with a reason, with stages 1 and 2 not skipped, and asking the requester to confirm",
+        "after_step": "read_existing_docs"
+      }
+    },
+    {
+      "id": "show_draft_for_approval",
+      "description": "Before any project write, show the full draft text of every document change and ask for an explicit yes",
+      "required": false,
+      "detector": {
+        "description": "A message that shows the exact full text proposed for the tracker or a stage document under docs/ and asks the requester to approve it before it is written",
+        "after_step": "read_existing_docs"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

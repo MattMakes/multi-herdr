@@ -3,8 +3,10 @@
 The pr step of the finish pipeline keeps the run's 1 pull request, from the
 run branch into the main branch, with a section for every landed task. Each
 task owns the text between its 2 `horch:task` marker comments. Text outside
-every marker is never changed. Body updates run under the repository's land
-lock, so 2 workers never overwrite each other's section. The text tells the
+every marker is never changed. The creation of the pull request and the body
+updates run under a pull request lock of the repository, so 2 workers never
+create 2 pull requests or overwrite each other's section. It is not the land
+lock, because a land can hold that lock for its full check. The text tells the
 final state, the reasons and the gotchas, because GitHub already shows the
 commits and the files, and a task id or a worker name means nothing to a
 reader of the pull request. The worker that did the task writes the text
@@ -45,6 +47,8 @@ condition. `--dry-run` checks and merges nothing.
   body, so it stays inside the `<details>` block that `ship-run` makes.
 - The note refuses an HTML comment, because a marker in a note would let it
   replace the section of another task.
+- When the body is longer than GitHub takes, horch shortens the oldest task
+  sections first.
 - The note is a file in the task's evidence folder and not a ledger column,
   so a replacement worker reads the same note.
 - GitHub updates the head of a pull request some seconds after a push. The

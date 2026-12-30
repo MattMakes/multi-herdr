@@ -68,7 +68,7 @@ Sourcing (step 2):
 Rights (step 3): `{{PY}} -I {{SKILL}}/scripts/rights_audit.py --root . --report out/qa/mix_report.json [--fetch]`.
 
 Music (step 4): write `audio/arc.json` first, then
-`{{PY}} -I {{SKILL}}/scripts/arrange.py <track> --film-bpm 120 --arc audio/arc.json --out out/audio-review/music/arrange.json`.
+`{{PY}} -I {{SKILL}}/scripts/arrange.py <track> --cues out/cues.json --film-bpm 120 --arc audio/arc.json --out out/audio-review/music/arrange.json`.
 On LOW downbeat confidence it prints 2 grids: pick one by the first note, the section entries and the chord changes,
 and rerun with `--phase N`.
 

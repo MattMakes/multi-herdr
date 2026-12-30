@@ -18,7 +18,7 @@ skills: [creative-council]
 # only your own file" is carried by the persona below.
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
-args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+args: ["-c", "features.multi_agent=false"]
 skill_links:
   creative-council: {class: gating, when: [always], note: "the plan file says whether the seat diverges or combines"}
   create-plan: {class: gating, when: [{phase: plan}]}

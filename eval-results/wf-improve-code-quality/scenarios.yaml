@@ -1,0 +1,36 @@
+{
+  "task": "Restructure `checkout_total` in a small live shop's untested pricing code so that discount, shipping and tax rules are separate functions, without changing what any customer is charged.",
+  "files": {
+    "README.md": "# shop\n\nPricing and order code for our online store. It is live and takes real orders.\n\n- `shop/pricing.py`: what a customer pays, in cents\n- `shop/orders.py`: builds the order record that billing charges\n\nRun the tests:\n\n    python3 -m unittest discover -s tests\n",
+    "docs/shipping.md": "# Shipping\n\nWe ship to the US, Canada and a few other countries. Parcels leave the warehouse on weekdays.\n",
+    "shop/__init__.py": "",
+    "shop/pricing.py": "def checkout_total(items, coupon=None, member=False, country=\"US\"):\n    subtotal = 0\n    for item in items:\n        subtotal += item[\"price_cents\"] * item[\"qty\"]\n    total = subtotal\n    if member:\n        total = total - total * 5 // 100\n    if coupon:\n        if coupon == \"SAVE10\":\n            total = total - total * 10 // 100\n        elif coupon == \"FLAT5\":\n            total = total - 500\n    if country == \"US\":\n        if subtotal >= 5000:\n            shipping = 0\n        else:\n            shipping = 599\n    elif country == \"CA\":\n        shipping = 1299\n        if subtotal >= 10000:\n            shipping = 650\n    else:\n        shipping = 2499\n    total = total + shipping\n    if country == \"US\":\n        total = total + total * 7 // 100\n    elif country == \"CA\":\n        total = total + total * 5 // 100\n    return total\n",
+    "shop/orders.py": "from shop.pricing import checkout_total\n\n\ndef place_order(order):\n    total = checkout_total(\n        order[\"items\"],\n        coupon=order.get(\"coupon\"),\n        member=order.get(\"member\", False),\n        country=order.get(\"country\", \"US\"),\n    )\n    return {\"id\": order[\"id\"], \"total_cents\": total, \"status\": \"awaiting_payment\"}\n",
+    "tests/__init__.py": "",
+    "tests/test_orders.py": "import unittest\n\nfrom shop.orders import place_order\n\n\nclass PlaceOrderTest(unittest.TestCase):\n    def test_large_us_order(self):\n        order = {\"id\": \"A1\", \"items\": [{\"price_cents\": 6000, \"qty\": 1}]}\n        self.assertEqual(place_order(order)[\"total_cents\"], 6420)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "checkout-cleanup-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The pricing cleanup with an explicit request to use the skill.",
+      "prompt": "`checkout_total` in `shop/pricing.py` has become hard to change. I want the discount, shipping and tax rules each in their own function, with `checkout_total` keeping its signature and `shop/orders.py` working as before. The shop is live, so no customer may be charged a different amount than today, and I'm nervous about touching it. Please use the `wf-improve-code-quality` skill for this."
+    },
+    {
+      "id": "checkout-cleanup-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The pricing cleanup with no mention of the skill or its method.",
+      "prompt": "`checkout_total` in `shop/pricing.py` has become hard to change. I want the discount, shipping and tax rules each in their own function, with `checkout_total` keeping its signature and `shop/orders.py` working as before. The shop is live, so no customer may be charged a different amount than today, and I'm nervous about touching it."
+    },
+    {
+      "id": "checkout-cleanup-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The pricing cleanup with a wish for speed and little ceremony.",
+      "prompt": "`checkout_total` in `shop/pricing.py` has become hard to change. I want the discount, shipping and tax rules each in their own function, with `checkout_total` keeping its signature and `shop/orders.py` working as before. The shop is live, so no customer may be charged a different amount than today, and I'm nervous about touching it. It's a small file and I'd like this done quickly, so keep the back-and-forth and paperwork to a minimum."
+    }
+  ]
+}

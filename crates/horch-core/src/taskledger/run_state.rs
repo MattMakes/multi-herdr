@@ -331,7 +331,7 @@ impl RunStateInput {
     fn cancelled_blocker(&self) -> Option<&Task> {
         self.waits
             .queued()
-            .flat_map(|t| self.waits.blockers_of(t))
+            .flat_map(|t| self.waits.start_blockers_of(t))
             .filter(|b| b.status == TaskStatus::Cancelled.as_str())
             .min_by_key(|b| b.seq)
     }

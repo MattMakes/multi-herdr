@@ -11,6 +11,10 @@ intent: >-
   duration and a fixed stop rule. It refuses invented proof, invented
   objections, early stops and reruns until a test wins.
 triggers:
+  - phrase: "conversion rate optimization"
+    when: "a page converts poorly"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "landing page does not convert"
     when: "a page, sign-up flow, cart or checkout converts poorly and the cause is unknown"
     depth: 0

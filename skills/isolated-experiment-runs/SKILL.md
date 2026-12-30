@@ -44,7 +44,9 @@ application still applies its own checks to each command.
 ## Folders
 
 Create this tree at the top of the project, with the slug of the research run
-and a short experiment name:
+and a short experiment name. When git tracks it, first write the `.gitignore` that
+`research-ground-rules` gives under **Folder**. For `experiment-reproduction`, the
+experiment name is its `<target>`, and `out/<run-id>/` is its `raw/<run-id>/`.
 
 ```text
 ai_docs/research/<slug>/experiments/<experiment>/

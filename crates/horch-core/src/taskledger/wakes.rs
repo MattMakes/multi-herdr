@@ -1,15 +1,20 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 
-use super::model::{OutboxEvent, TaskStatus};
+use super::debug;
+use super::gates::{self, Gate};
+use super::model::{EventKind, OutboxEvent, TaskStatus};
 use super::outbox::{self, Wake};
 use super::runs::Run;
+use super::safeguard;
+use super::sql_words;
 use super::status;
 use super::stop::ReapReport;
-use super::tasks::{self, Task};
+use super::tasks::{self, GateAnswer, Task};
 use super::util;
 use super::watchdog::{self, Checked};
 use super::workers::{self, Preclaim};
+use crate::workspace::paneshell::shell_word;
 
 pub enum Cause<'a> {
     Settled,
@@ -29,6 +34,9 @@ pub enum Cause<'a> {
     Suspect(&'a Checked),
     TriageQueued {
         task: &'a str,
+    },
+    ErrorReported {
+        task_id: &'a str,
     },
     SlowClaim {
         preclaim: &'a Preclaim,
@@ -50,6 +58,7 @@ pub fn decide(tx: &Transaction, run: &Run, cause: &Cause) -> Result<Option<Wake>
         Cause::NoProgress(checked) => Ok(Some(no_progress(checked))),
         Cause::Suspect(checked) => Ok(Some(suspect(checked))),
         Cause::TriageQueued { task } => Ok(Some(triage_queued(task))),
+        Cause::ErrorReported { task_id } => error_reported(tx, run, task_id).map(Some),
         Cause::SlowClaim {
             preclaim,
             pane_status,
@@ -82,12 +91,12 @@ fn settled_line(conn: &Connection, run: &Run) -> Result<Option<String>> {
         return Ok(Some(format!(
             "NOTE: All {} tasks were cancelled and nothing landed. Run horch ledger status, then close the run with horch ledger run close --run {} and report to the operator.",
             all.len(),
-            run.slug
+            shell_word(&run.slug)
         )));
     }
     Ok(Some(format!(
         "NOTE: All tasks are done. Run horch ledger status, verify the run, then close it with horch ledger run close --run {} and report to the operator.",
-        run.slug
+        shell_word(&run.slug)
     )))
 }
 
@@ -96,14 +105,34 @@ fn stuck(conn: &Connection, run: &Run) -> Result<Option<Wake>> {
         return Ok(None);
     };
     let line = tagged(&text);
-    let prefix = format!("{}:{}:stuck", run.run_id, OutboxEvent::Held.as_str());
+    let subject = format!("stuck:{}", last_state_change(conn, run)?);
+    let prefix = format!("{}:{}:{subject}:", run.run_id, OutboxEvent::Held.as_str());
     if outbox::last_text(conn, &run.run_id, &prefix)?.as_deref() == Some(line.as_str()) {
         return Ok(None);
     }
     let board = outbox::board(conn, &run.run_id, true)?;
     Ok(Some(
-        Wake::new(OutboxEvent::Held, "stuck", line).on_board(board),
+        Wake::new(OutboxEvent::Held, subject, line).on_board(board),
     ))
+}
+
+fn last_state_change(conn: &Connection, run: &Run) -> Result<i64> {
+    let kinds = sql_words::list(&[
+        EventKind::Claimed,
+        EventKind::Done,
+        EventKind::Unlanded,
+        EventKind::Requeued,
+        EventKind::Cancelled,
+        EventKind::Blocked,
+    ]);
+    Ok(conn.query_row(
+        &format!(
+            "SELECT coalesce(max(event_id), 0) FROM events
+              WHERE run_id = ?1 AND task_id IS NOT NULL AND mail_id IS NULL AND kind IN ({kinds})"
+        ),
+        [&run.run_id],
+        |r| r.get(0),
+    )?)
 }
 
 fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
@@ -113,6 +142,9 @@ fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
         .filter(|t| matches!(t.status.as_str(), "queued" | "running" | "landing"))
         .collect();
     if open.is_empty() || !tasks::startable(conn, &run.run_id).ok()?.is_empty() {
+        return None;
+    }
+    if !gates::pending(conn, run).ok()?.is_empty() {
         return None;
     }
     let now = util::now();
@@ -176,10 +208,74 @@ fn reviews_in(conn: &Connection, run: &Run, parent: &str, author: &str) -> Resul
     let parent = tasks::resolve(conn, &run.run_id, parent)?;
     let p = parent.short();
     let text = format!(
-        "NOTE: The reviews of {p} are in. Make sure {author} runs horch ledger finish: horch tell {author} \"[orchestrator] NOTE: The reviews of {p} are in. Run horch ledger finish.\""
+        "NOTE: The reviews of {p} are in. Make sure {author} runs horch ledger finish: horch tell {} \"[orchestrator] NOTE: The reviews of {p} are in. Run horch ledger finish.\"",
+        shell_word(author)
     );
     Ok(Wake::new(OutboxEvent::ReviewsIn, p, tagged(&text))
         .on_board(watchdog::review_round(conn, &parent.task_id)?))
+}
+
+pub(super) fn gate_question(task: &Task, question: &str, with_default: Option<&Gate>) -> Wake {
+    let asks = format!(
+        "QUESTION: {t} waits at an operator gate: {question}. Its blockers are done.",
+        t = task.short()
+    );
+    let (next, board) = match with_default {
+        None => (gate_release(task), watchdog::GATE_READY.to_string()),
+        Some(gate) => (
+            question_with_default(gate),
+            format!(
+                "{}:{}",
+                watchdog::GATE_READY,
+                gate.ready_at.as_deref().unwrap_or_default()
+            ),
+        ),
+    };
+    let subject = format!("gate:{}", task.task_id);
+    Wake::new(
+        OutboxEvent::Held,
+        subject,
+        tagged(&format!("{asks} {next}")),
+    )
+    .on_board(board)
+}
+
+pub(super) fn gate_release(task: &Task) -> String {
+    let t = task.short();
+    match gates::fan_out_map(task) {
+        Some(map) => format!(
+            "Ask the operator, then queue the tickets of its map (write a ' in the answer as '\\'') with {}.",
+            gates::expansion_command(task, &map)
+        ),
+        None => format!(
+            "Ask the operator, then open the gate with horch ledger requeue {t} \"<reason>\"."
+        ),
+    }
+}
+
+fn question_with_default(gate: &Gate) -> String {
+    format!(
+        "With no answer in {s} s, the default {default} applies. Run horch ledger gate ask {t}, print the question, the default and the time, and end your turn. Do not use a question tool. On an answer, run horch ledger gate answer {t} yes|no. horch ledger requeue {t} \"<reason>\" also says yes, and horch ledger cancel {t} \"<reason>\" also says no.",
+        s = gate.timeout_s,
+        default = gate.default.as_str(),
+        t = gate.task.short()
+    )
+}
+
+pub(super) fn gate_default_applied(gate: &Gate) -> Wake {
+    let t = gate.task.short();
+    let (result, other) = match gate.default {
+        GateAnswer::Yes => ("is queued", GateAnswer::No),
+        GateAnswer::No => ("is cancelled", GateAnswer::Yes),
+    };
+    let text = format!(
+        "NOTE: The gate of {t} got no answer in {} s, so its default {} applies: {}. {t} {result}. To change that, run horch ledger gate answer {t} {}.",
+        gate.timeout_s,
+        gate.default.as_str(),
+        gate.task.gate_question().unwrap_or_default(),
+        other.as_str()
+    );
+    never_repeated(OutboxEvent::Held, &text)
 }
 
 fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {
@@ -219,6 +315,7 @@ fn reaped(conn: &Connection, run: &Run, report: &ReapReport) -> Wake {
     let who = report.stop.role.as_deref().unwrap_or(worker_id);
     let persona = report.persona.as_deref().unwrap_or("the same persona");
     let next = if run.auto_spawn_paused {
+        let persona = shell_word(persona);
         format!("Spawn: horch spawn {persona} --replaces {worker_id}")
     } else {
         "horch spawns its next worker.".to_string()
@@ -229,15 +326,17 @@ fn reaped(conn: &Connection, run: &Run, report: &ReapReport) -> Wake {
 
 fn held_question(conn: &Connection, worker_id: &str) -> Option<Wake> {
     let w = workers::get(conn, worker_id).ok()?;
-    held_after_attempts(conn, &tasks::get(conn, w.task_id.as_deref()?).ok()?)
+    let task = tasks::get(conn, w.task_id.as_deref()?).ok()?;
+    safeguard::held_question(&task).or_else(|| held_after_attempts(conn, &task))
 }
 
 fn no_progress(c: &Checked) -> Wake {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
     let on = c.task.as_deref().unwrap_or("its task");
     let text = format!(
-        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {who} \"[orchestrator] QUESTION: What is your status?\"",
-        c.note
+        "NOTE: {who} on {on} shows no progress ({}). Ask it for an update: horch tell {} \"[orchestrator] QUESTION: What is your status?\"",
+        c.note,
+        shell_word(who)
     );
     never_repeated(OutboxEvent::Held, &text)
 }
@@ -258,6 +357,28 @@ fn triage_queued(task: &str) -> Wake {
         "NOTE: worktree triage queued {task} (FINISH). It inherits its worktree. Spawn a worker for it."
     );
     never_repeated(OutboxEvent::Startable, &text)
+}
+
+fn error_reported(conn: &Connection, run: &Run, task_id: &str) -> Result<Wake> {
+    let task = tasks::get(conn, task_id)?;
+    let reporter = task
+        .parent_task_id
+        .as_deref()
+        .context("the task names no reporter")?;
+    let next = if run.auto_spawn_paused {
+        format!("Spawn: horch spawn {}", debug::PERSONA)
+    } else {
+        "horch spawns its worker.".to_string()
+    };
+    let text = format!(
+        "NOTE: {} reported an error outside its task. {} is queued for {}: {}. {next}",
+        tasks::get(conn, reporter)?.short(),
+        task.short(),
+        debug::PERSONA,
+        task.title
+    );
+    let subject = format!("debug:{task_id}");
+    Ok(Wake::new(OutboxEvent::Startable, subject, tagged(&text)))
 }
 
 fn never_repeated(event: OutboxEvent, text: &str) -> Wake {
@@ -338,12 +459,12 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::taskledger::git::Git;
-    use crate::taskledger::model::Actor;
+    use crate::taskledger::model::{Actor, WorkerStatus};
     use crate::taskledger::outbox::Written;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::stop::StopReport;
     use crate::taskledger::tasks::NewTask;
+    use crate::taskledger::workers::{MessageEvent, NewWorker, Subject};
     use crate::taskledger::Store;
 
     fn world() -> (tempfile::TempDir, Store, Run) {
@@ -422,7 +543,7 @@ mod tests {
             assert_eq!(note.is_some(), settled, "{case:?}");
             let board = status::report(store.conn(), &run).unwrap();
             assert_eq!(board.complete, settled, "{case:?}");
-            let closed = runs::close_run(store.conn(), &Git::new("git"), &run, None);
+            let closed = runs::close_run(store.conn(), &run, None);
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
     }
@@ -466,7 +587,43 @@ mod tests {
             pane_id: Some("p-4".into()),
             nudge: false,
             permission: None,
+            notice: None,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_wake_quote_the_value() {
+        const VALUE: &str = "a $(b) `c` d'e";
+        const WORD: &str = "'a $(b) `c` d'\\''e'";
+        let has = |wake: Wake, command: String| {
+            assert!(wake.text.contains(&command), "{command}\n{}", wake.text);
+        };
+        for status in ["done", "cancelled"] {
+            let (_dir, mut store, mut run) = run_with_statuses(&[status]);
+            run.slug = VALUE.into();
+            let wake = decided(&mut store, &run, Cause::Settled).unwrap();
+            has(wake, format!("run close --run {WORD} and"));
+        }
+        let (_dir, mut store, mut run) = run_with_statuses(&["running"]);
+        let wake = reviews_in(store.conn(), &run, "T-1", VALUE).unwrap();
+        has(wake, format!("horch tell {WORD} \"[orchestrator] NOTE"));
+        let mut checked = stalled();
+        checked.role = Some(VALUE.into());
+        let wake = decided(&mut store, &run, Cause::NoProgress(&checked)).unwrap();
+        has(wake, format!("horch tell {WORD} \"[orchestrator] QUESTION"));
+        run.auto_spawn_paused = true;
+        let report = ReapReport {
+            stop: StopReport {
+                worker_id: "w-1".into(),
+                role: Some("dev-1".into()),
+                steps: Vec::new(),
+                requeued: None,
+            },
+            persona: Some(VALUE.into()),
+        };
+        let wake = decided(&mut store, &run, Cause::Reaped(&report)).unwrap();
+        has(wake, format!("horch spawn {WORD} --replaces w-1"));
     }
 
     #[test]
@@ -593,5 +750,73 @@ mod tests {
             .unwrap();
         let after = held_text(&mut store, &run, &moved);
         assert!(!after.contains("fallback"), "{after}");
+    }
+
+    fn stuck_notice(store: &Store, run: &Run) -> Written {
+        outbox::write_now(store, &run.run_id, |tx| decide(tx, run, &Cause::Stuck)).unwrap()
+    }
+
+    fn stuck_run() -> (tempfile::TempDir, Store, Run) {
+        let (dir, mut store, run) = world();
+        let held = add(&mut store, &run, "held");
+        store
+            .immediate(|tx| tasks::hold(tx, &held, "wait"))
+            .unwrap();
+        let first = stuck_notice(&store, &run);
+        assert!(matches!(first, Written::New(_)), "{first:?}");
+        (dir, store, run)
+    }
+
+    #[test]
+    fn a_run_stuck_again_after_a_task_ended_gets_the_same_notice_again() {
+        let (_dir, mut store, run) = stuck_run();
+        let extra = add(&mut store, &run, "extra");
+        store
+            .immediate(|tx| tasks::cancel(tx, &extra, "not needed"))
+            .unwrap();
+        let again = stuck_notice(&store, &run);
+        assert!(matches!(again, Written::New(_)), "{again:?}");
+        let texts: Vec<String> = outbox::of_run(store.conn(), &run.run_id)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.text)
+            .collect();
+        assert_eq!(texts.len(), 2);
+        assert_eq!(texts[0], texts[1]);
+    }
+
+    #[test]
+    fn a_stuck_run_stays_silent_while_only_workers_and_messages_change() {
+        let (_dir, mut store, run) = stuck_run();
+        let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            ..Default::default()
+        };
+        store
+            .immediate(|tx| {
+                let id = workers::insert(tx, &worker)?;
+                workers::end(tx, &id, WorkerStatus::Stopped, "not needed", None)?;
+                workers::record_message(
+                    tx,
+                    &MessageEvent {
+                        subject: &Subject {
+                            run_id: run.run_id.clone(),
+                            task_id: Some(task.task_id.clone()),
+                            worker_id: Some(id),
+                        },
+                        actor: Actor::Worker,
+                        kind: EventKind::Blocked,
+                        mail_id: "m1",
+                        from: "dev-1",
+                        to: "orchestrator",
+                        text: "BLOCKED: T-1 waits",
+                        ref_path: None,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(stuck_notice(&store, &run), Written::Nothing);
     }
 }

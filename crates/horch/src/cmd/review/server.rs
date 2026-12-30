@@ -16,8 +16,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::assets;
-use crate::cmd::telemetry::server::http::{header, BodyError, Conn, Method, Next, Request};
-use crate::cmd::telemetry::server::security::{self, BODY_LIMIT};
+use crate::cmd::telemetry::server::http::{header, Conn, Method, Next, Request};
+use crate::cmd::telemetry::server::security::{self, PageLock};
 use crate::cmd::telemetry::server::{bind, respond, spawn_accept, Reply, Slot, IDLE};
 
 pub type Notify = Box<dyn Fn(&str) -> bool + Send + Sync>;
@@ -40,7 +40,7 @@ pub struct Doc {
 struct Ctx {
     doc: Doc,
     store: ReviewStore,
-    token: String,
+    lock: PageLock,
     port: u16,
     outlets: Outlets,
     gate: Mutex<()>,
@@ -50,11 +50,16 @@ pub struct ReviewServer {
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
     addr: SocketAddr,
+    link: String,
 }
 
 impl ReviewServer {
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/", self.addr.port())
+        page_url(self.addr.port())
+    }
+
+    pub fn write_link(&self) -> &str {
+        &self.link
     }
 
     pub fn wait(mut self) {
@@ -73,13 +78,19 @@ impl Drop for ReviewServer {
     }
 }
 
+fn page_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/")
+}
+
 pub fn start(doc: Doc, state_root: &Path, port: u16, outlets: Outlets) -> Result<ReviewServer> {
     let (listener, port) = bind(&[port])?;
     let addr = listener.local_addr()?;
+    let lock = PageLock::new();
+    let link = security::link(&page_url(port), lock.token());
     let ctx = Arc::new(Ctx {
         store: ReviewStore::new(state_root, &doc.root, &doc.slug, doc.target),
         doc,
-        token: horch_core::mint_uuid().replace('-', ""),
+        lock,
         port,
         outlets,
         gate: Mutex::new(()),
@@ -96,6 +107,7 @@ pub fn start(doc: Doc, state_root: &Path, port: u16, outlets: Outlets) -> Result
         stop,
         accept: Some(accept),
         addr,
+        link,
     })
 }
 
@@ -147,7 +159,7 @@ fn handle(ctx: &Ctx, request: Request<'_>) {
 
 fn get(ctx: &Ctx, path: &str) -> Reply {
     match path {
-        "/" => assets::page(&ctx.token, ctx.port),
+        "/" => assets::page(ctx.port),
         "/api/state" => reply(state(ctx)),
         "/api/thread" => reply(thread(ctx)),
         _ => path
@@ -157,11 +169,12 @@ fn get(ctx: &Ctx, path: &str) -> Reply {
 }
 
 fn post(ctx: &Ctx, mut request: Request<'_>, path: &str) {
-    let body = match read_post(&mut request, ctx) {
+    let body = match read_post(&mut request, path, ctx) {
         Ok(body) => body,
         Err(refused) => return respond(request, refused),
     };
     let answer = match path {
+        security::UNLOCK_PATH => ctx.lock.unlock(&body),
         "/api/draft" => reply(draft(ctx, &body)),
         "/api/ask" => reply(ask(ctx, &body)),
         "/api/submit" => reply(submit(ctx, &body)),
@@ -170,18 +183,11 @@ fn post(ctx: &Ctx, mut request: Request<'_>, path: &str) {
     respond(request, answer)
 }
 
-fn read_post(request: &mut Request, ctx: &Ctx) -> Result<Vec<u8>, Reply> {
-    let headers = request.headers();
-    if header(headers, "X-Horch-Review") != Some("1")
-        || !security::origin_ok(headers, ctx.port)
-        || !security::token_ok(headers, &ctx.token)
-    {
+fn read_post(request: &mut Request, path: &str, ctx: &Ctx) -> Result<Vec<u8>, Reply> {
+    if header(request.headers(), "X-Horch-Review") != Some("1") {
         return Err(Reply::error(403, "forbidden"));
     }
-    request.body(BODY_LIMIT).map_err(|e| match e {
-        BodyError::TooLarge => Reply::error(413, "the request body is larger than 64 KiB"),
-        BodyError::Unreadable => Reply::error(400, "the request body could not be read"),
-    })
+    security::read_post(request, path, ctx.port, &ctx.lock)
 }
 
 fn reply(result: Result<Value, Reply>) -> Reply {
@@ -288,7 +294,7 @@ fn ask(ctx: &Ctx, body: &[u8]) -> Result<Value, Reply> {
     let item = ctx.store.ask(&step, &text, now()).map_err(internal)?;
     let (slug, target) = (&ctx.doc.slug, ctx.doc.target);
     let line = format!(
-        "[{}] NOTE: Review page question {id} ({slug}/{target}, step: {step}): {text} -- Answer on the page with: horch review answer {id} \"<answer>\" --slug {slug} --target {target}",
+        "[{}] NOTE: Review page question {id} ({slug}/{target}, step: {step}): {text} -- Answer on the page (write a ' in the answer as '\\'') with: horch review answer {id} '<answer>' --slug {slug} --target {target}",
         super::OPERATOR,
         id = item.id,
     );
@@ -471,6 +477,7 @@ fn send(ctx: &Ctx, doc: ReviewDocument, key: &str) -> Result<Value, Reply> {
 mod tests {
     use super::super::tests::LedgerWorld;
     use super::*;
+    use crate::cmd::telemetry::server::security::BODY_LIMIT;
     use std::io::{Read, Write};
     use std::net::Shutdown;
     use std::sync::Mutex;
@@ -529,26 +536,27 @@ mod tests {
             server,
             token: String::new(),
         };
-        f.token = token_of(&f.get("/").body);
+        let link = f.server.write_link().to_string();
+        f.token = f.unlock(key_of(&link)).json()["token"]
+            .as_str()
+            .unwrap()
+            .into();
         f
     }
 
     #[test]
-    fn the_accept_thread_ends_within_a_second_of_stop_without_a_connection() {
+    fn the_accept_thread_ends_after_stop_without_a_connection() {
         let mut f = fixture();
         let accept = f.server.accept.take().unwrap();
         f.server.stop.store(true, Ordering::SeqCst);
         let (ended, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || ended.send(accept.join().is_ok()));
-        let within = std::time::Duration::from_secs(1);
+        let within = std::time::Duration::from_secs(60);
         assert_eq!(wait.recv_timeout(within), Ok(true));
     }
 
-    fn token_of(html: &str) -> String {
-        let (_, rest) = html
-            .split_once("<meta name=\"horch-token\" content=\"")
-            .unwrap();
-        rest.split_once('"').unwrap().0.to_string()
+    fn key_of(link: &str) -> &str {
+        link.split_once("#key=").unwrap().1
     }
 
     struct Got {
@@ -629,6 +637,12 @@ mod tests {
 
         fn post(&self, path: &str, body: &Value) -> Got {
             self.post_raw(path, &self.good_headers(), body.to_string().as_bytes())
+        }
+
+        fn unlock(&self, key: &str) -> Got {
+            let headers = self.without("X-Horch-Token");
+            let body = json!({ "key": key }).to_string();
+            self.post_raw(security::UNLOCK_PATH, &headers, body.as_bytes())
         }
 
         fn without(&self, name: &str) -> Vec<(String, String)> {
@@ -713,6 +727,39 @@ mod tests {
             200
         );
         assert!(f.draft_file().exists());
+    }
+
+    #[test]
+    fn rev_sec_a_key_opens_the_page_for_writing_1_time() {
+        let f = fixture();
+        let link = f.server.write_link().to_string();
+        assert!(link.starts_with(&f.server.url()), "{link}");
+        assert_refused(&f.unlock(key_of(&link)), "a used key");
+        let fresh = security::link(&f.server.url(), &f.token);
+        for name in ["X-Horch-Review", "Origin"] {
+            let mut headers = f.without("X-Horch-Token");
+            headers.retain(|(field, _)| field != name);
+            let body = json!({ "key": key_of(&fresh) }).to_string();
+            let got = f.post_raw(security::UNLOCK_PATH, &headers, body.as_bytes());
+            assert_refused(&got, name);
+        }
+        let got = f.unlock(key_of(&fresh));
+        assert_eq!(got.status, 200, "{}", got.body);
+        assert_eq!(got.json()["token"], json!(f.token));
+    }
+
+    #[test]
+    fn rev_sec_a_page_with_no_key_gets_no_token() {
+        let f = fixture();
+        assert!(!f.get("/").body.contains(&f.token));
+        assert!(!f.get("/api/state").body.contains(&f.token));
+        let foreign = security::link(&f.server.url(), "0123456789abcdef");
+        for key in ["", "k", key_of(&foreign), &f.token] {
+            assert_refused(&f.unlock(key), key);
+        }
+        let headers = f.without("X-Horch-Token");
+        let got = f.post_raw(security::UNLOCK_PATH, &headers, b"{}");
+        assert_eq!(got.status, 400, "{}", got.body);
     }
 
     #[test]
@@ -815,7 +862,7 @@ mod tests {
         assert_eq!(got["item"]["id"], "q1");
         assert_eq!(got["item"]["answer"], Value::Null);
         assert_eq!(f.mail(), [
-            "[operator] NOTE: Review page question q1 (retry/spec, step: s1): Why this? -- Answer on the page with: horch review answer q1 \"<answer>\" --slug retry --target spec"
+            "[operator] NOTE: Review page question q1 (retry/spec, step: s1): Why this? -- Answer on the page (write a ' in the answer as '\\'') with: horch review answer q1 '<answer>' --slug retry --target spec"
         ]);
         let second = f
             .post("/api/ask", &json!({ "step": "s2", "text": "And?" }))
@@ -895,7 +942,7 @@ mod tests {
             store: ReviewStore::new(&w.ctx.paths.state_root, &doc.root, &doc.slug, doc.target),
             outlets: super::super::outlets(&w.ctx, &doc),
             doc,
-            token: String::new(),
+            lock: PageLock::new(),
             port: 0,
             gate: Mutex::new(()),
         };

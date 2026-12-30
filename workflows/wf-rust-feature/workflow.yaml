@@ -1,0 +1,223 @@
+version: 1
+id: wf-rust-feature
+title: Add a feature in a Rust workspace
+category: rust
+intent: Add or change a feature in a Rust workspace. Failing tests come first, and a mutation run proves them at the end.
+triggers:
+  - add a feature to this Rust crate
+  - build this in our Cargo workspace
+  - extend the Rust library
+  - change how the Rust parser works
+not_for:
+  - { case: the present behaviour is wrong, use: wf-bug-fix }
+  - { case: the behaviour stays the same, use: wf-refactor }
+  - { case: the only goal is speed, use: wf-performance-fix }
+  - { case: only the tests are weak, use: wf-trust-the-tests }
+  - { case: "the feature needs a web page, a data migration or many separate tickets", use: wf-new-feature }
+toolchain: [cargo, cargo-mutants]
+web: false
+hooks:
+  pre_finish:
+    - { use: keep-landed-work }
+    - { use: rust-format }
+  post_check:
+    - { use: check-ran-tests }
+
+questions:
+  - id: async_code
+    ask: Does the feature add or change async code, for example a future, a task, a channel or a timeout?
+    type: yes_no
+    default: no
+    informs: ["01"]
+  - id: unsafe_code
+    ask: Does the feature add or change unsafe code, a raw pointer or a call to a foreign library, or safe code that an unsafe block relies on?
+    type: yes_no
+    default: no
+    informs: ["01"]
+  - id: untrusted_input
+    ask: Does the feature read input that this code does not control, for example a file, network data or a command-line argument?
+    type: yes_no
+    default: no
+    informs: ["01"]
+  - id: hot_path
+    ask: Does the feature change code that has a speed or memory target, or that runs in a tight loop?
+    type: yes_no
+    default: no
+    informs: ["01"]
+
+phases:
+  - id: "01"
+    title: Design types, errors and crate boundaries
+    category: rust
+    teammate: { primary: staff-engineer, fallback: rust-developer }
+    skills: [codebase-design, rust-cargo-workspace, rust-error-handling]
+    inputs: []
+    artifact: docs/rust/01-design.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Write the numbered acceptance criteria of the request. Then give the types, the function signatures, the error variants and the crate that owns each one.
+    rule: >-
+      Change no code. When the request does not say what goes in, what comes out or what a bad input gives, ask the operator with a QUESTION to the orchestrator, and do not guess.
+      Start the file with the full hash of the commit before the feature, because later phases compare with it.
+      Give each criterion 1 observable result, and cover the error cases. Name each public item that breaks for a caller.
+      Name each present test that a criterion makes wrong, or write "none".
+      When hot_path is yes, write the speed or memory target as a number with its input, apart from the criteria. Ask for the number when the request has none.
+      Send a QUESTION to the orchestrator before you design a new dependency or a higher minimum Rust version.
+      Compare the design with the 4 answers in this ticket. When 1 is wrong, send the right answer to the orchestrator as a QUESTION, because it switches a phase on or off. Do not finish before the reply, because phase 02 starts when this phase ends.
+    done_when: The file has the commit before the feature, a command can prove each criterion, each new public item has its exact signature and its crate, and each way to fail has an error variant.
+  - id: "02"
+    title: Failing tests from the acceptance criteria
+    category: rust
+    teammate: { primary: rust-qa-engineer, fallback: rust-developer }
+    skills: [rust-testing, tdd]
+    after: ["01"]
+    inputs: [docs/rust/01-design.md]
+    artifact: docs/rust/02-tests.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Write 1 or more tests for each acceptance criterion, and show that each one fails before the feature exists.
+    rule: >-
+      Take each expected value from a criterion, not from the present code. Mark each failing test with #[ignore = "phase 03: <criterion>"], so that the repository check stays green.
+      Test the public items of a crate, or run the command itself. Write no test for a speed or memory target, because phase 07 measures it.
+      When a test needs an item of the design to compile, add only that type, error variant or function signature. The body of a new function is 1 line "let _ = <argument>;" for each argument and then todo!(), because an unused argument fails clippy.
+      When the design changes a present signature or enum, change it and its callers so that the workspace compiles, and keep the behaviour. Change no other product code, and list each product line that you changed in the report.
+      Run each marked test with "cargo test --workspace <test name> -- --ignored" and record its failure.
+      When a test passes already, leave the mark off and say in the report that the criterion is met today.
+    done_when: The report has 1 row for each criterion with its test, its crate and its recorded failure, and the repository check passes.
+  - id: "03"
+    title: Implement
+    category: rust
+    teammate: { primary: rust-developer, fallback: codex-sol }
+    skills: [rust-error-handling, tdd, code-standard]
+    after: ["02"]
+    inputs: [docs/rust/01-design.md, docs/rust/02-tests.md]
+    artifact: docs/rust/03-build.md
+    edits: scope
+    review: full
+    reviewers: [rust-reviewer]
+    checks: [artifacts, repo]
+    goal: Build the feature of the design until each test of phase 02 passes without its ignore mark.
+    rule: >-
+      Remove each ignore mark and each todo!() of phase 02. Change no assertion and no expected value of a test, except in a present test that the design names as wrong.
+      When a test contradicts its criterion, send a QUESTION to the orchestrator and do not edit the test.
+      Compare each product line that docs/rust/02-tests.md lists with the design, because phase 02 has no code review.
+      Add no unsafe block, no async code and no dependency that the design does not name.
+    done_when: No ignore mark and no todo!() of phase 02 is left, the repository check passes, and the report names each changed file and each difference from the design.
+  - id: "04"
+    title: Async and cancellation pass
+    category: rust
+    teammate: { primary: rust-developer, fallback: opus-hardening }
+    skills: [rust-async]
+    after: ["03"]
+    when: async_code = yes
+    inputs: [docs/rust/01-design.md, docs/rust/03-build.md]
+    artifact: docs/rust/04-async.md
+    edits: scope
+    review: light
+    reviewers: [rust-reviewer]
+    checks: [artifacts, repo]
+    goal: Check each await point that the feature adds or changes, and correct each lock, cancellation, blocking call and queue without a limit.
+    rule: Write a failing test for each fault before you correct it. Do not hide a race with a sleep or with 1 test thread. Keep the behaviour of the acceptance criteria.
+    done_when: The report has 1 row for each await point with what is live across it, what a cancel does and what limits the wait, and each concurrency test passes 20 times in a row.
+  - id: "05"
+    title: Unsafe soundness pass
+    category: rust
+    teammate: { primary: rust-developer, fallback: opus-hardening }
+    skills: [rust-unsafe-review]
+    after: ["03", "04"]
+    when: unsafe_code = yes
+    inputs: [docs/rust/01-design.md, docs/rust/03-build.md, docs/rust/04-async.md]
+    artifact: docs/rust/05-unsafe.md
+    edits: scope
+    review: full
+    reviewers: [rust-reviewer]
+    checks: [artifacts, repo]
+    goal: Prove each promise of each unsafe site in the changed modules, and replace a site that safe code can do.
+    rule: >-
+      Include the unchanged sites of a changed module. Give each site a SAFETY contract that names its preconditions.
+      Run the tests in debug and in release, and run Miri when the host has it. Install no toolchain. When Miri did not run, write the reason.
+    done_when: The report has 1 row for each site with its preconditions, the line that makes each one true and the test of its limits, and the result of Miri or the reason that it did not run.
+  - id: "06"
+    title: Fuzz and property tests
+    category: rust
+    teammate: { primary: rust-qa-engineer, fallback: opus-hardening }
+    skills: [rust-fuzz, property-testing]
+    after: ["03", "04", "05"]
+    when: untrusted_input = yes
+    inputs: [docs/rust/01-design.md, docs/rust/03-build.md, docs/rust/04-async.md, docs/rust/05-unsafe.md]
+    artifact: docs/rust/06-fuzz.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Give the new code thousands of generated inputs, and show that a rule holds for each one, with no panic and no hang.
+    rule: >-
+      Change no product code. Use a fixed seed, and generate raw input as well as valid input. Use the tools that the repository has, and install nothing.
+      Put each fault into a unit test with its smallest input, mark that test with #[ignore = "phase 08: <fault>"], and list it in the report as a line that starts with "- [ ]".
+      Keep a property that finds a fault, and give it the same mark.
+      Run each fault on the commit before the feature too. Build that commit in a `git clone` in a temporary folder. When that commit has the same fault, commit nothing about it and send it to the orchestrator as a QUESTION, because horch pushes each landing and the fault can be in released code.
+    done_when: Each entry point for outside input has a property that ran on 1,000 or more inputs and that fails on a deliberate break, and the report gives each property, its command, its seed, its number of inputs and each fault of the feature.
+  - id: "07"
+    title: Benchmark before and after
+    category: rust
+    teammate: { primary: rust-developer, fallback: rust-qa-engineer }
+    skills: [rust-perf]
+    after: ["06"]
+    when: hot_path = yes
+    inputs: [docs/rust/01-design.md, docs/rust/03-build.md, docs/rust/04-async.md, docs/rust/05-unsafe.md, docs/rust/06-fuzz.md]
+    artifact: docs/rust/07-perf.md
+    edits: scope
+    review: light
+    reviewers: [rust-reviewer]
+    checks: [artifacts, repo]
+    goal: Measure the hot path on the commit before the feature and on the present code, and correct a loss that is above the noise.
+    rule: >-
+      Take the commit before the feature from docs/rust/01-design.md. Build that commit in a `git clone` in a temporary folder. Use a release build, the same machine and the same input for both numbers. Measure an operation that the old code does not have against the target of the design.
+      Change 1 thing at a time, and keep a change only when the number moves by more than the noise. Add no unsafe code for speed.
+      Keep each time limit out of the repository check, because a busy host makes it fail. Use a benchmark, or a test with #[ignore = "timing: <operation>"].
+      Write a target that the code still misses as a line that starts with "- [ ]". Do not correct a fault of phase 06 here.
+    done_when: The report has the target, the command, the input, the number before and after with the spread of each, and the reason for each loss that stays.
+  - id: "08"
+    title: Prove each acceptance criterion, then a mutation run on the changed files
+    category: rust
+    teammate: { primary: mutation-test-engineer, fallback: rust-qa-engineer }
+    skills: [cargo-mutants, mutation-testing, check]
+    after: ["06", "07"]
+    inputs:
+      - docs/rust/01-design.md
+      - docs/rust/02-tests.md
+      - docs/rust/03-build.md
+      - docs/rust/04-async.md
+      - docs/rust/05-unsafe.md
+      - docs/rust/06-fuzz.md
+      - docs/rust/07-perf.md
+    artifact: docs/rust/08-mutants.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["03", "02", "04", "05", "06", "07"], max_rounds: 2 }
+    goal: Prove each acceptance criterion with a command, as a caller of the crate meets it. Then run cargo-mutants on the Rust files that the feature changed, and show that the tests fail on a fault.
+    rule: >-
+      Prove the criteria first, because green tests and dead mutants do not show that the feature is the requested one.
+      Take the changed files from the diff between the commit before the feature, which docs/rust/01-design.md names, and HEAD.
+      Write the output of cargo-mutants outside the repository. Add by hand the faults that the tool cannot make, for example a lost error or a wrong limit, and give the file, the line and the change of each one, so that a later round can repeat it.
+      Revert each mutation and leave no change in the code. Count only a failed assertion as a kill.
+      Write each open finding as a line that starts with "- [ ]": a criterion with no proof, a missed mutant that breaks a criterion, a todo!() of this run, an ignore mark that starts with "phase 03" or "phase 08", and each open line of an earlier report that the present code still shows. An ignore mark that starts with "timing" is not a finding.
+      Say in each open line what closes it, because the fix task starts from these lines. For a fault of phase 06, name its test. That test must pass without its mark and with the same expected value.
+      In a later round, run each check again and do not copy an old result. Repeat the hand-made faults of the earlier report. A new hand-made fault of a later round that the tests miss is a plain item and not an open line, because a new session can always find 1 more. What a fix of this loop broke is an open line, also when a new fault shows it. When a fix changed code that a report of phases 04 to 07 judges, and that report does not cover the change, write an open line.
+    done_when: "Each criterion has a command and its output, the report has the counts of caught, missed, unviable and timeout, each missed mutant has a class and a reason, and each changed file that the run left out has a reason. The last line is `Verdict: accept` when no line is open, or `Verdict: changes` when 1 or more are open."
+
+final_review: "08"
+deliverables: [docs/rust/08-mutants.md]
+final:
+  - docs
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-csv
+  request: >-
+    Add quoted fields to the CSV parser of this Rust workspace. The files come from other people.
+    A field in double quotes can hold commas and line breaks, and 2 double quotes inside it stand for 1 double quote.
+    A quoted field can be empty. A quote that never closes, and text after a closing quote, give an error and never a panic.
+    A file without quotes must give the same result as now.
+  answers: { async_code: no, unsafe_code: no, untrusted_input: yes, hot_path: no }

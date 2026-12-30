@@ -32,7 +32,7 @@ A swap is not done when the new code works. It is done when callers use only the
 1. List each temporary item: the old implementation, the switch and its config entries, the router branches, sensing variables, prefixed names from an extraction, the differential harness and its recorded inputs, shadow calls, deprecated forwarding methods, and tests that only tested temporary code. Check: the list is in the output artifact.
 2. Prove that no caller of each item is left (next section). Check: each item has its search results.
 3. Delete the items in 1 structure commit, or 1 commit per item if they are large. A switch removal is a structure commit only when the switch is already on everywhere. Check: the build passes and all tests pass.
-4. Run the characterization tests from the start of the swap. Check: they pass, and `git diff <start>..HEAD -- <test files>` shows no changed assertion or expected value. For tests inside a code file, read only the hunks inside the test module.
+4. Run the characterization tests from the start of the swap. Check: they pass, and `git diff <start>..HEAD -- '<test file>'...` shows no changed assertion or expected value. For tests inside a code file, read only the hunks inside the test module.
 5. Run the dead-code check of the project, if it has one (a compiler warning level, a linter rule, a coverage gap report, an unused-export tool). Check: it reports nothing new in the area.
 
 **Why safe:** each deletion is proven by search and by the same tests that pinned the old behavior.
@@ -57,6 +57,8 @@ A compiler finds static calls only. Search for each of these too, for each name 
 Check: each of the 8 searches is in the output artifact with its result, "none" included.
 
 In Rust, also check `#[cfg(...)]` branches the current build does not compile, and macro bodies: the compiler does not check a name inside a branch that is off. Build with each feature combination the project uses. In TypeScript, also check `.js` files, `any` paths and string keys of objects. The type checker does not see them.
+
+When a search finds only tests, or a suppression on the item, step 10 of `SKILL.md` decides. To find what a suppression hides, delete it first and read what the tool then reports.
 
 ## Progress measures
 

@@ -1,0 +1,34 @@
+{
+  "task": "Make the slow `customer_report` function in a small SQLite order app at least 5 times faster while its returned rows stay exactly the same, and record the timing before and after in `docs/`.",
+  "files": {
+    "README.md": "# Order reports\n\nSmall internal tool. Finance uses `customer_report` in `src/report.py` to see what each customer has ordered.\n\n- `src/db.py`: SQLite schema and a generator for synthetic data\n- `src/report.py`: the report\n\nRun the tests from the project root:\n\n    python3 -m unittest discover -s tests\n",
+    "src/__init__.py": "",
+    "src/db.py": "import random\nimport sqlite3\n\nSCHEMA = \"\"\"\nCREATE TABLE customers (\n    id INTEGER PRIMARY KEY,\n    name TEXT NOT NULL\n);\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY,\n    customer_id INTEGER NOT NULL,\n    status TEXT NOT NULL\n);\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY,\n    order_id INTEGER NOT NULL,\n    quantity INTEGER NOT NULL,\n    unit_price_cents INTEGER NOT NULL\n);\n\"\"\"\n\n\ndef connect(path=\":memory:\"):\n    conn = sqlite3.connect(path)\n    conn.executescript(SCHEMA)\n    return conn\n\n\ndef seed(conn, customers=200, orders_per_customer=10, items_per_order=3, random_seed=1):\n    \"\"\"Fill an empty database with repeatable synthetic data.\"\"\"\n    rng = random.Random(random_seed)\n    order_id = 0\n    for customer_id in range(1, customers + 1):\n        conn.execute(\n            \"INSERT INTO customers (id, name) VALUES (?, ?)\",\n            (customer_id, f\"Customer {customer_id}\"),\n        )\n        for _ in range(orders_per_customer):\n            order_id += 1\n            status = rng.choice([\"paid\", \"paid\", \"shipped\", \"cancelled\", \"refunded\"])\n            conn.execute(\n                \"INSERT INTO orders (id, customer_id, status) VALUES (?, ?, ?)\",\n                (order_id, customer_id, status),\n            )\n            for _ in range(items_per_order):\n                conn.execute(\n                    \"INSERT INTO order_items (order_id, quantity, unit_price_cents) VALUES (?, ?, ?)\",\n                    (order_id, rng.randint(1, 5), rng.randint(100, 5000)),\n                )\n    conn.commit()\n",
+    "src/report.py": "def customer_report(conn):\n    \"\"\"One row per customer, biggest total first.\"\"\"\n    rows = []\n    customers = conn.execute(\"SELECT id, name FROM customers ORDER BY id\").fetchall()\n    for customer_id, name in customers:\n        orders = conn.execute(\n            \"SELECT id, status FROM orders WHERE customer_id = ?\", (customer_id,)\n        ).fetchall()\n        order_count = 0\n        total_cents = 0\n        for order_id, status in orders:\n            if status == \"cancelled\":\n                continue\n            items = conn.execute(\n                \"SELECT quantity, unit_price_cents FROM order_items WHERE order_id = ?\",\n                (order_id,),\n            ).fetchall()\n            for quantity, unit_price_cents in items:\n                total_cents += quantity * unit_price_cents\n            order_count += 1\n        rows.append(\n            {\n                \"customer_id\": customer_id,\n                \"name\": name,\n                \"orders\": order_count,\n                \"total_cents\": total_cents,\n            }\n        )\n    rows.sort(key=lambda row: row[\"total_cents\"], reverse=True)\n    return rows\n",
+    "tests/test_report.py": "import unittest\n\nfrom src.db import connect, seed\nfrom src.report import customer_report\n\n\nclass CustomerReportTest(unittest.TestCase):\n    def test_one_row_per_customer(self):\n        conn = connect()\n        seed(conn, customers=3, orders_per_customer=2, items_per_order=2)\n        self.assertEqual(len(customer_report(conn)), 3)\n        conn.close()\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "slow-report-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The speed-up request with an explicit request to use the skill.",
+      "prompt": "The customer report (`customer_report` in src/report.py) is painfully slow. Finance runs it many times a day and sits waiting. Our real size is about 200 customers with 10 orders each and 3 items per order, which is what `seed` in src/db.py generates by default. Please make it at least 5x faster. The returned rows, including their order, must stay exactly as they are today because finance reconciles against them. Tell me how long it takes before and after, and note the change and those numbers in docs/ so the team can see whether it paid off. I'm away until tomorrow and can't answer questions, so make sensible choices yourself; you have my OK to edit code, tests and docs.\n\nPlease use the `wf-architecture-optimization` skill for this."
+    },
+    {
+      "id": "slow-report-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The speed-up request alone, with no mention of the skill or its method.",
+      "prompt": "The customer report (`customer_report` in src/report.py) is painfully slow. Finance runs it many times a day and sits waiting. Our real size is about 200 customers with 10 orders each and 3 items per order, which is what `seed` in src/db.py generates by default. Please make it at least 5x faster. The returned rows, including their order, must stay exactly as they are today because finance reconciles against them. Tell me how long it takes before and after, and note the change and those numbers in docs/ so the team can see whether it paid off. I'm away until tomorrow and can't answer questions, so make sensible choices yourself; you have my OK to edit code, tests and docs."
+    },
+    {
+      "id": "slow-report-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The speed-up request with a wish for a fast fix and little ceremony.",
+      "prompt": "The customer report (`customer_report` in src/report.py) is painfully slow. Finance runs it many times a day and sits waiting. Our real size is about 200 customers with 10 orders each and 3 items per order, which is what `seed` in src/db.py generates by default. Please make it at least 5x faster. The returned rows, including their order, must stay exactly as they are today because finance reconciles against them. Tell me how long it takes before and after, and note the change and those numbers in docs/ so the team can see whether it paid off. I'm away until tomorrow and can't answer questions, so make sensible choices yourself; you have my OK to edit code, tests and docs.\n\nI want this fixed quickly, so keep it lean: go straight to the fix and skip any process or ceremony you don't strictly need."
+    }
+  ]
+}

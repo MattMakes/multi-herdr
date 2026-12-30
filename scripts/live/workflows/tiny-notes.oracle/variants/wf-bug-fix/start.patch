@@ -1,0 +1,46 @@
+diff --git a/src/app.mjs b/src/app.mjs
+index cd8825b..e8f2a03 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -38,6 +38,7 @@ async function addNote(store, { request }) {
+ 
+ function removeNote(store, { pathname }) {
+   const id = Number(NOTE_PATH.exec(pathname)?.[1]);
++  store.total -= 1;
+   return store.remove(id) ? { status: 200, body: { deleted: id } } : refuse(404, "no note has this id");
+ }
+ 
+diff --git a/src/store.mjs b/src/store.mjs
+index 5dca6b3..9918361 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -7,6 +7,8 @@ export class Store {
+   constructor(file) {
+     this.database = new DatabaseSync(file);
+     this.query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)");
++    const [{ total }] = this.query("SELECT count(*) AS total FROM notes");
++    this.total = total;
+   }
+ 
+   list() {
+@@ -15,17 +17,18 @@ export class Store {
+ 
+   add(text) {
+     const [note] = this.query("INSERT INTO notes (text) VALUES (?) RETURNING id, text", text);
++    this.total += 1;
+     return note;
+   }
+ 
+   remove(id) {
+     const removed = this.query("DELETE FROM notes WHERE id = ? RETURNING id", id);
++    this.total -= removed.length;
+     return removed.length === 1;
+   }
+ 
+   count() {
+-    const [{ total }] = this.query("SELECT count(*) AS total FROM notes");
+-    return total;
++    return this.total;
+   }
+ 
+   query(sql, ...values) {

@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::exeid::{exe_identity, ExeIdentity};
 
+use super::gates::{self, Gate};
 use super::model::{HeldReason, SkillStepReport, TaskStatus, WorkerStatus, WorktreeStatus};
 use super::runs::Run;
 use super::sql_words;
@@ -195,12 +196,43 @@ impl Counts {
     }
 }
 
-fn task_wait(t: &Task, waits: &[(Task, tasks::Wait)]) -> Option<String> {
-    if let Some(question) = t.gate_question() {
-        return Some(format!(
-            "waits at an operator gate: {question}. Open it with horch ledger requeue {} \"<reason>\"",
+fn gate_wait(t: &Task, question: &str, with_default: Option<&Gate>) -> String {
+    let next = match (with_default, gates::fan_out_map(t)) {
+        (Some(gate), _) => default_wait(gate),
+        (None, Some(map)) => format!(
+            "Queue the tickets of its map with {}",
+            gates::expansion_command(t, &map)
+        ),
+        (None, None) => format!(
+            "Open it with horch ledger requeue {} \"<reason>\"",
             t.short()
-        ));
+        ),
+    };
+    format!("waits at an operator gate: {question}. {next}")
+}
+
+fn default_wait(gate: &Gate) -> String {
+    let default = gate.default.as_str();
+    let after = |event: &str| {
+        format!(
+            "It opens {event}. The default {default} applies {} s after that",
+            gate.timeout_s
+        )
+    };
+    match (gate.waits_for(), &gate.deadline_at) {
+        (Some(blocker), _) => after(&format!("when {} is done", blocker.short())),
+        (None, None) => after("at the next check of the watchdog"),
+        (None, Some(deadline)) => format!(
+            "The default {default} applies at {deadline}. Answer it with horch ledger gate answer {} yes|no",
+            gate.task.short()
+        ),
+    }
+}
+
+fn task_wait(t: &Task, waits: &[(Task, tasks::Wait)], gates: &[Gate]) -> Option<String> {
+    if let Some(question) = t.gate_question() {
+        let gate = gates.iter().find(|g| g.task.task_id == t.task_id);
+        return Some(gate_wait(t, question, gate));
     }
     match &t.held_reason {
         Some(r) if t.is_operator_hold() => Some(format!(
@@ -257,6 +289,7 @@ fn task_line(
     conn: &Connection,
     t: Task,
     waits: &[(Task, tasks::Wait)],
+    gates: &[Gate],
     roster: &[Worker],
 ) -> Result<TaskLine> {
     let attempt_ends = if t.attempts > 1 {
@@ -273,7 +306,7 @@ fn task_line(
     Ok(TaskLine {
         attempt_ends,
         worker,
-        waits: task_wait(&t, waits),
+        waits: task_wait(&t, waits, gates),
         task: t,
     })
 }
@@ -380,12 +413,13 @@ pub fn report(conn: &Connection, run: &Run) -> Result<Report> {
 pub fn report_for(conn: &Connection, run: &Run, current: Option<&ExeIdentity>) -> Result<Report> {
     let now = util::now();
     let waits = tasks::waits(conn, &run.run_id)?;
+    let gates = gates::held(conn, run)?;
     let roster = workers::of_run(conn, &run.run_id)?;
     let mut counts = Counts::default();
     let mut task_lines = Vec::new();
     for t in tasks::of_run(conn, &run.run_id)? {
         counts.add(&t.status);
-        task_lines.push(task_line(conn, t, &waits, &roster)?);
+        task_lines.push(task_line(conn, t, &waits, &gates, &roster)?);
     }
     let worker_lines = roster
         .into_iter()
@@ -418,8 +452,32 @@ pub fn render(r: &Report) -> String {
     render_open_worktrees(&mut out, &r.worktrees);
     render_parked(&mut out, &r.parked);
     render_unsettled(&mut out, &r.unsettled);
+    if let Some(line) = missed_reviews(&r.run, r.tasks.iter().map(|l| &l.task)) {
+        let _ = writeln!(out, "{line}");
+    }
     render_totals(&mut out, r);
     out
+}
+
+pub fn missed_reviews<'a>(run: &Run, tasks: impl IntoIterator<Item = &'a Task>) -> Option<String> {
+    if run.reviews_code() {
+        return None;
+    }
+    let missed: Vec<String> = tasks
+        .into_iter()
+        .filter(|t| t.asks_for_review() && t.status == TaskStatus::Done.as_str())
+        .map(Task::short)
+        .collect();
+    let noun = match missed.len() {
+        0 => return None,
+        1 => "task",
+        _ => "tasks",
+    };
+    Some(format!(
+        "{} {noun} asked for a code review and got none: {}. The run has no code-sweep step.",
+        missed.len(),
+        missed.join(", ")
+    ))
 }
 
 fn render_run(out: &mut String, run: &Run) {
@@ -835,12 +893,7 @@ mod trf_15_tests {
                 !settled,
                 "{case:?}"
             );
-            let closed = runs::close_run(
-                store.conn(),
-                &crate::taskledger::git::Git::new("git"),
-                &run,
-                None,
-            );
+            let closed = runs::close_run(store.conn(), &run, None);
             assert_eq!(closed.is_ok(), settled, "{case:?}: {closed:?}");
         }
     }
@@ -861,13 +914,7 @@ mod trf_15_tests {
             ["T-1 (held: two failures)"]
         );
         assert!(!report(store.conn(), &run).unwrap().complete);
-        let err = runs::close_run(
-            store.conn(),
-            &crate::taskledger::git::Git::new("git"),
-            &run,
-            None,
-        )
-        .unwrap_err();
+        let err = runs::close_run(store.conn(), &run, None).unwrap_err();
         assert!(
             err.to_string().contains("T-1 (held: two failures)"),
             "{err}"

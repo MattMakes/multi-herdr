@@ -444,6 +444,12 @@ impl TimeDelta {
         }
     }
 
+    pub const fn milliseconds(millis: i64) -> TimeDelta {
+        TimeDelta {
+            nanos: millis as i128 * 1_000_000,
+        }
+    }
+
     pub const fn seconds(seconds: i64) -> TimeDelta {
         TimeDelta {
             nanos: seconds as i128 * NANOS_PER_SECOND,
@@ -465,6 +471,12 @@ impl TimeDelta {
     pub const fn days(days: i64) -> TimeDelta {
         TimeDelta {
             nanos: days as i128 * SECONDS_PER_DAY as i128 * NANOS_PER_SECOND,
+        }
+    }
+
+    pub fn abs(self) -> TimeDelta {
+        TimeDelta {
+            nanos: self.nanos.abs(),
         }
     }
 

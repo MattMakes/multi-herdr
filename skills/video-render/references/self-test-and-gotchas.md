@@ -20,7 +20,8 @@ The `assemble_master.mjs` self-test builds a 3-scene project from colour
 plates, 1 transparent text layer, a sine `mix.wav` and a `beats.json`. It
 assembles the master and probes stream specs, frame count, duration, the
 xfade blend, the overlay and the clip lookup order. It also checks the
-off-beat failure and the exit `1` on missing inputs.
+off-beat failure, the failure on a short mix, `--pad-mix` and the exit `1` on
+missing inputs.
 
 ## Gotchas
 

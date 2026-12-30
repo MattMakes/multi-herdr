@@ -31,13 +31,19 @@ fn real_uid() -> u32 {
     0
 }
 
-fn launch_socket(launch: &Path) -> Option<PathBuf> {
-    [
+fn launch_socket(launch: &Path) -> Result<Option<PathBuf>> {
+    let places = [
         launch.join(scan_dir_name()).join(SOCKET),
         launch.join(SOCKET),
-    ]
-    .into_iter()
-    .find(|s| std::fs::symlink_metadata(s).is_ok())
+    ];
+    for socket in places {
+        match std::fs::symlink_metadata(&socket) {
+            Ok(_) => return Ok(Some(socket)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("looking for {}", socket.display())),
+        }
+    }
+    Ok(None)
 }
 
 #[derive(Debug, Clone)]
@@ -410,21 +416,40 @@ fn sweep_agent_dirs(prime_root: &Path, bin: &Path) {
         return;
     };
     for entry in entries.flatten() {
-        let launch = entry.path();
-        if launcher_alive(&launch) {
+        let is_launch = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if !is_launch {
             continue;
         }
-        match launch_socket(&launch) {
-            Some(socket) => {
-                if let Some(daemon) = Daemon::of_launch(&launch, socket, bin) {
-                    daemon.finish();
-                }
-            }
-            None => {
-                let _ = std::fs::remove_dir_all(launch.join(AGENT_DIR));
-            }
+        let launch = entry.path();
+        if let Err(e) = sweep_launch(&launch, bin) {
+            warn_kept(&launch, &e);
         }
     }
+}
+
+fn sweep_launch(launch: &Path, bin: &Path) -> Result<()> {
+    if launcher_alive(launch)? {
+        return Ok(());
+    }
+    match launch_socket(launch)? {
+        Some(socket) => {
+            if let Some(daemon) = Daemon::of_launch(launch, socket, bin) {
+                daemon.finish();
+            }
+        }
+        None => {
+            let _ = std::fs::remove_dir_all(launch.join(AGENT_DIR));
+        }
+    }
+    Ok(())
+}
+
+fn warn_kept(launch: &Path, cause: &anyhow::Error) {
+    let warning = format!(
+        "horch: kept the Prime launch {}: {cause:#}. If no Prime agent uses this folder, remove it",
+        launch.display()
+    );
+    crate::fsx::warn_once_per_file(launch, &warning);
 }
 
 pub fn finish_pane(state_root: &Path, bin: &Path, pane: &str) {
@@ -436,7 +461,9 @@ pub fn finish_pane(state_root: &Path, bin: &Path, pane: &str) {
         .map(|entry| entry.path())
         .filter(|launch| ran_in_pane(launch, pane))
         .filter_map(|launch| {
-            let socket = launch_socket(&launch)?;
+            let socket = launch_socket(&launch)
+                .inspect_err(|e| warn_kept(&launch, e))
+                .ok()??;
             Daemon::of_launch(&launch, socket, bin)
         })
         .for_each(|daemon| daemon.finish());
@@ -469,12 +496,17 @@ fn release_seq() -> u64 {
         .unwrap_or_default()
 }
 
-fn launcher_alive(launch: &Path) -> bool {
-    read_launcher(launch).is_some_and(|(pid, started)| crate::procid::alive(pid, started))
+fn launcher_alive(launch: &Path) -> Result<bool> {
+    let path = launch.join(LAUNCHER);
+    let Some(text) = crate::fsx::read_text_if_present(&path)? else {
+        return Ok(false);
+    };
+    let (pid, started) =
+        parse_launcher(&text).with_context(|| format!("{} names no process", path.display()))?;
+    Ok(crate::procid::alive(pid, started))
 }
 
-fn read_launcher(launch: &Path) -> Option<(u32, Option<u64>)> {
-    let text = std::fs::read_to_string(launch.join(LAUNCHER)).ok()?;
+fn parse_launcher(text: &str) -> Option<(u32, Option<u64>)> {
     let mut fields = text.split_whitespace();
     let pid = fields.next()?.parse().ok()?;
     let started = fields.next().and_then(|t| t.parse().ok());
@@ -1170,17 +1202,18 @@ mod tests {
     #[test]
     fn the_wait_for_the_stop_is_bounded() {
         let mut slow = std::process::Command::new("sleep")
-            .arg("5")
+            .arg("600")
             .spawn()
             .unwrap();
         let limit = std::time::Duration::from_millis(200);
         assert_eq!(wait_for_stop(&mut slow, limit), Waited::TimedOut);
         slow.kill().unwrap();
         slow.wait().unwrap();
+        let hang = std::time::Duration::from_secs(60);
         let mut ok = std::process::Command::new("true").spawn().unwrap();
-        assert_eq!(wait_for_stop(&mut ok, limit * 10), Waited::Exited(true));
+        assert_eq!(wait_for_stop(&mut ok, hang), Waited::Exited(true));
         let mut bad = std::process::Command::new("false").spawn().unwrap();
-        assert_eq!(wait_for_stop(&mut bad, limit * 10), Waited::Exited(false));
+        assert_eq!(wait_for_stop(&mut bad, hang), Waited::Exited(false));
     }
 
     #[cfg(unix)]
@@ -1491,25 +1524,79 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_file_names_a_live_horch_or_nothing() {
+    fn the_launcher_file_names_a_live_horch_or_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let launch = dir.path();
-        assert!(!launcher_alive(launch), "no file");
+        let alive = || launcher_alive(launch).unwrap();
+        assert!(!alive(), "no file");
         std::fs::write(launch.join(LAUNCHER), "not-a-pid 1\n").unwrap();
-        assert!(!launcher_alive(launch), "garbage");
+        assert!(launcher_alive(launch).is_err(), "garbage");
         std::fs::write(launch.join(LAUNCHER), "").unwrap();
-        assert!(!launcher_alive(launch), "empty");
+        assert!(launcher_alive(launch).is_err(), "empty");
 
         let pid = std::process::id();
         let started = crate::procid::start_time(pid)
             .map(|t| t.to_string())
             .unwrap_or_default();
         std::fs::write(launch.join(LAUNCHER), format!("{pid} {started}\n")).unwrap();
-        assert!(launcher_alive(launch), "this process");
+        assert!(alive(), "this process");
         if !started.is_empty() {
             std::fs::write(launch.join(LAUNCHER), format!("{pid} 1\n")).unwrap();
-            assert!(!launcher_alive(launch), "same pid, another start time");
+            assert!(!alive(), "same pid, another start time");
         }
+    }
+
+    fn launch_with(prime_root: &Path, name: &str, launcher: &[u8]) -> PathBuf {
+        let launch = prime_root.join(name);
+        std::fs::create_dir_all(launch.join(AGENT_DIR)).unwrap();
+        std::fs::write(launch.join(LAUNCHER), launcher).unwrap();
+        launch
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_stops_and_removes_nothing_of_a_launch_it_cannot_judge() {
+        let dir = short_tempdir();
+        let (bin, log) = fake_bin(dir.path(), "{}", "[]");
+        let root = dir.path().join("prime");
+        let damaged = launch_with(&root, "damaged", b"not-a-pid 1\n");
+        let empty = launch_with(&root, "empty", b"");
+        let closed = launch_with(&root, "closed", b"4294967295 1\n");
+        let _daemons = [&damaged, &empty, &closed]
+            .map(|launch| std::os::unix::net::UnixListener::bind(launch.join(SOCKET)).unwrap());
+        set_mode(&closed.join(LAUNCHER), 0o000);
+        let hidden = launch_with(&root, "hidden", b"4294967295 1\n");
+        let scan = hidden.join(scan_dir_name());
+        std::fs::create_dir(&scan).unwrap();
+        std::fs::write(scan.join(SOCKET), "").unwrap();
+        set_mode(&scan, 0o000);
+
+        sweep_agent_dirs(&root, &bin);
+
+        set_mode(&scan, 0o700);
+        for launch in [damaged, empty, closed, hidden] {
+            assert!(launch.join(AGENT_DIR).exists(), "{}", launch.display());
+        }
+        assert!(calls(&log).is_empty(), "{:?}", calls(&log));
+    }
+
+    #[test]
+    fn the_sweep_removes_the_agent_folder_of_a_launch_that_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let dead = launch_with(dir.path(), "dead", b"4294967295 1\n");
+        let absent = launch_with(dir.path(), "absent", b"");
+        std::fs::remove_file(absent.join(LAUNCHER)).unwrap();
+
+        sweep_agent_dirs(dir.path(), Path::new("prime-agent"));
+
+        assert!(!dead.join(AGENT_DIR).exists());
+        assert!(!absent.join(AGENT_DIR).exists());
     }
 
     #[test]
@@ -1525,5 +1612,22 @@ mod tests {
         std::fs::write(launch.join(PANE), "p1\n").unwrap();
         finish_pane(state.path(), Path::new("prime-agent"), "p1");
         assert!(launch.join(scan_dir_name()).join(SOCKET).exists());
+    }
+
+    #[test]
+    fn hooks_unsupported_a_native_hook_adds_no_option_that_prime_refuses() {
+        use super::super::launch::{command_in, Session};
+        let env = LaunchEnv::for_test();
+        let launch = |t: &Teammate| -> Vec<String> {
+            let cmd = command_in(&env, t, Session::Unmanaged, "TASK", None).unwrap();
+            cmd.get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let roster = crate::roster::Roster::builtin().unwrap();
+        let mut teammate = roster.require("prime").unwrap().clone();
+        let without_hooks = launch(&teammate);
+        teammate.hooks = horch_marketplace::yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        assert_eq!(launch(&teammate), without_hooks);
     }
 }

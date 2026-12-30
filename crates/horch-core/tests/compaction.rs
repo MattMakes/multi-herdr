@@ -531,7 +531,16 @@ struct Fake {
     scrollback: String,
     pane_line: Option<(usize, &'static str)>,
     pane_reads: Cell<usize>,
+    marker_at: Option<Duration>,
+    native: bool,
+    plan_pane: bool,
+    restore_error: Option<&'static str>,
+    closed: bool,
+    refused_resumes: Cell<usize>,
 }
+
+const GONE: &str = "gone";
+const JOB_MUST_END_BY: Duration = Duration::from_secs(6 * 60 * 60);
 
 impl Fake {
     fn new(statuses: &[&'static str], marker_after: Option<usize>) -> Fake {
@@ -548,12 +557,19 @@ impl Fake {
             scrollback: String::new(),
             pane_line: None,
             pane_reads: Cell::new(0),
+            marker_at: None,
+            native: false,
+            plan_pane: false,
+            restore_error: None,
+            closed: false,
+            refused_resumes: Cell::new(0),
         }
     }
 
     fn marker_seen(&self) -> bool {
         self.marker_after
             .is_some_and(|n| self.sends.borrow().len() >= n)
+            || self.marker_at.is_some_and(|at| self.clock.get() >= at)
     }
 }
 
@@ -566,10 +582,32 @@ impl JobPorts for Fake {
             q.front().copied().unwrap_or("idle")
         };
         self.trace.borrow_mut().push(format!("status {s}"));
+        anyhow::ensure!(s != GONE, "no such pane");
         Ok(Some(s.into()))
     }
 
+    fn pane_ended(&self) -> bool {
+        self.closed && self.statuses.borrow().front() == Some(&GONE)
+    }
+
+    fn native_compaction(&self) -> Option<CompactionMark> {
+        (self.native && self.marker_seen()).then(|| mark("2026-09-20T10:05:00Z", NEW_MARK, None))
+    }
+
+    fn restore_mode(&self) -> Option<anyhow::Result<()>> {
+        self.plan_pane.then(|| {
+            self.trace.borrow_mut().push("restore-mode".into());
+            self.restore_error
+                .map_or(Ok(()), |e| Err(anyhow::anyhow!(e)))
+        })
+    }
+
     fn send(&self, line: &str) -> anyhow::Result<()> {
+        let refused = self.refused_resumes.get();
+        if line.starts_with("Resume") && refused > 0 {
+            self.refused_resumes.set(refused - 1);
+            anyhow::bail!("the server is busy");
+        }
         self.trace.borrow_mut().push(format!("send {line}"));
         self.sends.borrow_mut().push(line.into());
         Ok(())
@@ -620,6 +658,7 @@ impl JobPorts for Fake {
 
     fn sleep(&self, d: Duration) {
         self.clock.set(self.clock.get() + d);
+        assert!(self.clock.get() < JOB_MUST_END_BY, "the job does not end");
     }
 
     fn elapsed(&self) -> Duration {
@@ -789,6 +828,221 @@ fn ctx_23_job_reports_success_once() {
     );
 }
 
+fn statuses(runs: &[(&'static str, usize)]) -> Vec<&'static str> {
+    runs.iter()
+        .flat_map(|&(status, polls)| std::iter::repeat_n(status, polls))
+        .collect()
+}
+
+const PAST_SETTLE: usize = 400;
+const PAST_IDLE: usize = 1_000;
+
+fn assert_counted_complete(f: &Fake, event: &str) {
+    assert_eq!(
+        *f.events.borrow(),
+        [(
+            event.to_string(),
+            "311225 -> 18207 tokens; handoff ai_docs/handoffs/sonnet-1-whats-next.md".to_string()
+        )]
+    );
+    assert_eq!(
+        *f.reports.borrow(),
+        ["[horch] NOTE: sonnet-1 compacted. 311225 -> 18207 tokens.".to_string()]
+    );
+}
+
+fn assert_resumed_at_a_stop(f: &Fake) {
+    let trace = f.trace.borrow();
+    let resume = trace
+        .iter()
+        .position(|t| t.starts_with("send Resume"))
+        .unwrap();
+    let before: Vec<&str> = trace[..resume]
+        .iter()
+        .map(String::as_str)
+        .filter(|t| t.starts_with("status") || *t == "restore-mode")
+        .collect();
+    assert_eq!(
+        before[before.len() - 3..],
+        ["status idle", "status idle", "restore-mode"],
+        "the mode and the resume line wait for the next stop"
+    );
+}
+
+#[test]
+fn ctx_13_worker_busy_past_the_settle_limit_is_not_a_failure() {
+    for busy in ["working", "blocked"] {
+        let runs = [("idle", 2), (busy, PAST_SETTLE), ("idle", 2)];
+        let mut f = Fake::new(&statuses(&runs), Some(1));
+        f.plan_pane = true;
+        run(&f, &plan(1)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_resumed_at_a_stop(&f);
+        assert_eq!(f.sends.borrow().len(), 2, "no text into the busy turn");
+    }
+}
+
+#[test]
+fn ctx_13_pane_closed_after_the_busy_turn_counts_as_complete() {
+    let mut f = Fake::new(
+        &statuses(&[("idle", 2), ("working", 3), (GONE, 1)]),
+        Some(1),
+    );
+    f.plan_pane = true;
+    f.closed = true;
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compacted");
+    assert_eq!(*f.sends.borrow(), ["/compact keep X"]);
+    assert!(!f.trace.borrow().iter().any(|t| t == "restore-mode"));
+}
+
+#[test]
+fn ctx_13_pane_with_no_work_after_the_marker_still_fails() {
+    for after in [&[("unknown", 1)][..], &[(GONE, 1)]] {
+        let runs = [&[("idle", 2)][..], after].concat();
+        let f = Fake::new(&statuses(&runs), Some(1));
+        let err = run(&f, &plan(1)).unwrap_err();
+        assert_eq!(err.step, Step::WaitIdleAfter, "{after:?}");
+        assert_eq!(err.reason, "no idle status in 600 s", "{after:?}");
+        assert_eq!(*f.sends.borrow(), ["/compact keep X"], "{after:?}");
+    }
+}
+
+#[test]
+fn ctx_13_native_compaction_of_a_worker_busy_past_the_idle_limit_completes() {
+    let runs = [("working", PAST_IDLE), ("idle", 2)];
+    let mut f = Fake::new(&statuses(&runs), None);
+    f.native = true;
+    f.marker_at = Some(Duration::ZERO);
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compact-resumed");
+    assert_eq!(
+        *f.sends.borrow(),
+        ["Resume from ai_docs/handoffs/sonnet-1-whats-next.md"]
+    );
+}
+
+#[test]
+fn ctx_13_marker_seen_while_waiting_to_resend_stops_the_resend() {
+    for busy_polls in [20, PAST_IDLE] {
+        let runs = [("idle", 17), ("working", busy_polls), ("idle", 2)];
+        let mut f = Fake::new(&statuses(&runs), None);
+        f.marker_at = Some(Duration::from_secs(34));
+        run(&f, &plan(3)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_eq!(compact_sends(&f), 1, "{busy_polls}: no second /compact");
+    }
+}
+
+#[test]
+fn a_native_compaction_in_the_first_wait_is_no_proof_of_the_line_of_horch() {
+    let mut f = Fake::new(&statuses(&[("working", 5), ("idle", 1)]), None);
+    f.marker_at = Some(Duration::from_secs(6));
+    let err = run(&f, &plan(1)).unwrap_err();
+    assert_eq!(err.step, Step::WaitMarker);
+    assert_eq!(err.reason, "no compaction marker after 1 sends");
+    assert_eq!(*f.sends.borrow(), ["/compact keep X"]);
+}
+
+#[test]
+fn a_line_sent_again_after_a_long_busy_turn_gets_the_full_marker_wait() {
+    let mut f = Fake::new(
+        &statuses(&[("idle", 2), ("working", 350), ("idle", 1)]),
+        None,
+    );
+    f.marker_at = Some(Duration::from_secs(750));
+    run(&f, &plan(2)).unwrap();
+    assert_eq!(compact_sends(&f), 2);
+    assert_counted_complete(&f, "compacted");
+}
+
+fn restores(f: &Fake) -> usize {
+    f.trace
+        .borrow()
+        .iter()
+        .filter(|t| *t == "restore-mode")
+        .count()
+}
+
+#[test]
+fn a_plan_pane_goes_back_to_its_launch_mode_when_the_job_fails() {
+    let after_the_marker = statuses(&[("idle", 2), ("unknown", 1)]);
+    for (shown, marker_after, step) in [
+        (&["working"][..], None, Step::WaitIdle),
+        (&["idle"][..], None, Step::WaitMarker),
+        (&after_the_marker[..], Some(1), Step::WaitIdleAfter),
+    ] {
+        let mut f = Fake::new(shown, marker_after);
+        f.plan_pane = true;
+        assert_eq!(run(&f, &plan(1)).unwrap_err().step, step);
+        assert_eq!(restores(&f), 1, "{step}");
+    }
+}
+
+#[test]
+fn a_backend_that_refuses_the_resume_line_twice_still_gets_it_typed() {
+    let f = Fake::new(&["idle"], Some(1));
+    f.refused_resumes.set(2);
+    run(&f, &plan(1)).unwrap();
+    assert_counted_complete(&f, "compacted");
+    assert_eq!(
+        *f.sends.borrow(),
+        [
+            "/compact keep X",
+            "Resume from ai_docs/handoffs/sonnet-1-whats-next.md"
+        ]
+    );
+}
+
+const NO_RESUME_LINE: &str = " The session is compacted and got no resume line. \
+     Tell sonnet-1 to read ai_docs/handoffs/sonnet-1-whats-next.md and to continue.";
+
+#[test]
+fn a_job_that_never_types_the_resume_line_tells_the_orchestrator_to_do_it() {
+    let refused = Fake::new(&["idle"], Some(1));
+    refused.refused_resumes.set(3);
+    let no_prompt = Fake::new(&statuses(&[("idle", 2), ("unknown", 1)]), Some(1));
+    for (f, step) in [(refused, Step::Resume), (no_prompt, Step::WaitIdleAfter)] {
+        assert_eq!(run(&f, &plan(1)).unwrap_err().step, step);
+        let reports = f.reports.borrow();
+        assert_eq!(reports.len(), 1);
+        assert!(reports[0].ends_with(NO_RESUME_LINE), "{reports:?}");
+    }
+}
+
+#[test]
+fn a_job_that_fails_before_the_compaction_asks_for_no_resume_line() {
+    let f = Fake::new(&["idle"], None);
+    run(&f, &plan(1)).unwrap_err();
+    assert!(!f.reports.borrow()[0].contains("resume line"));
+}
+
+#[test]
+fn a_worker_that_works_after_the_marker_and_shows_no_stop_is_a_complete_compaction() {
+    for (after, ends_by_s) in [("working", 1_810), ("unknown", 620), (GONE, 620)] {
+        let runs = [("idle", 2), ("working", 3), (after, 1)];
+        let mut f = Fake::new(&statuses(&runs), Some(1));
+        f.plan_pane = true;
+        run(&f, &plan(1)).unwrap();
+        assert_counted_complete(&f, "compacted");
+        assert_eq!(*f.sends.borrow(), ["/compact keep X"], "{after}");
+        assert_eq!(restores(&f), 1, "{after}: the plan pane is not forgotten");
+        assert!(f.elapsed() < Duration::from_secs(ends_by_s), "{after}");
+    }
+}
+
+#[test]
+fn a_failed_job_says_that_the_pane_keeps_its_write_mode() {
+    let mut f = Fake::new(&["working"], None);
+    f.plan_pane = true;
+    f.restore_error = Some("switching back to plan: the pane is not at its prompt");
+    run(&f, &plan(1)).unwrap_err();
+    let reason = "no idle status in 1800 s; the pane is not back in its launch mode: \
+                  switching back to plan: the pane is not at its prompt";
+    assert_eq!(f.events.borrow()[0].1, format!("step wait-idle: {reason}"));
+    assert!(f.reports.borrow()[0].contains(reason));
+}
+
 const PI_FAILURE: &str = "  Error: Compaction failed: Nothing to compact (session too small)";
 const CODEX_BUSY: &str = "  '/compact' is disabled while a task is in progress.";
 
@@ -920,7 +1174,7 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     std::fs::create_dir_all(&dir).unwrap();
     let now = Utc::now();
 
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::None);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::None);
 
     write_json(
         &dir,
@@ -930,7 +1184,7 @@ fn ctx_15_lost_job_classifies_compact_lost() {
             at: horch_core::clock::stamp(now),
         },
     );
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::Live);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::Live);
     std::fs::remove_file(dir.join(SPAWNED_FILE)).unwrap();
 
     create_job(&dir, &job("wait-idle")).unwrap();
@@ -938,12 +1192,12 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
 
     write_json(&dir, HEARTBEAT_FILE, &own_heartbeat());
-    assert_eq!(jobfile::liveness(&dir, now), JobLiveness::Live);
+    assert_eq!(jobfile::liveness(&dir, "rec-1", now), JobLiveness::Live);
 
     jobfile::write_step(&dir, &job("wait-marker")).unwrap();
     write_json(&dir, HEARTBEAT_FILE, &dead_heartbeat());
     assert_eq!(
-        jobfile::liveness(&dir, now),
+        jobfile::liveness(&dir, "rec-1", now),
         JobLiveness::Lost {
             step: "wait-marker".into()
         }
@@ -992,9 +1246,15 @@ fn ctx_15_lost_job_classifies_compact_lost() {
     assert!(dir.join(JOB_FILE).exists());
 
     jobfile::clear_on_exit(&dir);
-    assert_eq!(jobfile::liveness(&dir, Utc::now()), JobLiveness::None);
+    assert_eq!(
+        jobfile::liveness(&dir, "rec-1", Utc::now()),
+        JobLiveness::None
+    );
     assert!(dir.join(LOG_FILE).exists());
+}
 
+#[test]
+fn ctx_15_heartbeat_pid_and_spawn_time_decide_the_liveness() {
     let now = at("2026-10-02T12:00:30Z");
     let hb = |at: &str| Heartbeat {
         pid: 7,

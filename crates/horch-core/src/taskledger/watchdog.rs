@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::clock::civil::Utc;
 use anyhow::Result;
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::auto_spawn::{DecisionNeeded, TaskRefusal};
+use super::evidence;
+use super::finish::detach::{self, Detached};
+use super::gates;
 use super::idle_nudge;
 use super::model::{
     EventKind, OutboxEvent, ProgressSource, RunStatus, SpawnRefusalReason, Verdict,
@@ -14,18 +18,21 @@ use super::orchestrator_heartbeat::{self, Lists};
 use super::outbox::Wake;
 use super::run_state::{self, Observed};
 use super::runs::Run;
+use super::safeguard;
 use super::sql_words::{self, word};
-use super::store::{optional, Store};
+use super::store::{begin_write, optional, Store};
 use super::tasks;
 use super::timer;
 use super::util;
 use super::wait_reason::{self, SpawnRefusal};
+use super::wakes;
 use super::workers::{self, Worker};
 use crate::browser::endpoint;
 use crate::browser::guard::Guard;
 use crate::browser::BrowserRuntime;
 use crate::exeid::ExeIdentity;
 use crate::runtime::RuntimeContext;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Observation {
@@ -35,6 +42,7 @@ pub struct Observation {
     pub transcript_bytes: Option<i64>,
     pub transcript_mtime: Option<String>,
     pub screen: Option<String>,
+    pub no_answer: bool,
 }
 
 pub trait Observer {
@@ -82,6 +90,60 @@ pub struct Checked {
     pub pane_id: Option<String>,
     pub nudge: bool,
     pub permission: Option<String>,
+    pub notice: Option<Notice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    UsageLimit { since: String },
+    NoAnswer { since: String },
+    LongWait { since: String, reason: String },
+    SilentFinish { since: String, pid: u32 },
+}
+
+pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
+
+pub const LONG_WAIT_S: i64 = 2 * 3600;
+
+const SILENT_FINISH_S: i64 = 3600;
+
+const NO_ANSWER: &str = "the pane host did not answer in time";
+
+enum Hold {
+    UsageLimit { since: String },
+    NoAnswer { since: String },
+    NudgeAnswer,
+}
+
+impl Hold {
+    fn judged(&self) -> Judged {
+        let note = match self {
+            Hold::UsageLimit { .. } => "the pane shows a usage limit",
+            Hold::NoAnswer { .. } => NO_ANSWER,
+            Hold::NudgeAnswer => "the worker only answered the idle nudge",
+        };
+        (Verdict::NoProgress, note.to_string(), None)
+    }
+
+    fn round(&self, w: &Worker) -> i64 {
+        match self {
+            Hold::UsageLimit { .. } => 0,
+            Hold::NoAnswer { .. } | Hold::NudgeAnswer => w.stall_rounds,
+        }
+    }
+
+    fn notice(&self) -> Option<Notice> {
+        match self {
+            Hold::UsageLimit { since } => Some(Notice::UsageLimit {
+                since: since.clone(),
+            }),
+            Hold::NoAnswer { since } => Some(Notice::NoAnswer {
+                since: since.clone(),
+            }),
+            Hold::NudgeAnswer => None,
+        }
+    }
 }
 
 const HERDR_ONLY: &str = "herdr shows working";
@@ -167,6 +229,9 @@ pub fn check_run(
     observer: &dyn Observer,
     force: bool,
 ) -> Result<Vec<Checked>> {
+    if let Err(e) = store.trim_log() {
+        eprintln!("horch ledger watch: {e:#}");
+    }
     check_run_at(store, run, observer, force, util::now())
 }
 
@@ -191,9 +256,11 @@ struct Look<'a> {
     now: &'a str,
     prev_verdict: Option<&'a str>,
     waits: &'a [workers::Wait],
+    finish: Option<&'a RunningFinish>,
     elapsed: i64,
     timer_s: Option<i64>,
     timer_delta: Option<i64>,
+    hold: Option<Hold>,
 }
 
 fn check_worker(
@@ -207,40 +274,219 @@ fn check_worker(
     let p = prev(store.conn(), &w.worker_id)?;
     let since = since(w, p.as_ref(), now);
     let elapsed = util::seconds_between(&since, now).unwrap_or(0);
+    let interval = Interval {
+        p: p.as_ref(),
+        since: &since,
+        now,
+    };
+    if safeguard::is_left_stopped(w, now) {
+        let stopped = check_interval(store, run, observer, w, &interval, &|_, look, _| {
+            Ok(safeguard_stop(look))
+        })?;
+        if stopped.is_some() {
+            return Ok(stopped);
+        }
+    }
     if !force && elapsed < run.check_every_s {
         return Ok(None);
     }
+    check_interval(store, run, observer, w, &interval, &|conn, look, s| {
+        judge(conn, look, &s).map(Some)
+    })
+}
+
+fn safeguard_stop(look: &Look) -> Option<Judged> {
+    let is_working = look.o.herdr_status.as_deref() == Some("working");
+    let may_go_on = is_working || look.o.no_answer || look.finish.is_some();
+    (!may_go_on).then(|| (Verdict::Dead, safeguard::REASON.to_string(), None))
+}
+
+pub fn recheck_dead(
+    store: &mut Store,
+    run: &Run,
+    observer: &dyn Observer,
+    worker_id: &str,
+) -> Result<Option<Checked>> {
+    let w = workers::get(store.conn(), worker_id)?;
+    let p = prev(store.conn(), worker_id)?;
+    let now = util::now();
+    if safeguard::is_left_stopped(&w, &now) {
+        return Ok(None);
+    }
+    let since = just_before(&since(&w, p.as_ref(), &now));
+    let interval = Interval {
+        p: p.as_ref(),
+        since: &since,
+        now: &now,
+    };
+    check_interval(store, run, observer, &w, &interval, &|_, look, s| {
+        let too_short_for_the_timer = Signals {
+            timer_ran: false,
+            ..s
+        };
+        let judged =
+            proof(look, &too_short_for_the_timer).or_else(|| look.hold.as_ref().map(Hold::judged));
+        Ok(judged.filter(|(verdict, ..)| *verdict != Verdict::Dead))
+    })
+}
+
+fn just_before(stamp: &str) -> String {
+    crate::clock::parse(stamp).map_or_else(
+        || stamp.to_string(),
+        |at| crate::clock::stamp(at - crate::clock::civil::TimeDelta::seconds(1)),
+    )
+}
+
+struct Interval<'a> {
+    p: Option<&'a Prev>,
+    since: &'a str,
+    now: &'a str,
+}
+
+type Decide<'a> = &'a dyn Fn(&Connection, &Look, Signals) -> Result<Option<Judged>>;
+
+fn check_interval(
+    store: &mut Store,
+    run: &Run,
+    observer: &dyn Observer,
+    w: &Worker,
+    interval: &Interval,
+    decide: Decide,
+) -> Result<Option<Checked>> {
+    let Interval { p, since, now } = *interval;
+    let elapsed = util::seconds_between(since, now).unwrap_or(0);
     let o = observer.observe(w);
     let waits = workers::waiting(store.conn(), &w.worker_id)?;
+    let finish = running_finish(store.path(), w);
     let timer_s = timer_seconds(w, &o);
-    let s = signals(
-        w,
-        &o,
-        p.as_ref(),
-        &since,
-        elapsed,
-        run.timer_tolerance_s,
-        timer_s,
-    );
+    let mut s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
+    let hold = hold(store.conn(), w, &o, &s, since, now)?;
+    if matches!(hold, Some(Hold::NudgeAnswer)) {
+        s.transcript_moved = false;
+        s.seq_moved = false;
+    }
     let look = Look {
         w,
         run,
         o: &o,
         now,
-        prev_verdict: p.as_ref().map(|p| p.verdict.as_str()),
+        prev_verdict: p.map(|p| p.verdict.as_str()),
         waits: &waits,
+        finish: finish.as_ref(),
         elapsed,
         timer_s,
         timer_delta: s.timer_delta,
+        hold,
     };
-    let (verdict, note, source) = judge(store.conn(), &look, &s)?;
-    let (verdict, note, round) = stall_round(store.conn(), verdict, note, w, run)?;
+    let Some((verdict, note, source)) = decide(store.conn(), &look, s)? else {
+        return Ok(None);
+    };
+    let held = look
+        .hold
+        .as_ref()
+        .filter(|_| verdict == Verdict::NoProgress);
+    let (verdict, note, round) = match held {
+        Some(hold) => (verdict, note, hold.round(w)),
+        None => stall_round(store.conn(), verdict, note, w, run)?,
+    };
     let task = task_short(store.conn(), w);
     let nudge = record_check(store, &look, verdict, &note, source, round)?;
-    let mut c = checked(w, p.as_ref(), task, verdict, note, round);
+    let mut c = checked(w, p, task, verdict, note, round);
     c.nudge = nudge;
     c.permission = o.screen.as_deref().and_then(permission_prompt);
+    c.first_stall &= held.is_none();
+    c.notice = match held {
+        Some(hold) => hold.notice(),
+        None => finish
+            .and_then(|finish| finish.silent(now))
+            .or_else(|| long_wait(&waits, now)),
+    };
     Ok(Some(c))
+}
+
+struct RunningFinish {
+    pid: u32,
+    last_write: Option<String>,
+}
+
+impl RunningFinish {
+    fn silent(self, now: &str) -> Option<Notice> {
+        let since = self.last_write?;
+        let silent_s = util::seconds_between(&since, now)?;
+        (silent_s >= SILENT_FINISH_S).then_some(Notice::SilentFinish {
+            since,
+            pid: self.pid,
+        })
+    }
+}
+
+fn running_finish(ledger_db: &Path, w: &Worker) -> Option<RunningFinish> {
+    let evidence = evidence::evidence_root(ledger_db);
+    let run = detach::run_path(&evidence, w.task_id.as_deref()?, &w.worker_id);
+    let Detached::Running(finish) = detach::state(&run) else {
+        return None;
+    };
+    Some(RunningFinish {
+        pid: finish.pid,
+        last_write: run.parent().and_then(last_write_in),
+    })
+}
+
+fn last_write_in(folder: &Path) -> Option<String> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|file| file.ok()?.metadata().ok()?.modified().ok())
+        .max()
+        .map(|at| crate::clock::stamp(at.into()))
+}
+
+fn hold(
+    conn: &Connection,
+    w: &Worker,
+    o: &Observation,
+    s: &Signals,
+    since: &str,
+    now: &str,
+) -> Result<Option<Hold>> {
+    if o.no_answer {
+        let since = no_answer_since(conn, &w.worker_id)?.unwrap_or_else(|| now.to_string());
+        return Ok(Some(Hold::NoAnswer { since }));
+    }
+    if let Some(since) = usage_limit_since(w, o, now) {
+        return Ok(Some(Hold::UsageLimit {
+            since: since.to_string(),
+        }));
+    }
+    let answered = (s.transcript_moved || s.seq_moved)
+        && idle_nudge::is_idle(o)
+        && idle_nudge::nudged_since(conn, &w.worker_id, since)?;
+    Ok(answered.then_some(Hold::NudgeAnswer))
+}
+
+fn no_answer_since(conn: &Connection, worker_id: &str) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT min(at) FROM checks WHERE worker_id = ?1 AND note = ?2 AND check_id >
+            (SELECT COALESCE(max(check_id), 0) FROM checks WHERE worker_id = ?1 AND note <> ?2)",
+        params![worker_id, NO_ANSWER],
+        |r| r.get(0),
+    )?)
+}
+
+fn long_wait(waits: &[workers::Wait], now: &str) -> Option<Notice> {
+    let wait = waits.iter().find(|wait| {
+        wait.kind == "background"
+            && util::seconds_between(&wait.started_at, now).is_some_and(|age| age >= LONG_WAIT_S)
+    })?;
+    Some(Notice::LongWait {
+        since: wait.started_at.clone(),
+        reason: wait.reason.clone(),
+    })
+}
+
+fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
+    let since = w.last_progress_at.as_deref().or(w.claimed_at.as_deref())?;
+    let held_s = util::seconds_between(since, now)?;
+    (held_s < USAGE_LIMIT_HOLD_S && idle_nudge::usage_limited(o.screen.as_deref())).then_some(since)
 }
 
 fn checked(
@@ -263,6 +509,7 @@ fn checked(
         pane_id: w.pane_id.clone(),
         nudge: false,
         permission: None,
+        notice: None,
     }
 }
 
@@ -313,6 +560,53 @@ pub fn permission_wake(c: &Checked) -> Option<Wake> {
     );
     let subject = format!("permission:{}", c.worker_id);
     Some(Wake::new(OutboxEvent::Question, subject, text).on_board(command.to_string()))
+}
+
+pub fn notice_wake(c: &Checked) -> Option<Wake> {
+    let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    let role = shell_word(who);
+    let task = c.task.as_deref().unwrap_or("its task");
+    let pane = c.pane_id.as_deref().unwrap_or("(none)");
+    let (kind, board, text) = match c.notice.as_ref()? {
+        Notice::UsageLimit { since } => (
+            "usage-limit",
+            since,
+            format!(
+                "[horch] NOTE: {who} on {task} is at a usage limit in pane {pane}. The watchdog keeps it for {} h after its last progress ({since}). \
+                 When the limit resets, tell it to continue: horch tell {role} \"[orchestrator] NOTE: Continue your task.\" \
+                 To give its task to another worker now: horch ledger reap {role} \"usage limit\".",
+                USAGE_LIMIT_HOLD_S / 3600
+            ),
+        ),
+        Notice::NoAnswer { since } => (
+            "no-answer",
+            since,
+            format!(
+                "[horch] NOTE: The pane host does not answer for {who} on {task} (pane {pane}) since {since}. \
+                 The watchdog does not reap {who} while its process runs. Look at the pane host."
+            ),
+        ),
+        Notice::LongWait { since, reason } => (
+            "long-wait",
+            since,
+            format!(
+                "[horch] NOTE: {who} on {task} waits since {since}, more than {} h: {reason}. The watchdog keeps it for 24 h. \
+                 Look at pane {pane}, or ask it: horch tell {role} \"[orchestrator] QUESTION: Does your command still run?\"",
+                LONG_WAIT_S / 3600
+            ),
+        ),
+        Notice::SilentFinish { since, pid } => (
+            "silent-finish",
+            since,
+            format!(
+                "[horch] NOTE: The horch ledger finish of {who} on {task} (PID {pid}) runs, but its logs did not grow since {since}, more than {} min. \
+                 The watchdog stops nobody for it. Look at its steps: horch ledger steps {task}.",
+                SILENT_FINISH_S / 60
+            ),
+        ),
+    };
+    let subject = format!("{kind}:{}", c.worker_id);
+    Some(Wake::new(OutboxEvent::Held, subject, text).on_board(board.clone()))
 }
 
 fn since(w: &Worker, p: Option<&Prev>, now: &str) -> String {
@@ -393,7 +687,10 @@ type Judged = (Verdict, String, Option<ProgressSource>);
 fn judge(conn: &Connection, look: &Look, s: &Signals) -> Result<Judged> {
     match proof(look, s) {
         Some(judged) => Ok(judged),
-        None => stalled(conn, look, s),
+        None => match &look.hold {
+            Some(hold) => Ok(hold.judged()),
+            None => stalled(conn, look, s),
+        },
     }
 }
 
@@ -402,6 +699,12 @@ fn proof(look: &Look, s: &Signals) -> Option<Judged> {
         (Verdict::Dead, "the agent process is gone".to_string(), None)
     } else if !look.waits.is_empty() {
         (Verdict::Progress, waiting_note(look.waits), None)
+    } else if let Some(finish) = look.finish {
+        (
+            Verdict::Progress,
+            format!("horch ledger finish runs (PID {})", finish.pid),
+            None,
+        )
     } else if s.agent_moved {
         (
             Verdict::Progress,
@@ -513,7 +816,7 @@ fn record_check(
             w: look.w,
             run: look.run,
             o: look.o,
-            waiting: !look.waits.is_empty(),
+            waiting: !look.waits.is_empty() || look.finish.is_some(),
             verdict,
             now: look.now,
         };
@@ -759,7 +1062,7 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
     let alive = run
         .watchdog_pid
         .is_some_and(|p| crate::procid::alive(p as u32, run.watchdog_started.map(|s| s as u64)));
-    if waits_for_a_spawn(conn, run)? {
+    if waits_for_a_spawn(conn, run)? || !gates::pending(conn, run)?.is_empty() {
         return Ok(!alive);
     }
     if running == 0 {
@@ -877,7 +1180,7 @@ pub fn reconcile_spans(
     refusals: &[TaskRefusal],
     observed: &Observed<'_>,
 ) -> Result<()> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let tx = begin_write(conn)?;
     let now = util::now();
     let mut waits = wait_reason::load(&tx, run_id, refusals_by_task(refusals), &now)?;
     if super::runs::get(&tx, run_id)?.status != RunStatus::Active.as_str() {
@@ -1171,6 +1474,7 @@ pub fn attempt_held(conn: &Connection, run: &Run) -> Result<Vec<tasks::Task>> {
 pub const GATE_READY: &str = "gate-ready";
 
 pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
+    let with_default = gates::held(conn, run)?;
     let mut out = Vec::new();
     for t in tasks::of_run(conn, &run.run_id)? {
         let Some(question) = t.gate_question() else {
@@ -1183,14 +1487,10 @@ pub fn gate_wakes(conn: &Connection, run: &Run) -> Result<Vec<Wake>> {
         {
             continue;
         }
-        let text = format!(
-            "[horch] QUESTION: {n} waits at an operator gate: {question}. Its blockers are done. Ask the operator, then open the gate with horch ledger requeue {n} \"<reason>\".",
-            n = t.short()
-        );
-        out.push(
-            Wake::new(OutboxEvent::Held, format!("gate:{}", t.task_id), text)
-                .on_board(GATE_READY.into()),
-        );
+        let gate = with_default.iter().find(|g| g.task.task_id == t.task_id);
+        if gate.is_none_or(|g| g.ready_at.is_some()) {
+            out.push(wakes::gate_question(&t, question, gate));
+        }
     }
     Ok(out)
 }
@@ -1327,6 +1627,44 @@ mod tests {
             })
             .unwrap();
         (dir, s, run, w)
+    }
+
+    #[test]
+    fn a_pass_of_the_watchdog_empties_a_large_log() {
+        let (dir, mut s, run, _) = setup();
+        s.conn()
+            .execute(
+                "INSERT INTO projects VALUES ('large', hex(zeroblob(?1)), 'now')",
+                [crate::taskledger::store::LOG_LIMIT],
+            )
+            .unwrap();
+        let log = dir.path().join("l.sqlite3-wal");
+        let len = || std::fs::metadata(&log).unwrap().len();
+        assert!(len() > crate::taskledger::store::LOG_LIMIT);
+        check_run(&mut s, &run, &Script(RefCell::new(Vec::new())), false).unwrap();
+        assert_eq!(len(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_notice_quote_the_role() {
+        const WORD: &str = "'a $(b) `c` d'\\''e'";
+        let (_dir, mut s, run, w) = setup();
+        let mut checked = one_check(&mut s, &run, &w, live(screen(1), "working"));
+        checked.role = Some("a $(b) `c` d'e".into());
+        let mut text = |notice: Notice| {
+            checked.notice = Some(notice);
+            notice_wake(&checked).unwrap().text
+        };
+        let since = "2031-01-01T10:00:00Z".to_string();
+        let limit = text(Notice::UsageLimit {
+            since: since.clone(),
+        });
+        assert!(limit.contains(&format!("horch tell {WORD} \"")), "{limit}");
+        assert!(limit.contains(&format!("horch ledger reap {WORD} \"")));
+        let reason = "a check".to_string();
+        let wait = text(Notice::LongWait { since, reason });
+        assert!(wait.contains(&format!("horch tell {WORD} \"")), "{wait}");
     }
 
     fn screen(mins: u64) -> Option<String> {
@@ -1721,7 +2059,7 @@ mod tests {
             exe: None,
             recent: false,
         };
-        right.stop(std::time::Duration::from_secs(5)).unwrap();
+        right.stop(std::time::Duration::from_secs(60)).unwrap();
         assert!(!reaper.join().unwrap().success(), "ended by SIGTERM");
     }
 
@@ -2073,6 +2411,192 @@ Would you like to run the following command?
         let sent = checks_after(&mut s, &run, steps);
         assert_eq!(sent, [false, false]);
         assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    const AT_A_LIMIT: &str = "⎿  You've hit your limit · resets 3pm (Europe/Berlin)\n› \n";
+
+    fn verdicts_every_10_min(
+        s: &mut Store,
+        run: &Run,
+        w: &str,
+        looks: &[Observation],
+    ) -> Vec<String> {
+        looks
+            .iter()
+            .map(|o| one_check(s, run, w, o.clone()).verdict)
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_at_a_usage_limit_is_reaped_only_6_hours_after_its_last_progress() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![pane("idle", 1, AT_A_LIMIT); 39];
+        let verdicts = verdicts_every_10_min(&mut s, &run, &w, &looks);
+        let dead = verdicts.iter().position(|v| v == "dead");
+        assert_eq!(dead, Some(37), "36 checks are 6 h: {verdicts:?}");
+    }
+
+    #[test]
+    fn a_worker_at_a_usage_limit_that_was_healthy_all_day_is_not_near_its_reap() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![idle(1), idle(1), pane("idle", 1, AT_A_LIMIT), idle(1)];
+        let rounds: Vec<i64> = looks
+            .into_iter()
+            .map(|o| one_check(&mut s, &run, &w, o).round)
+            .collect();
+        assert_eq!(rounds, [1, 2, 0, 1]);
+    }
+
+    fn verdict_after_each_10_min(
+        s: &mut Store,
+        run: &Run,
+        looks: Vec<Observation>,
+    ) -> Vec<Checked> {
+        let mut now = crate::clock::now();
+        looks
+            .into_iter()
+            .map(|o| {
+                now += TimeDelta::seconds(600);
+                let obs = Script(RefCell::new(vec![o]));
+                check_run_at(s, run, &obs, true, crate::clock::stamp(now))
+                    .unwrap()
+                    .remove(0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_that_only_answers_the_idle_nudges_is_dead_in_the_end() {
+        let (_d, mut s, run, w) = setup();
+        let answers_each_nudge = (1..=2).flat_map(|n| {
+            let quiet = Observation {
+                transcript_bytes: Some(100 * n),
+                ..idle(n)
+            };
+            [quiet.clone(), quiet]
+        });
+        let got = verdict_after_each_10_min(&mut s, &run, answers_each_nudge.collect());
+        let verdicts: Vec<_> = got.iter().map(|c| c.verdict.as_str()).collect();
+        assert_eq!(
+            verdicts[..4],
+            ["no_progress", "no_progress", "no_progress", "dead"],
+            "{got:?}"
+        );
+        assert_eq!(got[2].round, 2, "the answer adds no round: {got:?}");
+        assert_eq!(nudge_events(&s, &w).len(), 1);
+    }
+
+    #[test]
+    fn a_worker_that_records_progress_after_a_nudge_starts_at_round_0() {
+        let (_d, mut s, run, w) = setup();
+        verdict_after_each_10_min(&mut s, &run, vec![idle(1), idle(1)]);
+        assert_eq!(nudge_events(&s, &w).len(), 1);
+        s.conn()
+            .execute(
+                "UPDATE workers SET last_progress_at = '2999-01-01T00:00:00Z',
+                    last_progress_source = 'agent' WHERE worker_id = ?1",
+                [&w],
+            )
+            .unwrap();
+        let now = crate::clock::stamp(crate::clock::now() + TimeDelta::seconds(1800));
+        let obs = Script(RefCell::new(vec![idle(2)]));
+        let c = check_run_at(&mut s, &run, &obs, true, now)
+            .unwrap()
+            .remove(0);
+        assert_eq!((c.verdict.as_str(), c.round), ("progress", 0), "{c:?}");
+    }
+
+    #[test]
+    fn a_background_wait_of_2_hours_is_told_once_and_still_protects_the_worker() {
+        let (_d, mut s, run, w) = setup();
+        workers::set_wait(s.conn(), &w, "background", "cargo mutants", &[], 86_400).unwrap();
+        let got = verdict_after_each_10_min(&mut s, &run, vec![busy(1); 13]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        let told: Vec<_> = got.iter().map(notice_wake).collect();
+        assert_eq!(told[..11], vec![None; 11], "under 2 h");
+        let first = told[11].as_ref().expect("a wake at 2 h");
+        assert!(first.text.contains("cargo mutants"), "{}", first.text);
+        assert_eq!(told[12].as_ref(), Some(first), "the outbox keeps 1 of them");
+    }
+
+    fn record_finish(s: &Store, w: &str, pid: u32) -> std::path::PathBuf {
+        let task = workers::get(s.conn(), w).unwrap().task_id.unwrap();
+        let run = detach::run_path(&evidence::evidence_root(s.path()), &task, w);
+        detach::record(&run, pid).unwrap();
+        run
+    }
+
+    fn write_step_log(run: &Path, minutes_from_now: i64) {
+        let log = std::fs::File::create(run.with_file_name("1-check.log")).unwrap();
+        let at = crate::clock::now() + TimeDelta::minutes(minutes_from_now);
+        log.set_modified(at.into()).unwrap();
+    }
+
+    #[test]
+    fn a_worker_whose_finish_runs_is_not_dead_and_not_nudged() {
+        let (_d, mut s, run, w) = setup();
+        record_finish(&s, &w, std::process::id());
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 5]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        assert!(nudge_events(&s, &w).is_empty());
+    }
+
+    #[test]
+    fn a_working_pane_whose_finish_runs_is_not_dead_at_the_cap_of_herdr_checkins() {
+        let (_d, mut s, run, w) = setup();
+        record_finish(&s, &w, std::process::id());
+        let got = verdict_after_each_10_min(&mut s, &run, vec![busy(1); 9]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+    }
+
+    #[test]
+    fn a_finish_whose_process_is_gone_does_not_protect_its_worker() {
+        let (_d, mut s, run, w) = setup();
+        let mut gone = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        record_finish(&s, &w, gone.id());
+        gone.kill().unwrap();
+        gone.wait().unwrap();
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 3]);
+        let verdicts: Vec<_> = got.iter().map(|c| c.verdict.as_str()).collect();
+        assert_eq!(verdicts, ["no_progress", "no_progress", "dead"]);
+    }
+
+    #[test]
+    fn a_finish_that_starts_before_the_second_look_saves_its_worker() {
+        let (_d, mut s, run, w) = setup();
+        let looks = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 3]);
+        assert_eq!(looks[2].verdict, "dead");
+        record_finish(&s, &w, std::process::id());
+        let obs = Script(RefCell::new(vec![idle(1)]));
+        let second = recheck_dead(&mut s, &run, &obs, &w).unwrap();
+        assert_eq!(second.map(|c| c.verdict).as_deref(), Some("progress"));
+    }
+
+    #[test]
+    fn a_finish_that_writes_nothing_for_60_minutes_is_told_once_and_stops_nobody() {
+        let (_d, mut s, run, w) = setup();
+        let finish = record_finish(&s, &w, std::process::id());
+        write_step_log(&finish, 5);
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 8]);
+        assert!(got.iter().all(|c| c.verdict == "progress"), "{got:?}");
+        let told: Vec<_> = got.iter().map(notice_wake).collect();
+        assert_eq!(told[..6], vec![None; 6], "the log is 55 minutes old");
+        let first = told[6].as_ref().expect("a wake at 65 minutes");
+        let pid = std::process::id().to_string();
+        assert!(first.text.contains(&pid), "{}", first.text);
+        assert_eq!(told[7].as_ref(), Some(first), "the outbox keeps 1 of them");
+    }
+
+    #[test]
+    fn a_finish_whose_log_grows_is_not_told_about() {
+        let (_d, mut s, run, w) = setup();
+        let finish = record_finish(&s, &w, std::process::id());
+        write_step_log(&finish, 60);
+        let got = verdict_after_each_10_min(&mut s, &run, vec![idle(1); 11]);
+        assert!(got.iter().all(|c| notice_wake(c).is_none()), "{got:?}");
     }
 
     #[test]

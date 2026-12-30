@@ -65,15 +65,25 @@ Ship each step as its own deployment:
 2. Dual write: every writer writes both the old and the new form. Go on
    only when no instance of an older writer still runs.
 3. Backfill: copy existing rows in small batches. Each batch copies and
-   writes in 1 statement that skips rows a dual writer already set, so a
-   concurrent write cannot slip between the read and the write.
-4. Verify: count the rows where the 2 forms differ. Go on only at 0.
+   writes in 1 statement, only the rows where the 2 forms differ
+   (null-safe), so it corrects a stale value and a concurrent write cannot
+   slip between the read and the write. Do not skip a row because its new
+   form is set: during the roll of step 2 a new writer set both forms, then
+   an older writer changed only the old one. The old form wins, because
+   every writer still writes it. From the start of step 6 the new form
+   wins, and the backfill never runs again.
+4. Verify: compare every row, and count the rows where the 2 forms differ
+   (null-safe). A sample is not a proof. Go on only at 0. The filter and
+   the winner in step 3 and this full compare are rules of horch, not of
+   the book.
 5. Switch reads: read the new form, and keep writing both forms through the
    whole rollback window, so a rollback reads current old values.
 6. Stop writing the old form once the rollback window has passed.
 7. Contract: remove the old structure, or enforce the strict constraint.
 
-State the supported versions and the recovery of each step. Steps 1 to 6:
+Write the plan as a table with 1 row for each step: step, supported versions,
+go on when, abort when, recovery. For step 3 the recovery is to stop the job:
+a batch is safe to run again until step 6 starts. Steps 1 to 6:
 each deployment runs against the schema of the step before it and after
 it, and recovers by a revert to the step before it. Step 7: only versions
 that never read or write the old structure are supported, and recovery is

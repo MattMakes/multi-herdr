@@ -122,68 +122,17 @@ for example `manylinux2014_x86_64`, `3.12` and `cp312`.
 
 ## 3. Docker container
 
-This is the default place. For third-party code, use the skill
-`isolated-experiment-runs` if you have it: it adds stricter limits, a time limit
-and a run record. The short form below suits your own scripts.
+This is the default place. Type no `docker` command of your own beyond the probe.
+The skill `isolated-experiment-runs` owns the image, the packages, the limits, the
+secret scan and each container command, for your own scripts too. If it is not in
+your bundle, read it with `horch skills read isolated-experiment-runs`.
 
-Pick a base image that is already on the machine if one fits. If the image has
-to be pulled, name the registry and get a yes first.
-
-**Build step.** Installing packages needs the network. Say so, list the
-packages, and get a yes before you build. Make a lock for the image as in
-"Install packages from a lock", then use `env/` as the build context. It has the
-`Dockerfile`, the lock and small run records, but no data, raw output or keys:
-
-```dockerfile
-FROM <image>@sha256:<digest>
-COPY requirements.lock.txt /tmp/requirements.lock.txt
-RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.lock.txt
-```
-
-```sh
-docker build --pull=false \
-  --build-arg HTTP_PROXY= --build-arg http_proxy= \
-  --build-arg HTTPS_PROXY= --build-arg https_proxy= \
-  --build-arg FTP_PROXY= --build-arg ftp_proxy= \
-  --build-arg NO_PROXY= --build-arg no_proxy= \
-  --build-arg ALL_PROXY= --build-arg all_proxy= \
-  -t repro-<target> <target folder>/env
-```
-
-Put no key in the `Dockerfile` or in a build argument. The empty arguments stop a
-Docker client that has a proxy in its settings from passing that address, which
-can hold a password, to the build.
-
-**Experiment runs.** Mount one folder and keep the network off:
-
-```sh
-docker run --rm --pull never --name repro-<target>-<run-id> \
-  --network none \
-  --cap-drop ALL --security-opt no-new-privileges=true \
-  --memory 4g --memory-swap 4g --cpus 2 --pids-limit 256 \
-  --user "$(id -u):$(id -g)" --env HOME=/work/cache \
-  --env HTTP_PROXY= --env http_proxy= --env HTTPS_PROXY= --env https_proxy= \
-  --env FTP_PROXY= --env ftp_proxy= --env NO_PROXY= --env no_proxy= \
-  --env ALL_PROXY= --env all_proxy= \
-  --mount "type=bind,source=<target folder>,target=/work" \
-  --workdir /work \
-  repro-<target> python scripts/<script>.py
-```
-
-- Create `cache/` in the target's folder beforehand, so that libraries have a
-  place for their caches.
-- Pass a variable only as `--env NAME=value`, and only one that the user named.
-  `--env NAME` without a value copies the value from the host.
-- Add `--gpus "device=<number>"` only for GPU work, with the GPU that the user
-  named.
-- Mount nothing else: not the home folder, the whole project or the Docker
-  socket. Pass no credential variables or files, and do not use `--privileged`.
-- If one step needs the network, such as a dataset download, say which step
-  and which hosts. Once the user agrees, run that step alone with the network
-  on, store the data in the target's folder, and turn the network off again
-  for the next run.
-- Record the image id in `env/`. This command prints it:
-  `docker image inspect --format "{{.Id}}" repro-<target>`.
+- `<target>` is its experiment name, so both skills use the same folder. It takes at
+  most 41 characters.
+- Its `out/<run-id>/` is the `raw/<run-id>/` of this skill. Do not copy the output.
+  Name the file in `out/<run-id>/` as the `raw` value in `results.json`.
+- Its `records/` holds the image digest, the limits and the package list. In
+  `env/`, record only the seeds, the settings and the hardware.
 
 ## 4 and 5. Modal and RunPod
 

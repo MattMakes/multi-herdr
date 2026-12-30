@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use horch_core::runtime::{process, RuntimeContext};
+use horch_core::taskledger::step_back;
+use horch_core::workspace::paneshell::{shell_word, PaneShell};
 
 pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     if cfg!(windows) {
@@ -27,6 +29,9 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .context("the running binary has no file name")?;
     let target = dir.join(file_name);
 
+    if let Some(refusal) = step_back::update_refusal(&ctx.paths.ledger_db)? {
+        bail!(refusal);
+    }
     place_horch(&source, &dir, &target)?;
     let herdr = horch_core::workspace::PaneHost::of(ctx);
     if let Err(e) = super::telemetry::restart_if_stale(ctx, &herdr, &target) {
@@ -90,16 +95,20 @@ fn path_help(dir: &Path, on_path: bool) -> String {
 
 fn add_to_path_help(dir: &Path) -> String {
     if cfg!(windows) {
-        format!(
-            "  PowerShell (current session):\n    $env:Path = \"{d};$env:Path\"\n\n  Permanently, for future sessions:\n    setx PATH \"{d};$($env:Path)\"",
-            d = dir.display()
-        )
+        windows_path_help(dir)
     } else {
         format!(
-            "  Add to ~/.zshrc (or ~/.bashrc):\n    export PATH=\"{}:$PATH\"",
-            dir.display()
+            "  Add to ~/.zshrc (or ~/.bashrc):\n    export PATH={}:\"$PATH\"",
+            shell_word(&dir.to_string_lossy())
         )
     }
+}
+
+fn windows_path_help(dir: &Path) -> String {
+    let entry = PaneShell::PowerShell.quote(&format!("{};", dir.display()));
+    format!(
+        "  PowerShell (current session):\n    $env:Path = {entry} + $env:Path\n\n  Permanently, for future sessions:\n    setx PATH ({entry} + $env:Path)"
+    )
 }
 
 const FLEET_LAUNCHER: &str = include_str!("../../../../scripts/herdr-fleet");
@@ -174,16 +183,12 @@ fn durable_roster(git: &horch_core::taskledger::git::Git, teammates: &Path) -> P
 
 const TEAMMATES_LINE: &str = "HORCH_TEAMMATES_DIR=\"__TEAMMATES_DIR__\"";
 
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
 fn render_launcher(template: &str, teammates: Option<&Path>) -> String {
     match teammates {
         Some(dir) => {
             let line = format!(
                 "HORCH_TEAMMATES_DIR={}",
-                shell_quote(&dir.to_string_lossy())
+                PaneShell::Posix.quote(&dir.to_string_lossy())
             );
             template.replace(TEAMMATES_LINE, &line)
         }
@@ -603,12 +608,6 @@ mod tests {
         assert_eq!(durable_roster(&g, &outside), outside);
     }
 
-    #[test]
-    fn shell_quote_escapes_single_quotes() {
-        assert_eq!(shell_quote("/a b"), "'/a b'");
-        assert_eq!(shell_quote("it's"), "'it'\\''s'");
-    }
-
     #[cfg(unix)]
     #[test]
     fn render_launcher_quotes_a_roster_path_with_shell_characters() {
@@ -748,9 +747,23 @@ mod tests {
             help.ends_with("\n\nThen open a new terminal, cd into a project, and run: horch fleet")
         );
         if cfg!(windows) {
-            assert!(help.contains("setx PATH \"/x/bin;"));
+            assert!(help.contains("setx PATH ('/x/bin;' + $env:Path)"));
         } else {
-            assert!(help.contains("export PATH=\"/x/bin:$PATH\""));
+            assert!(help.contains("export PATH=/x/bin:\"$PATH\""));
+        }
+    }
+
+    #[test]
+    fn the_path_help_quotes_the_value() {
+        let dir = Path::new("/a $(b) `c`/d'e\nf");
+        let windows = windows_path_help(dir);
+        let entry = "'/a $(b) `c`/d''e\nf;'";
+        assert!(windows.contains(&format!("$env:Path = {entry} + $env:Path\n")));
+        assert!(windows.contains(&format!("setx PATH ({entry} + $env:Path)")));
+        if cfg!(unix) {
+            let unix = add_to_path_help(dir);
+            let line = "export PATH='/a $(b) `c`/d'\\''e\nf':\"$PATH\"";
+            assert!(unix.ends_with(line), "{unix}");
         }
     }
 }

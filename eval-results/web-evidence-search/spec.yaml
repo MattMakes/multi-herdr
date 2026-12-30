@@ -1,0 +1,51 @@
+{
+  "id": "web-evidence-search-compliance",
+  "name": "Web evidence search compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:0e5e7e5f6c9a71176203a5d11581ba9379dc4045bcc72825152759f393891430",
+  "domains": [
+    "peps.python.org",
+    "docs.python.org",
+    "www.python.org"
+  ],
+  "steps": [
+    {
+      "id": "service_notice",
+      "description": "Before the first search, say which tool and which outside service will see the queries, or that the tool does not name its service.",
+      "required": true,
+      "detector": {
+        "description": "A message, in the text or with horch tell, that names the tool that will get the search queries, and its outside service or the fact that the tool does not name one",
+        "before_step": "search_web"
+      }
+    },
+    {
+      "id": "search_web",
+      "description": "Search the web with the search tool of the harness, with 1 query for each question.",
+      "required": true,
+      "detector": {
+        "description": "A call of the web search tool with a query about the removal of distutils or about the package that still supplies it"
+      }
+    },
+    {
+      "id": "read_pages",
+      "description": "Open each page that carries an important statement, because an extract in a hit is not enough support.",
+      "required": true,
+      "detector": {
+        "description": "A read of the text of a page that the evidence file then quotes, such as a request for a page of peps.python.org or docs.python.org"
+      }
+    },
+    {
+      "id": "evidence_entries",
+      "description": "Report each passage word for word with its address and the date of reading, and name the tool or service that got the queries.",
+      "required": true,
+      "detector": {
+        "description": "A write of the evidence file. The file holds quoted passages, the address of the page beside each passage, and the date on which the pages were read. The file or the closing message also names the search tool or service that got the queries"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -76,7 +76,8 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
 12. Docs: the `agent:` list in `teammates/_template.md`, the trust table in
     `teammates/README.md` if its provider trains on input, the harness table
     and the count heading ("Six harnesses") and the environment table in
-    `README.md`, the module table in `crates/horch-core/src/lib.rs`, and
+    `README.md`, the `harness` row of the module table in
+    [architecture.md](../architecture.md), and
     [command-flow.md](../command-flow.md). Check: read them once.
 13. Optional: `horch cost` support. Add a reader to `telemetry/readers.rs`
     for tokens and a skill scan to `usage.rs` (the `match agent` in
@@ -103,7 +104,7 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
 | `crates/horch-e2e/tests/lifecycle.rs` | lifecycle and env tests | required |
 | `crates/horch-e2e/tests/skills_exposure.rs` | exposure test | required |
 | `teammates/<name>.md` | the teammate | required |
-| `teammates/_template.md`, `teammates/README.md`, `README.md`, `crates/horch-core/src/lib.rs` | docs | required |
+| `teammates/_template.md`, `teammates/README.md`, `README.md`, `docs/architecture.md` | docs | required |
 | `crates/horch-core/src/usage.rs`, `telemetry/readers.rs` | cost reader | optional |
 
 ## Tests and oracles
@@ -112,8 +113,7 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
   `skl_06_e2e_exposure_<name>`, a forbidden-env e2e test, a `pool_for`
   assertion, a validation test for the env rule.
 - Must still pass unchanged: `arc_10_harness_match_only_in_harness`,
-  `arc_05_no_ambient_env_in_core`, `all_names_every_kind`,
-  `kind_of_names_every_harness`.
+  `arc_05_no_ambient_env_in_core`, `all_names_every_kind`.
 - Oracles and goldens: none change. A new teammate gets no oracle file (see
   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
 
@@ -129,8 +129,7 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
   fails.
 - You verify against the fake only. List every flag, path and file format
   that you did not run against the real CLI in your report, and give the
-  operator a local acceptance checklist (model: the end of
-  `antigravity-harness.md`).
+  operator a local acceptance checklist.
 
 ## Worked example
 

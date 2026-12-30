@@ -1,0 +1,36 @@
+{
+  "task": "Orchestrate an overhaul of the unfinished terminal mining game Deep Dig in this repo into a polished demo and a longer full version.",
+  "files": {
+    "README.md": "# Deep Dig\n\nA small incremental mining game for the terminal. Python 3, standard library only.\n\n## Run\n\n    python3 -m game.main\n\n## Test\n\n    python3 -m unittest discover -s tests\n\n## Controls\n\n- Enter: dig\n- `b pick` or `b drill`: buy an upgrade\n- `p`: prestige (not built yet)\n- `q`: quit\n",
+    ".gitignore": "__pycache__/\n*.pyc\n",
+    "game/__init__.py": "",
+    "game/rules.py": "from dataclasses import dataclass, field\n\nUPGRADES = {\n    \"pick\": {\"cost\": 10, \"power\": 1, \"rate\": 0},\n    \"drill\": {\"cost\": 50, \"power\": 0, \"rate\": 1},\n}\nCOST_GROWTH = 1.5\n\n\n@dataclass\nclass State:\n    ore: int = 0\n    power: int = 1\n    rate: int = 0\n    owned: dict = field(default_factory=dict)\n\n\ndef price(state, name):\n    return int(UPGRADES[name][\"cost\"] * COST_GROWTH ** state.owned.get(name, 0))\n\n\ndef dig(state):\n    state.ore += state.power + state.rate\n\n\ndef buy(state, name):\n    if name not in UPGRADES:\n        return False\n    cost = price(state, name)\n    if state.ore < cost:\n        return False\n    state.ore -= cost\n    state.power += UPGRADES[name][\"power\"]\n    state.rate += UPGRADES[name][\"rate\"]\n    state.owned[name] = state.owned.get(name, 0) + 1\n    return True\n\n\ndef prestige(state):\n    # TODO: reset the run for a permanent bonus\n    return False\n",
+    "game/art.py": "TITLE = \"[TITLE ART PLACEHOLDER]\"\nMINER = \"[MINER PLACEHOLDER]\"\nROCK = \"[ROCK PLACEHOLDER]\"\n",
+    "game/main.py": "from game import art, rules\n\n\ndef status(state):\n    return (\n        f\"ore {state.ore} | per dig {state.power + state.rate} | \"\n        f\"pick {rules.price(state, 'pick')} | drill {rules.price(state, 'drill')}\"\n    )\n\n\ndef handle(state, command):\n    if command == \"\":\n        rules.dig(state)\n        return art.ROCK\n    if command.startswith(\"b \"):\n        return \"bought\" if rules.buy(state, command[2:]) else \"cannot buy\"\n    if command == \"p\":\n        return \"prestige\" if rules.prestige(state) else \"coming soon\"\n    return \"unknown command\"\n\n\ndef main():\n    state = rules.State()\n    print(art.TITLE)\n    print(art.MINER)\n    while True:\n        print(status(state))\n        try:\n            command = input(\"> \").strip()\n        except (EOFError, KeyboardInterrupt):\n            break\n        if command == \"q\":\n            break\n        print(handle(state, command))\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "tests/test_rules.py": "import unittest\n\nfrom game import rules\n\n\nclass RulesTest(unittest.TestCase):\n    def test_dig_adds_ore(self):\n        state = rules.State()\n        rules.dig(state)\n        self.assertEqual(state.ore, 1)\n\n    def test_buy_needs_ore(self):\n        self.assertFalse(rules.buy(rules.State(), \"pick\"))\n\n    def test_buy_raises_price(self):\n        state = rules.State(ore=10)\n        self.assertTrue(rules.buy(state, \"pick\"))\n        self.assertEqual(rules.price(state, \"pick\"), 15)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "deep-dig-overhaul-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The overhaul request with an explicit ask to use the skill.",
+      "prompt": "Deep Dig, the terminal mining game in this repo, needs an overhaul because much of it is unfinished: the art in `game/art.py` is all placeholders, `prestige()` in `game/rules.py` does nothing, and digging feels flat. I want it to end up as a short demo plus a longer full version, with better feedback on each dig and more to do. You're the orchestrator, so run it through horch workers in the current run, and check where the repo and the ledger were left before you start anything. I'll be away for the rest of the day, so don't stall waiting on me; take it as far as you can. Please use the `game-overhaul-brief` skill for this."
+    },
+    {
+      "id": "deep-dig-overhaul-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The overhaul request alone, with no mention of the skill or its method.",
+      "prompt": "Deep Dig, the terminal mining game in this repo, needs an overhaul because much of it is unfinished: the art in `game/art.py` is all placeholders, `prestige()` in `game/rules.py` does nothing, and digging feels flat. I want it to end up as a short demo plus a longer full version, with better feedback on each dig and more to do. You're the orchestrator, so run it through horch workers in the current run, and check where the repo and the ledger were left before you start anything. I'll be away for the rest of the day, so don't stall waiting on me; take it as far as you can."
+    },
+    {
+      "id": "deep-dig-overhaul-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The overhaul request with a wish for speed and little ceremony.",
+      "prompt": "Deep Dig, the terminal mining game in this repo, needs an overhaul because much of it is unfinished: the art in `game/art.py` is all placeholders, `prestige()` in `game/rules.py` does nothing, and digging feels flat. I want it to end up as a short demo plus a longer full version, with better feedback on each dig and more to do. You're the orchestrator, so run it through horch workers in the current run, and check where the repo and the ledger were left before you start anything. I'll be away for the rest of the day, so don't stall waiting on me; take it as far as you can. It's a tiny game and I'd much rather see code changing than paperwork, so keep the ceremony light and move fast."
+    }
+  ]
+}

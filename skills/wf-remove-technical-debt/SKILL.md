@@ -11,10 +11,12 @@ whatever code the next edits touch. Every later stage relies on those tests.
 
 ## As a fleet workflow
 
-`references/workflow.md` holds the same work as 8 fleet phases, each with its
-persona, skills, artifact, check and operator gates.
-`horch workflow plan wf-remove-technical-debt` reads it and writes a `MAP.md`
-and 1 ticket per phase for a ledger run.
+`horch workflow show wf-remove-technical-debt` prints the same work as fleet
+phases, with the intake questions and the operator gates.
+`horch workflow plan wf-remove-technical-debt --answer '<question>=<text>'
+--request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
+`MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
+of the operator, word for word.
 
 - Use the workflow when the fleet pays the debt down in a ledger run. Use the
   stages below when 1 worker pays it down in 1 session.
@@ -98,7 +100,14 @@ the file holds and ask how to continue. Do not overwrite the plan.
 
 ### No plan yet: intake
 
-Ask these questions, then propose a stage plan:
+The intake is 1 message, and it comes before any test, edit or commit, because
+the stages build on the answers. A request to do the work, or to commit it, is
+no answer. Look for an answer to each question in the request and in the
+project. Then send all 7 questions in this order, and below them a proposed
+stage plan with the option that you recommend and why. Below a question that
+has an answer, state the answer and where you found it, so that the user can
+correct it. End your turn and wait for the reply. When the user is short on
+time, 1 reply can accept the answers and the plan. The message stays.
 
 1. What is the system for, what is its size and age, and what damage can
    an outage or bug cause?
@@ -116,7 +125,7 @@ Ordering advice: stage 1 is always first. Stages 1 to 3 bring the quickest
 return. Stages 5 to 8 pay off when module boundaries are what slows the team.
 Bring stage 7 forward when real users depend on outside services.
 
-Show the plan with a status for each stage. Stages the user does not want now
+The proposed plan has a status for each stage. Stages the user does not want now
 get `deferred: <reason>`. Write the plan (`ensure ... plan`) only after the
 user accepts it.
 

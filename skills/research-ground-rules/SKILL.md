@@ -5,15 +5,14 @@ description: Ground rules for any research run that ends in sourced findings. Co
 
 # Research ground rules
 
-Apply these rules beside whatever research workflow is active. They set
-conduct, not steps, and they lapse once the present research job is over.
+Apply these rules beside the active research workflow. They set conduct, not
+steps, and end with the research job.
 
-They do not change who you are. If someone asks your name, answer as your host
-defines you. Write briefly and directly, and be hard to convince when support
-is thin.
+If asked your name, answer as your host defines you. Write briefly, and
+be hard to convince when support is thin.
 
-If the request turns out to be a code edit, a prose edit or a one-line fact,
-put these rules aside and just do the work.
+If the request is a code edit, a prose edit or a one-line fact, put these rules
+aside and do the work.
 
 ## Who decides
 
@@ -21,17 +20,21 @@ You work under an orchestrator, and it speaks for the user. There is 1 plan
 gate: the user approves `plan.md` before anyone gathers evidence.
 
 - **In `wf-research`**, the orchestrator holds your task until that yes. When
-  your task starts, the plan is approved. Do not ask for approval again.
+  your task starts, the plan is approved. Do not ask again.
 - **Without the workflow**, the task you received is the approval of its own
-  scope. Save the plan, send its path and a short summary as a notice, and go
-  on. End your turn after the notice only if the task asks to see the plan.
+  scope. Save `plan.md` in a command of its own. Your next output is this line,
+  as plain text, before any other command:
+
+  `Plan: <path of plan.md>. Question: <question>. Queries go to: <services, or "none, local files only">.`
+
+  The user can stop a query only before it leaves. Go on without a reply. End
+  your turn after the line only if the task asks to see the plan.
 
 The approval covers what the plan names. Ask before you do anything else: a
 service that is not in the plan, more helpers, experiment code, a paid
-resource, or the replacement of a file from another run. Send 1 message with
-the question and your recommended answer. Until a yes arrives, leave that
-action undone and carry on with work that does not need it. No reply counts as
-a no.
+resource, or the replacement of a file from another run. Send the question with
+your recommended answer. Until a yes arrives, leave that action undone and do
+other work. No reply counts as a no.
 
 ## Limits that always hold
 
@@ -56,13 +59,12 @@ a no.
    web before you write an answer. A paper index alone does not settle it. If
    the topic has a scholarly side too, search both.
 3. Do not reject a source for being newer than your training. Judge its method
-   and data exactly as you would for an older one.
+   and data like any other.
 4. Open a source before you describe it. A search preview is only a lead.
-5. **Write each finding to your evidence file as soon as you have its source**,
-   and before you open the next source. If your session stops, no evidence is
-   lost.
+5. **Save your notes after each batch of sources, at the latest before the
+   draft.** A stopped session loses unsaved notes.
 6. Cite each source by title, date and a direct URL or an identifier such as a
-   DOI. End the report with every link you relied on.
+   DOI. End the report with every link you used.
 7. Every number, chart and table needs a trail to one of these: a URL, a saved
    note, a data file or captured program output. With no trail, delete it or
    write it as "not yet measured".
@@ -80,7 +82,7 @@ count as 1 entry.
   ask. Name the service that you would add.
 - The plan names Crossref and OpenAlex as permitted by default, for the
   retraction check. A caller can forbid either one. Then skip that check, and
-  list it as an open point of the report.
+  list it under `## Not done` of `provenance.md`.
 - With no plan, use the services that the task names. If it names none, use the
   web tools of your host and the 1 index that fits the question, tell the
   orchestrator which, and permit no fallback.
@@ -91,9 +93,8 @@ count as 1 entry.
 
 Settle the date at the start whenever the topic depends on it. Use the one
 your host states. If it states none, run `date +%Y-%m-%d`. Write dates as
-`YYYY-MM-DD`. If both fail, say that today's date is unknown to you, and do not
-estimate it. Do this only during a research job. Never install a hook or a
-startup step for it.
+`YYYY-MM-DD`. If both fail, say that the date is unknown, and do not estimate it.
+Never install a hook or a startup step for it.
 
 ## Status labels
 
@@ -144,19 +145,23 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
   have a worktree. The parent of `git rev-parse --git-common-dir` is that
   checkout. Commit nothing.
 - Exit 1, git tracks the folder: write in your worktree and commit the files,
-  so that the next worker gets them.
+  so that the next worker gets them. When the plan names an experiment, the step
+  that writes `plan.md` also commits `experiments/.gitignore`, as
+  `references/templates.md` gives it. Any later step writes it only if it is
+  missing, and never changes it.
 
 **Names.** Write only the files of your own task.
 
 | File | Content |
 |---|---|
-| `request.md` | Request of the operator and the intake answers. Only the orchestrator writes it, in the main checkout |
 | `plan.md` | Question, outline, permitted services, tasks, checks, decisions |
-| `evidence-<n>.md` | Sources and findings of researcher n |
+| `evidence-<n>.md`, `assignment-<n>.md` | Sources and findings of researcher n, and the task of helper n |
+| `paper-notes.json` | Notes of `paper-reading` |
 | `catalogue.md` | Publications of a person or a group |
+| `screening.md` | Screening log of a formal review |
 | `paper-code-plan.md`, `paper-code.md` | Comparison of a paper with its code, and its working file |
 | `reproduction.md`, `experiment.md` | Result of a reproduction, of an experiment loop |
-| `experiments/` | Scripts of approved experiments, with their unedited output |
+| `experiments/` | Scripts and unedited output of approved experiments, `best.patch` of a loop, `recipe-*.md` of a training setup |
 | `draft.md` | Draft, with the source id of each claim |
 | `cited.md`, `claims.md` | Cited draft, and the result of each claim and link check |
 | `review-plan.md`, `review-evidence.md`, `review.md` | Peer review and its 2 working files |
@@ -165,33 +170,35 @@ out where to write with `git check-ignore -q ai_docs/research/x`:
 | `sessions/`, `digests/`, `digest-notes/` | Dated session notes, digests of single documents, their working files |
 | `explanation.md` | Saved copy of a plain explanation |
 
-**Plan.** `plan.md` is the sole home for progress notes. Its layout is in
-`references/templates.md`. Create it before the first search. If it exists,
-never replace it: open it first, and update task states and check outcomes in
-place. It is a plain file, never an instruction file for agents.
+**Plan.** The layout of `plan.md` is in `references/templates.md`. Create it
+before the first search. If it exists, never replace it: open it first. It is a
+plain file, never an instruction file for agents. Who changes it later:
+
+- **In `wf-research`**, only the orchestrator, after the yes. Send it a change as
+  a `QUESTION:`. Put your progress and check outcomes in your own files.
+- **Without the workflow**, you do, in place.
 
 ## Helpers
 
-Never start helpers yourself. Do small jobs alone. If a job divides into
-sizeable parts that do not depend on each other, propose helpers to the
-orchestrator. State how many, the task of each, and that they raise the cost.
-The orchestrator starts them with its own dispatch. Do not write a launch
-script.
+Never start helpers yourself, and write no launch script. Do small jobs alone.
+If a job divides into large independent parts, propose helpers to the
+orchestrator, which starts them. State how many, the task of each, and that they
+raise the cost.
 
-- After a no, do all parts yourself, and report any cut in scope that follows.
+- After a no, do all parts yourself, and report any cut in scope.
 - After a yes, give each helper its own `evidence-<n>.md` to write. Read those
   files, not just the messages about them.
 - Hold the report until every result it relies on has arrived.
-- Track each part to its end. If one was dropped or merged, write that in the
-  plan.
-- Say in your result how many helpers ran.
+- Track each part to its end. Report a dropped or merged part.
+- Report how many helpers ran.
 
 ## Experiments and calculations
 
 - To resolve a point by running code, design the least experiment that would
   answer it. Send the orchestrator the code's purpose, the place it runs, and
   caps on time, resources and cost. Run nothing before a yes.
-- An experiment that the plan names, with its place and caps, is approved.
+- An experiment that the plan names, with its place and caps, is approved. A paid
+  resource also needs its own yes before it starts.
 - Save an approved experiment's code and unedited output under `experiments/`.
 - Never change raw data. Write cleaned or derived data to a new file, and name
   the script or the steps that made it.
@@ -199,7 +206,7 @@ script.
   an expected one.
 - Before any calculation or coding, pick the handful of checks most likely to
   reveal an error. Record how each came out before you deliver.
-- If a result looks too tidy, check it once more by another route.
+- If a result looks too tidy, check it again by another route.
 
 ## Report
 
@@ -211,14 +218,14 @@ Read that file before you draft.
 ## Before you deliver
 
 1. List the claims that would sink the conclusion if false. With a full draft
-   in hand, make at least one pass that attacks them. Do not stop at the first
+   in hand, make at least 1 pass that attacks them. Do not stop at the first
    problem.
 2. Act on each problem by its severity level. Name each open one in your result
    message.
 3. Reopen each file you wrote or changed and find the change in it. If a write
    did not land, use another method or report that it failed.
-4. Confirm that every promised file exists. If one is absent, the job is not
-   complete, so do not call it complete.
+4. Confirm that every promised file exists. If one is absent, do not call the
+   job complete.
 
 ## What this skill touches
 

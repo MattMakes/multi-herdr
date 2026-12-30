@@ -1,6 +1,6 @@
 # Phase-scoped skills
 
-The skills in `skills/` are repo-owned. [skills/README.md](../skills/README.md) lists every skill with its kind. [copied.json](../skills/copied.json) lists the copied files of each skill. The phase catalogs below use only process skills. Every other skill (design skills, `orchestrate`, `skill-creator`) belongs to no phase: they attach to a teammate by name, in its `skills:` list. They are compiled into `horch`; an installed binary works without a source checkout. No skill download or global installation happens when a worker starts.
+The skills in `skills/` are repo-owned. `horch skills` lists every skill. [skills/README.md](../skills/README.md) lists the skills that hold copied files, each with its kind, and [copied.json](../skills/copied.json) lists those files. A skill in neither is own text. The phase catalogs below use only process skills. Every other skill (design skills, `orchestrate`, `skill-creator`) belongs to no phase: they attach to a teammate by name, in its `skills:` list. They are compiled into `horch`; an installed binary works without a source checkout. No skill download or global installation happens when a worker starts.
 
 | Phase | Fleet catalog |
 |---|---|
@@ -17,12 +17,14 @@ A teammate's `phase` selects its default catalog; `skills` adds specific bundled
 
 ```sh
 horch skills --phase implementation --json
-horch spawn codex-sol --phase research "Investigate the storage migration"
-horch spawn sonnet --phase plan "Write a plan from ai_docs/research/storage.md"
-horch spawn prime --phase implementation "Implement ai_docs/plans/storage.md"
-horch spawn opencode-pickle --phase validation "Validate the completed storage change"
-horch spawn --resume RECORD_ID --phase validation "Check the final diff"
+horch ledger task "Investigate the storage migration" --persona codex-sol
+horch spawn codex-sol --phase research
+horch ledger task "Write a plan from ai_docs/research/storage.md" --persona sonnet
+horch spawn sonnet --phase plan
+horch spawn --resume RECORD_ID --phase validation
 ```
+
+`horch spawn` takes no task text: queue the task first. `horch ledger task` prints `Run next: horch spawn <persona> --run <slug>`. Add `--phase` to that line.
 
 The `ai_docs/` paths are examples of scratch plan files. `ai_docs/` is local scratch and is not in git.
 

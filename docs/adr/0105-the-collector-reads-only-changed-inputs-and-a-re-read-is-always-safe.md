@@ -6,6 +6,13 @@ the collector (`crates/horch-core/src/telemetry/collect.rs`) keeps a change
 stamp per session-record file, per input and per directory, and reads only
 what changed since the last tick.
 
+An idle tick checks no settled session. A state root with 28,488 session records
+kept 1 CPU core busy while nothing changed, because the cost grew with the
+history. So the collector reads the ledger only when its `data_version` changed.
+A fleet of 25 workers commits about 1 time per second, so even then it reads
+only the rows of live and recent records at once, and all rows at most each
+30 s. A session that is quiet and ended is checked again each 30 s.
+
 `crates/horch-core/src/telemetry/readers.rs` holds 1 incremental reader per
 harness. A reader copies usage fields only: no message text, tool input or
 tool output ever leaves it (TEL-11). Every event carries an id that is stable
@@ -30,6 +37,14 @@ where it stands.
   end, so a write during the poll shows next tick and new data is never
   marked as seen. A directory is stamped before it is read, for the same
   reason.
+- A change to an old, ended record or a late write to its transcript shows after
+  30 s at most. A live session is checked at each tick. An event can leave a time
+  window up to 30 s late.
+- `data_version` changes only for a write by another connection, so the
+  connection that watches the ledger must never write. When a read of the ledger
+  fails, the last good rows stay.
+- The split of the rows needs no index and no schema change, so old workers keep
+  running.
 - A session-record file that does not parse keeps its last good copy and is
   read again next tick, because a write may be in flight.
 - OpenCode keeps its sessions in SQLite, so the collector stamps the database

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-safe-refactor
-source_digest: "sha256:72f4e4aaff5811545e20d18856ef6c4e21ba7090ea1762d344e8616efe56a4da"
+source_digest: "sha256:57b23b12ad9f5124c4e882bdd7af420f11dc72b2a2aff4480a70853e0cc54c75"
 kind: workflow
 category: godot
 intent: >-
@@ -151,8 +151,8 @@ scenes:
     steps:
       - id: record-test-baseline
         when: "the change is planned and no edit is made"
-        do: "Run the full suite and the focused filters for the affected files; save each pass, fail and skip count."
-        check: "the counts are in a file, not only in the scroll-back"
+        do: "Run the full suite and the focused filters for the affected files, and write the output to tests_before.txt outside the repository."
+        check: "the file holds the pass, fail and skip counts"
         source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: pick-reference
         when: "the baseline is recorded"
@@ -162,8 +162,8 @@ scenes:
         source: {file: SKILL.md, section: "Method: behaviour identity proof"}
       - id: remove-drift
         when: "the reference is chosen"
-        do: "Use the same seed, a fixed frame rate and no delta smoothing; pin timing settings such as hit-stop; make the baseline twice and diff the 2 runs."
-        check: "the 2 runs match byte for byte; if not, 5 base runs give a minimum and maximum per value, no value drifts by more than 1% of its mean, and the report calls the proof a range check"
+        do: "Use the same seed, a fixed frame rate and no delta smoothing; pin timing settings such as hit-stop; run the reference twice, into ref_a.txt and ref_b.txt, and compare them with cmp."
+        check: "the 2 files match byte for byte; if not, 5 base runs give a minimum and maximum per value, no value drifts by more than 1% of its mean, and the report calls the proof a range check"
         needs: [pick-reference]
         report_skip_reason: true
         source: {file: SKILL.md, section: "Method: behaviour identity proof"}
@@ -318,9 +318,9 @@ scenes:
     steps:
       - id: report-proof
         when: "the checks pass"
-        do: "Report the baseline and final test counts, the reference type and its hash before and after, the paired timings of a speed change, the range of a range check and what the reference does not cover."
+        do: "End the report with 6 lines: Reference: (its command), Hash before:, Hash after:, Tests before:, Tests after: (pass, fail and skip counts) and Not covered:. Add the paired timings of a speed change or the range of a range check."
         check: "the report names each reference hash and each test count, and a reader can rerun the proof from it"
         needs: [compare-reference]
         report_skip_reason: true
-        source: {file: references/proof-report.md, section: Proof report}
+        source: {file: SKILL.md, section: "Method: behaviour identity proof"}
 findings: []

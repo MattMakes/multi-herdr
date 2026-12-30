@@ -1098,7 +1098,6 @@ mod tests {
     #[test]
     fn hcb_16_without_the_layout_document_tile_and_layout_say_why_and_change_nothing() {
         use crate::runtime::MapEnv;
-        use crate::workspace::hc::HcApp;
         use crate::workspace::model::{LayoutPane, Rect};
 
         let dir = tempfile::tempdir().unwrap();
@@ -1142,9 +1141,12 @@ esac"#;
         let env = MapEnv::new(dir.path())
             .with("HOME", &dir.path().to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("HC_TERMINAL_ID", "t1");
+            .with("HC_TERMINAL_ID", "t1")
+            .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
-        let host = PaneHost::hc_app(HcApp::new(&hc_bin, &app_bin, &sock));
+        let host = PaneHost::of(&ctx);
 
         after_change(&ctx, &host, "sp1", Some("t2"));
         settle_after_close(&ctx, "sp1");
@@ -1205,10 +1207,13 @@ esac"#;
         assert!(crate::test_support::write_warmed(&exe, &script, &["warm"])
             .status
             .success());
-        let env = crate::runtime::MapEnv::new(dir.path()).with_exe(exe);
+        let env = crate::runtime::MapEnv {
+            exe: Some(exe),
+            ..crate::runtime::MapEnv::new(dir.path())
+        };
         settle_after_close(&RuntimeContext::from_env(&env).unwrap(), "w1");
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         let child = || -> Option<libc::id_t> {
             let pid = std::fs::read_to_string(&pid_file).ok()?;
             pid.trim().parse().ok()

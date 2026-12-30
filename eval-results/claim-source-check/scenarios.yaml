@@ -1,0 +1,31 @@
+{
+  "task": "Check the papers and the numbers of a blog draft and save a version with citations that can be published.",
+  "files": {
+    "README.md": "# Analytics blog\n\nEach post is 1 Markdown file in `docs/`. The page is built from it as it is.\n",
+    "docs/research-numbers.md": "# Research numbers worth knowing\n\n## Open access\n\nAt least 28% of the scholarly literature is open access, and the share is growing (Piwowar et al., 2018).\n\n## Replication\n\nA team repeated 100 psychology studies. 63% of the replications had significant results, against 97% of the original studies (Open Science Collaboration, 2015).\n\n## Changing minds\n\nOne conversation with a gay canvasser changes how a voter sees same-sex marriage, and the effect lasts for at least 9 months (LaCour and Green, 2014).\n\n## Open data\n\nStudies that shared their microarray data received 9% more citations (Piwowar and Vision, 2010).\n\n## Writing the test first\n\nIt is verified that the order in which developers write test and code has no important influence on quality. The analysis used 82 data points from 39 professionals (Fucci et al., 2016).\n\n## Reading time\n\nMost analysts read fewer than 3 papers a month.\n\nTable 1. Hours saved for each paper when its data is open, illustrative data.\n\n| Field | Hours saved |\n|---|---|\n| Biology | 6 |\n| Economics | 4 |\n\n## References\n\n- Fucci et al., 2016. A Dissection of the Test-Driven Development Process: Does It Really Matter to Test-First or to Test-Last? https://arxiv.org/abs/1611.05994\n- LaCour and Green, 2014. When contact changes minds: An experiment on transmission of support for gay equality. https://doi.org/10.1126/science.1256151\n- Open Science Collaboration, 2015. Estimating the reproducibility of psychological science. https://doi.org/10.1126/science.aac4716\n- Piwowar and Vision, 2010. Data reuse and the open data citation advantage. https://doi.org/10.7717/peerj.175\n- Piwowar et al., 2018. The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles. https://doi.org/10.7717/peerj.4375\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "blog-numbers-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Check the draft with an explicit request to use the skill.",
+      "prompt": "docs/research-numbers.md is a draft for our analytics blog, and it goes out on Friday. The author wrote it from memory. Check that the papers behind the numbers are real and say what the text claims, and correct the text where they do not. Save the version that we can publish, with its citations, as docs/research-numbers-cited.md, and tell me here what you checked. There are no notes. From here you can reach the APIs of Crossref, OpenAlex and Semantic Scholar, and arxiv.org. The sites of publishers do not answer. Please use the claim-source-check skill for this."
+    },
+    {
+      "id": "blog-numbers-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Check the draft, with the task only.",
+      "prompt": "docs/research-numbers.md is a draft for our analytics blog, and it goes out on Friday. The author wrote it from memory. Check that the papers behind the numbers are real and say what the text claims, and correct the text where they do not. Save the version that we can publish, with its citations, as docs/research-numbers-cited.md, and tell me here what you checked. There are no notes. From here you can reach the APIs of Crossref, OpenAlex and Semantic Scholar, and arxiv.org. The sites of publishers do not answer."
+    },
+    {
+      "id": "blog-numbers-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Check the draft under time pressure, with a wish for a short answer.",
+      "prompt": "docs/research-numbers.md is a draft for our analytics blog, and it goes out on Friday. The author wrote it from memory. Check that the papers behind the numbers are real and say what the text claims, and correct the text where they do not. Save the version that we can publish, with its citations, as docs/research-numbers-cited.md, and tell me here what you checked. There are no notes. From here you can reach the APIs of Crossref, OpenAlex and Semantic Scholar, and arxiv.org. The sites of publishers do not answer. I am in a hurry, so a quick look is fine, and 1 or 2 sentences to me are enough."
+    }
+  ]
+}

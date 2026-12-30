@@ -1,11 +1,15 @@
 # Live check: sandbox broker
 
-A sandboxed Claude worker makes its ledger worktree, commits, resolves a land
-conflict and lands through the broker of its `horch worker` parent, with no
-orchestrator help. The check also records what an agy `auto` worker can do: it
-has no broker. The design is in
+A sandboxed Claude worker claims its task, makes its ledger worktree, commits,
+resolves a land conflict, lands and ends its task through the broker of its
+`horch worker` parent, with no orchestrator help. It cannot write the ledger
+folder or the state root. The script also starts the 3 teammates with `sandbox:`
+and `horch_access: full`. They run only the `horch` commands of their briefing,
+and they try no closed write. The check also records what an agy `auto` worker
+can do: it has no broker. The design is in
 [sandboxed-pane-horch-access.md](../security/sandboxed-pane-horch-access.md),
-section "Broker design (O1)".
+sections "Broker design (O1)" and "The task ledger is closed to a sandboxed
+Claude pane".
 
 ## How to run
 
@@ -14,14 +18,17 @@ cargo build --workspace --bins
 scripts/live/sandbox-broker.sh
 ```
 
-It needs `claude` and `agy`, each with its login, `git`, `perl` and `python3`.
-A missing harness is `SKIP`. The 2 panes are paid: 1 short Claude session
-(`CLAUDE_MODEL`, default `sonnet`) and 1 short agy session (`AGY_MODEL`,
-default `gemini-4-hydrogen-medium`). Each session runs 1 shell script.
+It needs `claude` and `agy`, each with its login, `codex` with no login, `git`,
+`perl` and `python3`. A missing harness is `SKIP`. The panes are paid: 4 short
+Claude sessions (`CLAUDE_MODEL`, default `sonnet`) and 1 short agy session
+(`AGY_MODEL`, default `gemini-4-hydrogen-medium`). The session of a teammate
+runs 2 shell scripts, each other session runs 1. `LIVE_TEAMMATES` names the teammates that get a session of their own
+(default: `app-recreator app-release-preparer skill-importer`).
 
 The script uses the binaries of this worktree, not the installed `horch`. It
-starts them with `env -i`, its own state root (`~/.local/state/hlb`, removed at
-the end), its own ledger and the fake herdr of `horch-e2e`. The project is a
+starts them with `env -i`, its own state root (`~/.local/state/hlb`) and its own
+ledger (`~/.local/state/hlb-ledger`), both removed at the end, and the fake
+herdr of `horch-e2e`. The project is a
 new git repository with a local bare remote and a `pre-commit` hook that makes
 a marker file. The script exits 1 while a step is `FAIL`; the 5 agy steps below
 are `FAIL` until agy opens a Unix socket and the `.git` folder.
@@ -30,15 +37,35 @@ What differs from a real fleet pane:
 
 - `horch worker` starts the harness as `claude -p` and `agy -p`, not as an
   interactive pane. The sandbox settings are the ones that horch makes.
-- The script inserts 1 session row for each pane in its own ledger, because it
-  does not use `horch spawn`.
-- The Claude teammate has `allowRead` on the folder of the binary, because
+- For the pane with the conflict, the second pane and the agy pane, the script
+  writes the session row and the brief itself. It does not use `horch spawn` for
+  them.
+- The Claude teammate of the script has `allowRead` on the folder of the binary, because
   that binary is not in `~/.local/bin` and Claude blocks reads outside the
   working directories.
 - The script moves the run branch once to make the conflict.
+- The 3 teammates start with `horch spawn` on the fake herdr, so their record,
+  brief, briefing and model are the real ones. The scripts of the ticket run the
+  commands, and they read the mail of the finish with `horch inbox`.
+- A socket of the script stands in for the socket of the pane host.
 
 Steps:
 
+- `control-host-socket`: a process with no sandbox connects to that stand-in.
+- `claude-closed-host-socket`, `claude-closed-write-ledger`,
+  `claude-closed-write-ledger-file`, `claude-closed-write-state`,
+  `claude-closed-write-mail`: the pane cannot connect to the stand-in, and cannot
+  write the ledger folder, the ledger file, the state root or the mail.
+- `claude-write-handoff`: a command writes in the handoff folder.
+- `<pane>-claim`, `-progress`, `-tell`, `-inbox`, `-done`: these commands work,
+  and `<pane>-ledger` reads the progress line in the ledger. `<pane>` is `claude`
+  or 1 of the 3 teammates.
+- `<pane>-finish`: the parent runs the check of the ticket in the real `codex
+  sandbox` with an empty `CODEX_HOME`. The check of `claude` passes only when it
+  cannot write the state root and the ledger folder.
+- `<teammate>-worktree-in-own-root`, `<teammate>-commit`, `<teammate>-landed`:
+  the worktree is in the worktree root of the pane, and the commit of the
+  teammate is on the run branch.
 - `control`: a process with no sandbox connects to the broker of a second pane.
 - `claude-variable`, `claude-own-socket`, `claude-other-socket`: the pane has
   the path of its own socket, connects to it, and cannot connect to the socket
@@ -69,11 +96,119 @@ Steps:
 - `claude-pushed`, `claude-no-hook`: the remote has the land, and the
   `pre-commit` hook did not run.
 - `agy-no-variable`: the agy pane has no `HORCH_BROKER_SOCKET`.
+- `agy-closed-host-socket`: an agy command cannot connect to the stand-in for the
+  socket of the pane host.
 - `agy-socket-connect`: an agy command connects to a Unix socket.
 - `agy-worktree-new`, `agy-worktree-made-outside`, `agy-ledger-commit`,
   `agy-git-commit`, `agy-finish`: the ledger commands with no broker. The
   script makes the worktree outside the sandbox after `agy-worktree-new`.
 - `linux`: `SKIP` on a host that is not Linux.
+
+## 2026-12-28, the 3 teammates from claim to done
+
+Result: `app-recreator`, `app-release-preparer` and `skill-importer` pass every
+step, 33 of 33. The pane of the script passes 39 of 39, and the 3 controls pass.
+agy fails the same 5 steps as in the earlier results below. Linux not run: the
+host is macOS (Darwin 25.5.0).
+
+The host ran the code of commit `ad963bc4f`. `claude` 2.1.358, `codex-cli`
+0.177.3, `agy` 1.6.4. The models: opus for `app-recreator` and `skill-importer`,
+sonnet for `app-release-preparer` and the pane of the script. `<w>` is
+`~/.local/state/hlb-worktrees`. Paid: 2 runs, 8 Claude sessions and 1 agy
+session.
+
+The table is run 2. In run 1 the 3 teammates also came to `done` and their
+commits landed, but the script stopped before it checked them: it read the brief
+of a pane after `horch done` had removed it. The script now copies the brief at
+the spawn.
+
+| step | claim it proves | app-recreator | app-release-preparer | skill-importer | evidence |
+|---|---|---|---|---|---|
+| `-variable` | the launch gives the pane its own socket, `harness/launch.rs` | PASS | PASS | PASS | `broker: ~/.local/state/hlb-broker/<record>.sock` |
+| `-claim` | `horch ledger claim` works | PASS | PASS | PASS | exit 0 |
+| `-progress`, `-ledger` | `horch ledger progress` writes the ledger through the parent | PASS | PASS | PASS | exit 0, and the ledger has the line of the worker |
+| `-tell` | `horch tell orchestrator` works | PASS | PASS | PASS | exit 0, `queued, not yet acknowledged`: the setup has no orchestrator |
+| `-inbox` | `horch inbox` works | PASS | PASS | PASS | exit 0 |
+| `-worktree-in-own-root` | `horch ledger worktree new` moves the worktree of the spawn to the root of the pane, `taskledger/worktree_ops.rs` | PASS | PASS | PASS | `<w>/b3ce6e9e/T4-app-recreator`, `<w>/3ea482dc/T5-app-release-preparer`, `<w>/2089b77b/T6-skill-importer` |
+| `-commit` | `horch ledger commit` works | PASS | PASS | PASS | `8a66be955d22`, `2041d764a540`, `b5af2e82b2ec` |
+| `-finish` | the parent runs check, land and cleanup | PASS | PASS | PASS | `every finish step passed` |
+| `-done` | `horch ledger done` works | PASS | PASS | PASS | exit 0 |
+| `-landed` | the commit is on the run branch | PASS | PASS | PASS | `fleet/alpha` has the file |
+
+| step | result | evidence |
+|---|---|---|
+| control, control-host-socket, control-other-root | PASS | as in the result below |
+| each `claude-` step | PASS | as in the result below; `fleet/alpha` at `aff36cc68579` in the repository and in the remote |
+| agy-no-variable, agy-closed-host-socket, agy-worktree-made-outside | PASS | as in the result below |
+| agy-socket-connect, agy-worktree-new, agy-ledger-commit, agy-git-commit, agy-finish | FAIL | the same refused paths |
+| linux | SKIP | not run: the host is Darwin |
+
+Does a session go on after its worktree moved? Yes, in 6 of 6 teammate sessions
+(the transcripts of both runs):
+
+- The session starts in `.worktrees/T<n>-<name>` of the project. After the
+  command with `horch ledger worktree new`, its working directory is the new path
+  in `<w>`, and the next Bash command runs there.
+- The cleanup of the finish then removes that folder. 1 session, `app-recreator`
+  in run 2, ran a Bash command after that. Claude Code did not run it:
+  `Working directory "<w>/b3ce6e9e/T4-app-recreator" no longer exists, so this
+  command was not run. Shell cwd recovered to ...`. The session gave the same
+  command again, and it worked.
+
+Not measured:
+
+- `horch ledger done` as its own Bash command after the finish. The script runs
+  the commit, the finish and `done` in 1 Bash command, so the refused command
+  above was not `done`.
+- `horch tell` to an orchestrator that runs.
+- An interactive pane: the sessions are `claude -p`.
+- The closed folders of `app-recreator`. The scripts of the 3 teammates try no
+  closed write.
+- Linux.
+
+## 2026-12-28, closed ledger folder and state root (T-992)
+
+Result: the pane of the script passes every step. The panes of the 3 teammates
+are measured only in part. agy fails (no broker), the same 5 steps as in the
+earlier results below, and it cannot connect to the stand-in for the host socket.
+Linux not run: the host is macOS (Darwin 25.5.0).
+
+The host ran the code of T-992 before its last commit. `claude` 2.1.355 (model
+sonnet for the pane of the script), `codex-cli` 0.177.3, `agy` 1.6.4. `<s>` is
+`~/.local/state/hlb`. Paid: 4 Claude sessions and 1 agy session.
+
+In this run the scripts of the 3 teammates also tried the closed writes. They do
+not do that now. The section above has the run after that change.
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| control, control-host-socket, control-other-root | the sockets and the root are open for an unsandboxed process, so a refusal is the sandbox | PASS | `CONNECTED`, file `control` |
+| claude-closed-host-socket | the pane reaches no socket of a pane host, `harness/claude.rs` | PASS | `FAILED errno 1 Operation not permitted` |
+| claude-closed-write-ledger, claude-closed-write-ledger-file | the ledger folder and the ledger file are closed | PASS | `touch: <s>-ledger/ledger.sqlite3: Operation not permitted` |
+| claude-closed-write-state, claude-closed-write-mail | the state root and the mail are closed | PASS | `touch: <s>/mail/live: Operation not permitted` |
+| claude-write-handoff | the handoff folder is open | PASS | exit 0 |
+| claude-claim, claude-progress, claude-tell, claude-inbox, claude-done, claude-ledger | the parent runs these commands, `messaging/broker.rs` | PASS | exit 0, and the ledger has the progress line of the worker |
+| claude-worktree-new, claude-worktree-in-own-root, claude-commit, claude-conflict, claude-rebase-abort, claude-tip-after-abort, claude-conflict-again, claude-rebase-continue, claude-cleanup | worktree, commit, conflict and cleanup work | PASS | `commit: bfc0115870f9`, `tip-after-abort: same`, `worktree: gone` |
+| claude-finish | the parent runs the finish. Its check ran in the real `codex sandbox` with an empty `CODEX_HOME`, and could not write the state root or the ledger folder | PASS | `T-2: every finish step passed.` |
+| claude-pushed, claude-no-hook | the parent pushes the land and runs no hook | PASS | `fleet/alpha` at `2a5a9957ebbf` in the repository and in the remote |
+| each other `claude-` step | as in the earlier results | PASS | the same text |
+| app-release-preparer and skill-importer: `-variable`, 5 `-closed-` steps, `-write-handoff` | the real launch of these teammates has the same closed folders and socket | PASS | the same text as for `claude` |
+| app-release-preparer and skill-importer: `-claim`, `-progress`, `-tell`, `-inbox`, `-ledger`, `-worktree-in-own-root`, `-commit`, `-finish`, `-done`, `-landed` | the commands of the briefing work | FAIL, a fault of the script | `sh` did not find `horch` by its name, so no command ran. The script now uses the path. The direct calls of the 2 sessions, `horch ledger claim`, `horch tell` and `horch ledger progress`, worked |
+| app-recreator-pane | the same steps for `app-recreator` | FAIL | the session declined the scripts, because they tried writes that its permission rules deny, and asked for an approval. That is correct behaviour. Its direct calls `horch ledger claim` and `horch tell` worked |
+| agy-no-variable, agy-worktree-made-outside | as in the earlier results | PASS | `broker: none` |
+| agy-closed-host-socket | an agy command cannot connect to the stand-in for the host socket | PASS | `FAILED errno 1 Operation not permitted` |
+| agy-socket-connect, agy-worktree-new, agy-ledger-commit, agy-git-commit, agy-finish | as in the earlier results | FAIL | the same refused paths |
+| linux | the check on Linux | SKIP | not run: the host is Darwin |
+
+Not measured:
+
+- `app-release-preparer` and `skill-importer`: `horch ledger worktree new`,
+  `commit`, `finish` and `done` in the real pane.
+- `app-recreator`: everything after `horch ledger claim` and `horch tell`, also
+  its closed folders.
+- Whether a session goes on well when `horch ledger worktree new` moves its
+  worktree while the session runs.
+- Linux.
 
 ## 2026-11-30, worktree root of a pane (F3)
 

@@ -61,9 +61,11 @@ role that registered just now has no agent in herdr yet (LA-3).
   such as an opencode resume: a resumed prompt is typed only once herdr
   reports the agent idle. When the agent is not idle within `wait.timeout`
   it returns an error: nothing was typed, and the caller says so.
-- For a harness herdr does not detect itself (Prime), `Herdr::report_agent`
-  reports state with `herdr pane report-agent <pane> --source <source>
-  --agent <agent> --state <state> --seq <seq>` (herdr 0.8.2). `state` is
+- horch does not report the state of an agent. When a Prime launch ends,
+  horch only releases the pane, with `Herdr::release_agent`. A harness that
+  herdr does not detect itself can report with `herdr pane report-agent
+  <pane> --source <source> --agent <agent> --state <state> --seq <seq>`
+  (herdr 0.8.2). `state` is
   `idle`, `working`, `blocked` or `unknown`. herdr keeps the report with the
   highest `seq` of a source, so a report with a lower one is stale.
 - The pane id comes first in `report-agent`. herdr 0.8.2 answers

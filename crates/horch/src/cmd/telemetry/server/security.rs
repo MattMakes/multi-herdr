@@ -1,10 +1,76 @@
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
+
+use horch_core::digest::sha256_bytes;
+use serde::Deserialize;
+use serde_json::json;
+
 use super::http::{BodyError, Headers, Request};
-use super::{Reply, ServerInfo};
+use super::Reply;
 
 pub const BODY_LIMIT: usize = 64 * 1024;
 
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-                       connect-src 'self'; img-src 'self' data:";
+                       connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
+
+pub const UNLOCK_PATH: &str = "/api/unlock";
+
+const NONCE_LENGTH: usize = 32;
+
+fn random_hex() -> String {
+    horch_core::mint_uuid().replace('-', "")
+}
+
+fn signed(nonce: &str, token: &str) -> String {
+    let digest = sha256_bytes(format!("horch page key:{nonce}:{token}").as_bytes());
+    format!("{nonce}{}", digest.hex())
+}
+
+pub fn link(url: &str, token: &str) -> String {
+    format!("{url}#key={}", signed(&random_hex(), token))
+}
+
+#[derive(Deserialize)]
+struct Unlock {
+    key: String,
+}
+
+pub struct PageLock {
+    token: String,
+    spent: Mutex<HashSet<String>>,
+}
+
+impl PageLock {
+    pub fn new() -> PageLock {
+        PageLock {
+            token: random_hex(),
+            spent: Mutex::default(),
+        }
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn unlock(&self, body: &[u8]) -> Reply {
+        match serde_json::from_slice::<Unlock>(body) {
+            Ok(given) if self.spend(&given.key) => {
+                Reply::json(200, &json!({ "token": self.token }))
+            }
+            Ok(_) => Reply::error(403, "the key is wrong or was used before"),
+            Err(_) => Reply::error(400, "the request needs a key"),
+        }
+    }
+
+    fn spend(&self, key: &str) -> bool {
+        let Some(nonce) = key.get(..NONCE_LENGTH) else {
+            return false;
+        };
+        let mut spent = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
+        same_bytes(key.as_bytes(), signed(nonce, &self.token).as_bytes())
+            && spent.insert(nonce.to_string())
+    }
+}
 
 fn local_authority(authority: &str, port: u16) -> bool {
     let Some((host, given)) = authority.rsplit_once(':') else {
@@ -41,12 +107,15 @@ pub fn token_ok(headers: &Headers, token: &str) -> bool {
         .is_some_and(|given| same_bytes(given.as_bytes(), token.as_bytes()))
 }
 
-pub fn read_post(request: &mut Request, info: &ServerInfo) -> Result<Vec<u8>, Reply> {
+pub fn read_post(
+    request: &mut Request,
+    path: &str,
+    port: u16,
+    lock: &PageLock,
+) -> Result<Vec<u8>, Reply> {
     let headers = request.headers();
-    if !host_ok(headers, info.port)
-        || !origin_ok(headers, info.port)
-        || !token_ok(headers, &info.token)
-    {
+    let may_write = path == UNLOCK_PATH || token_ok(headers, lock.token());
+    if !host_ok(headers, port) || !origin_ok(headers, port) || !may_write {
         return Err(Reply::error(403, "forbidden"));
     }
     request.body(BODY_LIMIT).map_err(|e| match e {

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLockReadGuard};
@@ -69,8 +69,11 @@ fn unread_rows(s: &SharedState) -> Vec<Value> {
     }
     let table = read_table(&s.table);
     let last = last_events(&table);
+    let records: HashMap<&str, &Record> = (s.records.iter().rev())
+        .map(|r| (r.record_id.as_str(), r))
+        .collect();
     let row = |u: &Unread| {
-        let record = s.records.iter().find(|r| r.record_id == u.record_id);
+        let record = records.get(u.record_id.as_str()).copied();
         unread_row(u, record, last.get(u.record_id.as_str()).copied())
     };
     s.snapshot.unread.iter().map(row).collect()
@@ -190,7 +193,7 @@ fn sorted(set: BTreeSet<String>) -> Vec<String> {
 fn filter_options(s: &SharedState) -> Value {
     let (mut projects, mut teammates, mut runs) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    for r in &s.records {
+    for r in s.records.iter() {
         projects.extend(r.project.clone());
         teammates.insert(r.tier.clone());
         runs.extend(r.run.clone());

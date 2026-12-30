@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
-use horch_core::runtime::RuntimeContext;
+use horch_core::roster::Roster;
+use horch_core::runtime::{ProcessEnv, RuntimeContext};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::map;
+use horch_core::taskledger::map::{self, workflow_fields::silent_reviewer};
 use horch_core::taskledger::model::{
     Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
     WorktreeMode,
@@ -16,20 +18,21 @@ use horch_core::taskledger::model::{
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
 use horch_core::taskledger::stop;
-use horch_core::taskledger::tasks::{self, NewTask, ONE_OFF_TICKET};
+use horch_core::taskledger::tasks::{self, EmptyWorktreeRemoval, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
+use horch_core::workspace::paneshell::shell_word;
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
-use super::map_cmd::selector;
+use super::map_cmd::{selector, LandedTicket, RunBranchCopy};
 use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
 };
 use crate::cmd::taskledger_claim::{self, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
-use crate::cmd::{sessionscmd, taskledger_wake};
+use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
 
 #[derive(Args)]
@@ -171,7 +174,10 @@ pub(super) fn cancel_cmd(
 ) -> Result<ExitCode> {
     let r = run_to_change(ctx, store, run)?;
     let herdr = HerdrPanes::new(ctx);
-    let t = cancel_and_stop(store, &r, task, reason, &Stopper::real(&herdr))?;
+    let stopper = Stopper::real(&herdr);
+    let t = cancel_and_stop(store, &r, task, reason, &stopper)?;
+    remove_empty_worktrees(ctx, store, &t, stopper.opts.grace)?;
+    taskledger_wake::fix_done(ctx, store, &t.task_id);
     wake_dependents(ctx, store, &r, &t)
 }
 
@@ -188,6 +194,34 @@ fn cancel_and_stop(
     let holders: Vec<String> = holder.into_iter().collect();
     stop_holders(store, &holders, &format!("task cancelled: {reason}"), s)?;
     Ok(t)
+}
+
+fn remove_empty_worktrees(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    task: &tasks::Task,
+    wait: Duration,
+) -> Result<()> {
+    let removal = EmptyWorktreeRemoval {
+        git: &ctx.bins.harness.git,
+        hooks: &ctx.paths.state_root.join("cancel-hooks"),
+        env: &ProcessEnv,
+        user_rules: &ctx.paths.config_root.join("rules"),
+        wait,
+    };
+    for wt in tasks::remove_empty_worktrees(store, task, &removal)? {
+        output::println(&match wt.kept {
+            None => format!(
+                "Removed the empty worktree {} and its branch {}.",
+                wt.path, wt.branch
+            ),
+            Some(why) => format!(
+                "The worktree {} stays: {why}. The operator decides about it: horch worktree triage.",
+                wt.path
+            ),
+        });
+    }
+    Ok(())
 }
 
 fn cancel_task(store: &mut Store, run: &Run, task: &str, reason: &str) -> Result<tasks::Task> {
@@ -295,11 +329,15 @@ pub(super) fn set_check_cmd(
     output::println(&format!("{} check is now {}.", t.short(), t.check_label()));
     if let Some(w) = t.current_worker_id.as_deref() {
         let w = workers::get(store.conn(), w)?;
-        output::println(&format!(
-            "Run next: horch tell {} \"The check of {} is now {}. Run horch ledger finish again.\"",
-            w.role.as_deref().unwrap_or(&w.worker_id),
+        let message = format!(
+            "The check of {} is now {}. Run horch ledger finish again.",
             t.short(),
             t.check_label()
+        );
+        output::println(&format!(
+            "Run next: horch tell {} {}",
+            shell_word(w.role.as_deref().unwrap_or(&w.worker_id)),
+            shell_word(&message)
         ));
     }
     Ok(ExitCode::SUCCESS)
@@ -314,12 +352,29 @@ pub(super) fn refresh_cmd(
     orchestrator_only(ctx, store, "refresh")?;
     let r = run_to_change(ctx, store, run)?;
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = load_roster_unwarned(ctx, None)?;
+    let queued = tasks::resolve(store.conn(), &r.run_id, task)?;
+    let landed = match queued.reads_run_branch(store.conn())? {
+        true => Some(LandedTicket::read(ctx, &r, &queued)?),
+        false => None,
+    };
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
-        let t = tasks::refresh(tx, &t, &catalog)?;
-        record_ticket(tx, &r, &t)?;
+        let t = match &landed {
+            Some(landed) => t.refresh_with(tx, &catalog, &landed.text, landed.copy.root())?,
+            None => tasks::refresh(tx, &t, &catalog)?,
+        };
+        refuse_silent_reviewer(
+            t.task_file.as_deref(),
+            t.ticket_snapshot.as_deref(),
+            &roster,
+        )?;
+        record_ticket(tx, &r, &t, landed.as_ref().map(|landed| &landed.copy))?;
         Ok(t)
     })?;
+    if let Some(landed) = &landed {
+        output::println(&landed.source);
+    }
     let sha = t.ticket_sha.as_deref().unwrap_or_default();
     output::println(&format!(
         "{} reads its ticket again (sha256 {}): {}.",
@@ -422,12 +477,17 @@ fn read_ticket(root: &Path, file: &str) -> Result<String> {
 fn add_with_ticket(store: &mut Store, run: &Run, new: &NewTask) -> Result<tasks::Task> {
     store.immediate(|tx| {
         let task = tasks::add(tx, run, new, Actor::Orchestrator)?;
-        record_ticket(tx, run, &task)?;
+        record_ticket(tx, run, &task, None)?;
         Ok(task)
     })
 }
 
-pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) -> Result<()> {
+pub(super) fn record_ticket(
+    conn: &Connection,
+    run: &Run,
+    task: &tasks::Task,
+    copy: Option<&RunBranchCopy>,
+) -> Result<()> {
     let (Some(file), Some(text), Some(sha256)) =
         (&task.task_file, &task.ticket_snapshot, &task.ticket_sha)
     else {
@@ -436,6 +496,10 @@ pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) ->
     if file == ONE_OFF_TICKET {
         return Ok(());
     }
+    let kept = copy
+        .filter(|copy| copy.has(file))
+        .map(|copy| copy.keep_ticket(conn, task, file, text))
+        .transpose()?;
     let has_ticket_format = map::ticket_facts(text).version.is_some();
     evidence::record_run_file(
         conn,
@@ -449,7 +513,7 @@ pub(super) fn record_ticket(conn: &Connection, run: &Run, task: &tasks::Task) ->
                 RunFileKind::Brief
             },
             original_path: &Path::new(&run.project_root).join(file),
-            evidence_path: None,
+            evidence_path: kept.as_deref(),
             sha256,
         },
     )?;
@@ -514,6 +578,16 @@ fn refuse_bad_skills(ctx: &RuntimeContext, new: &NewTask) -> Result<()> {
     }
 }
 
+fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roster) -> Result<()> {
+    let (Some(file), Some(text)) = (file, text) else {
+        return Ok(());
+    };
+    match silent_reviewer(text, roster) {
+        Some((line, problem)) => bail!("{file}:{line}: {problem}"),
+        None => Ok(()),
+    }
+}
+
 fn resolve_check(
     flag: Option<String>,
     ticket_none: bool,
@@ -535,6 +609,12 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, text, a);
     refuse_bad_skills(ctx, &new)?;
+    let roster = load_roster_unwarned(ctx, None)?;
+    refuse_silent_reviewer(
+        Some(&new.task_file),
+        new.ticket_snapshot.as_deref(),
+        &roster,
+    )?;
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
@@ -550,7 +630,24 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         t.claimable_by.as_deref().unwrap_or("?"),
         t.title
     ));
+    warn_missing_reviews(&run, std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn warn_missing_reviews(run: &Run, queued: &[tasks::Task]) {
+    let asking = queued.iter().filter(|t| t.asks_for_review());
+    warn_no_review_for(run, asking.map(tasks::Task::short).collect());
+}
+
+pub(super) fn warn_no_review_for(run: &Run, asking: Vec<String>) {
+    if asking.is_empty() || run.reviews_code() {
+        return;
+    }
+    eprintln!(
+        "horch ledger: warning: no code review runs for {}: run {} has no code-sweep step. To get one, queue a review ticket for a reviewer such as codex-reviewer, or use a run made with horch ledger run new <slug> --verify full. To need none, write **Review:** none in the ticket.",
+        asking.join(", "),
+        run.slug
+    );
 }
 
 pub(super) fn task_cmd(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Result<ExitCode> {
@@ -575,6 +672,12 @@ pub(super) fn queue_one_off_in(
     };
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
+    let roster = load_roster_unwarned(ctx, None)?;
+    refuse_silent_reviewer(
+        Some(&new.task_file),
+        new.ticket_snapshot.as_deref(),
+        &roster,
+    )?;
     refuse_superseding_without_a_run(store, &root, &workspace, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
     let selector = selector(ctx, &root)?;
@@ -589,9 +692,10 @@ pub(super) fn queue_one_off_in(
     let shortlist = one_off_shortlist(&selector, &new);
     output::println(&shortlist.line(&t.short()));
     record_shortlist(ctx, store, &t, &shortlist.hits);
+    warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
-            "horch ledger: warning: {} has no check, so it does not land. Queue it with --check \"<cmd>\" to run a check, or with --check none to land it without one.",
+            "horch ledger: warning: {} has no check, so it does not land. Queue it with --check '<cmd>' to run a check, or with --check none to land it without one.",
             t.short()
         );
     }
@@ -665,7 +769,11 @@ fn follow_queued_persona(ctx: &RuntimeContext, store: &mut Store, task: &tasks::
 }
 
 fn spawn_line(persona: &str, run: &Run) -> String {
-    format!("Run next: horch spawn {persona} --run {}", run.slug)
+    format!(
+        "Run next: horch spawn {} --run {}",
+        shell_word(persona),
+        shell_word(&run.slug)
+    )
 }
 
 fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTask> {
@@ -807,6 +915,7 @@ pub(super) const READS: &[&str] = &["plan-workers"];
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::process::ExitCode;
 
     use horch_core::runtime::RuntimeContext;
     use horch_core::taskledger::finish;
@@ -822,6 +931,18 @@ mod tests {
         claimed_one_off, git_in, git_project, new_worktree, one_off, project, requeues, running,
         stopper, task_args, task_world, term_to_both, FakeProcs, HC_WORKSPACE,
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn the_spawn_line_quotes_the_persona_and_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_ctx, _store, mut run, _c) = running(dir.path());
+        run.slug = "a $(b) `c` d'e\nf".into();
+        assert_eq!(
+            super::spawn_line("g $(h)", &run),
+            "Run next: horch spawn 'g $(h)' --run 'a $(b) `c` d'\\''e\nf'"
+        );
+    }
 
     #[test]
     fn trf_36_cancel_signals_the_recorded_pids_and_writes_no_requeue() {
@@ -897,7 +1018,8 @@ mod tests {
             refused.to_string().contains("requeue T-1 --same"),
             "{refused:#}"
         );
-        requeue(RequeueWhy::Same("host restart".into())).unwrap();
+        let repeated = requeue(RequeueWhy::Same("host restart".into())).unwrap();
+        assert_eq!(repeated, ExitCode::SUCCESS);
         let t = &tasks::of_run(store.conn(), &run.run_id).unwrap()[0];
         assert_eq!((t.status.as_str(), &t.held_reason), ("queued", &None));
     }
@@ -914,9 +1036,9 @@ mod tests {
             args.skills = skills.iter().map(|s| s.to_string()).collect();
             super::task_cmd(&ctx, &mut store, args)
         };
-        queue(None, &["trace"]).unwrap();
-        queue(Some(&ticket), &[]).unwrap();
-        queue(Some(&ticket), &["check"]).unwrap();
+        assert_eq!(queue(None, &["trace"]).unwrap(), ExitCode::SUCCESS);
+        assert_eq!(queue(Some(&ticket), &[]).unwrap(), ExitCode::SUCCESS);
+        assert_eq!(queue(Some(&ticket), &["check"]).unwrap(), ExitCode::SUCCESS);
         let err = queue(None, &["no-such-skill"]).unwrap_err().to_string();
         assert!(err.contains("'no-such-skill'"), "{err}");
         let run = runs::active_solo(store.conn(), &root, "w7")
@@ -936,13 +1058,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::task_cmd(
-            &ctx,
-            &mut store,
-            task_args("fix a typo", None, Some("true")),
-        )
-        .unwrap();
-        super::task_cmd(&ctx, &mut store, task_args("bump a dep", None, None)).unwrap();
+        let typo = task_args("fix a typo", None, Some("true"));
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, typo).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, task_args("bump a dep", None, None)).unwrap(),
+            ExitCode::SUCCESS
+        );
         let all = runs::of_project(store.conn(), &root).unwrap();
         assert_eq!(all.len(), 1, "1 solo run: {all:?}");
         let run = &all[0];
@@ -974,7 +1098,10 @@ mod tests {
         .unwrap();
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
         let file = root.join("tickets/t.md");
-        super::task_cmd(&ctx, &mut store, task_args("t", Some(&file), None)).unwrap();
+        assert_eq!(
+            super::task_cmd(&ctx, &mut store, task_args("t", Some(&file), None)).unwrap(),
+            ExitCode::SUCCESS
+        );
         let run = runs::active_solo(store.conn(), &root, "w7")
             .unwrap()
             .unwrap();
@@ -1053,8 +1180,15 @@ mod tests {
         git_in(&root, &["commit", "-qm", "a"]);
         let root = root.canonicalize().unwrap();
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::task_cmd(&ctx, &mut store, task_args("no check", None, None)).unwrap();
-        super::task_cmd(&ctx, &mut store, task_args("tidy", None, Some(" none "))).unwrap();
+        for args in [
+            task_args("no check", None, None),
+            task_args("tidy", None, Some(" none ")),
+        ] {
+            assert_eq!(
+                super::task_cmd(&ctx, &mut store, args).unwrap(),
+                ExitCode::SUCCESS
+            );
+        }
         let run = runs::active_solo(store.conn(), &root, "w7")
             .unwrap()
             .unwrap();

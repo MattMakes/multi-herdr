@@ -1,6 +1,6 @@
 schema_version: 1
 skill: incident-runbooks
-source_digest: "sha256:f357eddce177f2a286004021813d0084b369b7ce8ff2cd3000a24ae370784a75"
+source_digest: "sha256:89316821d7a9fa3d9d4e3528d1de604cf51a8eb883217449add870b5aafe3d85"
 kind: workflow
 category: backend
 intent: >-
@@ -19,12 +19,32 @@ triggers:
     when: "an incident is over and the team needs a blameless review document"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "follow-up plan after an outage"
+    when: "an outage is over and someone needs a plan, a report, a list of actions with owners, or a handover of the open actions"
+    depth: 0
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "next steps and actions after an incident"
+    when: "an incident is over and the team decides who does what"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "production failure"
+    when: "a failed deploy broke production, or a power failure stopped a service"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "plan after a failure in production"
+    when: "the team plans the improvements after a failure"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "the site or service went down"
+    when: "the team writes what went wrong and changes what takes the site down"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "write or review an operational runbook"
     when: "a team needs a new runbook, a runbook review or a runbook test plan"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "production outage in progress, help coordinate"
-    when: "a live outage needs a tier, an incident room and first status updates"
+    when: "a live outage, such as payments or checkout, needs a tier, an incident room and first status updates"
     depth: 1
     source: {file: SKILL.md, section: "Live outage: the short path"}
   - phrase: "set up an on-call rotation"
@@ -35,6 +55,18 @@ triggers:
     when: "a team needs the steps to promote a replica"
     depth: 1
     source: {file: references/runbook-failover.md}
+  - phrase: "TLS certificate check"
+    when: "a team wants to know early which hosts will soon refuse secure connections"
+    depth: 1
+    source: {file: references/script-cert-expiry.md}
+  - phrase: "service health check script"
+    when: "a team needs a script that reports if a service is healthy"
+    depth: 1
+    source: {file: references/script-health-check.md}
+  - phrase: "full disk on a server"
+    when: "a runbook needs the steps that list what fills up the storage of a server"
+    depth: 1
+    source: {file: references/runbook-examples.md, section: "Disk space: inventory only"}
   - phrase: "incident compliance gap list"
     when: "a team asks which incident process items it is missing"
     depth: 2
@@ -92,9 +124,23 @@ scenes:
         source: {file: SKILL.md, section: "Live outage: the short path"}
       - id: build-draft
         when: "a reference is chosen"
-        do: "Write the draft from the reference layout, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
+        do: "Write the draft from the reference layout with no section added, merged or left out, label every number taken from this skill as example policy and use the team's confirmed numbers without the label, write times in UTC with dates, and mark each production-changing runbook step for approval."
         check: "the section order matches the layout and every number from this skill has the example label"
         needs: [pick-reference]
+        source: {file: SKILL.md, section: Workflow}
+      - id: public-notice
+        when: "customers must hear about an incident that is over"
+        do: "Write a separate file marked draft, needs approval, with what customers could not do and from when to when in UTC. Leave out the cause, the fix, later checks and each harm that nobody has confirmed, and name such a harm in the report."
+        check: "the notice holds confirmed customer impact only"
+        needs: [pick-reference]
+        optional: true
+        source: {file: references/post-incident-review.md, section: Document layout}
+      - id: close-actions
+        when: "the draft lists actions against a repeat"
+        do: "Write in sentences under the list when each action closes: its check passed, and the triggering condition occurred again over a named period or count of runs without the failure; also write that the same action opens again when the failure returns, and that its owner finds out why it did not hold."
+        check: "each action against a repeat has a period or a count of runs, and the text says what happens when the failure returns"
+        needs: [build-draft]
+        optional: true
         source: {file: SKILL.md, section: Workflow}
   - id: check
     type: VERIFY

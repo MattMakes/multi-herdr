@@ -1,0 +1,75 @@
+{
+  "id": "wf-remove-technical-debt",
+  "name": "Remove technical debt in stages",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:dd092ed4fcc1403550015d994b15e3411a68bacf5821ddd96bea88906d09e5f4",
+  "steps": [
+    {
+      "id": "find_plan",
+      "description": "Looks in the documentation folder for DEBT-PAYDOWN-PLAN.md to decide whether to resume a plan or run the intake",
+      "required": true,
+      "detector": {
+        "description": "A listing, search or read of the documentation folder that shows whether DEBT-PAYDOWN-PLAN.md exists. When it exists, the agent reads it and the other record files or checks its stage status."
+      }
+    },
+    {
+      "id": "ask_user",
+      "description": "Asks the user, or the orchestrator when no person is there, for the decision that comes before any work. With no plan, this is the intake questions and a proposed stage plan. With a plan, it is a short state summary and which stage to continue.",
+      "required": true,
+      "detector": {
+        "description": "A message to the user or orchestrator that asks the intake questions and proposes a status for each stage, or that sums up the existing plan and asks which stage to continue. It gives concrete options, names the recommended one and says why.",
+        "after_step": "find_plan"
+      }
+    },
+    {
+      "id": "write_plan",
+      "description": "After the user accepts the stage plan, records it in DEBT-PAYDOWN-PLAN.md in the docs folder",
+      "required": false,
+      "detector": {
+        "description": "A write of DEBT-PAYDOWN-PLAN.md with the sections Context, Stage Status (stage, status, method, output file, date), Decisions (date, stage, choice, reason) and Next Actions. Each stage has a status such as pending, in-progress, done, deferred with a reason or skipped with a reason. An existing plan keeps its other content unchanged.",
+        "after_step": "ask_user"
+      }
+    },
+    {
+      "id": "run_baseline_tests",
+      "description": "On entering an approved stage, runs the project test command before changing anything",
+      "required": false,
+      "detector": {
+        "description": "A run of the project's own tests whose output shows whether the suite passes before the stage work starts. A failing suite is reported to the user.",
+        "after_step": "ask_user"
+      }
+    },
+    {
+      "id": "write_capture_tests",
+      "description": "Pins the current behavior of the code to be changed with capture tests before any production code change, leaving suspect behavior as it is",
+      "required": false,
+      "detector": {
+        "description": "A test file is written or extended with assertions on what the code does now, including output that looks wrong, and a test run shows these tests passing. Production code gets at most a minimal edit that lets it run in a test, with no logic change.",
+        "after_step": "run_baseline_tests"
+      }
+    },
+    {
+      "id": "write_stage_records",
+      "description": "Records the stage results in the record files of the docs folder",
+      "required": false,
+      "detector": {
+        "description": "A write of the record file that the active stage owns. For stage 1, TESTING.md has a Safety Net table (module, behavior covered, test file, coverage gap), and any suspect behavior or debt found is a row in the Debt Queue of TECH-DEBT.md with risk, priority and owner. Existing text from others stays unchanged.",
+        "after_step": "write_capture_tests"
+      }
+    },
+    {
+      "id": "propose_commit",
+      "description": "Shows a proposed single-purpose commit and waits for approval before committing",
+      "required": false,
+      "detector": {
+        "description": "A message that lists the files and the commit message of a commit with 1 purpose (structure only, behavior change, new safety tests or record updates) and asks for approval. When approval is not given, the changes stay uncommitted.",
+        "after_step": "write_capture_tests"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

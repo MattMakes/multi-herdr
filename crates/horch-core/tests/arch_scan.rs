@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 const PENDING: &[&str] = &[];
@@ -34,27 +35,218 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn code_lines(path: &Path) -> Vec<(usize, String)> {
-    if path.file_name().is_some_and(|n| n == "tests.rs") {
+    if test_only_file(path) {
         return Vec::new();
     }
-    let text = std::fs::read_to_string(path).unwrap();
-    let mut out = Vec::new();
-    let mut lines = text.lines().enumerate().peekable();
-    while let Some((i, line)) = lines.next() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("#[cfg(test)]")
-            && lines
-                .peek()
-                .is_some_and(|(_, next)| next.trim_start().starts_with("mod "))
-        {
-            break;
+    product_lines(&std::fs::read_to_string(path).unwrap())
+}
+
+fn test_only_file(path: &Path) -> bool {
+    let module = if path.ends_with("mod.rs") {
+        path.parent().unwrap().to_path_buf()
+    } else {
+        path.with_extension("")
+    };
+    let dir = module.parent().unwrap();
+    let declaration = format!("mod {};", module.file_name().unwrap().to_string_lossy());
+    let declares = |line: &str| {
+        let line = line.trim();
+        after_visibility(line).unwrap_or(line) == declaration
+    };
+    let mut declaring = [
+        dir.join("mod.rs"),
+        dir.join("lib.rs"),
+        dir.join("main.rs"),
+        dir.with_extension("rs"),
+    ]
+    .into_iter()
+    .filter_map(|parent| Some((std::fs::read_to_string(&parent).ok()?, parent)))
+    .filter(|(text, _)| text.lines().any(declares))
+    .peekable();
+    declaring.peek().is_some()
+        && declaring.all(|(text, parent)| {
+            !product_lines(&text).iter().any(|(_, line)| declares(line)) || test_only_file(&parent)
+        })
+}
+
+fn product_lines(text: &str) -> Vec<(usize, String)> {
+    let test_only = test_only_lines(&code_only(text));
+    text.lines()
+        .enumerate()
+        .filter(|(i, line)| {
+            !line.trim_start().starts_with("//") && !test_only.iter().any(|span| span.contains(i))
+        })
+        .map(|(i, line)| (i + 1, line.to_string()))
+        .collect()
+}
+
+fn test_only_lines(code: &str) -> Vec<RangeInclusive<usize>> {
+    const OPENING: &str = "#[cfg(";
+    let line_of = |at: usize| code[..at].matches('\n').count();
+    code.match_indices(OPENING)
+        .filter_map(|(at, _)| {
+            let item = at + 1 + group_len(&code[at + 1..]);
+            let predicate = code[at + OPENING.len()..item].strip_suffix(")]")?;
+            needs_test(predicate).then(|| line_of(at)..=line_of(item + item_len(&code[item..]) - 1))
+        })
+        .collect()
+}
+
+fn needs_test(predicate: &str) -> bool {
+    let predicate = predicate.trim();
+    let Some(all) = predicate
+        .strip_prefix("all(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return predicate == "test";
+    };
+    let mut depth = 0;
+    all.split(move |c| {
+        depth += nesting(c);
+        c == ',' && depth == 0
+    })
+    .any(needs_test)
+}
+
+fn nesting(c: char) -> i32 {
+    match c {
+        '(' | '[' | '{' => 1,
+        ')' | ']' | '}' => -1,
+        _ => 0,
+    }
+}
+
+fn group_len(code: &str) -> usize {
+    let mut depth = 0;
+    for (i, c) in code.char_indices() {
+        depth += nesting(c);
+        if depth == 0 {
+            return i + 1;
         }
-        if trimmed.starts_with("//") {
+    }
+    code.len()
+}
+
+fn item_len(code: &str) -> usize {
+    let list_entry = !declares(code);
+    let mut depth = 0;
+    let mut written = 0;
+    for (i, c) in code.char_indices() {
+        if depth == 0 && nesting(c) < 0 {
+            return written;
+        }
+        depth += nesting(c);
+        let ends = depth == 0
+            && match c {
+                ';' => true,
+                ',' => list_entry,
+                '}' => first_word(&code[i + 1..]) != "else",
+                _ => false,
+            };
+        if ends {
+            return i + 1;
+        }
+        if !c.is_whitespace() {
+            written = i + c.len_utf8();
+        }
+    }
+    code.len()
+}
+
+fn declares(item: &str) -> bool {
+    const KEYWORDS: [&str; 15] = [
+        "async", "const", "enum", "extern", "fn", "impl", "let", "mod", "static", "struct",
+        "trait", "type", "union", "unsafe", "use",
+    ];
+    let mut rest = item.trim_start();
+    while rest.starts_with("#[") {
+        rest = rest[1 + group_len(&rest[1..])..].trim_start();
+    }
+    KEYWORDS.contains(&first_word(after_visibility(rest).unwrap_or(rest)))
+}
+
+fn first_word(code: &str) -> &str {
+    code.trim_start()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or_default()
+}
+
+fn after_visibility(code: &str) -> Option<&str> {
+    code.strip_prefix("pub ").or_else(|| {
+        code.strip_prefix("pub(")
+            .and_then(|rest| rest.split_once(") ").map(|(_, rest)| rest))
+    })
+}
+
+fn code_only(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut code = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let skipped = literal_or_comment_len(&chars[i..]);
+        if skipped == 0 {
+            code.push(chars[i]);
+            i += 1;
             continue;
         }
-        out.push((i + 1, line.to_string()));
+        let blanks = chars[i..i + skipped]
+            .iter()
+            .map(|&c| if c == '\n' { '\n' } else { ' ' });
+        code.extend(blanks);
+        i += skipped;
     }
-    out
+    code
+}
+
+fn literal_or_comment_len(rest: &[char]) -> usize {
+    match rest {
+        ['/', '/', ..] => rest.iter().position(|&c| c == '\n').unwrap_or(rest.len()),
+        ['/', '*', ..] => block_comment_len(rest),
+        ['r', '"' | '#', ..] => raw_string_len(rest),
+        ['"', ..] | ['\'', '\\', ..] => quoted_len(rest),
+        ['\'', _, '\'', ..] => 3,
+        _ => 0,
+    }
+}
+
+fn block_comment_len(rest: &[char]) -> usize {
+    let mut depth = 0;
+    let mut i = 0;
+    while i < rest.len() {
+        let step = match rest[i..] {
+            ['/', '*', ..] => 1,
+            ['*', '/', ..] => -1,
+            _ => 0,
+        };
+        depth += step;
+        i += if step == 0 { 1 } else { 2 };
+        if depth == 0 {
+            return i;
+        }
+    }
+    rest.len()
+}
+
+fn raw_string_len(rest: &[char]) -> usize {
+    let hashes = rest[1..].iter().take_while(|&&c| c == '#').count();
+    if rest.get(1 + hashes) != Some(&'"') {
+        return 0;
+    }
+    let closes = |i: &usize| {
+        rest[*i] == '"' && rest[i + 1..].iter().take_while(|&&c| c == '#').count() >= hashes
+    };
+    (2 + hashes..rest.len())
+        .find(closes)
+        .map_or(rest.len(), |i| i + 1 + hashes)
+}
+
+fn quoted_len(rest: &[char]) -> usize {
+    let mut i = 1;
+    while i < rest.len() && rest[i] != rest[0] {
+        i += if rest[i] == '\\' { 2 } else { 1 };
+    }
+    (i + 1).min(rest.len())
 }
 
 fn relative(path: &Path, root: &Path) -> String {
@@ -182,6 +374,152 @@ fn arc_05_scan_skips_tests_and_comments() {
     let lines = code_lines(&file);
     std::fs::remove_dir_all(&tmp).unwrap();
     assert_eq!(lines, vec![(2, "fn a() {}".to_string())]);
+}
+
+#[test]
+fn arc_05_scan_skips_a_test_module_in_its_own_file() {
+    let src = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| {
+        let path = src.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    write(
+        "lib.rs",
+        "#[cfg(test)]\npub(crate) mod kit;\npub mod product;\n",
+    );
+    let product = write("product/mod.rs", "#[cfg(all(test, unix))]\nmod checks;\n");
+    let kit = write("kit.rs", "fn seam() {}\n");
+    let checks = write("product/checks.rs", "mod nested;\nfn seam() {}\n");
+    let nested = write("product/checks/nested/mod.rs", "fn seam() {}\n");
+
+    assert_eq!(code_lines(&product), []);
+    assert_eq!(code_lines(&src.path().join("lib.rs")).len(), 1);
+    for file in [kit, checks, nested] {
+        assert_eq!(code_lines(&file), [], "{}", file.display());
+    }
+}
+
+fn product_text(source: &str) -> Vec<String> {
+    product_lines(source)
+        .into_iter()
+        .map(|(_, line)| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+#[test]
+fn arc_05_scan_pairs_every_bracket_of_the_real_sources() {
+    let mut files = Vec::new();
+    for name in ["horch-core", "horch", "horch-marketplace", "horch-e2e"] {
+        rust_files(&crate_src(name), &mut files);
+    }
+    assert!(files.len() > 200, "scanned only {} files", files.len());
+    for path in &files {
+        let mut open = Vec::new();
+        for c in code_only(&std::fs::read_to_string(path).unwrap()).chars() {
+            match c {
+                '(' => open.push(')'),
+                '[' => open.push(']'),
+                '{' => open.push('}'),
+                ')' | ']' | '}' => assert_eq!(open.pop(), Some(c), "{}", path.display()),
+                _ => {}
+            }
+        }
+        assert!(open.is_empty(), "{}: {open:?} stay open", path.display());
+    }
+}
+
+#[test]
+fn arc_05_scan_skips_each_form_of_a_test_module() {
+    for predicate in [
+        "test",
+        "all(test, unix)",
+        "all(unix, test)",
+        "all(not(windows), test)",
+        "all(unix, all(test, debug_assertions))",
+        "all(\n    test,\n    unix,\n)",
+    ] {
+        let source = format!(
+            "fn a() {{}}\n#[cfg({predicate})]\nmod tests {{\n    fn b() {{}}\n}}\nfn c() {{}}\n"
+        );
+        assert_eq!(
+            product_text(&source),
+            ["fn a() {}", "fn c() {}"],
+            "{predicate}"
+        );
+    }
+}
+
+#[test]
+fn arc_05_scan_keeps_code_that_is_also_product_code() {
+    for predicate in [
+        "any(test, debug_assertions)",
+        "any(windows, test)",
+        "not(test)",
+        "all(unix, not(test))",
+        "all(unix, any(test, windows))",
+        "feature = \"test\"",
+    ] {
+        let source = format!("#[cfg({predicate})]\nmod m {{\n    fn b() {{}}\n}}\n");
+        let lines = product_text(&source);
+        assert!(lines.contains(&"fn b() {}".to_string()), "{predicate}");
+    }
+}
+
+#[test]
+fn arc_05_scan_skips_only_the_item_under_cfg_test() {
+    for item in [
+        "mod testkit;",
+        "use std::fmt;",
+        "const N: u32 = 1;",
+        "pub(crate) fn seam<A, B>(a: A, b: B) -> [u8; 2] {\n    [0; 2]\n}",
+        "fn seam<A>(a: A)\nwhere\n    A: Copy,\n{\n}",
+        "#[derive(Debug, Clone)]\nstruct Seam {\n    a: u32,\n}",
+        "impl<A, B> Seam for Pair<A, B> {}",
+        "thread_local! {\n    static SEEN: u32 = 0;\n}",
+        "Fixed(PaneHost),",
+        "Fixed {\n    host: PaneHost,\n},",
+        "visits: BTreeMap<String, u32>,",
+        "Live::Fixed(host) => host.clone(),",
+        "if fixed {\n    one();\n} else {\n    two();\n}",
+        "count_locked(\n    conn,\n    2,\n);",
+    ] {
+        let source = format!("before();\n#[cfg(test)]\n{item}\nafter();\n");
+        assert_eq!(product_text(&source), ["before();", "after();"], "{item}");
+    }
+    assert_eq!(
+        product_text("{\n    #[cfg(test)]\n    count\n}\nafter();\n"),
+        ["{", "}", "after();"],
+        "a tail expression ends before the brace of its block"
+    );
+    assert_eq!(
+        product_text("#[cfg(test)]\nfn seam() {}\nelsewhere();\n"),
+        ["elsewhere();"],
+        "a name that starts with else continues no if"
+    );
+}
+
+#[test]
+fn arc_05_scan_counts_no_bracket_of_a_literal_or_a_comment() {
+    let body = [
+        "let a = \"}\\\"}\";",
+        "let b = ('}', '\\'', b'}');",
+        "// }",
+        "/* } /* } */ } */",
+        "let c = r#\"\n}\n\"}\n\"#;",
+        "let d = br\"}\";",
+        "fn e<'a>(x: &'a str) {}",
+    ]
+    .join("\n");
+    let source = format!("#[cfg(test)]\nmod tests {{\n{body}\n}}\nfn c() {{}}\n");
+    assert_eq!(product_text(&source), ["fn c() {}"]);
+    assert_eq!(
+        product_text("let a = \"#[cfg(test)]\";\nfn c() {}\n"),
+        ["let a = \"#[cfg(test)]\";", "fn c() {}"],
+        "an attribute in a string starts no test item"
+    );
 }
 
 const ALLOWED: &[(&str, &str)] = &[("horch-core/telemetry/readers.rs", "FreeUsageLimitError")];
@@ -500,12 +838,7 @@ fn child_modules(lines: &[(usize, String)]) -> Vec<String> {
 }
 
 fn reexport(line: &str) -> Option<&str> {
-    let t = line.trim_start();
-    let rest = t.strip_prefix("pub ").or_else(|| {
-        t.strip_prefix("pub(")
-            .and_then(|r| r.split_once(") ").map(|(_, r)| r))
-    })?;
-    rest.strip_prefix("use ")
+    after_visibility(line.trim_start())?.strip_prefix("use ")
 }
 
 #[test]

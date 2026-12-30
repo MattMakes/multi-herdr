@@ -269,6 +269,26 @@ fn ledger_complexity_prints_every_finding_past_10_and_exits_1() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn ledger_complexity_reads_a_ledger_that_the_pane_cannot_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = finish_world("tl-complexity-cmd-closed");
+    let folder = h.root.join("ledger");
+    std::fs::create_dir(&folder).unwrap();
+    h.set(
+        "HORCH_LEDGER_DB",
+        folder.join("ledger.sqlite3").to_string_lossy(),
+    );
+    let (w, _) = claimed_with_commit(&h, "complexity-sweep", None, "a.ts");
+    let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    mode(0o500).unwrap();
+    let (code, out) = ledger_complexity(&h, &w);
+    mode(0o700).unwrap();
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("0 findings. 1 files analysed"), "{out}");
+}
+
 fn commit_on_a_branch_from_main(h: &Harness, file: &str) {
     let project = h.project.clone();
     git_in(h, &project, &["checkout", "--quiet", "-b", "feature"]);

@@ -18,7 +18,7 @@ is complete. Their names are fixed, so that a later session can find them.
 <the plan as approved, with the date of approval>
 
 ## Restore point
-<commit hash, or the restore folder path>
+<path of restore/original/, and the commit hash in a git project>
 
 ## Hosted resource
 <none, or provider, name, id and last confirmed state>
@@ -88,10 +88,12 @@ attempt 6, even if the attempt limit is 20.
 
 ```text
 ai_docs/research/<slug>/experiments/restore/
-  original/            in-scope files before the session, when git is not the restore point
+  original/            in-scope files before the session: the restore point
   attempt-1/before/    touched files as they were when attempt 1 began
   attempt-1/after/     the same files right after the edit
+  kept/                the kept files, made by kept-change.sh when the loop ends
 ```
 
-Keep the relative paths inside each folder. The folder is not a state file, so a
-wipe leaves it in place.
+Keep the relative paths inside each folder. When the requester adds an existing file
+to the scope, copy it to `original/` before you edit it. The folder is not a state
+file: a wipe gives it another name and does not delete it.

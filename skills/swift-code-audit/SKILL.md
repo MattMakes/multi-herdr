@@ -34,6 +34,8 @@ find . -name "*.swift" -not -path "./.git/*" -not -path "./Dead/*" -exec wc -l {
 
 Read the project's agent docs and README if present. They usually flag central state files (e.g., `AppState.swift`), the rendering pipeline, and any intentionally-excluded directories.
 
+Make a notes folder outside the repository (`mktemp -d`). Write the file count, the line count, the hot-spot files and the excluded directories to `scope.md` in it.
+
 ### Step 2 — Capture compiler ground truth
 
 Run a build and extract every warning. This becomes the canonical input for the concurrency / deprecation portions of the audit — you should never have to *guess* whether concurrency warnings exist.
@@ -41,7 +43,7 @@ Run a build and extract every warning. This becomes the canonical input for the 
 Use the MobileBuildMCP build tool if it is connected (`build_sim`; `swift_package_build` for a Swift package, which needs the server's `swift-package` workflow); it returns structured diagnostics. The server is connected when `build_sim` is in your tool list. If it is not there, or the call fails with a connection error, use `xcodebuild`:
 
 ```bash
-xcodebuild -project <Project>.xcodeproj -scheme "<Dev scheme>" -configuration Debug build 2>&1 \
+xcodebuild -project <Project>.xcodeproj -scheme '<Dev scheme>' -configuration Debug build 2>&1 \
   | grep -E "warning:" | sort -u
 ```
 
@@ -49,7 +51,7 @@ Deduplicate (multi-target compilation produces duplicates) and bucket by root ca
 
 ### Step 3 — Run the three passes, one after another
 
-Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. Finish one pass and write down its findings before you start the next. Before each pass, fill every `{PLACEHOLDER}` in its checklist from the table in the "Placeholder discovery" section of that file. Leave an optional placeholder blank only where the table allows it.
+Do the passes yourself, in this order. Each pass has a focused checklist in `references/pass-checklists.md`. For each pass, read its checklist and the sources for that pass, then write its findings to its own file in the notes folder: `pass-a.md`, `pass-b.md`, `pass-c.md`. Start a pass only when the file of the pass before it exists. A small project or a fast review makes these files shorter, but each one is written, because Step 4 and the report are built from them. Before each pass, fill every `{PLACEHOLDER}` in its checklist from the table in the "Placeholder discovery" section of that file. Leave an optional placeholder blank only where the table allows it.
 
 - **Pass A — Concurrency & API modernity.** Input: the warnings captured in Step 2.
 - **Pass B — Dead code, duplication, refactor candidates.** Input: the hot-spot list and any known-stale files from the project docs.
@@ -59,7 +61,7 @@ Every pass records findings in the per-finding template (see below). Record spec
 
 ### Step 4 — Verify the Critical findings
 
-Before writing the report, **open the cited lines for every Critical-flagged finding** and confirm:
+When the 3 pass files exist and before you write the report, print the cited range of each Critical and High finding again, with `sed -n '<from>,<to>p' <file>`. The first read does not count, because a range or a claim can be wrong in the pass file. **For every Critical finding**, compare the printed lines and confirm:
 
 - The code matches what the pass recorded.
 - The impact claim is real (e.g., if a finding says "memory corruption," is the buffer actually undersized? Trace the math.).
@@ -67,7 +69,9 @@ Before writing the report, **open the cited lines for every Critical-flagged fin
 
 This step has caught hallucinated severity in prior runs. Demote or drop items that don't pan out. **Never propagate a Critical you haven't personally verified.**
 
-Then open the cited range of every High finding. Confirm that the lines exist and show the problem. Correct a wrong range, and demote a High whose lines do not show the problem.
+For every High finding, confirm that the printed lines exist and show the problem. Correct a wrong range, and demote a High whose lines do not show the problem.
+
+Write 1 line for each Critical and High finding to `verified.md` in the notes folder: its `path:line`, and `confirmed`, `corrected`, `demoted` or `dropped` with the reason. Build the report from the pass files and `verified.md`.
 
 ### Step 5 — Synthesize the report
 

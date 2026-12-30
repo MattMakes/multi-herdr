@@ -32,7 +32,7 @@ recipes [add-skill](../../../docs/recipes/add-skill.md) and
 
 ## Steps
 
-Run the steps in order. Do not stop at the first failure: run all 8, so the
+Run the steps in order. Do not stop at the first failure: run all 9, so the
 report lists every fix at once.
 
 1. **Build.** `cargo build --workspace --bins`. A change in `skills/` is
@@ -60,6 +60,13 @@ report lists every fix at once.
 8. **Tests.** Confirm the filters with
    `cargo test -p horch-core --test all -- skills_catalog:: skill_graph:: --list`.
    Then run `cargo test -p horch-core --test all -- skills_catalog:: skill_graph::`.
+9. **Evaluation record.** `python3 scripts/skill-evals/evals.py check`, then
+   `python3 scripts/skill-evals/evals.py trend <id>`. A new skill, or a skill
+   whose content changed, must have a record for its current digest. A
+   `FAIL skill-evals:` line for `<id>` is a fail: the fix is to evaluate the
+   skill and write the record that the line names. Never edit an older record
+   to pass. `pending: <id>` is a finding, not a fail: the skill did not change
+   and has no record yet. A newest verdict of `regressed` is a finding.
 
 ## The report
 
@@ -75,6 +82,7 @@ validate-skill <id>
 6 worker search    "<phrase>" -> rank <n>; with --persona <name> -> rank <n>
 7 orchestrator     "<phrase>" -> <teammates>; skill hit rank <n>
 8 tests            pass | fail
+9 evaluation       pass | pending | fail; newest ER-<nnn>, overall <score>, <verdict>
 Fix:
 - <check number>: <what failed, and the change that fixes it>
 ```

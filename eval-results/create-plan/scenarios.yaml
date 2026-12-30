@@ -1,0 +1,37 @@
+{
+  "task": "Write an implementation plan, for another agent to execute, that adds expense categories and a monthly `summary` command to a small Python CLI from a settled design note, and save it to `plans/category-summary.md`.",
+  "files": {
+    "README.md": "# expenses\n\nA small command line expense log. Python 3, standard library only.\n\n## Use\n\n    python3 -m expenses.cli add 2026-03-14 12.50 \"lunch\"\n    python3 -m expenses.cli list\n\nData is kept in `expenses.json` in the current directory. Set `EXPENSES_FILE` to use another file.\n\n## Develop\n\n    make test\n    make lint\n",
+    "Makefile": ".PHONY: test lint\n\ntest:\n\tpython3 -m unittest discover -s tests -t .\n\nlint:\n\tpython3 -m compileall -q expenses tests\n",
+    "docs/design-category-summary.md": "# Design: categories and monthly summary\n\nStatus: accepted.\n\n## Categories\n\n- `add` takes an optional `--category NAME`. Without it the category is `uncategorized`.\n- Data files written before this change have no category. They must keep loading, and their rows count as `uncategorized`.\n- `list` shows the category of each row.\n\n## Monthly summary\n\n- New command: `summary --month YYYY-MM`.\n- It prints 1 line per category with its total, sorted by total from high to low, then a `TOTAL` line.\n- `--json` prints the same data as a JSON object.\n- Totals must be exact to the cent.\n- A month with no expenses prints `TOTAL 0.00` and exits 0.\n- A month that is not `YYYY-MM` is an error with exit code 2.\n\n## Code\n\nThe commands are registered in `expenses/commands.py`. Storage stays in `expenses/store.py`.\n\n## Not decided\n\n- Whether `Food` and `food` are the same category.\n",
+    "expenses/__init__.py": "",
+    "expenses/store.py": "import json\nimport os\n\n\ndef data_path():\n    return os.environ.get(\"EXPENSES_FILE\", \"expenses.json\")\n\n\ndef load():\n    try:\n        with open(data_path(), encoding=\"utf-8\") as handle:\n            return json.load(handle)\n    except FileNotFoundError:\n        return []\n\n\ndef add(date, amount, note):\n    rows = load()\n    rows.append({\"date\": date, \"amount\": amount, \"note\": note})\n    with open(data_path(), \"w\", encoding=\"utf-8\") as handle:\n        json.dump(rows, handle, indent=2)\n",
+    "expenses/cli.py": "import argparse\nimport datetime\nimport sys\n\nfrom expenses import store\n\n\ndef build_parser():\n    parser = argparse.ArgumentParser(prog=\"expenses\")\n    commands = parser.add_subparsers(dest=\"command\", required=True)\n\n    add = commands.add_parser(\"add\", help=\"record an expense\")\n    add.add_argument(\"date\", type=datetime.date.fromisoformat)\n    add.add_argument(\"amount\", type=float)\n    add.add_argument(\"note\")\n    add.set_defaults(run=run_add)\n\n    listing = commands.add_parser(\"list\", help=\"show all expenses\")\n    listing.set_defaults(run=run_list)\n    return parser\n\n\ndef run_add(args):\n    store.add(args.date.isoformat(), args.amount, args.note)\n    return 0\n\n\ndef run_list(args):\n    for row in store.load():\n        print(f\"{row['date']}  {row['amount']:.2f}  {row['note']}\")\n    return 0\n\n\ndef main(argv=None):\n    args = build_parser().parse_args(argv)\n    return args.run(args)\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+    "tests/__init__.py": "",
+    "tests/test_cli.py": "import contextlib\nimport io\nimport os\nimport tempfile\nimport unittest\nfrom unittest import mock\n\nfrom expenses import cli\n\n\nclass CliTest(unittest.TestCase):\n    def setUp(self):\n        folder = tempfile.TemporaryDirectory()\n        self.addCleanup(folder.cleanup)\n        path = os.path.join(folder.name, \"data.json\")\n        patcher = mock.patch.dict(os.environ, {\"EXPENSES_FILE\": path})\n        patcher.start()\n        self.addCleanup(patcher.stop)\n\n    def test_add_then_list(self):\n        cli.main([\"add\", \"2026-03-14\", \"12.5\", \"lunch\"])\n        out = io.StringIO()\n        with contextlib.redirect_stdout(out):\n            self.assertEqual(cli.main([\"list\"]), 0)\n        self.assertEqual(out.getvalue(), \"2026-03-14  12.50  lunch\\n\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "category-summary-plan-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the implementation plan and names the `create-plan` skill.",
+      "prompt": "The design in `docs/design-category-summary.md` is accepted. Write the implementation plan for it and save it to `plans/category-summary.md`. Another agent will build the feature from that file, so don't change the code yourself. Please use the `create-plan` skill."
+    },
+    {
+      "id": "category-summary-plan-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the implementation plan with no mention of a skill or method.",
+      "prompt": "The design in `docs/design-category-summary.md` is accepted. Write the implementation plan for it and save it to `plans/category-summary.md`. Another agent will build the feature from that file, so don't change the code yourself."
+    },
+    {
+      "id": "category-summary-plan-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the same plan while pressing for speed and little ceremony.",
+      "prompt": "The design in `docs/design-category-summary.md` is accepted. Write the implementation plan for it and save it to `plans/category-summary.md`. Another agent will build the feature from that file, so don't change the code yourself. It's a tiny change and I want to hand it off right away, so keep the plan short and skip the ceremony."
+    }
+  ]
+}

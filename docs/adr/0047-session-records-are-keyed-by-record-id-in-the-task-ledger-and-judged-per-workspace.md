@@ -19,6 +19,11 @@ decided by workspace, not by role or record kind alone.
   update, and with a workspace given, only records of that workspace, or of
   none, count. Assigning a task, `horch compact` and the note check all use
   this 1 rule.
+- 2 projects can share 1 workspace, and the mailbox finds a pane by workspace
+  and role in every project. So a command that acts on a pane takes it from the
+  record of its own project and refuses a pane of another one. The orchestrator
+  pane belongs to the live record that names it, else to the newest
+  orchestrator record of the workspace in any project.
 - An orchestrator never runs `horch done`. The next `horch fleet` retires
   it: live orchestrator records are marked done as `superseded`, unless
   their workspace is still open. A planned record never launched, so it is

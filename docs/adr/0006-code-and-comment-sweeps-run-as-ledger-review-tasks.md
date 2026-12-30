@@ -22,6 +22,19 @@ for them before it lands.
   finding keeps its id across rounds, so answers and waivers carry. After
   the last round, a blocking finding without an answer or a waiver becomes
   a QUESTION to the orchestrator and not another round.
+- A report that horch cannot read fails the step. A guess at its format could
+  lose a finding.
+- A reviewer delivers with the permissions of its teammate file, and no
+  permission is loosened for a sweep. A reviewer that can write files writes its
+  findings file. One that cannot gives the findings to `horch ledger done` on
+  stdin with their counts, because a cut report can still have the right form.
+- An open Critical finding stays open until a reviewer writes that it is fixed
+  or the orchestrator waives it: a later round reviews only the change, so its
+  silence does not prove a fix. An Important finding that no reviewer writes
+  again counts as fixed.
+- A new wording does not settle an answer that a reviewer rejected, until the
+  reviewers of a next round rule on it. In the last round it does, because the
+  orchestrator has the QUESTION by then.
 - The comment-sweep step removes the comments that a task added. Unlike a
   code-sweep reviewer, its worker edits: it deletes the comments in the
   author's work folder and commits there. The commit moves the tree, so

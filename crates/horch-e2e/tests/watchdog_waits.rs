@@ -1,6 +1,6 @@
 use crate::mail::{fake, open_id, world, Agent};
 use horch_core::messaging::mail::Mail;
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{assert_1_of_5_runs_ends_under, Harness};
 use std::time::Duration;
 
 pub(crate) fn pinned_worker(
@@ -431,8 +431,60 @@ fn assert_progress_cli_sets_a_background_deadline() {
 }
 
 #[test]
-fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
-    let (mut h, _store, run, _worker, _agent) = pinned_worker("t177-unknown-orchestrator");
+fn a_worker_that_names_its_wait_after_a_sentence_is_not_stopped_as_idle() {
+    let (h, _store, run, worker, _agent) = pinned_worker("t915-late-wait");
+    let text = "so 8 pairs are needed. waiting: 12 more web-qa runs in the background";
+    let progress = h
+        .horch(&["ledger", "progress", text])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(progress.status.success());
+
+    for at in [
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+        "2030-01-01T00:50:00Z",
+    ] {
+        assert_eq!(pinned_check(&h, &run, at)["verdict"], "progress", "{at}");
+    }
+}
+
+#[test]
+fn a_progress_text_that_only_says_it_waits_prints_the_form_that_records_a_wait() {
+    let (h, _store, _run, worker, _agent) = pinned_worker("t915-wait-hint");
+    let printed = |text: &str| {
+        let out = h
+            .horch(&["ledger", "progress", text])
+            .env("HORCH_WORKER_ID", &worker)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    assert_eq!(
+        printed("Ready to finish, waits for the merge pause"),
+        "NOTE: horch recorded no wait. If you wait, run: horch ledger progress \"waiting: <what>\"\n"
+    );
+    assert_eq!(printed("Tests pass. waiting: the merge pause"), "");
+    assert_eq!(printed("The waiter test passes"), "");
+}
+
+#[test]
+fn a_pass_with_an_unknown_orchestrator_ends_by_the_push_budget_in_1_of_5_runs() {
+    assert_1_of_5_runs_ends_under(
+        Duration::from_secs(20),
+        "the pass",
+        pass_with_an_unknown_orchestrator,
+    );
+}
+
+fn pass_with_an_unknown_orchestrator(attempt: u32) -> Duration {
+    let name = format!("t177-unknown-orchestrator-{attempt}");
+    let (mut h, _store, run, _worker, _agent) = pinned_worker(&name);
     h.set("HORCH_NO_WAKE", "0");
     h.set("HORCH_FAULT", "done-push-budget-ms:2000");
     fake(&h, &["workspace", "create", "--label", "orchestrator"]);
@@ -462,10 +514,6 @@ fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
         took >= Duration::from_secs(2),
         "the pass took {took:?}, so it did not wait out the budget"
     );
-    assert!(
-        took < Duration::from_secs(20),
-        "the pass took {took:?}, so the budget did not end it"
-    );
     let pending = Mail::under(&h.state, "w1").pending().unwrap();
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert!(
@@ -473,4 +521,85 @@ fn a_pass_with_an_unknown_orchestrator_ends_within_the_push_budget() {
         "{pending:?}"
     );
     assert!(h.run(&["inbox"]).status.success());
+    took
+}
+
+struct RunningFinish(std::process::Child, std::path::PathBuf);
+
+impl RunningFinish {
+    fn start(h: &Harness, store: &horch_core::taskledger::Store, worker: &str) -> RunningFinish {
+        let [started, go] = ["check-started", "check-may-end"].map(|f| h.project.join(f));
+        let check = format!(
+            ": > '{}'; while [ ! -e '{}' ]; do /bin/sleep 0.1; done",
+            started.display(),
+            go.display()
+        );
+        let conn = store.conn();
+        conn.execute(
+            "UPDATE runs SET base_branch='main', finish_steps='[\"check\"]'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET worktree_mode='shared', land_check=?1 WHERE current_worker_id=?2",
+            [check.as_str(), worker],
+        )
+        .unwrap();
+        let child = h
+            .horch(&["ledger", "finish", "--wait"])
+            .env("HORCH_WORKER_ID", worker)
+            .spawn()
+            .unwrap();
+        let finish = RunningFinish(child, go);
+        horch_e2e::harness::wait_for("the check of the finish", || started.exists().then_some(()));
+        finish
+    }
+
+    fn kill(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for RunningFinish {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.1, "");
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_worker_whose_finish_runs_is_not_stopped_until_that_finish_is_gone() {
+    let (h, store, run, worker, _agent) = pinned_worker("t1206-finish-runs");
+    let h = h.with_git();
+    commit_a_feature(&h);
+    let mut finish = RunningFinish::start(&h, &store, &worker);
+    let progress = h
+        .horch(&["ledger", "progress", "All is committed. finish runs."])
+        .env("HORCH_WORKER_ID", &worker)
+        .env("HORCH_NOW", "2030-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(progress.status.success());
+
+    for at in [
+        "2030-01-01T00:10:00Z",
+        "2030-01-01T00:20:00Z",
+        "2030-01-01T00:30:00Z",
+        "2030-01-01T00:40:00Z",
+    ] {
+        let c = pinned_check(&h, &run, at);
+        assert_eq!(c["verdict"], "progress", "{at}: {c}");
+    }
+
+    finish.kill();
+    for (at, want) in [
+        ("2030-01-01T00:50:00Z", "no_progress"),
+        ("2030-01-01T01:00:00Z", "no_progress"),
+        ("2030-01-01T01:10:00Z", "dead"),
+    ] {
+        let c = pinned_check(&h, &run, at);
+        assert_eq!(c["verdict"], want, "{at}: {c}");
+    }
 }

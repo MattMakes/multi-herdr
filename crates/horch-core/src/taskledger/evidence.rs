@@ -1,5 +1,6 @@
 use std::fmt;
-use std::io::Read;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{params, Connection};
@@ -11,6 +12,8 @@ use crate::fsx::{self, FsxError};
 
 pub const MAX_EVIDENCE_BYTES: u64 = 5 * 1024 * 1024;
 
+const EVIDENCE_FOLDER: &str = "evidence";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
     pub path: PathBuf,
@@ -18,7 +21,7 @@ pub struct Evidence {
 }
 
 pub fn evidence_root(ledger_db: &Path) -> PathBuf {
-    ledger_db.with_file_name("evidence")
+    ledger_db.with_file_name(EVIDENCE_FOLDER)
 }
 
 pub fn root_of(conn: &Connection) -> Result<PathBuf> {
@@ -42,6 +45,56 @@ pub fn write_evidence(root: &Path, relative: &Path, bytes: &[u8]) -> Result<Evid
     Ok(Evidence {
         path,
         sha256: digest::sha256_bytes(bytes).hex(),
+    })
+}
+
+pub fn write_log(path: &Path, text: &str) -> Result<()> {
+    create_log(path)?
+        .write_all(text.as_bytes())
+        .map_err(|source| unwritable(path, source))
+}
+
+pub fn create_log(path: &Path) -> Result<File> {
+    refuse_linked_folder(path)?;
+    match std::fs::remove_file(path) {
+        Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+            return Err(unwritable(path, source));
+        }
+        _ => {}
+    }
+    open_log(path, OpenOptions::new().write(true).create_new(true))
+}
+
+pub fn append_to_log(path: &Path) -> Result<File> {
+    refuse_linked_folder(path)?;
+    open_log(path, OpenOptions::new().append(true).create(true))
+}
+
+fn open_log(path: &Path, options: &mut OpenOptions) -> Result<File> {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(options, libc::O_NOFOLLOW);
+    options
+        .open(path)
+        .map_err(|source| unwritable(path, source))
+}
+
+fn refuse_linked_folder(log: &Path) -> Result<()> {
+    let folders = || log.ancestors().skip(1);
+    let Some(depth) = folders().position(|folder| folder.ends_with(EVIDENCE_FOLDER)) else {
+        return Ok(());
+    };
+    match folders().take(depth).find(|folder| folder.is_symlink()) {
+        Some(folder) => Err(EvidenceError::LinkedFolder {
+            path: folder.to_path_buf(),
+        }),
+        None => Ok(()),
+    }
+}
+
+fn unwritable(path: &Path, source: std::io::Error) -> EvidenceError {
+    EvidenceError::Unwritable(FsxError::Io {
+        path: path.to_path_buf(),
+        source,
     })
 }
 
@@ -89,7 +142,7 @@ fn path_under(root: &Path, relative: &Path) -> Result<PathBuf> {
     Ok(root.join(relative))
 }
 
-fn read_source(source: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_source(source: &Path) -> Result<Vec<u8>> {
     let path = source.to_path_buf();
     let unreadable = |source| EvidenceError::Unreadable {
         path: path.clone(),
@@ -119,6 +172,9 @@ pub enum EvidenceError {
     OutsideRoot {
         path: PathBuf,
     },
+    LinkedFolder {
+        path: PathBuf,
+    },
     Unreadable {
         path: PathBuf,
         source: std::io::Error,
@@ -144,6 +200,11 @@ impl fmt::Display for EvidenceError {
             EvidenceError::OutsideRoot { path } => write!(
                 f,
                 "the evidence path '{}' does not stay inside the evidence folder",
+                path.display()
+            ),
+            EvidenceError::LinkedFolder { path } => write!(
+                f,
+                "the evidence folder {} is a link, so horch writes no log in it. Remove the link",
                 path.display()
             ),
             EvidenceError::Unreadable { path, .. } => write!(f, "cannot read {}", path.display()),
@@ -235,6 +296,45 @@ mod tests {
             [mode(&root), mode(&root.join("t1")), mode(&copy.path)],
             [0o700, 0o700, 0o600]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_is_never_written_in_a_linked_folder_of_the_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, other) = (dir.path().join("real"), dir.path().join("other"));
+        for folder in [&real, &other] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let root = dir.path().join("evidence");
+        std::os::unix::fs::symlink(&real, &root).unwrap();
+        std::fs::create_dir(root.join("t1")).unwrap();
+        std::os::unix::fs::symlink(&other, root.join("t1/w1")).unwrap();
+
+        for refused in [
+            create_log(&root.join("t1/w1/1-check.log")),
+            append_to_log(&root.join("t1/w1/1-check.log")),
+        ] {
+            let refused = refused.unwrap_err();
+            assert!(
+                matches!(&refused, EvidenceError::LinkedFolder { path } if path.ends_with("t1/w1")),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
+        write_log(&root.join("t1/1-check.log"), "ran").unwrap();
+        assert_eq!(std::fs::read(real.join("t1/1-check.log")).unwrap(), b"ran");
+    }
+
+    #[test]
+    fn a_new_log_leaves_the_other_name_of_the_old_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (other, log) = (dir.path().join("other"), dir.path().join("1-check.log"));
+        std::fs::write(&other, "keep").unwrap();
+        std::fs::hard_link(&other, &log).unwrap();
+        write_log(&log, "ran").unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&log).unwrap(), b"ran");
     }
 
     #[test]

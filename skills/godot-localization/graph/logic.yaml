@@ -12,6 +12,10 @@ intent: >-
   ?context and ?plural columns, the NOTIFICATION_TRANSLATION_CHANGED
   pattern for RTL, and C# CultureInfo formatting.
 triggers:
+  - phrase: "internationalization"
+    when: "a game needs more languages"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "translate strings with tr() and TranslationServer"
     when: "the task adds localization or i18n to a Godot project"
     depth: 0

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration as StdDuration, Instant};
 
@@ -68,11 +68,42 @@ impl QuotaFile {
         if let Some(p) = quota_file {
             return QuotaFile::read(p);
         }
-        let p = quota_path(state_root);
-        if p.is_file() {
-            QuotaFile::read(&p)
-        } else {
-            Ok(QuotaFile::default())
+        Ok(QuotaFile::stored(state_root)?.unwrap_or_default())
+    }
+
+    fn stored(state_root: &Path) -> Result<Option<QuotaFile>> {
+        match QuotaFile::read(&quota_path(state_root)) {
+            Err(e) if io_kind(&e) == Some(ErrorKind::NotFound) => Ok(None),
+            read => read.map(Some),
+        }
+    }
+
+    pub(crate) fn stored_or_set_aside(state_root: &Path) -> Result<Option<QuotaFile>> {
+        let path = quota_path(state_root);
+        let mut read = QuotaFile::stored(state_root);
+        let _held = match &read {
+            Err(cause) if is_damaged(cause) => {
+                let held = lock(state_root, "quota.lock")?;
+                read = QuotaFile::stored(state_root);
+                Some(held)
+            }
+            _ => None,
+        };
+        match read {
+            Err(cause) if is_damaged(&cause) => {
+                let aside = set_aside(&path)?;
+                eprintln!(
+                    "horch: the quota file is damaged: {cause:#}. horch moved it to {} and writes a new one",
+                    aside.display()
+                );
+                Ok(None)
+            }
+            read => read.with_context(|| {
+                format!(
+                    "horch keeps the quota file and writes no new one. Make {} readable, or remove it",
+                    path.display()
+                )
+            }),
         }
     }
 
@@ -94,6 +125,27 @@ impl QuotaFile {
     }
 }
 
+fn io_kind(error: &anyhow::Error) -> Option<ErrorKind> {
+    error.downcast_ref::<std::io::Error>().map(|e| e.kind())
+}
+
+fn is_damaged(error: &anyhow::Error) -> bool {
+    error.is::<serde_json::Error>() || io_kind(error) == Some(ErrorKind::InvalidData)
+}
+
+fn set_aside(path: &Path) -> Result<PathBuf> {
+    let id = crate::mint_uuid();
+    let aside = path.with_file_name(format!("quota.damaged-{id}.json"));
+    std::fs::rename(path, &aside)
+        .with_context(|| format!("moving {} to {}", path.display(), aside.display()))?;
+    Ok(aside)
+}
+
+pub(crate) fn warn_unread_quota(state_root: &Path, cause: &anyhow::Error) {
+    let warning = format!("horch: the usage limits are unknown: {cause:#}");
+    crate::fsx::warn_once_per_file(&quota_path(state_root), &warning);
+}
+
 pub fn obtain(
     state_root: &Path,
     now: DateTime<Utc>,
@@ -107,8 +159,13 @@ pub fn obtain(
         && !crate::telemetry::lock::collector_live(state_root)
         && probe_due(&file, now, policy.probe_on_demand_age_min)
     {
-        probe_all(&mut file, &env.bins, now, env.probe_timeout, &env.temp_root);
-        file.write(state_root, now, policy)?;
+        match QuotaFile::stored_or_set_aside(state_root) {
+            Ok(_) => {
+                probe_all(&mut file, &env.bins, now, env.probe_timeout, &env.temp_root);
+                file.write(state_root, now, policy)?;
+            }
+            Err(e) => warn_unread_quota(state_root, &e),
+        }
     }
     let overrides = QuotaOverrides::load(state_root)?;
     Ok(merged_view(&file, &overrides, now, policy, env))
@@ -146,7 +203,7 @@ pub fn commit_override(
     policy: &Policy,
     env: &QuotaEnv,
 ) -> Result<CommittedOverride> {
-    let _held = lock_overrides(state_root)?;
+    let _held = lock(state_root, "quota-overrides.lock")?;
     let mut overrides = QuotaOverrides::load(state_root)?;
     let effects = overrides.apply(change);
     let view = merged_view(&measured(state_root, env)?, &overrides, now, policy, env);
@@ -162,10 +219,10 @@ pub fn commit_override(
     })
 }
 
-fn lock_overrides(state_root: &Path) -> Result<std::fs::File> {
+fn lock(state_root: &Path, name: &str) -> Result<std::fs::File> {
     let dir = crate::telemetry::dir(state_root);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = dir.join("quota-overrides.lock");
+    let path = dir.join(name);
     let file = crate::telemetry::store::private_options()
         .read(true)
         .write(true)
@@ -281,7 +338,7 @@ pub fn refresh(
         let wait = (tick + probe_budget(&env.bins, env.probe_timeout)) * 2;
         return refresh_through_collector(state_root, now, policy, wait);
     }
-    let mut file = QuotaFile::load(state_root, None).unwrap_or_default();
+    let mut file = QuotaFile::stored_or_set_aside(state_root)?.unwrap_or_default();
     let before = file.clone();
     probe_all(&mut file, &env.bins, now, env.probe_timeout, &env.temp_root);
     file.write(state_root, now, policy)?;
@@ -325,7 +382,10 @@ pub(crate) fn refresh_through_collector(
     policy: &Policy,
     wait: StdDuration,
 ) -> Result<(QuotaView, bool)> {
-    let before = QuotaFile::load(state_root, None).unwrap_or_default();
+    let before = match QuotaFile::load(state_root, None) {
+        Err(e) if is_damaged(&e) => QuotaFile::default(),
+        read => read?,
+    };
     let request = crate::telemetry::refresh::request(state_root)?;
     let deadline = Instant::now() + wait;
     while Instant::now() < deadline {
@@ -342,4 +402,51 @@ pub(crate) fn refresh_through_collector(
         "quota refresh failed: the collector published no new reading within {} s",
         wait.as_secs()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+
+    use super::*;
+
+    const DAMAGED: &str = "{\"schema\": 1,";
+    const READERS: usize = 8;
+
+    fn set_aside_in(state_root: &Path) -> Vec<String> {
+        std::fs::read_dir(crate::telemetry::dir(state_root))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().contains("quota.damaged-"))
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .collect()
+    }
+
+    fn replace_the_damaged_file(state_root: &Path, start: &Barrier) {
+        start.wait();
+        QuotaFile::stored_or_set_aside(state_root).unwrap();
+        let new = state_root.join(crate::mint_uuid());
+        std::fs::write(&new, serde_json::to_vec(&QuotaFile::default()).unwrap()).unwrap();
+        std::fs::rename(new, quota_path(state_root)).unwrap();
+    }
+
+    #[test]
+    fn readers_of_the_same_damaged_file_set_only_that_file_aside() {
+        for _ in 0..50 {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            std::fs::create_dir_all(crate::telemetry::dir(root)).unwrap();
+            std::fs::write(quota_path(root), DAMAGED).unwrap();
+            let start = Barrier::new(READERS);
+
+            std::thread::scope(|scope| {
+                for _ in 0..READERS {
+                    scope.spawn(|| replace_the_damaged_file(root, &start));
+                }
+            });
+
+            assert_eq!(set_aside_in(root), [DAMAGED]);
+            QuotaFile::read(&quota_path(root)).unwrap();
+        }
+    }
 }

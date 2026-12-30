@@ -343,6 +343,7 @@ fn unreadable(harness: HarnessKind, file: &str) -> HarnessTrust {
 pub enum TrustWrite {
     AlreadyTrusted,
     Written(PathBuf),
+    LockHeld(PathBuf),
     Skipped(String),
 }
 
@@ -359,8 +360,39 @@ pub fn ensure_trusted(
         home,
         claude_config_dir,
         codex_home_dir,
+        Instant::now() + LOCK_WAIT,
         &mut || {},
     )
+}
+
+pub fn trust_refusal(
+    harness: HarnessKind,
+    workdir: &Path,
+    outcome: &anyhow::Result<TrustWrite>,
+) -> Option<String> {
+    let name = harness.as_str();
+    let dir = workdir.display();
+    let (why, remedy) = match outcome {
+        Ok(TrustWrite::AlreadyTrusted | TrustWrite::Written(_)) => return None,
+        Ok(TrustWrite::LockHeld(lock)) => (
+            lock_held(lock),
+            "Do not delete that lock: a running program uses it. Try again later".to_string(),
+        ),
+        Ok(TrustWrite::Skipped(why)) => (why.clone(), accept_by_hand(name)),
+        Err(e) => (format!("{e:#}"), accept_by_hand(name)),
+    };
+    Some(format!(
+        "horch cannot record that {name} trusts {dir}, and {name} would wait at its trust \
+         question: {why}. {remedy}"
+    ))
+}
+
+fn accept_by_hand(name: &str) -> String {
+    format!("Start {name} in that folder 1 time and accept its question, then try again")
+}
+
+fn lock_held(lock: &Path) -> String {
+    format!("{} stays held by another process", lock.display())
 }
 
 pub fn trust_note(
@@ -376,6 +408,10 @@ pub fn trust_note(
             "horch: trusted {dir} for {name} ({})",
             file.display()
         )),
+        Ok(TrustWrite::LockHeld(lock)) => Some(format!(
+            "horch: NOTE: horch did not trust {dir} for {name}: {}",
+            lock_held(lock)
+        )),
         Ok(TrustWrite::Skipped(why)) => Some(format!(
             "horch: NOTE: horch did not trust {dir} for {name}: {why}"
         )),
@@ -387,7 +423,9 @@ pub fn trust_note(
 
 const WRITE_TRIES: usize = 3;
 const LOCK_STALE: Duration = Duration::from_secs(10);
-const LOCK_WAIT: Duration = Duration::from_secs(2);
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+const FIRST_LOCK_PAUSE: Duration = Duration::from_millis(50);
+const LONGEST_LOCK_PAUSE: Duration = Duration::from_secs(1);
 const TEMP_TAG: &str = "horch-tmp";
 const TEMP_STALE: Duration = Duration::from_secs(60);
 
@@ -397,6 +435,7 @@ fn ensure_trusted_with(
     home: &Path,
     claude_config_dir: Option<&Path>,
     codex_home_dir: Option<&Path>,
+    lock_deadline: Instant,
     before_rename: &mut dyn FnMut(),
 ) -> anyhow::Result<TrustWrite> {
     let (roots, keys) = match trust_plan(harness, workdir, home) {
@@ -410,7 +449,11 @@ fn ensure_trusted_with(
         label,
         roots,
         keys,
+        lock_deadline,
     };
+    if store.is_trusted() {
+        return Ok(TrustWrite::AlreadyTrusted);
+    }
     (0..WRITE_TRIES)
         .find_map(|_| store.attempt(workdir, &mut *before_rename).transpose())
         .unwrap_or_else(|| {
@@ -441,6 +484,7 @@ struct TrustStore {
     label: &'static str,
     roots: Vec<PathBuf>,
     keys: Vec<String>,
+    lock_deadline: Instant,
 }
 
 enum Decision {
@@ -449,6 +493,11 @@ enum Decision {
 }
 
 impl TrustStore {
+    fn is_trusted(&self) -> bool {
+        read_store(&self.file)
+            .is_ok_and(|text| self.verdict(text.as_deref()).state == TrustState::Trusted)
+    }
+
     fn unreadable(&self) -> anyhow::Error {
         anyhow::anyhow!("{} ({}) cannot be read", self.label, self.file.display())
     }
@@ -500,11 +549,9 @@ impl TrustStore {
         if let Some(why) = self.path_problem() {
             return Ok(Some(TrustWrite::Skipped(why)));
         }
-        let Some(lock) = StoreLock::take(&self.file)? else {
-            return Ok(Some(TrustWrite::Skipped(format!(
-                "{}.lock stays held by another process",
-                self.file.display()
-            ))));
+        let lock_dir = StoreLock::dir_of(&self.file);
+        let Some(lock) = StoreLock::take(&lock_dir, self.lock_deadline)? else {
+            return Ok(Some(TrustWrite::LockHeld(lock_dir)));
         };
         remove_dead_temps(&self.file);
         let before = read_store(&self.file).map_err(|()| self.unreadable())?;
@@ -616,21 +663,26 @@ fn trust_keys(roots: &[PathBuf]) -> Result<Vec<String>, String> {
 struct StoreLock(PathBuf);
 
 impl StoreLock {
-    fn take(store: &Path) -> anyhow::Result<Option<StoreLock>> {
+    fn dir_of(store: &Path) -> PathBuf {
         let mut dir = store.as_os_str().to_os_string();
         dir.push(".lock");
-        let dir = PathBuf::from(dir);
-        let deadline = Instant::now() + LOCK_WAIT;
+        PathBuf::from(dir)
+    }
+
+    fn take(dir: &Path, deadline: Instant) -> anyhow::Result<Option<StoreLock>> {
+        let mut pause = FIRST_LOCK_PAUSE;
         loop {
-            match std::fs::create_dir(&dir) {
-                Ok(()) => break Ok(Some(StoreLock(dir))),
+            match std::fs::create_dir(dir) {
+                Ok(()) => break Ok(Some(StoreLock(dir.to_path_buf()))),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let reclaimed = lock_is_stale(&dir) && std::fs::remove_dir(&dir).is_ok();
+                    let reclaimed = lock_is_stale(dir) && std::fs::remove_dir(dir).is_ok();
                     if !reclaimed {
-                        if Instant::now() >= deadline {
+                        let left = deadline.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
                             break Ok(None);
                         }
-                        std::thread::sleep(Duration::from_millis(50));
+                        std::thread::sleep(pause.min(left));
+                        pause = (pause * 2).min(LONGEST_LOCK_PAUSE);
                     }
                 }
                 Err(e) => {
@@ -1199,6 +1251,19 @@ mod tests {
             ensure_trusted(harness, workdir, &self.home, None, None).unwrap()
         }
 
+        fn ensure_within(&self, harness: HarnessKind, wait: Duration) -> TrustWrite {
+            ensure_trusted_with(
+                harness,
+                &self.project,
+                &self.home,
+                None,
+                None,
+                Instant::now() + wait,
+                &mut || {},
+            )
+            .unwrap()
+        }
+
         fn state(&self, harness: HarnessKind) -> TrustState {
             read_trust(
                 &[harness],
@@ -1213,6 +1278,13 @@ mod tests {
 
     fn json(path: &Path) -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn keep_fresh(lock: &Path) {
+        let ahead = SystemTime::now() + Duration::from_secs(600);
+        std::fs::File::open(lock)
+            .and_then(|dir| dir.set_modified(ahead))
+            .unwrap();
     }
 
     #[test]
@@ -1486,6 +1558,7 @@ mod tests {
             &f.home,
             None,
             None,
+            Instant::now() + LOCK_WAIT,
             &mut || {
                 calls += 1;
                 if calls == 1 {
@@ -1513,6 +1586,7 @@ mod tests {
             &f.home,
             None,
             None,
+            Instant::now() + LOCK_WAIT,
             &mut || {
                 n += 1;
                 std::fs::write(&file, format!("{{\"n\": {n}}}")).unwrap();
@@ -1542,12 +1616,45 @@ mod tests {
         assert!(!lock.exists());
         std::fs::write(f.claude_file(), "{}").unwrap();
         std::fs::create_dir(&lock).unwrap();
-        let TrustWrite::Skipped(why) = f.ensure(HarnessKind::Claude, &f.project) else {
-            panic!("expected a skip");
-        };
-        assert!(why.contains(".claude.json.lock"), "{why}");
+        assert_eq!(
+            f.ensure_within(HarnessKind::Claude, Duration::from_millis(200)),
+            TrustWrite::LockHeld(lock.clone())
+        );
         assert_eq!(std::fs::read_to_string(f.claude_file()).unwrap(), "{}");
         assert!(lock.exists(), "horch never removes a live lock");
+    }
+
+    #[test]
+    fn a_trusted_folder_needs_no_lock() {
+        let f = Fake::new();
+        std::fs::write(f.claude_file(), "{}").unwrap();
+        f.ensure(HarnessKind::Claude, &f.project);
+        let lock = f.home.join(".claude.json.lock");
+        std::fs::create_dir(&lock).unwrap();
+        assert_eq!(
+            f.ensure(HarnessKind::Claude, &f.project),
+            TrustWrite::AlreadyTrusted
+        );
+        assert!(lock.exists(), "horch never removes a live lock");
+    }
+
+    #[test]
+    fn a_lock_that_is_released_late_is_taken() {
+        let f = Fake::new();
+        std::fs::write(f.claude_file(), "{}").unwrap();
+        let lock = f.home.join(".claude.json.lock");
+        std::fs::create_dir(&lock).unwrap();
+        keep_fresh(&lock);
+        let written = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_secs(3));
+                std::fs::remove_dir(&lock).unwrap();
+            });
+            ensure_trusted(HarnessKind::Claude, &f.project, &f.home, None, None).unwrap()
+        });
+        assert_eq!(written, TrustWrite::Written(f.claude_file()));
+        assert_eq!(f.state(HarnessKind::Claude), TrustState::Trusted);
+        assert!(!lock.exists());
     }
 
     #[test]
@@ -1649,12 +1756,14 @@ mod tests {
             lock.push(".lock");
             let lock = PathBuf::from(lock);
             std::fs::create_dir(&lock).unwrap();
+            keep_fresh(&lock);
+            let wait = Duration::from_millis(200);
             let started = Instant::now();
-            let TrustWrite::Skipped(why) = f.ensure(harness, &f.project) else {
-                panic!("expected a skip for {harness:?}");
-            };
-            assert!(started.elapsed() >= LOCK_WAIT, "{harness:?} waited");
-            assert!(why.contains(".lock"), "{why}");
+            assert_eq!(
+                f.ensure_within(harness, wait),
+                TrustWrite::LockHeld(lock.clone())
+            );
+            assert!(started.elapsed() >= wait, "{harness:?} waited");
             assert_eq!(std::fs::read_to_string(&store).unwrap(), text);
             assert!(lock.exists(), "horch never removes a live lock");
             std::fs::remove_dir(&lock).unwrap();
@@ -2308,6 +2417,7 @@ mod tests {
             &f.home,
             None,
             None,
+            Instant::now() + LOCK_WAIT,
             &mut || {
                 calls += 1;
                 std::fs::write(f.claude_file(), format!("{{\"n\":{calls}}}")).unwrap();
@@ -2338,7 +2448,7 @@ mod tests {
     #[test]
     fn the_store_lock_and_temp_file_report_their_failures() {
         let tmp = tempfile::tempdir().unwrap();
-        let err = StoreLock::take(&tmp.path().join("no-dir/store"))
+        let err = StoreLock::take(&tmp.path().join("no-dir/store.lock"), Instant::now())
             .err()
             .expect("a missing directory is an error")
             .to_string();
@@ -2469,6 +2579,41 @@ mod tests {
         assert_eq!(
             trust_note(HarnessKind::Codex, w, &Err(anyhow::anyhow!("boom"))).unwrap(),
             "horch: NOTE: horch could not trust /w for codex: boom"
+        );
+        assert_eq!(
+            trust_note(
+                HarnessKind::Claude,
+                w,
+                &Ok(TrustWrite::LockHeld("/s.lock".into()))
+            )
+            .unwrap(),
+            "horch: NOTE: horch did not trust /w for claude: /s.lock stays held by another process"
+        );
+    }
+
+    #[test]
+    fn a_refusal_says_why_the_agent_would_wait_and_what_to_do() {
+        let refusal = |outcome| trust_refusal(HarnessKind::Claude, Path::new("/w"), &outcome);
+        assert_eq!(refusal(Ok(TrustWrite::AlreadyTrusted)), None);
+        assert_eq!(refusal(Ok(TrustWrite::Written("/s".into()))), None);
+
+        let start = "horch cannot record that claude trusts /w, and claude would wait at its \
+                     trust question: ";
+        let by_hand = "Start claude in that folder 1 time and accept its question, then try again";
+        assert_eq!(
+            refusal(Ok(TrustWrite::LockHeld("/s.lock".into()))).unwrap(),
+            format!(
+                "{start}/s.lock stays held by another process. Do not delete that lock: a \
+                 running program uses it. Try again later"
+            )
+        );
+        assert_eq!(
+            refusal(Ok(TrustWrite::Skipped("why".into()))).unwrap(),
+            format!("{start}why. {by_hand}")
+        );
+        assert_eq!(
+            refusal(Err(anyhow::anyhow!("boom"))).unwrap(),
+            format!("{start}boom. {by_hand}")
         );
     }
 }

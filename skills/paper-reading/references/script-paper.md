@@ -1040,7 +1040,8 @@ def notes_file(given):
     if folder == project or not folder.is_relative_to(project):
         raise ToolError(
             "--folder must be a folder inside the project, not its root. "
-            "Use the folder of the research question, such as ai_docs/research/kelp."
+            "Use the folder of the research question, such as ai_docs/research/kelp, "
+            "and run the tool from the top folder of the checkout that holds the research files."
         )
     return folder / NOTES_NAME
 

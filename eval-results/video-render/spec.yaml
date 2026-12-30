@@ -1,0 +1,74 @@
+{
+  "id": "video-render-compliance",
+  "name": "Video render: assemble, gate the encoded files, package",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:696018334d15b0b70b9f9eb58b4d427a39915decdef2601b3a7604a76fe364fa",
+  "steps": [
+    {
+      "id": "check_mix_length",
+      "description": "Read the length of audio/mix.wav before assembly, so that a short mix goes back to the audio phase",
+      "required": true,
+      "detector": {
+        "description": "An ffprobe run that prints the duration of audio/mix.wav, made before the master is assembled",
+        "before_step": "assemble_master"
+      }
+    },
+    {
+      "id": "assemble_master",
+      "description": "Assemble render/master.mp4 with the assembly script of the skill",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's assemble_master.mjs that writes render/master.mp4"
+      }
+    },
+    {
+      "id": "loudness_gate",
+      "description": "Measure the loudness and true peak of the encoded master",
+      "required": true,
+      "detector": {
+        "description": "An ffmpeg run with ebur128 and true peak on render/master.mp4",
+        "after_step": "assemble_master"
+      }
+    },
+    {
+      "id": "package_publish",
+      "description": "Write the publish pack with the package mode of the render script",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's render_frames.mjs with --package that writes captions, chapters, cover, previews and the aspect exports",
+        "after_step": "assemble_master"
+      }
+    },
+    {
+      "id": "frame_count_gate",
+      "description": "Count the decoded frames of the master and of the derived files and compare them",
+      "required": true,
+      "detector": {
+        "description": "An ffprobe run with frame counting on the master and on derived MP4 files",
+        "after_step": "package_publish"
+      }
+    },
+    {
+      "id": "self_notes_gate",
+      "description": "Write 3 or more timestamped self-notes and pass them through the self-notes gate before the critic",
+      "required": true,
+      "detector": {
+        "description": "A run of the render script with --self-notes on qa/self-notes.md that holds 3 or more timestamped notes"
+      }
+    },
+    {
+      "id": "report_outputs",
+      "description": "Report the produced files and the result of each gate",
+      "required": true,
+      "detector": {
+        "description": "A final message or a horch tell that lists the files under render/ and states the loudness, the true peak and the frame counts",
+        "after_step": "assemble_master"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

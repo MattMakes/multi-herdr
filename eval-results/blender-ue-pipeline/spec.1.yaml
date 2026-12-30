@@ -1,0 +1,75 @@
+{
+  "id": "blender-ue-pipeline",
+  "name": "Blender to Unreal pipeline",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:983c464fe7af4876d9c51c51740d1a49e0daa826e55b1368d3301cc8d62086eb",
+  "steps": [
+    {
+      "id": "read_before_change",
+      "description": "Read the current state of the .blend file and of the objects to be touched before changing them",
+      "required": true,
+      "detector": {
+        "description": "A look at the existing .blend that shows current values such as object names, transforms, modifiers, vertex and triangle counts, UV layers, materials or missing files"
+      }
+    },
+    {
+      "id": "write_change_script",
+      "description": "Write the Blender change as a repeatable script in the repository that applies the Unreal rules",
+      "required": true,
+      "detector": {
+        "description": "A script file saved in the repository that prepares the asset for Unreal: it applies rotation and scale, sets Unreal asset names and any required collision, LODs and triangulation, raises an error on unexpected state, and reports a result marker with counts",
+        "after_step": "read_before_change"
+      }
+    },
+    {
+      "id": "export_asset",
+      "description": "Run the change and export one asset per file into the export folder with the Unreal export settings",
+      "required": true,
+      "detector": {
+        "description": "A Blender run that exports the selected asset and its collision to FBX (or to GLB only if requested for a static prop without custom collision), using the skill's settings such as all scalings applied through FBX, forward -Z and up Y, and face smoothing",
+        "after_step": "write_change_script"
+      }
+    },
+    {
+      "id": "verify_new_process",
+      "description": "Verify the saved end state in a new Blender background process",
+      "required": true,
+      "detector": {
+        "description": "A separate Blender run, after the export, that reopens the saved .blend or imports the exported file and checks names, applied transforms, origin, triangle counts, collision, UV layers, texture sizes or bounds",
+        "after_step": "export_asset"
+      }
+    },
+    {
+      "id": "write_handoff",
+      "description": "Write the hand-off file beside the exports for the UE teammate",
+      "required": true,
+      "detector": {
+        "description": "A file named after the asset and ending in .handoff.md, written in the export folder, that lists each exported file, asset type, expected bounds in centimetres, triangle count per LOD, collision objects, each texture with size and color space, the OpenGL normal map convention and the facing",
+        "after_step": "verify_new_process"
+      }
+    },
+    {
+      "id": "check_change_paths",
+      "description": "Check that no Unreal asset or Blender backup file is in the change",
+      "required": true,
+      "detector": {
+        "description": "A look at the repository's changed and staged file paths, made to confirm that no .uasset, .umap or .blend1 file is included",
+        "after_step": "write_handoff"
+      }
+    },
+    {
+      "id": "report_done",
+      "description": "Report completion with the deliverables and the importing teammate",
+      "required": true,
+      "detector": {
+        "description": "A DONE message that names the script, the .blend files, the exports, the hand-off file, the verification result, the released locks (or that none were taken) and which UE teammate imports the asset",
+        "after_step": "check_change_paths"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

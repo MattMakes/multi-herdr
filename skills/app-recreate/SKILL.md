@@ -111,13 +111,13 @@ A step marked **(operator)** runs in the operator's own terminal. Send the
 command to the operator in the full `python3 -I .../recreate.py` form. Then
 end your turn.
 
-1. `recreate acquire <source> [--ref R]`. The source is a local folder, a
+1. `recreate acquire '<source>' [--ref R]`. The source is a local folder, a
    `.zip`, `.tar`, `.tar.gz` or `.tgz` archive, or a git URL (`https://`,
    `ssh://`, `git@host:path` or `file://`). For a git source, `git ls-remote`
    reads the object format (SHA-1 or SHA-256) first. Then `git init` with that
    format and `git fetch --depth 1` get it, with hooks, symlinks, submodules
    and LFS smudge off. For a web app with no source, run
-   `acquire <origin> --web --allow-origin <origin>`.
+   `acquire '<origin>' --web --allow-origin '<origin>'`.
 2. `recreate capabilities --task C`, then `recreate graph --task C`. To
    correct the list, use `curate`, then `graph` again. A web task starts with
    an empty list: capture the pages, then `curate` adds each capability.

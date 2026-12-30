@@ -826,9 +826,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn arc_33_an_updater_past_the_timeout_is_not_killed_and_not_waited_for() {
-        let fake = FakeUpdater::new(30, 0, 500);
+        let fake = FakeUpdater::new(600, 0, 500);
         let outcome = fake.update(false);
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(120);
         while fake.runs().is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }

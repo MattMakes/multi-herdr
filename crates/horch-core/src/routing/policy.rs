@@ -81,6 +81,10 @@ pub fn path(state_root: &Path) -> PathBuf {
     state_root.join("policy.json")
 }
 
+pub fn default_max_workers(cpus: u32) -> usize {
+    (cpus as usize / 2).max(2)
+}
+
 impl Policy {
     pub fn parse(text: &str) -> Result<Policy> {
         let policy: Policy =
@@ -145,7 +149,14 @@ mod tests {
     }
 
     #[test]
-    fn auto_spawn_limits_default_to_no_worker_cap_full_load_and_one_and_a_half_pace() {
+    fn the_default_worker_cap_is_half_the_cpus_and_at_least_2() {
+        for (cpus, cap) in [(1, 2), (4, 2), (6, 3), (32, 16)] {
+            assert_eq!(default_max_workers(cpus), cap, "{cpus} CPUs");
+        }
+    }
+
+    #[test]
+    fn auto_spawn_limits_default_to_no_operator_cap_full_load_and_one_and_a_half_pace() {
         let p = Policy::parse("{}").unwrap();
         assert_eq!(p.auto_spawn_max_workers, None);
         assert_eq!(p.auto_spawn_max_load_factor, 1.0);

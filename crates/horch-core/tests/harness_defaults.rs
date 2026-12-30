@@ -49,6 +49,14 @@ fn load(dir: &Path) -> Roster {
     Roster::load_layered(None, None, Some(dir.to_str().unwrap())).unwrap()
 }
 
+fn load_as_operator_folder(dir: &Path) -> Roster {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config/horch");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::rename(dir, config.join("teammates")).unwrap();
+    Roster::load_layered(Some(home.path()), None, None).unwrap()
+}
+
 fn ctx_with(home: &Path, workdir: &Path, vars: &[(&str, &str)]) -> RuntimeContext {
     let mut env = MapEnv::new(workdir)
         .with("HOME", &home.to_string_lossy())
@@ -140,7 +148,7 @@ fn hdf_01_entries_attach_by_harness_and_base() {
             ),
         ],
     );
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     let all = &roster.base("harness-defaults").unwrap().defaults;
     assert_eq!(all.len(), 4);
     let no_base: Vec<HarnessDefault> = all.iter().filter(|d| d.base.is_none()).cloned().collect();
@@ -438,8 +446,8 @@ fn hdf_02_inherited_env_is_an_allow_list() {
     assert_eq!(inherited.operator_env("RLM_MAX_DEPTH"), Some("rlm-value-7"));
     assert_eq!(inherited.operator_env("FOO"), None);
     assert_eq!(inherited.operator_env("ANTHROPIC_API_KEY"), None);
-    for name in Inherited::DEFAULT_ENV_YIELD {
-        assert!(!FORBIDDEN_ENV.contains(&name), "{name}");
+    for name in FORBIDDEN_ENV {
+        assert_eq!(inherited.operator_env(name), None, "{name}");
     }
 
     let mut prime = entry(HarnessKind::Prime);
@@ -523,7 +531,7 @@ fn hdf_03_repeat_of_a_default_fails_the_check() {
             ),
         ],
     );
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     let found = problems_with(&roster, "repeats");
     let mine: Vec<&String> = found.iter().filter(|p| p.starts_with("t-")).collect();
     assert_eq!(mine.len(), 2, "{found:?}");
@@ -564,7 +572,7 @@ defaults:
             ),
         )],
     );
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     for (needle, who) in [
         ("settings is only for harness claude", "entry 1"),
         ("force must give the reason", "entry 2"),
@@ -578,6 +586,39 @@ defaults:
     let found = problems_with(&roster, "set by _base/harness-defaults.md");
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("t-sets:"), "{found:?}");
+}
+
+#[test]
+fn own_args_outside_the_operator_folder_fail_the_check_and_leave_the_builtin_defaults() {
+    let own = "---\nname: harness-defaults\ndefaults:\n  - {harness: codex, args: [\"-c\", \"tui.auto_recap=true\"]}\n---\n";
+    let args = "args: [\"-c\", \"a=b\"]\n";
+    let dir = roster_dir(
+        own,
+        &[("t-args", teammate_file("t-args", "codex", None, args))],
+    );
+    let roster = load(dir.path());
+    assert!(roster.get("t-args").is_none());
+    let defaults = &roster.require("codex-sol").unwrap().harness_defaults;
+    let builtin = Roster::builtin().unwrap();
+    assert_eq!(
+        *defaults,
+        builtin.require("codex-sol").unwrap().harness_defaults
+    );
+    for (file, args) in [
+        (
+            "_base/harness-defaults.md",
+            r#"["-c", "tui.auto_recap=true"]"#,
+        ),
+        ("t-args.md", r#"["-c", "a=b"]"#),
+    ] {
+        let file = dir.path().join(file).display().to_string();
+        let found = problems_with(&roster, &file);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains(args) && found[0].contains("move the file to"),
+            "{found:?}"
+        );
+    }
 }
 
 #[test]

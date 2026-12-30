@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 use horch_marketplace::{
     yaml, BundledFile, BundledSkill, Catalog, GitRunner, Installer, LockEntry, Lockfile,
     SkillManifest, Store,
@@ -38,7 +39,7 @@ pub enum CatalogSource {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Copied {
     pub copied_files: Vec<String>,
     #[serde(default)]
@@ -177,20 +178,21 @@ impl SkillCatalog {
     pub fn bundled() -> Result<SkillCatalog> {
         static BUNDLED: OnceLock<std::result::Result<SkillCatalog, String>> = OnceLock::new();
         BUNDLED
-            .get_or_init(|| Self::bundled_uncached().map_err(|e| format!("{e:#}")))
+            .get_or_init(|| Self::bundled_with(BUNDLED_COPIED).map_err(|e| format!("{e:#}")))
             .clone()
             .map_err(|msg| anyhow!(msg))
     }
 
-    fn bundled_uncached() -> Result<SkillCatalog> {
-        let mut copied = parse_copied(BUNDLED_COPIED)?;
+    fn bundled_with(copied: &str) -> Result<SkillCatalog> {
+        let mut copied = parse_copied(copied)?;
         let mut entries = BTreeMap::new();
         let skills = BUNDLED_SKILL_FILES.iter().filter_map(|&(path, bytes)| {
             let name = path.strip_suffix("/SKILL.md")?;
             (!name.contains('/')).then_some((path, name, bytes))
         });
         for (path, name, bytes) in skills {
-            let entry = bundled_entry(path, name, bytes, copied.remove(name))?;
+            let declared = copied.remove(name).unwrap_or_default();
+            let entry = bundled_entry(path, name, bytes, declared)?;
             entries.insert(name.to_owned(), entry);
         }
         if let Some(name) = copied.keys().next() {
@@ -590,7 +592,7 @@ fn bundled_entry(
     path: &str,
     name: &str,
     bytes: &'static [u8],
-    copied: Option<Copied>,
+    copied: Copied,
 ) -> Result<CatalogEntry> {
     let meta = validate_skill_md(path, name, bytes)?;
     let (files, executable) = bundled_files(name);
@@ -603,7 +605,7 @@ fn bundled_entry(
         .find_map(|&(n, d)| (n == name).then_some(Digest(d)))
         .with_context(|| format!("{path}: no build-time content digest"))?;
     let id = SkillId::new(name).with_context(|| format!("{path}: skill id"))?;
-    check_copied_present(name, copied.as_ref(), &files)?;
+    check_copied_present(name, &copied, &files)?;
     Ok(CatalogEntry {
         id,
         version: SkillVersion(format!("bundled+{}", digest.short12())),
@@ -611,7 +613,7 @@ fn bundled_entry(
         digest,
         content_digest,
         description: meta.description,
-        copied,
+        copied: Some(copied),
         skill_file_bytes: bytes.len(),
         files,
         executable,
@@ -634,10 +636,10 @@ fn bundled_files(name: &str) -> (Vec<(&'static str, &'static [u8])>, Vec<&'stati
 
 fn check_copied_present(
     name: &str,
-    copied: Option<&Copied>,
+    copied: &Copied,
     files: &[(&'static str, &'static [u8])],
 ) -> Result<()> {
-    for rel in copied.iter().flat_map(|c| &c.copied_files) {
+    for rel in &copied.copied_files {
         if !files.iter().any(|(p, _)| p == rel) {
             bail!("skills/copied.json: '{name}' lists '{rel}', which the skill does not have");
         }
@@ -721,7 +723,7 @@ fn collect_content(dir: &Path, rel: &str, files: &mut Vec<(String, Vec<u8>, bool
         let name = item.file_name().to_string_lossy().into_owned();
         let child = format!("{rel}{name}");
         let kind = item.file_type()?;
-        if name.starts_with('.') {
+        if name.starts_with('.') || is_python_cache(&item.path(), kind.is_dir())? {
             continue;
         }
         if kind.is_dir() {
@@ -954,6 +956,31 @@ mod tests {
         let ok = parse_copied(&one(r#","budget_exempt":"why""#, r#""a/b.md""#)).unwrap();
         assert_eq!(ok["s"].copied_files, ["a/b.md"]);
         assert_eq!(ok["s"].budget_exempt.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn a_bundled_skill_with_no_copied_entry_is_own_text() {
+        let json = r#"{"skills":[{"name":"debug","copied_files":["SKILL.md"]}]}"#;
+        let catalog = SkillCatalog::bundled_with(json).unwrap();
+        let copied = |id: &str| catalog.lookup(id).unwrap().copied.clone();
+        assert_eq!(copied("debug").unwrap().copied_files, ["SKILL.md"]);
+        let own = copied("tdd").expect("a skill with no entry has a record");
+        assert!(own.copied_files.is_empty());
+        assert!(!own.verbatim);
+        assert_eq!(own.budget_exempt, None);
+    }
+
+    #[test]
+    fn a_copied_entry_names_a_bundled_skill_and_its_files() {
+        let error = |json: &str| SkillCatalog::bundled_with(json).unwrap_err().to_string();
+        assert_eq!(
+            error(r#"{"skills":[{"name":"no-such-skill","copied_files":[]}]}"#),
+            "skills/copied.json: 'no-such-skill' is not a bundled skill"
+        );
+        assert_eq!(
+            error(r#"{"skills":[{"name":"tdd","copied_files":["references/gone.md"]}]}"#),
+            "skills/copied.json: 'tdd' lists 'references/gone.md', which the skill does not have"
+        );
     }
 
     fn lock_for(entries: Vec<LockEntry>, root: &Path) {

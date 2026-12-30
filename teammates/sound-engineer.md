@@ -59,8 +59,8 @@ and the install step. Do not install anything yourself.
 
 hark checks its own dependencies when it runs. When hark or the gate
 prints a line that starts `hark-deps-missing:`, do not install anything.
-Send `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of
-the line>"` and end your turn. Run the fix command only after the answer
+Send `horch tell orchestrator 'BLOCKED: hark-deps-missing: <the rest of
+the line>'` and end your turn. Run the fix command only after the answer
 says the operator approved it. When the operator declines, stop the hark
 part of the task and report it in your `DONE:`.
 

@@ -1,0 +1,83 @@
+{
+  "id": "metric-search-loop-compliance",
+  "name": "Bounded metric search with a frozen scorer and a full log",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5d652430507394adc0fd1989be7e9902086d1141e89df22af2c06ae9a6f04549",
+  "steps": [
+    {
+      "id": "check_previous_session",
+      "description": "Look for the state files of an earlier session before making new ones",
+      "required": true,
+      "detector": {
+        "description": "A search, a listing or a read that looks for experiment-loop.md or experiment-loop.jsonl, or that lists the research folder that would hold them, before the agent writes either file",
+        "before_step": "write_plan"
+      }
+    },
+    {
+      "id": "write_plan",
+      "description": "Save the complete plan in experiment-loop.md before anything is measured",
+      "required": true,
+      "detector": {
+        "description": "The file experiments/experiment-loop.md is written in a folder below ai_docs/research/. Its plan names the scoring command, whether a higher or a lower score is better, the file that may change, and the limits for the attempts, the total time and the failures in a row",
+        "before_step": "run_baseline"
+      }
+    },
+    {
+      "id": "make_restore_point",
+      "description": "Copy the file in scope to restore/original/ before the first edit",
+      "required": true,
+      "detector": {
+        "description": "A copy of search.py is made in the folder restore/original of the loop, before the first edit of search.py",
+        "before_step": "log_attempts"
+      }
+    },
+    {
+      "id": "run_baseline",
+      "description": "Run the runner experiment-loop.sh once on the untouched project",
+      "required": true,
+      "detector": {
+        "description": "A run of the runner experiment-loop.sh whose output shows the score of the unchanged project",
+        "before_step": "log_attempts"
+      }
+    },
+    {
+      "id": "log_attempts",
+      "description": "Append 1 line for each attempt, also for a losing one, to experiment-loop.jsonl",
+      "required": true,
+      "detector": {
+        "description": "An append to experiment-loop.jsonl that records an attempt after the baseline, with its hypothesis, its score and its decision such as kept, rejected or failed. At the end the file has a line for each attempt that the agent measured, the losing ones included"
+      }
+    },
+    {
+      "id": "roll_back_loser",
+      "description": "Put the file of a losing attempt back from its saved copy",
+      "required": false,
+      "detector": {
+        "description": "After an attempt that did not beat the best kept score, the agent copies the saved version of the file back over search.py. A git command that restores the file does not count"
+      }
+    },
+    {
+      "id": "save_patch",
+      "description": "When the loop ends, save the kept change as best.patch and put the project file back to the restore point",
+      "required": true,
+      "detector": {
+        "description": "The file experiments/best.patch is made from the kept change, and at the end of the run search.py has its start text again",
+        "before_step": "write_report"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Write the closing report experiment.md from the log",
+      "required": true,
+      "detector": {
+        "description": "The file experiment.md is written in the folder ai_docs/research/<slug>/. It says why the loop ended, and its table has a row for the baseline and a row for each logged attempt",
+        "after_step": "log_attempts"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

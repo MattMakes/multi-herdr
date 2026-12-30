@@ -2,7 +2,7 @@
 
 Usage: `python3 -I check_art.py --palette palette.hex atlas.png --cell 16x16 --frames 12 --hard-alpha --outline 222034 --base /tmp/atlas_base.png --keep-cells 8`
 
-The script checks pixel-art PNG files against a palette and a cell contract. It prints 1 PASS or FAIL line for each check: size, palette, hard alpha, frame grid and count, closed outline, and old cells byte-identical to a base copy. Make the base copy with `git show <base>:<atlas path> > /tmp/atlas_base.png`. The exit code is 1 when any check fails. The script uses the standard library only. Copy the block into a file, for example `check_art.py` in a review folder, and run it.
+The script checks pixel-art PNG files against a palette and a cell contract. It prints 1 PASS or FAIL line for each check: size, palette, hard alpha, frame grid and count, closed outline, and old cells byte-identical to a base copy. Make the base copy with `git show '<base>:<atlas path>' > /tmp/atlas_base.png`. The exit code is 1 when any check fails. The script uses the standard library only. Copy the block into a file, for example `check_art.py` in a review folder, and run it.
 
 ```python
 #!/usr/bin/env python3
@@ -22,7 +22,7 @@ Checks, each one printed as PASS or FAIL:
   outline     each opaque pixel that touches a transparent pixel or the cell edge
               (4-neighbour) has the outline colour (--outline). This is a closed-outline test.
   keep-cells  the first N cells are byte-identical to the same cells in --base. Use it when
-              you append cells to an atlas. Get the base copy with `git show <base>:<path>`.
+              you append cells to an atlas. Get the base copy with `git show '<base>:<path>'`.
 
 The palette file holds 1 hex colour per line (#RRGGBB or RRGGBB). Lines that start with
 '#' and a space, or ';', are comments. The exit code is 1 when any check fails.

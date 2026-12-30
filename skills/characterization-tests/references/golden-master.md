@@ -55,16 +55,16 @@ pub fn check_golden(path: &Path, actual: &str) {
     });
     if expected != actual {
         let line = expected
-            .lines()
-            .zip(actual.lines())
+            .split('\n')
+            .zip(actual.split('\n'))
             .position(|(e, a)| e != a)
-            .map_or(expected.lines().count().min(actual.lines().count()), |i| i);
+            .unwrap_or(expected.split('\n').count().min(actual.split('\n').count()));
         panic!(
             "output differs from {} at line {}\nexpected: {:?}\nactual:   {:?}",
             path.display(),
             line + 1,
-            expected.lines().nth(line),
-            actual.lines().nth(line)
+            expected.split('\n').nth(line),
+            actual.split('\n').nth(line)
         );
     }
 }
@@ -106,12 +106,11 @@ Rust, with no regular-expression crate. It replaces each token of the UUID shape
 ```rust
 pub fn scrub_uuids(text: &str) -> String {
     let mut seen: Vec<String> = Vec::new();
-    let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if i + 36 <= bytes.len() && is_uuid(&text[i..i + 36]) {
-            let id = text[i..i + 36].to_string();
+    while i < text.len() {
+        if let Some(token) = text.get(i..i + 36).filter(|s| is_uuid(s)) {
+            let id = token.to_string();
             let n = match seen.iter().position(|s| *s == id) {
                 Some(p) => p + 1,
                 None => {

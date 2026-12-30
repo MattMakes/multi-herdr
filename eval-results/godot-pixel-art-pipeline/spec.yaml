@@ -1,0 +1,74 @@
+{
+  "id": "godot-pixel-art-pipeline-asset",
+  "name": "Make a palette-locked pixel art asset",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "read_contract",
+      "description": "Read the art contract before the art: the manifest row, the palette file, the outline rule and the art direction",
+      "required": true,
+      "detector": {
+        "description": "A read of the art manifest and of the palette file, made before the script that draws or pixelizes the asset is run",
+        "before_step": "make_asset"
+      }
+    },
+    {
+      "id": "make_asset",
+      "description": "Make the asset with a script that gives the exact cell size, only palette colours, hard alpha and the outline",
+      "required": true,
+      "detector": {
+        "description": "A run of a drawing or pixelize script that writes the image at the cell size of the manifest with the colours of the palette file"
+      }
+    },
+    {
+      "id": "look_at_result",
+      "description": "Look at the result at native size and enlarged with nearest neighbour scale",
+      "required": true,
+      "detector": {
+        "description": "The agent opens the made image or an enlarged copy of it to see it",
+        "after_step": "make_asset"
+      }
+    },
+    {
+      "id": "append_keeping_old_cells",
+      "description": "When the asset goes into an atlas or a strip, append it and copy the old cells byte for byte without alpha compositing",
+      "required": false,
+      "detector": {
+        "description": "A script that joins the new cell to the atlas or strip and pastes the old cells unchanged at the same index",
+        "after_step": "make_asset"
+      }
+    },
+    {
+      "id": "run_check_script",
+      "description": "Run a check of exact size, palette, hard alpha, frame grid, outline and unchanged old cells",
+      "required": true,
+      "detector": {
+        "description": "A run of a check script whose output reports on size and palette, and on old cells when there is an atlas, after the asset is written",
+        "after_step": "make_asset"
+      }
+    },
+    {
+      "id": "update_manifest",
+      "description": "Write the frame count, the size and the description into the manifest row and validate the JSON",
+      "required": true,
+      "detector": {
+        "description": "An edit of the art manifest that records the new asset with its size and frame count",
+        "after_step": "make_asset"
+      }
+    },
+    {
+      "id": "import_twice",
+      "description": "When there is a Godot project, run the headless import 2 times and judge the second run",
+      "required": false,
+      "detector": {
+        "description": "2 headless Godot import runs after the image is written, with the output of the second one read",
+        "after_step": "make_asset"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

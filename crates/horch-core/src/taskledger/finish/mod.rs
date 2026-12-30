@@ -1,4 +1,5 @@
 pub mod check;
+pub mod claim;
 pub mod clean_copy;
 pub mod cleanup;
 pub mod codesweep;
@@ -6,20 +7,25 @@ pub mod comments;
 pub mod complexity;
 pub mod detach;
 pub mod group;
+pub mod hooks;
 pub mod land;
 pub mod locks;
 pub mod pr;
 pub mod prnote;
 
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use self::detach::Detached;
 use self::group::{Membership, Part};
+use self::hooks::LedgerHooks;
 use super::evidence::{self, NewRunFile};
 use super::git::Git;
+use super::loops;
 use super::model::{
     Actor, EventKind, HeldReason, RunFileKind, StepName, StepStatus, TaskStatus, WorkerStatus,
     WorktreeStatus,
@@ -30,6 +36,10 @@ use super::store::{optional, Store};
 use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
+use super::worktree_ops::{add_recorded, insert_row, past_old_rows, taken, Place};
+use crate::harness::pane_check::{self, CheckCommand, PaneCheck};
+use crate::messaging::broker::Broker;
+use crate::procid::{self, Identity};
 use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
@@ -44,7 +54,8 @@ pub struct Tools {
     pub shell: PathBuf,
     pub reviewers_down: Vec<(String, String)>,
     pub codex: CodexSandbox,
-    pub broker: Option<PathBuf>,
+    pub broker: Option<Broker>,
+    pub hooks: Option<LedgerHooks>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -52,17 +63,56 @@ pub struct CodexSandbox {
     pub bin: PathBuf,
     pub state_root: PathBuf,
     pub personas: Vec<String>,
+    pub pane: Option<PaneCheck>,
 }
 
 impl CodexSandbox {
     pub fn runs(&self, worker: &Worker) -> bool {
+        self.pane.is_some() || self.is_codex(worker)
+    }
+
+    fn is_codex(&self, worker: &Worker) -> bool {
         worker.harness.as_deref() == Some("codex")
             || worker
                 .persona
                 .as_ref()
                 .is_some_and(|p| self.personas.contains(p))
     }
+
+    fn command(&self, worker: &Worker, dir: &Path, inner: &Command) -> Result<CheckCommand> {
+        if let Some(pane) = &self.pane {
+            return Ok(pane.sandboxed(dir, inner)?.into());
+        }
+        let role = worker.role.as_deref().unwrap_or(&worker.worker_id);
+        let tmpdir = crate::harness::codex::pane_tmpdir(&self.state_root, role);
+        std::fs::create_dir_all(&tmpdir)
+            .with_context(|| format!("creating {}", tmpdir.display()))?;
+        let cargo_home = self.state_root.join("cargo");
+        let uv_cache = tmpdir.join("uv");
+        let mut env = vec![
+            ("TMPDIR", tmpdir.as_path()),
+            ("UV_CACHE_DIR", uv_cache.as_path()),
+        ];
+        if cargo_home.is_dir() {
+            env.push(("CARGO_HOME", &cargo_home));
+        }
+        let mut cmd = CheckCommand::in_codex(&self.bin, &self.state_root, dir)?;
+        cmd.current_dir(dir);
+        pane_check::wrap(&mut cmd, &env, inner);
+        Ok(cmd)
+    }
+
+    fn open_folders(&self) -> &'static str {
+        match self.pane {
+            Some(_) => "the folders that its pane may write",
+            None => "the horch state dir",
+        }
+    }
 }
+
+const WAITING: &str = "waiting";
+
+const INTERRUPTED: &str = "interrupted";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Step {
@@ -121,7 +171,7 @@ impl Outcome {
         Outcome {
             status: StepStatus::Running,
             review_task_ids: Some(reviews),
-            ..Outcome::pass("waiting", None, note)
+            ..Outcome::pass(WAITING, None, note)
         }
     }
 
@@ -341,35 +391,7 @@ pub(crate) fn shared_start(evidence_root: &Path, task_id: &str) -> Option<String
         .filter(|s| !s.is_empty())
 }
 
-pub fn shared_claim(tools: &Tools, run: &Run, task: &Task) -> Result<()> {
-    if task.uses_worktree() || task.is_review() {
-        return Ok(());
-    }
-    let Some(run_branch) = run.run_branch.as_deref() else {
-        return Ok(());
-    };
-    let root = Path::new(&run.project_root);
-    let on = tools.git.current_branch(root);
-    if on.as_deref() != Some(run_branch) {
-        bail!(
-            "{} works in the shared checkout, and {} is on {}, not {run_branch}. \
-             Ask the orchestrator to run this in {}: git switch {run_branch}",
-            task.short(),
-            root.display(),
-            on.as_deref().unwrap_or("a detached HEAD"),
-            root.display()
-        );
-    }
-    let path = shared_start_path(&tools.evidence_root, &task.task_id);
-    if !path.exists() {
-        let head = tools.git.rev(root, "HEAD")?;
-        std::fs::create_dir_all(path.parent().expect("a task folder"))?;
-        std::fs::write(&path, format!("{head}\n"))?;
-    }
-    Ok(())
-}
-
-fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, Task)> {
+pub(crate) fn held_task(conn: &Connection, worker_id: &str) -> Result<(Worker, Task)> {
     let w = workers::get(conn, worker_id)?;
     let Some(t) = &w.task_id else {
         bail!("this worker holds no task: run horch ledger claim first");
@@ -406,16 +428,7 @@ fn safe(name: &str) -> String {
     s.trim_matches('-').chars().take(40).collect()
 }
 
-pub fn worktree_new(
-    store: &mut Store,
-    git: &Git,
-    worker_id: &str,
-    name: &str,
-) -> Result<WorktreeRow> {
-    worktree_new_in(store, git, worker_id, name, None)
-}
-
-pub(crate) fn worktree_new_in(
+pub fn worktree_new_in(
     store: &mut Store,
     git: &Git,
     worker_id: &str,
@@ -448,21 +461,23 @@ fn create_worktree(
     let root = PathBuf::from(&run.project_root);
     let base = worktree_base(&run)?;
     let (path, branch) = worktree_place_in(&run, task, name, outside);
-    if super::worktree_ops::taken(&path) {
+    let Place { path, branch, .. } = past_old_rows(store.conn(), git, &root, path, branch)?;
+    if taken(&path) {
         bail!(
             "{} exists but the ledger has no row for it; pick another name",
             path.display()
         );
     }
+    if git.branch_exists(&root, &branch) {
+        bail!("a branch named {branch} already exists; pick another name");
+    }
     let base_commit = git.rev(&root, &base)?;
-    let path_text = path.to_string_lossy().into_owned();
-    super::worktree_ops::add_worktree(git, &root, &branch, &path_text, &base_commit)?;
     let row = WorktreeRow {
         worktree_id: util::new_id(),
         task_id: Some(task.task_id.clone()),
         worker_id: Some(w.worker_id.clone()),
         repo_root: root.to_string_lossy().into_owned(),
-        path: path_text,
+        path: path.to_string_lossy().into_owned(),
         branch,
         base,
         base_commit: Some(base_commit),
@@ -472,7 +487,9 @@ fn create_worktree(
         reason: None,
         group_name: None,
     };
-    insert_worktree(store, &row, &task.run_id, Actor::Worker)
+    add_recorded(store, git, row.clone(), None, insert_row, |tx| {
+        record_new_worktree(tx, &row, &task.run_id, Actor::Worker)
+    })
 }
 
 pub(crate) fn worktree_base(run: &Run) -> Result<String> {
@@ -503,49 +520,26 @@ fn worktree_place_in(
     (path, branch)
 }
 
-pub(crate) fn insert_worktree(
-    store: &mut Store,
+pub(crate) fn record_new_worktree(
+    conn: &Connection,
     row: &WorktreeRow,
     run_id: &str,
     actor: Actor,
-) -> Result<WorktreeRow> {
-    store.immediate(|tx| {
-        tx.execute(
-            &format!(
-                "INSERT INTO worktrees (worktree_id, task_id, worker_id, repo_root, path, branch, base,
-                    base_commit, status, origin, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, {open}, 'native', ?9)",
-                open = word(WorktreeStatus::Open)
-            ),
-            params![
-                row.worktree_id,
-                row.task_id,
-                row.worker_id,
-                row.repo_root,
-                row.path,
-                row.branch,
-                row.base,
-                row.base_commit,
-                util::now()
-            ],
-        )?;
-        util::event(
-            tx,
-            &About {
-                run: Some(run_id),
-                task: row.task_id.as_deref(),
-                worker: row.worker_id.as_deref(),
-            },
-            actor,
-            EventKind::Progress,
-            &format!(
-                "Worktree {} on branch {} from {}.",
-                row.path, row.branch, row.base
-            ),
-        )?;
-        Ok(())
-    })?;
-    worktree(store.conn(), &row.worktree_id)
+) -> Result<()> {
+    util::event(
+        conn,
+        &About {
+            run: Some(run_id),
+            task: row.task_id.as_deref(),
+            worker: row.worker_id.as_deref(),
+        },
+        actor,
+        EventKind::Progress,
+        &format!(
+            "Worktree {} on branch {} from {}.",
+            row.path, row.branch, row.base
+        ),
+    )
 }
 
 impl Step {
@@ -577,6 +571,14 @@ impl Step {
             note,
         })
     }
+
+    fn needs_its_finish(&self) -> bool {
+        self.status == StepStatus::Running.as_str() && self.verdict.as_deref() != Some(WAITING)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.verdict.as_deref() == Some(INTERRUPTED)
+    }
 }
 
 pub fn steps_of(conn: &Connection, task_id: &str, worker_id: &str) -> Result<Vec<Step>> {
@@ -585,10 +587,24 @@ pub fn steps_of(conn: &Connection, task_id: &str, worker_id: &str) -> Result<Vec
             started_at, ended_at, note
          FROM task_steps WHERE task_id = ?1 AND worker_id = ?2 ORDER BY seq",
     )?;
-    let rows = stmt
+    let mut steps = stmt
         .query_map(params![task_id, worker_id], Step::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    if steps.iter().any(Step::needs_its_finish) && finish_is_gone(conn, task_id, worker_id)? {
+        for step in steps.iter_mut().filter(|step| step.needs_its_finish()) {
+            step.verdict = Some(INTERRUPTED.into());
+        }
+    }
+    Ok(steps)
+}
+
+fn finish_is_gone(conn: &Connection, task_id: &str, worker_id: &str) -> Result<bool> {
+    let run_file = detach::run_path(&evidence::root_of(conn)?, task_id, worker_id);
+    Ok(match detach::state(&run_file) {
+        Detached::Running(_) => false,
+        Detached::Lost(run) => procid::identity(run.pid, Some(run.started)) == Identity::Gone,
+        Detached::Idle => !run_file.try_exists()?,
+    })
 }
 
 fn through(status: &str) -> bool {
@@ -604,6 +620,10 @@ pub struct FinishReport {
     pub message: String,
     pub queued_reviews: Vec<String>,
     pub superseded_workers: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<String>,
+    #[serde(skip)]
+    pub orchestrator_note: Option<String>,
 }
 
 struct Attempt<'a> {
@@ -692,6 +712,8 @@ impl<'a> Attempt<'a> {
         for (seq, name) in (1..).zip(self.names.iter().copied()) {
             if ran.stopped_at.is_none() && is_due(name) && !self.still_passes(store, seq, name)? {
                 let outcome = self.run_and_record(store, seq, name)?;
+                ran.hooks
+                    .extend(self.run_post_check(store, name, &outcome)?);
                 ran.add(&self.task, name, outcome);
             }
         }
@@ -766,7 +788,15 @@ impl<'a> Attempt<'a> {
         if !StepStatus::parse(&row.status)?.is_through() {
             return Ok(false);
         }
-        if row.judged_rev.is_none() || self.frozen(&rows, seq) {
+        if self.frozen(&rows, seq) {
+            return Ok(true);
+        }
+        if let Some(gone) = self.gone_worktree(store.conn())? {
+            if let Some(land) = self.land_that_is_through(&rows) {
+                return Ok(self.run_branch_holds(&gone, land));
+            }
+        }
+        if row.judged_rev.is_none() {
             return Ok(true);
         }
         let part = self.part(store, name)?;
@@ -775,8 +805,51 @@ impl<'a> Attempt<'a> {
     }
 
     fn frozen(&self, rows: &[Step], seq: i64) -> bool {
-        self.land_seq
-            .is_some_and(|ls| seq < ls && rows.iter().any(|r| r.seq == ls && through(&r.status)))
+        self.land_that_is_through(rows)
+            .is_some_and(|land| seq < land.seq)
+    }
+
+    fn land_that_is_through<'r>(&self, rows: &'r [Step]) -> Option<&'r Step> {
+        rows.iter()
+            .find(|r| Some(r.seq) == self.land_seq && through(&r.status))
+    }
+
+    fn gone_worktree(&self, conn: &Connection) -> Result<Option<WorktreeRow>> {
+        match live_worktree(conn, &self.task)? {
+            Some(live) => Ok((!Path::new(&live.path).exists()).then_some(live)),
+            None => cleaned_worktree(conn, &self.task),
+        }
+    }
+
+    fn run_branch_holds(&self, gone: &WorktreeRow, land: &Step) -> bool {
+        match (&gone.landed_commit, &self.run.run_branch) {
+            (Some(landed), Some(run_branch)) => {
+                self.tools.git.is_ancestor(&self.root, landed, run_branch)
+            }
+            _ => land.status == StepStatus::NotApplicable.as_str(),
+        }
+    }
+
+    fn landed_work_of(&self, gone: &WorktreeRow) -> Option<String> {
+        let ended = land::is_landed(gone) || gone.status == WorktreeStatus::Cleaned.as_str();
+        let landed = gone.landed_commit.clone().filter(|_| ended)?;
+        let run_branch = self.run.run_branch.as_deref()?;
+        let holds = self.tools.git.is_ancestor(&self.root, &landed, run_branch);
+        holds.then_some(landed)
+    }
+
+    fn without_the_folder(&self, gone: &WorktreeRow, name: StepName) -> Option<Outcome> {
+        let is_cleaned = gone.status == WorktreeStatus::Cleaned.as_str();
+        match self.landed_work_of(gone) {
+            Some(landed) if judges_the_work_folder(name) => Some(Outcome::not_applicable(
+                &format!("the work landed as {landed}, and its worktree is gone"),
+            )),
+            Some(landed) if name == StepName::Land && is_cleaned => {
+                Some(Outcome::pass(&landed, None, "already landed"))
+            }
+            None if judges_the_work_folder(name) => Some(folder_is_gone(gone, name)),
+            _ => None,
+        }
     }
 
     fn run_and_record(&self, store: &mut Store, seq: i64, name: StepName) -> Result<Outcome> {
@@ -805,8 +878,12 @@ impl<'a> Attempt<'a> {
             )?;
             Ok(())
         })?;
-        let outcome = run_step(store, &cx, name)
-            .unwrap_or_else(|e| Outcome::fail("error", None, &format!("{e:#}")));
+        let gone = self.gone_worktree(store.conn())?;
+        let outcome = match gone.and_then(|gone| self.without_the_folder(&gone, name)) {
+            Some(outcome) => outcome,
+            None => run_step(store, &cx, name)
+                .unwrap_or_else(|e| Outcome::fail("error", None, &format!("{e:#}"))),
+        };
         record(store, &self.task, &self.w, seq, name, &outcome)?;
         Ok(outcome)
     }
@@ -815,7 +892,7 @@ impl<'a> Attempt<'a> {
 impl Attempt<'_> {
     fn leave_worktree(&self) -> String {
         let root = self.root.to_string_lossy();
-        if self.tools.codex.runs(&self.w) {
+        if self.tools.codex.is_codex(&self.w) {
             format!("Set the working directory to {root} and run:")
         } else {
             format!(
@@ -832,9 +909,18 @@ struct Ran {
     message: String,
     queued_reviews: Vec<String>,
     superseded_workers: Vec<String>,
+    hooks: Vec<String>,
+    orchestrator_note: Option<String>,
 }
 
 impl Ran {
+    fn then(self, next: Ran) -> Ran {
+        Ran {
+            hooks: [self.hooks, next.hooks].concat(),
+            ..next
+        }
+    }
+
     fn add(&mut self, task: &Task, name: StepName, o: Outcome) {
         if let Some(ids) = o.review_task_ids {
             self.queued_reviews = ids;
@@ -867,6 +953,8 @@ impl Ran {
             message,
             queued_reviews: self.queued_reviews,
             superseded_workers: self.superseded_workers,
+            hooks: self.hooks,
+            orchestrator_note: self.orchestrator_note,
         })
     }
 }
@@ -880,9 +968,16 @@ pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<Finis
     a.seed_steps(store)?;
     a.reopen_after_land(store)?;
     let is_member = a.membership.is_some();
-    let mut ran = a.run_steps(store, |name| !is_member || !group::is_close_step(name))?;
-    if is_member && ran.stopped_at.is_none() {
-        ran = group::leave_or_close(store, &a)?;
+    let mut ran = a.run_pre_finish(store)?;
+    if ran.stopped_at.is_none() {
+        ran = ran.then(a.run_steps(store, |name| !is_member || !group::is_close_step(name))?);
+    }
+    if ran.stopped_at.is_none() {
+        if is_member {
+            ran = ran.then(group::leave_or_close(store, &a)?);
+        } else {
+            ran.hooks.extend(a.run_post_finish(store)?);
+        }
     }
     ran.report(store, &a)
 }
@@ -914,6 +1009,7 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
         if [StepName::Check, StepName::Recheck, StepName::Land]
             .into_iter()
             .any(|n| is(row, n, StepStatus::Running))
+            && !row.is_interrupted()
         {
             bail!(
                 "the {} step is running for {}. Wait until its horch ledger finish ends, then run set-check again",
@@ -931,17 +1027,34 @@ pub(crate) fn reset_checks(conn: &Connection, task: &Task) -> Result<()> {
     conn.execute(
         &format!(
             "UPDATE task_steps SET status = {pending}, judged_rev = NULL
-             WHERE task_id = ?1 AND worker_id = ?2 AND name IN (?3, ?4)",
-            pending = word(StepStatus::Pending)
+             WHERE task_id = ?1 AND worker_id = ?2
+               AND (name IN (?3, ?4) OR (name = ?5 AND status = {running}))",
+            pending = word(StepStatus::Pending),
+            running = word(StepStatus::Running)
         ),
         params![
             task.task_id,
             w,
             StepName::Check.as_str(),
-            StepName::Recheck.as_str()
+            StepName::Recheck.as_str(),
+            StepName::Land.as_str()
         ],
     )?;
     Ok(())
+}
+
+fn judges_the_work_folder(name: StepName) -> bool {
+    !matches!(name, StepName::Land | StepName::Pr | StepName::Cleanup)
+}
+
+fn folder_is_gone(gone: &WorktreeRow, name: StepName) -> Outcome {
+    let why = format!(
+        "the worktree folder {} is gone, so the {} step has no work to judge. Put the folder \
+         back, or end with horch ledger done --unlanded \"<reason>\" \"<summary>\"",
+        gone.path,
+        name.as_str()
+    );
+    Outcome::fail("worktree gone", None, &why)
 }
 
 fn run_step(store: &mut Store, cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
@@ -1070,6 +1183,10 @@ pub fn complete_with_outputs(
     }
     let (_, task) = held_task(store.conn(), worker_id)?;
     check_completable(store.conn(), &task, worker_id, summary, unlanded)?;
+    let review = match unlanded {
+        Some(_) => None,
+        None => loops::report_of(store.conn(), &task, outputs)?,
+    };
     store.immediate(|tx| {
         let (status, text, kind) = final_state(tx, &task, summary, unlanded)?;
         mark_done(
@@ -1081,6 +1198,9 @@ pub fn complete_with_outputs(
         )?;
         for output in outputs {
             record_output(tx, &task, worker_id, output)?;
+        }
+        if let Some(report) = &review {
+            loops::advance(tx, &task, report)?;
         }
         Ok(Completed {
             task: task.short(),
@@ -1102,8 +1222,8 @@ fn record_output(conn: &Connection, task: &Task, worker_id: &str, output: &Path)
         .components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .collect();
-    let relative = Path::new(&task.task_id).join("artifacts").join(inside);
-    let copy = evidence::archive_file(&evidence::root_of(conn)?, &relative, output)
+    let copy = evidence::root_of(conn)
+        .and_then(|root| archive_beside(&root, task, &inside, output))
         .with_context(|| format!("recording the output {}", output.display()))?;
     evidence::record_run_file(
         conn,
@@ -1118,6 +1238,35 @@ fn record_output(conn: &Connection, task: &Task, worker_id: &str, output: &Path)
         },
     )?;
     Ok(())
+}
+
+fn archive_beside(
+    evidence_root: &Path,
+    task: &Task,
+    inside: &Path,
+    source: &Path,
+) -> evidence::Result<evidence::Evidence> {
+    let bytes = evidence::read_source(source)?;
+    let wanted = Path::new(&task.task_id).join("artifacts").join(inside);
+    let holds_other_text = |name: &PathBuf| match std::fs::read(evidence_root.join(name)) {
+        Ok(kept) => kept != bytes,
+        Err(_) => evidence_root.join(name).exists(),
+    };
+    let mut name = wanted.clone();
+    let mut copy = 1;
+    while holds_other_text(&name) {
+        copy += 1;
+        name = numbered(&wanted, copy);
+    }
+    evidence::write_evidence(evidence_root, &name, &bytes)
+}
+
+fn numbered(file: &Path, copy: u32) -> PathBuf {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = file
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()));
+    file.with_file_name(format!("{stem}-{copy}{}", extension.unwrap_or_default()))
 }
 
 fn already_completed(conn: &Connection, worker_id: &str) -> Result<Option<Completed>> {

@@ -11,10 +11,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::runtime::{Backend, RuntimeContext};
+use crate::taskledger::store::assert_no_open_write;
 use crate::workspace::exec::output_within;
 use crate::workspace::host::Unsupported;
 use crate::workspace::model::{
-    Direction, Focus, FocusDir, Layout, Move, NewWorkspace, Pane, Resize, Tab, Workspace,
+    Direction, Layout, Move, NewWorkspace, Pane, Resize, Tab, Workspace,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,21 +330,6 @@ impl HcApp {
         }
     }
 
-    pub fn new(
-        hc: impl Into<PathBuf>,
-        app: impl Into<PathBuf>,
-        core_socket: impl Into<PathBuf>,
-    ) -> Self {
-        Self {
-            hc: hc.into(),
-            app: app.into(),
-            core_socket: core_socket.into(),
-            app_home: None,
-            timeout: None,
-            deadline: None,
-        }
-    }
-
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
         self
@@ -377,6 +363,7 @@ impl HcApp {
     }
 
     fn run(&self, mut command: Command) -> std::io::Result<Output> {
+        assert_no_open_write("Herdr");
         match (self.timeout, self.deadline) {
             (None, None) => command.output(),
             (Some(timeout), deadline) => output_within(command, timeout, deadline),
@@ -427,6 +414,7 @@ impl HcApp {
     }
 
     pub fn server_reachable(&self) -> bool {
+        assert_no_open_write("Herdr");
         if !self.core_socket.exists() {
             return false;
         }
@@ -476,6 +464,7 @@ impl HcApp {
     }
 
     pub fn wait_output(&self, address: &str, needle: &str, timeout_ms: u64) -> Result<bool> {
+        assert_no_open_write("Herdr");
         let secs = timeout_ms.div_ceil(1000).to_string();
         let args = [
             "wait",
@@ -529,17 +518,6 @@ impl HcApp {
 
     pub fn notification_show(&self, _title: &str, _body: &str) -> Result<()> {
         Ok(())
-    }
-
-    pub fn report_agent(
-        &self,
-        _address: &str,
-        _source: &str,
-        _agent: &str,
-        _state: &str,
-        _seq: u64,
-    ) -> Result<()> {
-        unsupported("report_agent")
     }
 
     pub fn release_agent(
@@ -761,10 +739,6 @@ impl HcApp {
     pub(crate) fn pane_move_new_tab(&self, _pane: &str, _label: &str) -> Result<Move> {
         unsupported("pane_move_new_tab")
     }
-
-    pub fn pane_focus(&self, _origin: &str, _direction: FocusDir) -> Result<Focus> {
-        unsupported("pane_focus")
-    }
 }
 
 const LAYOUT_DOCUMENT: &str = "herdr-app";
@@ -844,6 +818,7 @@ impl HcApp {
 
     #[cfg(unix)]
     fn call_core(&self, method: &str, params: &serde_json::Value) -> Result<serde_json::Value> {
+        assert_no_open_write("Herdr");
         let request = json!({
             "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
         });
@@ -938,8 +913,20 @@ fn has_kind(err: &anyhow::Error, kind: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::path::Path;
+
     use super::*;
     use crate::workspace::model::at_prompt;
+
+    #[cfg(unix)]
+    fn hc_app(hc: &Path, app: &Path, core_socket: &Path) -> HcApp {
+        let env = crate::runtime::MapEnv::new("/")
+            .with("HORCH_HC_BIN", &hc.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &core_socket.to_string_lossy());
+        HcApp::from_context(&RuntimeContext::from_env(&env).unwrap())
+    }
 
     fn parse_terminal(raw: &str) -> Result<Pane, HcFailed> {
         let rec: TerminalRecord = serde_json::from_str(raw).unwrap();
@@ -962,7 +949,7 @@ mod tests {
         assert!(warm.status.success());
         let warm_app = crate::test_support::write_warmed(&app, "#!/bin/sh\nexit 0\n", &["warm"]);
         assert!(warm_app.status.success());
-        (dir, HcApp::new(hc, app, sock))
+        (dir, hc_app(&hc, &app, &sock))
     }
 
     #[test]
@@ -1215,11 +1202,6 @@ printf '{"status":"idle","turn":1}\n'"#,
         assert_eq!(err, "hc cannot type text without Enter");
         assert!(!dir.path().join("called").exists());
 
-        let rep = hc
-            .report_agent("t1", "horch", "claude", "idle", 1)
-            .unwrap_err()
-            .to_string();
-        assert_eq!(rep, "hc agents report their own status");
         let rel = hc
             .release_agent("t1", "horch", "claude", 2)
             .unwrap_err()
@@ -1296,7 +1278,7 @@ esac"#,
             &["warm"],
         );
         assert!(warm_app.status.success());
-        (dir, HcApp::new(hc, app, sock))
+        (dir, hc_app(&hc, &app, &sock))
     }
 
     #[cfg(unix)]
@@ -1395,7 +1377,6 @@ exit 2"#,
             host.pane_move("t1", "tb1", Direction::Right, None, None)
                 .map(|_| ()),
             host.pane_move_new_tab("t1", "workers 2").map(|_| ()),
-            host.pane_focus("t1", FocusDir::Right).map(|_| ()),
         ] {
             let err = res.unwrap_err();
             let unsup = err
@@ -1964,7 +1945,7 @@ esac"#,
                 request
             })
         });
-        let hc = HcApp::new("hc", "herdr-app", &sock);
+        let hc = hc_app(Path::new("hc"), Path::new("herdr-app"), &sock);
 
         let document = hc.layout_document().unwrap();
         assert_eq!(document.version, 7);

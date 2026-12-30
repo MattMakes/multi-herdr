@@ -193,7 +193,7 @@ fn a_spawn_from_a_seated_caller_is_attributed_to_the_orchestrator() {
     let first = spawn_ok(&h, &["sonnet"]);
     let pane = stdout(&first).lines().last().unwrap().trim().to_string();
     let seated = h
-        .horch(&["worker", "sonnet-1"])
+        .spawned_worker("sonnet-1")
         .env("HERDR_PANE_ID", &pane)
         .output()
         .expect("running horch worker");

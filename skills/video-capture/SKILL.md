@@ -23,9 +23,9 @@ API (`h`) and the gotchas.
   scene `id`, `kind`, `duration_sec`), the capture notes in `STORYBOARD.md`
   (URL or command, start state, actions), and the app or CLI under test.
 - Output, per `capture` scene: `captures/<scene-id>.mp4`,
-  `captures/<scene-id>.json`, and the take script
-  `captures/src/<scene-id>.mjs`. The scene's `plate` in `timeline.json` is
-  `captures/<scene-id>.mp4`.
+  `captures/<scene-id>.json`, and in `captures/src/` the action list
+  `<scene-id>-actions.md` and the take script `<scene-id>.mjs`. The scene's
+  `plate` in `timeline.json` is `captures/<scene-id>.mp4`.
 - Brand materials, when the task asks for them: `materials/` (see below).
 - Output, per desktop app or engine clip: `plates/<clip>.mp4` and its sidecar
   `plates/<clip>.json` (`references/app-engine-capture.md`).
@@ -48,23 +48,30 @@ section "Browser lock".
 ## Workflow
 
 1. Read the capture scenes in `timeline.json` and their notes in
-   `STORYBOARD.md`. List the actions of each scene with a time budget.
+   `STORYBOARD.md`. Before any take, write `captures/src/<scene-id>-actions.md`:
+   1 line per action with its seconds, and the sum against `duration_sec`.
+   **Budget each caption first: 1 s plus 0.4 s for each word (Rule 6).**
 2. Write `captures/src/<scene-id>.mjs`: a `config` object and 1 async
    function that calls the `h` helpers. Start from
    `<skill-dir>/scripts/example-take.mjs`. Record fixtures for every API call.
 3. Run `node "<skill-dir>/scripts/capture.mjs" . <scene-id>` from the project
    root. It exits 1 on any uncaught page error, `console.error` or blocked
    request.
-4. Run the plate gate below, G1 to G7. Look at frame 0, the middle frame and
+4. Run the plate gate below, G1 to G8. Look at frame 0, the middle frame and
    the last frame as PNGs. For a desktop app or engine clip, write the sidecar
    `plates/<clip>.json` first (`references/app-engine-capture.md`, section
    "Clip sidecar"): the gate validates it.
-5. Fix and run again until the gate passes. Then report the plates.
+5. Fix and run again until the gate passes.
+6. Report to the orchestrator, for each scene: the plate path, its gate JSON
+   line, the G7 result or its skip reason, and the counts of clicks, keys,
+   zoom keyframes and speed ramps in `captures/<scene-id>.json`. Name each
+   scene that has no plate, and each take that does not fit its
+   `duration_sec` with the measured length. With captured materials, add the
+   `materials.md` path and the `--check` JSON line.
 
 If the harness fails for a reason that is not the take, run
-`node "<skill-dir>/scripts/capture.mjs" --self-test` (about 10 s). Add
-`--timings` to print the real time of each phase. A missing Chrome binary exits 2
-with "Chrome not found at <path>. Set CHROME_PATH or install Google Chrome."
+`node "<skill-dir>/scripts/capture.mjs" --self-test`. Add
+`--timings` to print the real time of each phase. A missing Chrome binary exits 2.
 
 ## Rule 1: size, rate and output
 
@@ -72,20 +79,17 @@ with "Chrome not found at <path>. Set CHROME_PATH or install Google Chrome."
   Use `deviceScaleFactor: 2` (default) so a 1920x1080 scene gives a
   3840x2160 plate. The editor can then zoom to 2x and stay sharp. Use
   `deviceScaleFactor: 1` only for full-frame terminal scenes with no zoom.
-- Constant 60 fps (or `meta.fps`). The harness steps a virtual clock by
-  exactly 1 frame per screenshot, so a slow machine never drops a frame.
+- Constant 60 fps (or `meta.fps`): 1 virtual frame per screenshot.
 - Output is H.264 `yuv420p`, CRF 14, constant frame rate, into
   `captures/<scene-id>.mp4`. No audio track.
 - No browser chrome, no OS scrollbars, no native cursor in any frame.
 
 ## Rule 2: stabilize before frame 0
 
-Every source of change that is not the take script is locked before the
-first frame:
+Every other source of change is locked before the first frame:
 
 - Clock: `Date` is fixed at `config.clockIso`. `setTimeout`, `setInterval`,
   `requestAnimationFrame` and `performance.now` run on the virtual clock.
-  This is the CDP equivalent of `page.clock.install({ time })`.
 - Random: `Math.random` is a seeded PRNG (`config.seed`, default 1).
 - Fonts: fonts load from local files only (`@font-face` with a local
   `url()`). `goto` awaits `document.fonts.ready` and decodes every image.
@@ -94,10 +98,8 @@ first frame:
   local dev server) pass. Any live request fails the take.
 - CSS animations: the real animation clock is stopped, and each frame moves
   every running animation by exactly 1 frame.
-- Caret: `caret-color: transparent` on every element.
-- Scrollbars: hidden with `--hide-scrollbars` and CSS.
-- Cursor: `cursor: none` on every element. A vector cursor overlay at the
-  top z-index draws the pointer.
+- Caret, scrollbars and native cursor: hidden. A vector cursor overlay draws
+  the pointer.
 - Timezone `UTC` and locale `en-US`, unless the brief says otherwise.
 
 ## Rule 3: choreograph like a person
@@ -113,11 +115,11 @@ first frame:
 - Terminal walkthroughs: record the real command once with
   `<skill-dir>/scripts/rec-cast.mjs` into an asciicast v2 file, then replay
   it in `h.termUrl` (`term.html`) with `h.termType` and `h.termCast`.
-  Print the prompt before the first frame so frame 0 is not blank. An
-  existing `asciinema` `.cast` file replays the same way. A live `ttyd` page is not deterministic. Use it only
-  when the operator accepts takes that differ between runs.
+  Print the prompt before the first frame so frame 0 is not blank. A
+  live `ttyd` page is not deterministic. Use it only when the operator accepts
+  takes that differ between runs.
 - All on-screen text is HTML in the page. Never burn text into a plate with
-  ffmpeg: the local ffmpeg has no `drawtext`, `subtitles` or `ass` filter.
+  ffmpeg.
 
 ## Rule 4: zoom and pan keyframes
 
@@ -134,18 +136,31 @@ the result:
 
 Any wait with no input of 500 ms or longer (a load, a build, a spinner) goes
 through `h.wait(ms)` or `h.wait('<js predicate>')`. The harness speed-ramps
-it in the plate and records it in `speed_ramps`:
+it at 2x to 4x in the plate and records it in `speed_ramps`
+(`references/cdp-harness.md` has the table). The interaction before and after
+stays at real speed. Waits under 500 ms play at 1x. Never use `h.hold` for
+dead time.
 
-| Dead span | Factor | Ease-in pad and ease-out pad |
-|---|---|---|
-| 500 ms to under 1 s | 2x | 150 ms |
-| 1 s to under 2 s | 3x | 200 ms |
-| 2 s or more | 4x | 250 ms |
+## Rule 6: a caption stays until it is read
 
-The speed rises from 1x to the factor over the pad before the ramp, holds,
-and falls back to 1x over the pad after it, so the interaction before and
-after stays at real speed. Waits under 500 ms play at 1x. Never use
-`h.hold` for dead time.
+This holds for each caption, label and title you add.
+
+- Time: at least 1 s plus 0.4 s for each word: 3 s for 5 words. Add
+  up the words of texts that show at the same time.
+- Size: at least 56 px at `1920x1080`, 36 px at a frame width of 1080.
+- Time too short: write fewer words, or ask the director for a longer scene.
+  Never cut the change: the old state, the new state, the slow replay of a
+  fast movement and the marks around the change all stay.
+- Draw it with `await h.caption('After: both match')`. The next actions run
+  under it. The next `h.caption(...)`, or `h.caption('')` to remove it, first
+  holds the picture until its time is over. If it covers the change, use
+  `h.caption(text, 'top')`.
+- A zoom moves the caption out of the picture. Let the viewer read it at 1.0x,
+  then zoom. After `h.zoom(1)`, `h.hold(500)` before the next caption.
+- G8 cannot see text that you add another way. Check its time and size by hand.
+
+The numbers are our choice: 150 words per minute, because the viewer also
+watches the change, and the phone text limit of `video-qa`.
 
 ## Telemetry: `captures/<scene-id>.json`
 
@@ -154,27 +169,7 @@ The harness writes this file. The `video-audio` skill and the editor of the
 times are seconds from the first frame of the plate, after speed ramps. All
 `x` and `y` values are plate pixels (CSS px times `deviceScaleFactor`). `cx`
 and `cy` are normalized: 0.0 is the left or top edge, 1.0 is the right or
-bottom edge.
-
-```json
-{
-  "scene_id": "s02-demo",
-  "fps": 60,
-  "width": 3840,
-  "height": 2160,
-  "duration_sec": 6.0,
-  "cursor": [{ "t_sec": 0.4167, "x": 1840, "y": 990 }],
-  "clicks": [{ "t_sec": 0.7167, "x": 1920, "y": 996, "button": "left" }],
-  "keys": [{ "t_sec": 0.95, "key": "f" }],
-  "zoom_keyframes": [
-    { "t_sec": 0.0, "scale": 1.0, "cx": 0.5, "cy": 0.5, "ease": "linear" },
-    { "t_sec": 1.45, "scale": 1.6, "cx": 0.5, "cy": 0.4611, "ease": "cubic-bezier(0.22, 1, 0.36, 1)" }
-  ],
-  "speed_ramps": [
-    { "in_sec": 2.1167, "out_sec": 2.6667, "factor": 3, "pad_in_sec": 0.2, "pad_out_sec": 0.2 }
-  ]
-}
-```
+bottom edge. `references/cdp-harness.md` has an example file.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -184,11 +179,11 @@ bottom edge.
 | `keys[]` | `{ t_sec: float, key: str }` | 1 entry per character or named key (`Enter`). |
 | `zoom_keyframes[]` | `{ t_sec, scale, cx, cy: float, ease: str }` | Camera state at `t_sec`. `ease` shapes the segment that ends at this keyframe. The first keyframe is at 0.0 s. |
 | `speed_ramps[]` | `{ in_sec, out_sec, factor, pad_in_sec, pad_out_sec: float }` | Plate span that plays fast. The pads are inside `in_sec` to `out_sec`. |
+| `captions[]` | `{ text: str, t_sec, end_sec: float }` | 1 entry per `h.caption`, with the span that it shows. |
 
 ## Plate gate
 
-Run from the project root for each capture scene. It passes when the capture
-command exited 0 and this command exits 0:
+Run from the project root for each capture scene. It passes on exit 0:
 
 ```sh
 python3 "<skill-dir>/scripts/check_plate.py" <scene-id>
@@ -201,13 +196,14 @@ It prints 1 JSON line: `{"scene_id", "duration_sec", "fails": [...]}`.
 | G1 stream | `ffprobe` finds a video stream at `meta.fps`, at 1x or 2x the timeline size, equal to the telemetry size. |
 | G2 duration | Plate duration is the scene `duration_sec` within +-0.05 s. |
 | G3 frame 0 | Luma range (`YMAX - YMIN`) of frame 0 is 24 or more: fonts and UI are drawn, not a blank page. |
-| G4 errors | The capture command exits 0: no uncaught `pageerror`, no `console.error`, no blocked live request. |
+| G4 errors | The capture command exits 0. |
 | G5 frozen | No run of identical decoded frames is longer than 1 frame. |
 | G6 sidecar | An app or engine clip's `plates/<clip>.json` has the contract fields, and its `fps` and `frame_count` match the MP4. |
 | G7 determinism | Run the take 2 times. `ffmpeg -i <plate> -f framemd5 -` gives the same hashes for both runs. |
+| G8 captions | Each caption in the telemetry shows at 1.0x zoom for 1 s plus 0.4 s for each word. |
 
-`check_plate.py` checks G1 to G6. G7 is required. Skip it only for a take that the operator accepts as different
-between runs (a live `ttyd` page); then the hand-off names the scene and that
+`check_plate.py` checks G1 to G6 and G8. G7 is required. Skip it only for a take that the operator accepts as different
+between runs (a live `ttyd` page); then the report names the scene and that
 reason.
 
 ## Brand and material capture
@@ -216,7 +212,7 @@ When the brief names a product site, capture its materials before you
 write a take, so the interface is rebuilt from them and not invented:
 
 ```sh
-node "<skill-dir>/scripts/materials.mjs" . <url>
+node "<skill-dir>/scripts/materials.mjs" . '<url>'
 node "<skill-dir>/scripts/materials.mjs" --check .
 ```
 
@@ -225,12 +221,3 @@ with its source URL. A site that is not local needs `--allow-network`, and
 only when the operator allows that site in the task.
 `<skill-dir>/references/materials.md` explains each file, the network rule
 and the gotchas.
-
-## Hand-off
-
-Report to the orchestrator: each plate path, its gate JSON line, the G7
-result or its skip reason, the
-telemetry counts (clicks, keys, zoom keyframes, speed ramps), and any scene
-whose take does not fit its `duration_sec`, with the measured length. When
-you captured materials, also report the `materials.md` path and the
-`--check` JSON line.

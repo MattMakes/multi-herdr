@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-test-loop
-source_digest: "sha256:f9a2a85196cdb1862ee4a74423e1017628d387c1853dbf0fed4acf656eeef4c3"
+source_digest: "sha256:277f5fee63c5ee7c4cc2ca8b1ae00045496b4b5ffd9da2c06212608bf14b253e"
 kind: workflow
 category: godot
 intent: >-

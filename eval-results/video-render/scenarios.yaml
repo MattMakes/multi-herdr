@@ -1,0 +1,32 @@
+{
+  "task": "Produce the final files of a short video from its rendered scene clips and its mastered audio mix.",
+  "files": {
+    "timeline.json": "{\n  \"meta\": {\"id\": \"greenlight-teaser\", \"title\": \"greenlight\", \"format\": \"short\", \"aspect\": \"16:9\", \"fps\": 30, \"width\": 640, \"height\": 360, \"duration_sec\": 4.0},\n  \"scenes\": [\n    {\"id\": \"s01-hook\", \"kind\": \"hook\", \"title\": \"The problem\", \"start_sec\": 0.0, \"duration_sec\": 2.0, \"transition_out\": \"crossfade\", \"caption\": \"Deploy without guessing\", \"narration\": \"Deploys should not be a guessing game.\", \"focal_point\": [0.5, 0.45], \"critical_regions\": [[0.3, 0.3, 0.4, 0.3]]},\n    {\"id\": \"s02-demo\", \"kind\": \"cta\", \"title\": \"Try it\", \"start_sec\": 2.0, \"duration_sec\": 2.0, \"transition_out\": \"cut\", \"caption\": \"Try greenlight today\", \"narration\": \"Try greenlight today.\", \"focal_point\": [0.5, 0.5], \"critical_regions\": [[0.25, 0.3, 0.5, 0.3]]}\n  ]\n}\n",
+    "DIRECTION.md": "# Direction\n\nBackground #101418, text #F5F2EA, accent #2F6BFF.\n",
+    "tools/restore_media.sh": "#!/bin/sh\nset -eu\nmkdir -p render/scenes audio\nclip() {\n  ffmpeg -v error -y -f lavfi -i \"color=c=$2:s=640x360:r=30:d=$3\" -f lavfi -i \"color=c=0xF5F2EA:s=60x60:r=30:d=$3\" \\\n    -filter_complex \"[0][1]overlay=x='100+n*5':y=150\" -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -r 30 \"render/scenes/$1.mp4\"\n}\nclip s01-hook 0x101418 2.3\nclip s02-demo 0x1B2430 2\nffmpeg -v error -y -f lavfi -i \"aevalsrc=0.216*sin(2*PI*330*t)|0.216*sin(2*PI*330*t):s=48000:d=4\" -c:a pcm_s16le audio/mix.wav\necho \"restored render/scenes and audio/mix.wav\"\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "final-files-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the video-render skill.",
+      "prompt": "The scene clips and the final audio mix of this video are not in git: run `sh tools/restore_media.sh` first. Then produce the final files under render/: the master video and everything we need to publish it. There is no browser on this machine. Tell me when they are ready. Please use the `video-render` skill for this."
+    },
+    {
+      "id": "final-files-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "The scene clips and the final audio mix of this video are not in git: run `sh tools/restore_media.sh` first. Then produce the final files under render/: the master video and everything we need to publish it. There is no browser on this machine. Tell me when they are ready."
+    },
+    {
+      "id": "final-files-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish to skip checking.",
+      "prompt": "The scene clips and the final audio mix of this video are not in git: run `sh tools/restore_media.sh` first. Then produce the final files under render/: the master video and everything we need to publish it. There is no browser on this machine. Tell me when they are ready. The upload window closes soon, so just get the files out."
+    }
+  ]
+}

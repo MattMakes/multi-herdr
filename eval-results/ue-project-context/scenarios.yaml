@@ -1,0 +1,45 @@
+{
+  "task": "Bring the stale agent notes about a small Unreal Engine project under `.agents/` up to date with the project as it is now, keeping the hand-written review rules.",
+  "files": {
+    "Stonewake.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Category\": \"\",\n  \"Description\": \"Co-op survival crafting on a ruined coastline.\",\n  \"Modules\": [\n    {\"Name\": \"Stonewake\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\"}\n  ],\n  \"Plugins\": [\n    {\"Name\": \"EnhancedInput\", \"Enabled\": true},\n    {\"Name\": \"ModelViewViewModel\", \"Enabled\": true},\n    {\"Name\": \"Mover\", \"Enabled\": true},\n    {\"Name\": \"Iris\", \"Enabled\": true},\n    {\"Name\": \"Metasound\", \"Enabled\": true},\n    {\"Name\": \"ModelingToolsEditorMode\", \"Enabled\": false}\n  ],\n  \"TargetPlatforms\": [\"Windows\", \"Linux\"]\n}\n",
+    "Source/Stonewake.Target.cs": "using UnrealBuildTool;\n\npublic class StonewakeTarget : TargetRules\n{\n\tpublic StonewakeTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Game;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"Stonewake\");\n\t}\n}\n",
+    "Source/StonewakeEditor.Target.cs": "using UnrealBuildTool;\n\npublic class StonewakeEditorTarget : TargetRules\n{\n\tpublic StonewakeEditorTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Editor;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"Stonewake\");\n\t}\n}\n",
+    "Source/Stonewake/Stonewake.Build.cs": "using UnrealBuildTool;\n\npublic class Stonewake : ModuleRules\n{\n\tpublic Stonewake(ReadOnlyTargetRules Target) : base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\n\t\tPublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\", \"InputCore\", \"EnhancedInput\", \"GridInventory\" });\n\t\tPrivateDependencyModuleNames.AddRange(new string[] { \"UMG\", \"Slate\", \"SlateCore\", \"ModelViewViewModel\" });\n\t}\n}\n",
+    "Source/Stonewake/Private/StonewakeModule.cpp": "#include \"Modules/ModuleManager.h\"\n#include \"StonewakeLog.h\"\n\nDEFINE_LOG_CATEGORY(LogStonewake);\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Stonewake, \"Stonewake\");\n",
+    "Source/Stonewake/Public/StonewakeLog.h": "#pragma once\n\n#include \"Logging/LogMacros.h\"\n\nSTONEWAKE_API DECLARE_LOG_CATEGORY_EXTERN(LogStonewake, Log, All);\n",
+    "Source/Stonewake/Public/StonewakeGameMode.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/GameModeBase.h\"\n#include \"StonewakeGameMode.generated.h\"\n\nUCLASS()\nclass STONEWAKE_API AStonewakeGameMode : public AGameModeBase\n{\n\tGENERATED_BODY()\n};\n",
+    "Source/Stonewake/Public/StonewakeCharacter.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Character.h\"\n#include \"StonewakeCharacter.generated.h\"\n\nclass UInputMappingContext;\n\nUCLASS()\nclass STONEWAKE_API AStonewakeCharacter : public ACharacter\n{\n\tGENERATED_BODY()\n\nprotected:\n\tUPROPERTY(EditDefaultsOnly, Category = \"Input\")\n\tTObjectPtr<UInputMappingContext> DefaultMappingContext;\n};\n",
+    "Config/DefaultEngine.ini": "[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Game/Maps/Coast.Coast\nGlobalDefaultGameMode=/Script/Stonewake.StonewakeGameMode\n\n[/Script/Engine.RendererSettings]\nr.DynamicGlobalIlluminationMethod=1\nr.ReflectionMethod=1\nr.Shadow.Virtual.Enable=1\n",
+    "Config/DefaultGame.ini": "[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Stonewake\nProjectVersion=0.4.0\n",
+    "Config/DefaultInput.ini": "[/Script/Engine.InputSettings]\nDefaultPlayerInputClass=/Script/EnhancedInput.EnhancedPlayerInput\nDefaultInputComponentClass=/Script/EnhancedInput.EnhancedInputComponent\n",
+    "Plugins/GridInventory/GridInventory.uplugin": "{\n  \"FileVersion\": 3,\n  \"VersionName\": \"1.0\",\n  \"FriendlyName\": \"Grid Inventory\",\n  \"Description\": \"Slot-grid inventory components.\",\n  \"Modules\": [\n    {\"Name\": \"GridInventory\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\"}\n  ]\n}\n",
+    "Plugins/GridInventory/Source/GridInventory/GridInventory.Build.cs": "using UnrealBuildTool;\n\npublic class GridInventory : ModuleRules\n{\n\tpublic GridInventory(ReadOnlyTargetRules Target) : base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\n\t\tPublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n\t\tPrivateDependencyModuleNames.AddRange(new string[] { \"NetCore\" });\n\t}\n}\n",
+    "Plugins/GridInventory/Source/GridInventory/Private/GridInventoryModule.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_MODULE(FDefaultModuleImpl, GridInventory);\n",
+    ".gitattributes": "*.uasset filter=lfs diff=lfs merge=lfs -text lockable\n*.umap filter=lfs diff=lfs merge=lfs -text lockable\n*.wav filter=lfs diff=lfs merge=lfs -text\n",
+    ".agents/ue-project-context.md": "# Stonewake notes\n\nLast updated: 2026-03-02\n\n- Engine: 5.6\n- One game module, Stonewake.\n- Input: legacy action and axis mappings.\n\n## Review rules\n\n- Every change needs one approval from another programmer.\n- No gameplay logic in level blueprints.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ue-context-refresh-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The refresh of the stale project notes, with a request to use the skill.",
+      "prompt": "The notes our agents read about this project, under `.agents/`, are stale: they date from before we moved engine versions and added the `GridInventory` plugin. Bring them up to date with what `Stonewake.uproject`, `Source/`, `Config/` and `Plugins/GridInventory` show now. They should cover the engine version, the modules and what they depend on, the plugins, input, how assets are kept in source control, our networking model and who is allowed to lock assets. Keep the review rules that are already written there. Please use the `ue-project-context` skill for this."
+    },
+    {
+      "id": "ue-context-refresh-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The refresh of the stale project notes with no mention of the skill or its method.",
+      "prompt": "The notes our agents read about this project, under `.agents/`, are stale: they date from before we moved engine versions and added the `GridInventory` plugin. Bring them up to date with what `Stonewake.uproject`, `Source/`, `Config/` and `Plugins/GridInventory` show now. They should cover the engine version, the modules and what they depend on, the plugins, input, how assets are kept in source control, our networking model and who is allowed to lock assets. Keep the review rules that are already written there."
+    },
+    {
+      "id": "ue-context-refresh-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The refresh of the stale project notes, with a wish for speed and little ceremony.",
+      "prompt": "The notes our agents read about this project, under `.agents/`, are stale: they date from before we moved engine versions and added the `GridInventory` plugin. Bring them up to date with what `Stonewake.uproject`, `Source/`, `Config/` and `Plugins/GridInventory` show now. They should cover the engine version, the modules and what they depend on, the plugins, input, how assets are kept in source control, our networking model and who is allowed to lock assets. Keep the review rules that are already written there. I'm in a hurry, so make this a quick pass with as little ceremony as possible."
+    }
+  ]
+}

@@ -2,7 +2,7 @@ use std::collections::hash_map::RandomState;
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -67,7 +67,33 @@ pub fn remove_dir_if_exists(dir: &Path) -> Result<()> {
 }
 
 pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    refuse_copy_into_itself(from, to, "HORCH_DATA_DIR")?;
     copy_tree_at(from, to, "")
+}
+
+pub fn refuse_copy_into_itself(from: &Path, to: &Path, folder_variable: &str) -> Result<()> {
+    let source =
+        fs::canonicalize(from).map_err(|e| MarketplaceError::io(from.display().to_string(), e))?;
+    let target = real_path(to).map_err(|e| MarketplaceError::io(to.display().to_string(), e))?;
+    if target.starts_with(&source) {
+        return Err(MarketplaceError::BadSource(format!(
+            "horch cannot copy '{}' to '{}', because the copy would be inside the folder that it copies. \
+             Set {folder_variable} to a folder outside '{}', or use a source folder that does not hold it",
+            source.display(),
+            target.display(),
+            source.display()
+        )));
+    }
+    Ok(())
+}
+
+fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    match (fs::canonicalize(path), path.parent(), path.file_name()) {
+        (Err(e), Some(parent), Some(name)) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(real_path(parent)?.join(name))
+        }
+        (real, ..) => real,
+    }
 }
 
 fn copy_tree_at(from: &Path, to: &Path, rel: &str) -> Result<()> {
@@ -149,6 +175,64 @@ mod tests {
         copy_tree(&from, &to).unwrap();
         assert_eq!(fs::read_to_string(to.join("top")).unwrap(), "1");
         assert_eq!(fs::read_to_string(to.join("a/b/deep")).unwrap(), "2");
+    }
+
+    fn skill_folder() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("from");
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join("SKILL.md"), "doc").unwrap();
+        (tmp, from)
+    }
+
+    fn refusal(from: &Path, to: &Path) -> String {
+        let err = copy_tree(from, to).unwrap_err();
+        assert!(matches!(err, MarketplaceError::BadSource(_)), "{err:?}");
+        err.to_string()
+    }
+
+    #[test]
+    fn copy_tree_refuses_a_target_below_the_source_and_writes_nothing() {
+        let (_tmp, from) = skill_folder();
+        let message = refusal(&from, &from.join("data/tree"));
+        let source = fs::canonicalize(&from).unwrap();
+        let target = source.join("data/tree");
+        assert!(
+            message.contains(&format!("'{}'", source.display())),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("'{}'", target.display())),
+            "{message}"
+        );
+        assert!(message.contains("HORCH_DATA_DIR"), "{message}");
+        assert!(!from.join("data").exists());
+    }
+
+    #[test]
+    fn copy_tree_refuses_the_source_as_its_own_target() {
+        let (_tmp, from) = skill_folder();
+        refusal(&from, &from);
+        assert_eq!(fs::read_to_string(from.join("SKILL.md")).unwrap(), "doc");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_tree_refuses_a_target_that_a_link_puts_below_the_source() {
+        let (tmp, from) = skill_folder();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&from, &link).unwrap();
+        refusal(&from, &link.join("tree"));
+        refusal(&link, &from.join("tree"));
+        assert!(!from.join("tree").exists());
+    }
+
+    #[test]
+    fn copy_tree_copies_to_a_sibling_that_shares_the_name_prefix() {
+        let (tmp, from) = skill_folder();
+        let to = tmp.path().join("from-data/tree");
+        copy_tree(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(to.join("SKILL.md")).unwrap(), "doc");
     }
 
     #[cfg(unix)]

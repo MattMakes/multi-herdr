@@ -5,18 +5,23 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use sha2::{Digest as _, Sha256};
 
+use super::claude_project::{instructions_to_read, unsafe_file};
 use super::launch::model_for;
+use super::pane_sandbox::PaneSandbox;
 use serde_json::{json, Value};
 
 use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, WindowInputs,
 };
 use crate::compaction::window::OperatorWindow;
+use crate::hooks::adapter::claude::settings_hooks;
 use crate::messaging::broker;
+use crate::messaging::mailbox::Mailbox;
 use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line};
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
+use crate::taskledger::git::Git;
 use crate::vcs::outside_root::{self, PaneRoots};
 
 pub(crate) const SKILLS_PLUGIN: &str = "horch";
@@ -34,11 +39,30 @@ impl Harness for Claude {
 
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let mut prepared = Prepared::default();
+        if req.teammate.sandbox.is_some() && req.teammate.horch_access == HorchAccess::Full {
+            super::codex::make_read_only_state_dirs(&ctx.paths.state_root)?;
+        }
         if let Some(path) = install_system_prompt(&ctx.paths.state_root, req.teammate)? {
             prepared.extra_args.extend([
                 "--append-system-prompt-file".to_owned(),
                 path.to_string_lossy().into_owned(),
             ]);
+        }
+        let unvetted = loads_project_settings(req.teammate)
+            .then(|| unsafe_file(&ctx.bins.harness.git, req.workdir, req.teammate))
+            .flatten();
+        if let Some(why) = unvetted {
+            eprintln!(
+                "claude: the project settings and the project skills are off in this pane: {why}"
+            );
+            prepared
+                .extra_args
+                .extend(["--setting-sources".to_owned(), "user".to_owned()]);
+            prepared.extra_args.extend(
+                instructions_to_read(&ctx.bins.harness.git, req.workdir)
+                    .into_iter()
+                    .flat_map(|text| ["--append-system-prompt".to_owned(), text]),
+            );
         }
         Ok(prepared)
     }
@@ -103,6 +127,13 @@ impl Harness for Claude {
             spec.model_override,
         )
     }
+}
+
+fn loads_project_settings(teammate: &Teammate) -> bool {
+    teammate
+        .setting_sources
+        .as_ref()
+        .is_none_or(|sources| sources.iter().any(|s| s != "user"))
 }
 
 pub(crate) fn install_system_prompt(state_root: &Path, t: &Teammate) -> Result<Option<PathBuf>> {
@@ -284,6 +315,23 @@ fn push_settings_arg(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) ->
     Ok(())
 }
 
+pub(super) fn pane_sandbox(
+    env: &LaunchEnv,
+    teammate: &Teammate,
+    cmd: &Command,
+) -> Result<PaneSandbox> {
+    let mut args = cmd.get_args().skip_while(|arg| *arg != "--settings");
+    let settings = args.nth(1).and_then(|text| text.to_str());
+    let settings = settings.context("the pane has no settings")?;
+    let settings: Value = serde_json::from_str(settings).context("reading the pane settings")?;
+    let operator = operator_settings(env);
+    for (doc, source) in operator_docs(&operator, teammate.setting_sources.as_deref()) {
+        PaneSandbox::require_no_operator_deny(&doc, &source)?;
+    }
+    let workdir = env.workdir.as_deref().context("the pane has no folder")?;
+    PaneSandbox::of(&settings, workdir, env.home())
+}
+
 fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> Result<OsString> {
     let inline = settings.trim_start().starts_with('{');
     if teammate.sandbox.is_some() && !inline {
@@ -295,11 +343,18 @@ fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> 
     let has_defaults = HarnessDefault::for_harness(&teammate.harness_defaults, HarnessKind::Claude)
         .any(|d| d.settings.is_some());
     let window = applied_window(env);
-    if inline && (has_defaults || window.is_some() || teammate.sandbox.is_some()) {
-        merged_inline_settings(env, teammate, settings, window)
-    } else {
-        Ok(env.expand_home(settings).into_os_string())
+    let overlays =
+        has_defaults || window.is_some() || teammate.sandbox.is_some() || env.hook_spec.is_some();
+    if inline && overlays {
+        return merged_inline_settings(env, teammate, settings, window);
     }
+    if !pane_hooks(env).is_empty() {
+        eprintln!(
+            "claude: NOTE: the native hooks of horch are off in this pane: horch does not change \
+             the settings file {settings}"
+        );
+    }
+    Ok(env.expand_home(settings).into_os_string())
 }
 
 fn merged_inline_settings(
@@ -317,6 +372,7 @@ fn merged_inline_settings(
     let changed = merge_settings_defaults(teammate, obj, || operator_settings(env))?
         | overlay_window(window, obj)
         | overlay_horch_paths(env, teammate, obj)?
+        | append_hooks(env, obj)?
         | teammate.sandbox.is_some();
     Ok(if changed {
         value.to_string().into()
@@ -334,7 +390,32 @@ fn default_overlay(env: &LaunchEnv, teammate: &Teammate) -> Result<Option<OsStri
     overlay_horch_paths(env, teammate, &mut overlay)?;
     merge_settings_defaults(teammate, &mut overlay, || operator_settings(env))?;
     overlay_window(applied_window(env), &mut overlay);
+    append_hooks(env, &mut overlay)?;
     Ok((!overlay.is_empty()).then(|| Value::Object(overlay).to_string().into()))
+}
+
+fn append_hooks(env: &LaunchEnv, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
+    let hooks = pane_hooks(env);
+    let changed = !hooks.is_empty();
+    for (event, entry) in hooks {
+        object_entry(settings, "hooks")?
+            .entry(&event)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .with_context(|| format!("hooks.{event} must be a list"))?
+            .push(entry);
+    }
+    Ok(changed)
+}
+
+fn pane_hooks(env: &LaunchEnv) -> serde_json::Map<String, Value> {
+    let Some(spec) = env.hook_spec.as_deref().filter(|_| cfg!(unix)) else {
+        return serde_json::Map::new();
+    };
+    settings_hooks(&env.horch_exe, spec).unwrap_or_else(|e| {
+        eprintln!("claude: NOTE: the native hooks of horch are off in this pane: {e:#}");
+        serde_json::Map::new()
+    })
 }
 
 fn push_session_args(cmd: &mut Command, session: Session<'_>) {
@@ -721,21 +802,17 @@ fn overlay_horch_paths(
     let sandbox = sandbox
         .as_object_mut()
         .context("sandbox must be an object")?;
-    let (dirs, sockets): (Vec<&PathBuf>, Vec<&PathBuf>) = match teammate.horch_access {
+    let (reads, socket): (Vec<&PathBuf>, Option<&PathBuf>) = match teammate.horch_access {
         HorchAccess::Full => (
-            env.state_root.iter().chain(env.ledger_dir.iter()).collect(),
-            env.state_root
-                .iter()
-                .chain(env.host_sockets.iter())
-                .chain(env.broker_socket.iter())
-                .collect(),
+            env.state_root.iter().chain(&env.ledger_dir).collect(),
+            env.broker_socket.as_ref(),
         ),
-        HorchAccess::Report => (Vec::new(), env.report_socket.iter().collect()),
+        HorchAccess::Report => (Vec::new(), env.report_socket.as_ref()),
     };
+    let sockets: Vec<&PathBuf> = socket.into_iter().collect();
     let mut changed = false;
     for (section, key, paths) in [
-        ("filesystem", "allowRead", dirs.as_slice()),
-        ("filesystem", "allowWrite", dirs.as_slice()),
+        ("filesystem", "allowRead", reads.as_slice()),
         ("network", "allowUnixSockets", sockets.as_slice()),
     ] {
         let list = object_entry(sandbox, section)?
@@ -758,56 +835,47 @@ fn overlay_horch_paths(
             .filter(|project| project.join(".git").is_dir())
         {
             for dir in [".git", ".worktrees"] {
-                changed |= overlay_shared_dir(env, &project.join(dir), settings)?;
+                changed |= deny_writes(&project.join(dir), settings)?;
             }
         }
-    }
-    if let (HorchAccess::Full, Some(root)) = (teammate.horch_access, &env.state_root) {
-        changed |= deny_writes(&root.join("skill-bundles"), settings)?;
-        changed |= overlay_message_dir(&root.join("messages"), settings)?;
+        changed |= close_horch_dirs(env, settings)?;
     }
     changed |= overlay_sandbox_dirs(env, teammate, settings)?;
     if let Some(bundle) = &env.skill_bundle {
         changed |= overlay_bundle_paths(bundle, settings)?;
     }
     if teammate.horch_access == HorchAccess::Full {
-        if let Some((common, worktrees)) = repository_write_paths(env.workdir.as_deref()) {
-            changed |= overlay_shared_dir(env, &common, settings)?;
-            changed |= overlay_shared_dir(env, &worktrees, settings)?;
-            if env.broker_socket.is_none() {
-                let worktrees = worktrees.to_string_lossy().into_owned();
-                changed |= add_entries(settings, [(PERMS, "additionalDirectories", worktrees)])?;
-            }
+        for path in repository_write_paths(env.workdir.as_deref())? {
+            changed |= deny_writes(&path, settings)?;
         }
         changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
-        changed |= overlay_host_clis(&env.host_cli_reads, settings)?;
         changed |= overlay_handoff_dir(env, settings)?;
     }
     Ok(changed)
 }
 
-fn overlay_host_clis(
-    reads: &super::launch::HostCliReads,
+fn close_horch_dirs(
+    env: &LaunchEnv,
     settings: &mut serde_json::Map<String, Value>,
 ) -> Result<bool> {
-    let links = reads.links.iter().filter_map(|link| literal_link(link));
-    let targets = reads
-        .targets
-        .iter()
-        .map(|target| target.to_string_lossy().into_owned());
     let mut changed = false;
-    for entry in links.chain(targets) {
-        changed |= add_entries(settings, [(FS, "allowRead", entry)])?;
+    if let Some(root) = &env.state_root {
+        for dir in super::codex::read_only_state_dirs(root) {
+            changed |= deny_writes(&dir, settings)?;
+        }
+        changed |= deny_file_tools(&root.join("mail"), settings)?;
+        let workspace = env.handoff_dir.as_deref().and_then(Path::file_name);
+        if let Some(workspace) = workspace {
+            let records = Mailbox::dir_in(root, &workspace.to_string_lossy());
+            changed |= deny_file_tools(&records, settings)?;
+        }
+        changed |= overlay_message_dir(&root.join("messages"), settings)?;
+    }
+    if let Some(ledger) = &env.ledger_dir {
+        changed |= deny_writes(ledger, settings)?;
     }
     Ok(changed)
-}
-
-fn literal_link(link: &Path) -> Option<String> {
-    let path = link.to_string_lossy();
-    let last = path.chars().last().filter(|c| *c != '/')?;
-    let head = &path[..path.len() - last.len_utf8()];
-    Some(format!("{head}[{last}]"))
 }
 
 fn overlay_handoff_dir(
@@ -826,18 +894,6 @@ fn overlay_handoff_dir(
             (FS, "allowWrite", dir.to_string()),
         ],
     )
-}
-
-fn overlay_shared_dir(
-    env: &LaunchEnv,
-    dir: &Path,
-    settings: &mut serde_json::Map<String, Value>,
-) -> Result<bool> {
-    if env.broker_socket.is_some() {
-        return deny_writes(dir, settings);
-    }
-    let dir = dir.to_string_lossy().into_owned();
-    add_entries(settings, [(FS, "allowWrite", dir)])
 }
 
 fn overlay_broker_root(
@@ -888,22 +944,56 @@ fn deny_other_roots(
     Ok(changed)
 }
 
-fn repository_write_paths(workdir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    let workdir = workdir?;
-    let output = horch_marketplace::git::GitRunner::new("git")
-        .output(
-            workdir,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-        .ok()
-        .filter(|output| output.status == 0)?;
-    let common = PathBuf::from(output.stdout_text());
-    let root = common
-        .file_name()
-        .is_some_and(|name| name == ".git")
-        .then(|| common.parent().map(Path::to_path_buf))
-        .flatten()?;
-    Some((common, root.join(".worktrees")))
+const GIT_ENTRIES: [&str; 11] = [
+    "HEAD",
+    "config",
+    "config.worktree",
+    "hooks",
+    "info",
+    "logs",
+    "modules",
+    "objects",
+    "packed-refs",
+    "refs",
+    "worktrees",
+];
+
+fn repository_write_paths(workdir: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let Some(workdir) = workdir else {
+        return Ok(Vec::new());
+    };
+    let Some(common) = common_git_folder(workdir)? else {
+        return Ok(Vec::new());
+    };
+    let root = Git::new("git").main_root(workdir);
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if real(workdir).starts_with(real(&common)) {
+        return Ok(GIT_ENTRIES.map(|name| common.join(name)).to_vec());
+    }
+    let worktrees = root
+        .filter(|root| *root != real(&common))
+        .map(|root| root.join(".worktrees"));
+    Ok([common].into_iter().chain(worktrees).collect())
+}
+
+fn common_git_folder(workdir: &Path) -> Result<Option<PathBuf>> {
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let why = match horch_marketplace::git::GitRunner::new("git").output(workdir, &args) {
+        Ok(found) if found.status == 0 => return Ok(Some(PathBuf::from(found.stdout_text()))),
+        Ok(failed) => String::from_utf8_lossy(&failed.stderr).into_owned(),
+        Err(e) => e.to_string(),
+    };
+    let is_closed_already = workdir.join(".git").is_dir();
+    let holds_git = |dir: &Path| dir.join(".git").symlink_metadata().is_ok();
+    if is_closed_already || !workdir.ancestors().any(holds_git) {
+        return Ok(None);
+    }
+    bail!(
+        "git does not name the git folder of {}, so horch cannot close it to a sandboxed pane, \
+         and the pane does not start. Repair the repository, then start the pane again: {}",
+        workdir.display(),
+        why.trim()
+    )
 }
 
 fn overlay_roster_dirs(
@@ -994,16 +1084,15 @@ const FS: &[&str] = &["sandbox", "filesystem"];
 const PERMS: &[&str] = &["permissions"];
 
 fn deny_writes(dir: &Path, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
+    let closed = dir.to_string_lossy().into_owned();
+    let changed = add_entries(settings, [(FS, "denyWrite", closed)])?;
+    Ok(deny_file_tools(dir, settings)? | changed)
+}
+
+fn deny_file_tools(dir: &Path, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
     let dir = dir.to_string_lossy();
-    let rule = |tool: &str| format!("{tool}(/{dir}/**)");
-    add_entries(
-        settings,
-        [
-            (FS, "denyWrite", dir.to_string()),
-            (PERMS, "deny", rule("Edit")),
-            (PERMS, "deny", rule("Write")),
-        ],
-    )
+    let rule = |tool: &str| (PERMS, "deny", format!("{tool}(/{dir}/**)"));
+    add_entries(settings, [rule("Edit"), rule("Write")])
 }
 
 fn add_entries<const N: usize>(
@@ -1413,12 +1502,27 @@ mod tests {
         .is_none()
     }
 
+    const CLOSED_DIRS: [&str; 13] = [
+        "/state/horch/skill-bundles",
+        "/state/horch/pi",
+        "/state/horch/prime",
+        "/state/horch/claude",
+        "/state/horch/codex",
+        "/state/horch/broker-hooks",
+        "/state/horch/browser-bin",
+        "/state/horch/channels",
+        "/state/horch/report",
+        "/state/horch/mail",
+        "/state/horch/messages",
+        "/state/horch/telemetry",
+        "/home/op/.horch",
+    ];
+
     fn sandbox_envs(tmp: &Path) -> [LaunchEnv; 2] {
         [true, false].map(|tools| LaunchEnv {
             path: Some(sandbox_tools_path(&tmp.join(tools.to_string()), tools)),
             state_root: Some(PathBuf::from("/state/horch")),
             ledger_dir: Some(PathBuf::from("/home/op/.horch")),
-            host_sockets: vec![PathBuf::from("/home/op/.config/herdr/herdr.sock")],
             ..LaunchEnv::for_test()
         })
     }
@@ -1460,12 +1564,11 @@ mod tests {
                     "network": {
                         "allowedDomains": ["api.appstoreconnect.apple.com"],
                         "strictAllowlist": true,
-                        "allowUnixSockets": ["/state/horch", "/home/op/.config/herdr/herdr.sock"]
+                        "allowUnixSockets": []
                     },
                     "filesystem": {
                         "allowRead": ["~/.config/horch/asc", "/state/horch", "/home/op/.horch"],
-                        "allowWrite": ["/state/horch", "/home/op/.horch"],
-                        "denyWrite": ["/state/horch/skill-bundles"]
+                        "denyWrite": CLOSED_DIRS
                     }
                 })
             );
@@ -1519,77 +1622,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_sandboxed_fleet_worker_can_write_git_and_worktree_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let repo = root.join("repo");
-        let status = Command::new("git")
-            .args(["init", "-q"])
-            .arg(&repo)
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let status = Command::new("git")
-            .current_dir(&repo)
-            .args([
-                "-c",
-                "user.name=test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "init",
-            ])
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let linked = root.join("linked");
-        let status = Command::new("git")
-            .current_dir(&repo)
-            .args(["worktree", "add", "-q", "-b", "worker"])
-            .arg(&linked)
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let common = repo.join(".git");
-        let worktrees = repo.join(".worktrees");
-        let [env, _] = sandbox_envs(tmp.path());
-        if !host_can_sandbox(&env) {
-            return;
-        }
-        let env = LaunchEnv {
-            workdir: Some(linked),
-            ..env
-        };
-        let t = sandboxed(json!({"filesystem": {
-            "allowWrite": ["/state/skill-intake"]
-        }}));
-
-        let built =
-            super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None).unwrap();
-        let settings = settings_arg(&built);
-        let writes = settings["sandbox"]["filesystem"]["allowWrite"]
-            .as_array()
-            .unwrap();
-
-        assert!(writes.contains(&json!(common.to_string_lossy())));
-        assert!(writes.contains(&json!(worktrees.to_string_lossy())));
-        assert!(settings["permissions"]["additionalDirectories"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(worktrees.to_string_lossy())));
-    }
-
     fn listed(list: &Value, entry: &str) -> bool {
         list.as_array()
             .is_some_and(|items| items.contains(&json!(entry)))
     }
 
     #[test]
-    fn an_hc_sandboxed_worker_in_a_repository_gets_the_git_paths() {
+    fn an_hc_sandboxed_worker_in_a_repository_writes_no_git_path_and_reaches_no_host_socket() {
         let tmp = tempfile::tempdir().unwrap();
         let [base, _] = sandbox_envs(tmp.path());
         if !host_can_sandbox(&base) {
@@ -1623,21 +1662,15 @@ mod tests {
         )
         .unwrap();
         let settings = settings_arg(&built);
-        let writes = &settings["sandbox"]["filesystem"]["allowWrite"];
-        let worktrees = json!(repo.join(".worktrees").to_string_lossy());
+        let fs = &settings["sandbox"]["filesystem"];
 
-        assert!(
-            listed(writes, &repo.join(".git").to_string_lossy()),
-            "{settings}"
-        );
-        assert!(
-            writes.as_array().unwrap().contains(&worktrees),
-            "{settings}"
-        );
-        assert!(settings["permissions"]["additionalDirectories"]
-            .as_array()
-            .unwrap()
-            .contains(&worktrees));
+        for dir in [".git", ".worktrees"] {
+            let dir = repo.join(dir).to_string_lossy().into_owned();
+            assert!(listed(&fs["denyWrite"], &dir), "{settings}");
+        }
+        assert_eq!(fs["allowWrite"], Value::Null, "{settings}");
+        let sockets = &settings["sandbox"]["network"]["allowUnixSockets"];
+        assert_eq!(sockets, &json!([]), "{settings}");
     }
 
     fn git(dir: &Path, args: &[&str]) {
@@ -1662,6 +1695,111 @@ mod tests {
         (repo, linked)
     }
 
+    fn assert_closed_below(top: &Path, workdir: &Path, expected: &[PathBuf]) {
+        let [env, _] = sandbox_envs(top);
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let settings = broker_settings(&env, &sandboxed(json!({})), workdir, None);
+        let mut closed = sorted(&settings["sandbox"]["filesystem"]["denyWrite"]);
+        closed.retain(|path| Path::new(path).starts_with(top));
+        let expected: Vec<String> = expected.iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(closed, expected);
+        assert_eq!(settings["sandbox"]["filesystem"]["allowWrite"], Value::Null);
+    }
+
+    #[test]
+    fn a_sandboxed_launch_in_a_submodule_closes_its_own_git_folder_and_worktrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let (source, _) = repo_with_linked_worktree(&top);
+        let outer = top.join("outer");
+        std::fs::create_dir(&outer).unwrap();
+        git(&outer, &["init", "-q"]);
+        let from = source.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        git(
+            &outer,
+            &["-c", allow, "submodule", "add", "-q", from, "app"],
+        );
+        let expected = [".git/modules/app", "app/.worktrees"].map(|path| outer.join(path));
+        assert_closed_below(&top, &outer.join("app"), &expected);
+    }
+
+    #[test]
+    fn a_sandboxed_launch_with_a_separate_git_dir_closes_that_folder_and_worktrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        repo_with_linked_worktree(&top);
+        let store = format!("--separate-git-dir={}", top.join("store.git").display());
+        git(&top, &["clone", "-q", &store, "repo", "checkout"]);
+        let expected = ["checkout/.worktrees", "store.git"].map(|path| top.join(path));
+        assert_closed_below(&top, &top.join("checkout"), &expected);
+    }
+
+    fn bare_with_worktree(top: &Path, worktree: &Path) -> PathBuf {
+        repo_with_linked_worktree(top);
+        git(top, &["clone", "-q", "--bare", "repo", "bare.git"]);
+        let bare = top.join("bare.git");
+        let place = worktree.to_str().unwrap();
+        git(&bare, &["worktree", "add", "-q", "--detach", place]);
+        bare
+    }
+
+    #[test]
+    fn a_sandboxed_launch_in_a_worktree_of_a_bare_repository_closes_the_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let beside = top.join("beside");
+        let bare = bare_with_worktree(&top, &beside);
+        assert_closed_below(&top, &beside, &[bare]);
+    }
+
+    #[test]
+    fn a_worktree_inside_a_bare_repository_stays_open_and_the_git_entries_are_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let inside = top.join("bare.git/work");
+        let bare = bare_with_worktree(&top, &inside);
+        let entries = [
+            "HEAD",
+            "config",
+            "config.worktree",
+            "hooks",
+            "info",
+            "logs",
+            "modules",
+            "objects",
+            "packed-refs",
+            "refs",
+            "worktrees",
+        ];
+        assert_closed_below(&top, &inside, &entries.map(|name| bare.join(name)));
+    }
+
+    #[test]
+    fn a_sandboxed_launch_stops_when_git_cannot_name_the_folder_of_the_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let [env, _] = sandbox_envs(&top);
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let below = top.join("project/src");
+        std::fs::create_dir_all(&below).unwrap();
+        std::fs::write(top.join("project/.git"), "gitdir: /no/such/folder\n").unwrap();
+        let env = LaunchEnv {
+            workdir: Some(below),
+            ..env
+        };
+        let t = sandboxed(json!({}));
+        let made = super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None);
+        let why = format!("{:#}", made.err().unwrap());
+        assert!(why.contains("git does not name the git folder"), "{why}");
+    }
+
+    const BROKER_ROOT: &str = "/state/horch-broker";
+
     const BROKER: &str = "/state/horch-broker/r1.sock";
 
     fn broker_settings(
@@ -1683,8 +1821,8 @@ mod tests {
     fn sorted(list: &Value) -> Vec<String> {
         let mut items: Vec<String> = list
             .as_array()
-            .unwrap()
-            .iter()
+            .into_iter()
+            .flatten()
             .map(|item| item.as_str().unwrap().to_string())
             .collect();
         items.sort();
@@ -1708,32 +1846,30 @@ mod tests {
         let root = broker::worktree_root(Path::new(BROKER)).unwrap();
         let own = root.to_str().unwrap();
         let shared = [common.as_str(), worktrees.as_str()];
-        let closed = [shared[0], shared[1], "/state/horch-broker"];
         let network = |v: &Value| v["sandbox"]["network"]["allowUnixSockets"].clone();
         let files = |v: &Value, key: &str| v["sandbox"]["filesystem"][key].clone();
         let perms = |v: &Value, key: &str| v["permissions"][key].clone();
 
         assert_list(&network(plain), &network(with), &[], &[BROKER]);
-        let (before, after) = (files(plain, "allowWrite"), files(with, "allowWrite"));
-        assert_list(&before, &after, &shared, &[own]);
+        assert_eq!(files(plain, "allowWrite"), Value::Null);
+        assert_eq!(files(with, "allowWrite"), json!([own]));
         let (before, after) = (files(plain, "denyWrite"), files(with, "denyWrite"));
-        assert_eq!(before, json!(["/state/horch/skill-bundles"]));
-        assert_list(&before, &after, &[], &closed);
+        assert_list(&json!(CLOSED_DIRS), &before, &[], &shared);
+        assert_list(&before, &after, &[], &[BROKER_ROOT]);
         let key = "additionalDirectories";
         let (before, after) = (perms(plain, key), perms(with, key));
-        assert_list(&before, &after, &[&worktrees], &[own]);
+        assert_list(&before, &after, &[], &[own]);
 
         let (before, after) = (perms(plain, "deny"), perms(with, "deny"));
-        let rules = ["Edit", "Write"]
-            .iter()
-            .flat_map(|tool| closed.map(|dir| format!("{tool}(/{dir}/**)")));
+        let rules = ["Edit", "Write"].map(|tool| format!("{tool}(/{BROKER_ROOT}/**)"));
+        let rules = rules.into_iter();
         let others = outside_root::other_keys(&[root.file_name().unwrap().to_str().unwrap()]);
         let others = others
             .iter()
             .map(|key| format!("Edit(//state/horch-worktrees/{key}/**)"));
         let rules: Vec<String> = rules.chain(others).collect();
         let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
-        assert_eq!(rules.len(), 14);
+        assert_eq!(rules.len(), 10);
         assert_list(&before, &after, &[], &rules);
     }
 
@@ -1831,74 +1967,6 @@ mod tests {
         assert_eq!(with, broker_settings(&env, &t, tmp.path(), None));
     }
 
-    fn hc_cli_reads() -> super::super::launch::HostCliReads {
-        super::super::launch::HostCliReads {
-            links: vec![
-                PathBuf::from("/home/op/.local/bin/hc"),
-                PathBuf::from("/home/op/.local/share/herdr-core/current"),
-                PathBuf::from("/home/op/.local/bin/herdr-app"),
-            ],
-            targets: vec![
-                PathBuf::from("/home/op/.local/share/herdr-core/active/Herdr Core.app"),
-                PathBuf::from("/Applications/Herdr.app"),
-            ],
-        }
-    }
-
-    fn launch_settings(env: &LaunchEnv, teammate: &Teammate) -> Value {
-        settings_arg(
-            &super::super::launch::command_in(env, teammate, Session::Fresh("id"), "go", None)
-                .unwrap(),
-        )
-    }
-
-    #[test]
-    fn a_full_sandboxed_launch_reads_its_host_clis_through_every_link() {
-        let tmp = tempfile::tempdir().unwrap();
-        let [base, _] = sandbox_envs(tmp.path());
-        if !host_can_sandbox(&base) {
-            return;
-        }
-        let env = LaunchEnv {
-            host_cli_reads: hc_cli_reads(),
-            ..base
-        };
-        let full = launch_settings(&env, &sandboxed(json!({})));
-        let fs = &full["sandbox"]["filesystem"];
-        for entry in [
-            "/home/op/.local/bin/h[c]",
-            "/home/op/.local/share/herdr-core/curren[t]",
-            "/home/op/.local/bin/herdr-ap[p]",
-            "/home/op/.local/share/herdr-core/active/Herdr Core.app",
-            "/Applications/Herdr.app",
-        ] {
-            assert!(listed(&fs["allowRead"], entry), "{entry}: {full}");
-            assert!(!listed(&fs["allowWrite"], entry), "{entry}: {full}");
-        }
-        assert!(
-            !full.to_string().contains("/home/op/.local/bin\""),
-            "{full}"
-        );
-    }
-
-    #[test]
-    fn a_report_sandboxed_launch_gets_no_host_cli_read() {
-        let tmp = tempfile::tempdir().unwrap();
-        let [base, _] = sandbox_envs(tmp.path());
-        if !host_can_sandbox(&base) {
-            return;
-        }
-        let mut report = sandboxed(json!({}));
-        report.horch_access = HorchAccess::Report;
-        let with_clis = LaunchEnv {
-            host_cli_reads: hc_cli_reads(),
-            ..base.clone()
-        };
-        let widened = launch_settings(&with_clis, &report);
-        assert_eq!(widened, launch_settings(&base, &report));
-        assert!(!widened.to_string().contains("herdr"), "{widened}");
-    }
-
     #[test]
     fn fu_a18_only_a_full_sandboxed_launch_may_write_its_handoff_dir() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1980,7 +2048,7 @@ mod tests {
             "{full}"
         );
         assert!(
-            !listed(&full["sandbox"]["filesystem"]["denyWrite"], &dir),
+            listed(&full["sandbox"]["filesystem"]["denyWrite"], &dir),
             "{full}"
         );
         assert!(!reported.to_string().contains(&dir), "{reported}");
@@ -2015,8 +2083,7 @@ mod tests {
                 assert_eq!(reads.last(), Some(&json!(bundle)), "{access:?}");
                 let denied = fs["denyWrite"].as_array().unwrap();
                 assert_eq!(denied.last(), Some(&json!(bundle)), "{access:?}");
-                let writes = fs["allowWrite"].as_array().unwrap();
-                assert!(!writes.contains(&json!(bundle)), "{access:?}");
+                assert!(!listed(&fs["allowWrite"], bundle), "{access:?}");
                 let perms = &settings["permissions"];
                 assert_eq!(perms["blockReadsOutsideWorkingDirectories"], true);
                 assert_eq!(perms["additionalDirectories"], json!(["/side", bundle]));
@@ -2079,7 +2146,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_launch_can_write_its_project_worktree_paths() {
+    fn a_sandboxed_launch_closes_a_git_folder_that_git_cannot_read() {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join(".git")).unwrap();
         let [env, _] = sandbox_envs(tmp.path());
@@ -2098,12 +2165,11 @@ mod tests {
             None,
         )
         .unwrap();
-        let writes = settings_arg(&built)["sandbox"]["filesystem"]["allowWrite"]
-            .as_array()
-            .unwrap()
-            .clone();
-        assert!(writes.contains(&json!(tmp.path().join(".git"))));
-        assert!(writes.contains(&json!(tmp.path().join(".worktrees"))));
+        let closed = settings_arg(&built)["sandbox"]["filesystem"]["denyWrite"].clone();
+        for dir in [".git", ".worktrees"] {
+            let dir = tmp.path().join(dir).to_string_lossy().into_owned();
+            assert!(listed(&closed, &dir), "{dir}: {closed}");
+        }
     }
 
     #[test]
@@ -2130,7 +2196,7 @@ mod tests {
                         .unwrap();
                 let settings = settings_arg(&built);
                 let fs = &settings["sandbox"]["filesystem"];
-                assert_eq!(fs["allowWrite"], json!(["/state/horch", "/home/op/.horch"]));
+                assert_eq!(fs["allowWrite"], Value::Null);
                 let denied = fs["denyWrite"].as_array().unwrap();
                 assert_eq!(denied.first(), Some(&json!(bundles)), "{skill_bundle:?}");
                 let rules = &settings["permissions"]["deny"].as_array().unwrap()[..2];
@@ -2151,6 +2217,112 @@ mod tests {
             let text = settings_arg(&built).to_string();
             assert!(!text.contains(&format!("{bundles}\"")), "{text}");
             assert!(!text.contains(&format!("{bundles}/**")), "{text}");
+        }
+    }
+
+    fn prepare_in(tmp: &Path, teammate: &Teammate) -> Result<Prepared> {
+        let env = crate::runtime::MapEnv::new(tmp)
+            .with("HOME", &tmp.join("home").to_string_lossy())
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy());
+        let request = PrepareRequest {
+            role: "boxed-1",
+            exec_rules: &[],
+            skills: None,
+            compact_window: None,
+            teammate,
+            model: "sonnet",
+            workdir: tmp,
+            shell_env: &[],
+            hook_spec: None,
+        };
+        Claude.prepare(&RuntimeContext::from_env(&env).unwrap(), &request)
+    }
+
+    #[test]
+    fn the_closed_state_folders_exist_before_a_full_sandboxed_pane_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let names = CLOSED_DIRS
+            .iter()
+            .filter_map(|dir| dir.strip_prefix("/state/horch/"));
+        let folders: Vec<PathBuf> = names.map(|n| tmp.path().join("state").join(n)).collect();
+        assert_eq!(folders.len(), 12);
+        let full = sandboxed(json!({}));
+        let mut report = full.clone();
+        report.horch_access = HorchAccess::Report;
+
+        prepare_in(tmp.path(), &report).unwrap();
+        assert!(folders.iter().all(|dir| !dir.exists()), "a report pane");
+        prepare_in(tmp.path(), &full).unwrap();
+        assert!(folders.iter().all(|dir| dir.is_dir()), "missing before");
+        std::fs::write(folders[0].join("kept"), "kept").unwrap();
+        prepare_in(tmp.path(), &full).unwrap();
+        assert!(folders[0].join("kept").is_file(), "there before");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_state_folder_that_is_a_link_starts_no_sandboxed_pane() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, elsewhere) = (tmp.path().join("state"), tmp.path().join("elsewhere"));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let link = state.join("broker-hooks");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+
+        let refused = prepare_in(tmp.path(), &sandboxed(json!({})));
+
+        let text = format!("{:#}", refused.err().expect("the launch is refused"));
+        assert!(text.contains(&link.display().to_string()), "{text}");
+        assert!(text.contains("is a link"), "{text}");
+    }
+
+    #[test]
+    fn the_file_tools_of_a_full_sandboxed_launch_write_no_mail_and_no_record_of_its_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let state = tmp.path().join("state");
+        let env = LaunchEnv {
+            state_root: Some(state.clone()),
+            handoff_dir: Some(state.join("handoffs/w1")),
+            ..env
+        };
+
+        let settings = broker_settings(&env, &sandboxed(json!({})), tmp.path(), Some(BROKER));
+
+        for name in ["mail", "herdr-orchestration-w1"] {
+            let dir = state.join(name);
+            for tool in ["Edit", "Write"] {
+                let rule = format!("{tool}(/{}/**)", dir.display());
+                assert!(
+                    listed(&settings["permissions"]["deny"], &rule),
+                    "{settings}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_sandboxed_launch_writes_no_closed_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let t = sandboxed(json!({}));
+        let built =
+            super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None).unwrap();
+        let settings = settings_arg(&built);
+        let has = |list: &Value, entry: &str| list.as_array().unwrap().contains(&json!(entry));
+        for dir in CLOSED_DIRS {
+            let denied = &settings["sandbox"]["filesystem"]["denyWrite"];
+            assert!(has(denied, dir), "{dir}: {denied}");
+            for tool in ["Edit", "Write"] {
+                let rules = &settings["permissions"]["deny"];
+                assert!(has(rules, &format!("{tool}(/{dir}/**)")), "{dir}: {rules}");
+            }
         }
     }
 
@@ -2185,7 +2357,7 @@ mod tests {
                 let dir = dir.to_string_lossy();
                 assert!(has(&fs["allowRead"], &dir), "{settings}");
                 assert!(has(&fs["denyWrite"], &dir), "{settings}");
-                assert!(!has(&fs["allowWrite"], &dir), "{settings}");
+                assert!(!listed(&fs["allowWrite"], &dir), "{settings}");
                 assert!(has(&perms["additionalDirectories"], &dir), "{settings}");
                 assert!(
                     has(&perms["deny"], &format!("Edit(/{dir}/**)")),
@@ -2254,12 +2426,15 @@ mod tests {
         let settings = settings_arg(&built);
         assert_eq!(
             settings["sandbox"]["filesystem"]["denyWrite"],
-            json!(["/state/horch/skill-bundles"])
+            json!(CLOSED_DIRS)
         );
         assert!(settings["permissions"]
             .get("additionalDirectories")
             .is_none());
-        assert_eq!(settings["permissions"]["deny"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            settings["permissions"]["deny"].as_array().unwrap().len(),
+            2 * CLOSED_DIRS.len()
+        );
 
         let plain = Teammate {
             name: "plain".into(),
@@ -2298,7 +2473,7 @@ mod tests {
             settings["sandbox"]["network"]["allowUnixSockets"],
             json!([])
         );
-        assert!(!settings.to_string().contains("/state/horch"));
+        assert!(!settings.to_string().contains("/state/horch"), "{settings}");
         assert!(!built.get_envs().any(|(k, _)| k == "HORCH_REPORT_SOCKET"));
 
         t.horch_access = HorchAccess::Full;
@@ -2324,7 +2499,6 @@ mod tests {
         let without_roots = LaunchEnv {
             state_root: None,
             ledger_dir: None,
-            host_sockets: Vec::new(),
             ..with_roots.clone()
         };
         let argv = |env: &LaunchEnv| -> Vec<String> {
@@ -2342,7 +2516,7 @@ mod tests {
     #[test]
     fn a_sandboxed_skills_launch_gets_the_horch_paths() {
         let mut t = sandboxed(json!({
-            "filesystem": {"allowWrite": ["/state/horch"]}
+            "filesystem": {"allowWrite": ["/side"]}
         }));
         t.settings = Some(skills_settings(&t, None).unwrap().to_string());
         let tmp = tempfile::tempdir().unwrap();
@@ -2355,10 +2529,11 @@ mod tests {
         let settings = settings_arg(&built);
         let fs = &settings["sandbox"]["filesystem"];
         assert_eq!(fs["allowRead"], json!(["/state/horch", "/home/op/.horch"]));
-        assert_eq!(fs["allowWrite"], json!(["/state/horch", "/home/op/.horch"]));
+        assert_eq!(fs["allowWrite"], json!(["/side"]));
+        assert_eq!(fs["denyWrite"], json!(CLOSED_DIRS));
         assert_eq!(
             settings["sandbox"]["network"]["allowUnixSockets"],
-            json!(["/state/horch", "/home/op/.config/herdr/herdr.sock"])
+            json!([])
         );
         assert_eq!(settings["sandbox"]["network"]["strictAllowlist"], true);
         assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
@@ -2402,13 +2577,13 @@ mod tests {
             "{settings}"
         );
         assert_eq!(
-            settings["sandbox"]["filesystem"]["allowWrite"],
-            json!(["/state/horch", "/home/op/.horch"]),
+            settings["sandbox"]["filesystem"]["denyWrite"],
+            json!(CLOSED_DIRS),
             "{settings}"
         );
         assert_eq!(
             settings["sandbox"]["network"]["allowUnixSockets"],
-            json!(["/state/horch", "/home/op/.config/herdr/herdr.sock"]),
+            json!([]),
             "{settings}"
         );
         assert_eq!(
@@ -3075,6 +3250,7 @@ mod tests {
                     model: "opus",
                     workdir: tmp.path(),
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
         };
@@ -3103,7 +3279,7 @@ mod tests {
     }
 
     #[test]
-    fn hcb_11_hc_sandbox_allows_the_core_and_app_sockets() {
+    fn hcb_11_hc_sandbox_opens_neither_the_core_nor_the_app_socket() {
         let tmp = tempfile::tempdir().unwrap();
         let [base, _] = sandbox_envs(tmp.path());
         if !host_can_sandbox(&base) {
@@ -3131,11 +3307,7 @@ mod tests {
         let settings = settings_arg(&built);
         assert_eq!(
             settings["sandbox"]["network"]["allowUnixSockets"],
-            json!([
-                "/state/horch",
-                "/tmp/hc-core.sock",
-                "/tmp/herdr-app-home/herdr-app.sock"
-            ])
+            json!([])
         );
 
         let roster = crate::roster::Roster::builtin().unwrap();
@@ -3154,5 +3326,90 @@ mod tests {
             orch_args[idx + 1],
             "Agent,RemoteTrigger,Bash(herdr pane zoom),Bash(herdr pane zoom *),Bash(herdr-app do pane.zoom),Bash(herdr-app do pane.zoom *)"
         );
+    }
+
+    fn env_with_hooks(dir: &Path, base: Value, teammate: Value) -> LaunchEnv {
+        let spec = json!({
+            "version": 1, "harness": "claude", "persona": "opus", "role": "opus-1",
+            "record_id": "rec-1", "worker_id": "w-1", "ledger": dir.join("l.sqlite3"),
+            "workdir": dir, "run_limit": "unlimited",
+            "levels": {"base": base, "teammate": teammate},
+        });
+        let path = dir.join("spec.json");
+        std::fs::write(&path, spec.to_string()).unwrap();
+        LaunchEnv {
+            hook_spec: Some(path),
+            ..LaunchEnv::for_test()
+        }
+    }
+
+    fn turn_gate() -> Value {
+        json!({"turn_end": [{"use": "turn-gate"}]})
+    }
+
+    fn settings_on_each_route(env: &LaunchEnv, own: Option<Value>) -> [Value; 3] {
+        let mut plain = quiet("m");
+        plain.settings = own.map(|settings| settings.to_string());
+        let mut inline = plain.clone();
+        inline.settings.get_or_insert_with(|| "{}".into());
+        let mut skills = plain.clone();
+        skills.settings = Some(skills_settings(&plain, None).unwrap().to_string());
+        [plain, inline, skills]
+            .map(|t| settings_overlay_of(&built(env, &t, Session::Unmanaged, "")))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn each_overlay_route_ends_the_stop_list_with_1_horch_hook() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = env_with_hooks(tmp.path(), turn_gate(), json!({}));
+        let own = json!({"hooks": [{"type": "command", "command": "mine"}]});
+        let settings = json!({"hooks": {"Stop": [own], "SessionStart": [own]}});
+        for overlay in settings_on_each_route(&env, None) {
+            assert_eq!(overlay["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        }
+        for overlay in settings_on_each_route(&env, Some(settings)) {
+            let stop = overlay["hooks"]["Stop"].as_array().unwrap();
+            assert_eq!(stop.len(), 2);
+            assert_eq!(stop[0], own);
+            assert_eq!(stop[1]["hooks"][0]["timeout"], 15);
+            let command = stop[1]["hooks"][0]["command"].as_str().unwrap();
+            assert!(command.starts_with("'horch' hook run --spec "), "{command}");
+            assert_eq!(overlay["hooks"]["SessionStart"], json!([own]));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_gets_only_the_events_that_its_hooks_declare() {
+        let tmp = tempfile::tempdir().unwrap();
+        let events = |base: Value, teammate: Value| -> Vec<String> {
+            let env = env_with_hooks(tmp.path(), base, teammate);
+            let [_, overlay, _] = settings_on_each_route(&env, None);
+            let hooks = overlay["hooks"].as_object().cloned().unwrap_or_default();
+            hooks.keys().cloned().collect()
+        };
+        let tool = json!([{"id": "guard", "run": ["/bin/true"]}]);
+        let ledger_only = json!({"pre_finish": [{"use": "rust-format"}]});
+        let skipped = json!({"turn_end": [{"use": "turn-gate", "skip": "it waits"}]});
+        assert_eq!(events(turn_gate(), json!({})), ["Stop"]);
+        assert_eq!(
+            events(turn_gate(), json!({"pre_tool": tool, "post_tool": tool})),
+            ["PostToolUse", "PreToolUse", "Stop"]
+        );
+        assert!(events(ledger_only, json!({})).is_empty());
+        assert!(events(turn_gate(), skipped).is_empty());
+    }
+
+    #[test]
+    fn a_spec_that_horch_cannot_read_does_not_stop_the_launch() {
+        let env = LaunchEnv {
+            hook_spec: Some("/no/such/spec.json".into()),
+            ..LaunchEnv::for_test()
+        };
+        let mut t = quiet("m");
+        t.settings = Some(r#" { "a" : 1 } "#.into());
+        let args = built(&env, &t, Session::Unmanaged, "");
+        assert!(args.contains(&r#" { "a" : 1 } "#.to_string()));
     }
 }

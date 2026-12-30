@@ -12,7 +12,7 @@ _base/context-windows.md: windows key codex/w3-tiny names no teammate and no mod
 _base/context-windows.md: windows key pi/w3-nobody names no teammate and no model of a teammate on pi";
 const EXPECTED_MESSAGES: &str = "_base/context-messages.md: message request is missing\n\
 _base/context-messages.md: message resume has a newline; a newline submits the line early\n\
-_base/context-messages.md: message resume: unknown placeholder '{nope}' (known: handoff, log, post, pre, reason, role, step, threshold, tokens)\n\
+_base/context-messages.md: message resume: unknown placeholder '{nope}' (known: handoff, log, post, pre, reason, role, step, task, threshold, tokens)\n\
 _base/context-messages.md: message warning is empty";
 
 #[test]

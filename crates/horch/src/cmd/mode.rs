@@ -285,11 +285,28 @@ fn plan_pane(env: &Env, role: &str) -> Result<(Record, String), String> {
     is_plan_pane(env.roster, &record)
         .then_some(())
         .ok_or_else(|| format!("role {role} is not a Codex pane with permission_mode plan"))?;
-    let pane = env
-        .mailbox
+    let pane = pane_of_record(env.mailbox, &record)?;
+    Ok((record, pane))
+}
+
+pub(crate) fn pane_of_record(mailbox: &Mailbox, record: &Record) -> Result<String, String> {
+    let role = &record.role;
+    let workspace = mailbox.workspace_id();
+    let pane = mailbox
         .pane_for(role)
         .ok_or_else(|| format!("role {role} has no pane in workspace {workspace}"))?;
-    Ok((record, pane))
+    let owner = mailbox
+        .records()
+        .map_err(|e| format!("{e:#}"))?
+        .into_iter()
+        .filter(|r| r.role == *role && r.execution_status().is_live())
+        .max_by_key(|r| (r.pane_id.as_ref() == Some(&pane), r.created_at.clone()));
+    match owner.and_then(|r| r.project) {
+        Some(project) if record.project.as_ref() != Some(&project) => Err(format!(
+            "role {role} has pane {pane} in workspace {workspace}, but that pane belongs to project {project}; run the command in that project"
+        )),
+        _ => Ok(pane),
+    }
 }
 
 pub fn mode(ctx: &RuntimeContext, args: &ModeArgs) -> Result<ExitCode> {
@@ -510,18 +527,24 @@ mod tests {
     impl Fleet {
         fn new() -> Fleet {
             let mut w = World::new();
-            w.roster.insert_for_test(Teammate {
-                name: "codex-plan".into(),
-                agent: HarnessKind::Codex,
-                permission_mode: Some(PermissionMode::Plan),
-                ..Default::default()
-            });
-            w.roster.insert_for_test(Teammate {
-                name: "codex-auto".into(),
-                agent: HarnessKind::Codex,
-                permission_mode: Some(PermissionMode::Auto),
-                ..Default::default()
-            });
+            crate::test_support::insert_teammate(
+                &mut w.roster,
+                Teammate {
+                    name: "codex-plan".into(),
+                    agent: HarnessKind::Codex,
+                    permission_mode: Some(PermissionMode::Plan),
+                    ..Default::default()
+                },
+            );
+            crate::test_support::insert_teammate(
+                &mut w.roster,
+                Teammate {
+                    name: "codex-auto".into(),
+                    agent: HarnessKind::Codex,
+                    permission_mode: Some(PermissionMode::Auto),
+                    ..Default::default()
+                },
+            );
             let mailbox = Mailbox::under(w.tmp.path().join("mail"), "w1");
             std::fs::create_dir_all(mailbox.dir()).unwrap();
             Fleet { w, mailbox }
@@ -588,6 +611,31 @@ mod tests {
             current_mode(&f.w.ledger.get("rec-codex-plan-1").unwrap().history),
             PaneMode::Write
         );
+    }
+
+    #[test]
+    fn mode_refuses_a_pane_that_the_same_role_of_another_project_has() {
+        let mut f = Fleet::new();
+        f.mailbox = Mailbox::in_context(&f.w.ctx, "w1");
+        std::fs::create_dir_all(f.mailbox.dir()).unwrap();
+        f.worker("codex-plan-1", "codex", "codex-plan");
+        ExecutionStore::in_db(&f.w.ctx.paths.state_root, f.w.ledger.db(), "/project-b")
+            .start(Record {
+                record_id: "rec-b".into(),
+                role: "codex-plan-1".into(),
+                agent: "codex".into(),
+                workspace_id: Some("w1".into()),
+                pane_id: Some("p1".into()),
+                ..Record::default()
+            })
+            .unwrap();
+        let sim = SimCodex::new(PaneMode::Plan);
+        let (code, line) = f.run(&sim, "codex-plan-1", PaneMode::Write);
+        assert_eq!(
+            (code, line.as_str()),
+            (1, "horch mode: refused: role codex-plan-1 has pane p1 in workspace w1, but that pane belongs to project /project-b; run the command in that project")
+        );
+        assert!(sim.typed().is_empty());
     }
 
     #[test]

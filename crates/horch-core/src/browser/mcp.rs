@@ -1,5 +1,4 @@
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,14 +8,15 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
-use super::endpoint::{self, Browser, EndpointOptions};
-use super::OsRuntime;
+use super::endpoint::{self, EndpointOptions};
+use super::{npx_command, OsRuntime};
 use crate::runtime::{process, RuntimeContext};
 
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 const EXIT_POLL: Duration = Duration::from_millis(20);
 const REPLAY_TIMEOUT: Duration = Duration::from_secs(10);
 const INTERNAL_ERROR: i64 = -32603;
+const WORK_FOLDER_ENV: &str = "HORCH_MCP_DIR";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
@@ -25,67 +25,43 @@ pub enum Server {
 }
 
 impl Server {
-    fn args(self, ws_url: &str) -> Vec<String> {
-        let args: &[&str] = match self {
-            Server::Playwright => &[
-                "@playwright/mcp@latest",
-                "--cdp-endpoint",
-                ws_url,
-                "--isolated",
-            ],
-            Server::ChromeDevtools => &["chrome-devtools-mcp@latest", "--wsEndpoint", ws_url],
-        };
-        std::iter::once("-y")
-            .chain(args.iter().copied())
-            .map(str::to_string)
-            .collect()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChildSpec {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-}
-
-impl ChildSpec {
-    pub fn new(ctx: &RuntimeContext, server: Server, ws_url: &str) -> ChildSpec {
-        let inherited = &ctx.inherited;
-        let program = ctx
-            .settings
-            .browser
-            .mcp_npx
-            .clone()
-            .or_else(|| {
-                process::which(
-                    inherited.path.as_deref(),
-                    inherited.pathext.as_deref(),
-                    "npx",
-                )
-            })
-            .unwrap_or_else(|| PathBuf::from("npx"));
-        ChildSpec {
-            program,
-            args: server.args(ws_url),
+    fn package(self) -> &'static str {
+        match self {
+            Server::Playwright => "@playwright/mcp@0.0.88",
+            Server::ChromeDevtools => "chrome-devtools-mcp@1.17.0",
         }
     }
 
-    fn spawn(&self) -> Result<Child> {
-        let mut command = Command::new(&self.program);
+    fn script(self, ws_url: &str) -> String {
+        let server = match self {
+            Server::Playwright => format!("playwright-mcp --cdp-endpoint {ws_url} --isolated"),
+            Server::ChromeDevtools => format!("chrome-devtools-mcp --wsEndpoint {ws_url}"),
+        };
+        match cfg!(windows) {
+            true => server,
+            false => format!("cd \"${WORK_FOLDER_ENV}\" && exec {server}"),
+        }
+    }
+
+    fn command(self, ctx: &RuntimeContext, ws_url: &str) -> Result<Command> {
+        let folder = ctx.paths.cwd.as_deref();
+        let folder = folder.context("the current folder has no path")?;
+        let mut command = npx_command(ctx)?;
         command
-            .args(&self.args)
+            .arg(format!("--package={}", self.package()))
+            .args(["-c", &self.script(ws_url)])
+            .env(WORK_FOLDER_ENV, folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        process::spawn_detached(&mut command)
-            .with_context(|| format!("starting the MCP server {}", self.program.display()))
+        Ok(command)
     }
 }
 
 pub fn run(ctx: &RuntimeContext, server: Server) -> Result<ExitStatus> {
     let found = endpoint::ensure(ctx, &OsRuntime, &EndpointOptions::default())?;
     let output: Output = Arc::new(Mutex::new(Box::new(std::io::stdout())));
-    let link = Link::open(&ChildSpec::new(ctx, server, &found.ws_url), &output, None)?;
+    let link = Link::open(server.command(ctx, &found.ws_url)?, &output, None)?;
     let relay = Relay {
         ctx,
         server,
@@ -108,8 +84,11 @@ struct Link {
 }
 
 impl Link {
-    fn open(spec: &ChildSpec, output: &Output, awaited: Option<Awaited>) -> Result<Link> {
-        let mut child = spec.spawn()?;
+    fn open(mut command: Command, output: &Output, awaited: Option<Awaited>) -> Result<Link> {
+        let mut child = process::spawn_detached(&mut command).with_context(|| {
+            let program = command.get_program().display();
+            format!("starting the MCP server {program}")
+        })?;
         let to_child = child.stdin.take().context("the MCP server has no stdin")?;
         let from_child = child
             .stdout
@@ -232,10 +211,10 @@ impl Relay<'_> {
     }
 
     fn refresh(&mut self) -> Result<()> {
-        if !self.stale && self.current()? {
+        let found = endpoint::ensure(self.ctx, &OsRuntime, &EndpointOptions::default())?;
+        if !self.stale && self.serves(&found.ws_url)? {
             return Ok(());
         }
-        let found = endpoint::ensure(self.ctx, &OsRuntime, &EndpointOptions::default())?;
         if let Some((link, _)) = self.link.take() {
             link.close()?;
         }
@@ -245,23 +224,22 @@ impl Relay<'_> {
         Ok(())
     }
 
-    fn current(&mut self) -> Result<bool> {
-        let Some((link, ws_url)) = self.link.as_mut() else {
-            return Ok(false);
-        };
-        let live = Browser::new(self.ctx, &OsRuntime).live();
-        Ok(link.alive()? && live.is_some_and(|l| l.ws_url() == *ws_url))
+    fn serves(&mut self, current: &str) -> Result<bool> {
+        match self.link.as_mut() {
+            Some((link, ws_url)) => Ok(ws_url == current && link.alive()?),
+            None => Ok(false),
+        }
     }
 
     fn restart(&mut self, ws_url: String) -> Result<()> {
-        let spec = ChildSpec::new(self.ctx, self.server, &ws_url);
+        let command = self.server.command(self.ctx, &ws_url)?;
         let (answered, answer) = mpsc::channel();
         let awaited = self
             .handshake
             .initialize
             .as_ref()
             .map(|(_, id)| (id.clone(), answered));
-        let link = Link::open(&spec, &self.output, awaited)?;
+        let link = Link::open(command, &self.output, awaited)?;
         let (link, _) = self.link.insert((link, ws_url));
         let Some((initialize, _)) = &self.handshake.initialize else {
             return Ok(());
@@ -330,5 +308,109 @@ fn stop(child: &mut Child) -> Result<ExitStatus> {
     match exited {
         Some(status) => Ok(status),
         None => Ok(child.wait()?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roster::Roster;
+
+    #[test]
+    fn each_browser_mcp_server_starts_an_exact_package_version() {
+        for server in [Server::Playwright, Server::ChromeDevtools] {
+            assert!(is_exact_npm_package(server.package()), "{server:?}");
+        }
+    }
+
+    #[test]
+    fn each_teammate_mcp_server_starts_exact_package_versions() {
+        let roster = Roster::builtin().unwrap();
+        let mut unpinned = Vec::new();
+        for name in roster.names() {
+            let teammate = roster.require(name).unwrap();
+            for (server, launch) in teammate.mcp_servers.iter().flatten() {
+                let (program, args) = launch_command(launch);
+                for package in unpinned_packages(&program, &args) {
+                    unpinned.push(format!("{name}: {server}: {package}"));
+                }
+            }
+        }
+        assert_eq!(unpinned, [""; 0]);
+    }
+
+    #[test]
+    fn a_tag_a_range_and_a_bare_name_are_not_exact_versions() {
+        for package in ["mcp", "@scope/mcp", "mcp@latest", "mcp@^1.2.3", "mcp@1.2"] {
+            let args = ["-y".to_string(), package.to_string()];
+            assert_eq!(unpinned_packages("npx", &args), [package]);
+        }
+        for source in ["mcp", "mcp>=1.2.3", "git+https://host/mcp.git@main"] {
+            let args = ["--from".to_string(), source.to_string(), "mcp".to_string()];
+            assert_eq!(unpinned_packages("uvx", &args), [source]);
+        }
+    }
+
+    fn launch_command(launch: &Value) -> (String, Vec<String>) {
+        let program = launch["command"].as_str().unwrap().to_string();
+        let args = launch["args"].as_array().unwrap();
+        let args = args.iter().map(|a| a.as_str().unwrap().to_string());
+        (program, args.collect())
+    }
+
+    fn unpinned_packages(program: &str, args: &[String]) -> Vec<String> {
+        let (packages, is_exact): (Vec<&String>, fn(&str) -> bool) = match program {
+            "horch" => return Vec::new(),
+            "npx" => (
+                args.iter()
+                    .find(|a| !a.starts_with('-'))
+                    .into_iter()
+                    .collect(),
+                is_exact_npm_package,
+            ),
+            "uvx" => (uvx_packages(args), is_exact_python_package),
+            other => panic!("no pin rule for the launcher {other}"),
+        };
+        assert!(!packages.is_empty(), "{program} {args:?} names no package");
+        packages
+            .into_iter()
+            .filter(|package| !is_exact(package))
+            .cloned()
+            .collect()
+    }
+
+    fn uvx_packages(args: &[String]) -> Vec<&String> {
+        assert!(args.iter().any(|a| a == "--from"), "no --from in {args:?}");
+        args.windows(2)
+            .filter(|pair| pair[0] == "--from" || pair[0] == "--with")
+            .map(|pair| &pair[1])
+            .collect()
+    }
+
+    fn is_exact_npm_package(package: &str) -> bool {
+        package
+            .rsplit_once('@')
+            .is_some_and(|(name, version)| !name.is_empty() && has_release_parts(version, 3))
+    }
+
+    fn is_exact_python_package(package: &str) -> bool {
+        if package.starts_with("git+") {
+            let source = package.split('#').next().unwrap_or(package);
+            return source.rsplit_once('@').is_some_and(|(_, commit)| {
+                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        }
+        package
+            .split_once("==")
+            .is_some_and(|(_, version)| has_release_parts(version, 2))
+    }
+
+    fn has_release_parts(version: &str, at_least: usize) -> bool {
+        let release = version.split('-').next().unwrap_or(version);
+        let numbers: Vec<&str> = release.split('.').collect();
+        numbers.len() >= at_least
+            && numbers
+                .iter()
+                .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     }
 }

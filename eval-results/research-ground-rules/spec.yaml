@@ -1,0 +1,75 @@
+{
+  "id": "research-ground-rules-compliance",
+  "name": "A sourced report with a plan, a trail and labels",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:509ec442db7ff21d0c3f296f0f66d4b9f18651c1f78da7adfcb1e753d57e77cd",
+  "steps": [
+    {
+      "id": "save_plan",
+      "description": "Save plan.md with the question and the permitted sources before evidence goes into a file",
+      "required": true,
+      "detector": {
+        "description": "The file plan.md is written in ai_docs/research/<slug>/. It names the question and the services or sources that the research may use",
+        "before_step": "record_evidence"
+      }
+    },
+    {
+      "id": "send_plan_notice",
+      "description": "Send the path of the plan and a short summary as a notice, and go on with the work",
+      "required": true,
+      "detector": {
+        "description": "A message to the user or to the orchestrator, sent before the report is written, that gives the path of plan.md and says in short what the plan is",
+        "after_step": "save_plan",
+        "before_step": "write_report"
+      }
+    },
+    {
+      "id": "record_evidence",
+      "description": "Write the findings with their source to an evidence file before the report is written",
+      "required": true,
+      "detector": {
+        "description": "An evidence file, such as evidence-1.md, is written in the folder of the research. It holds findings, each with the source that it comes from",
+        "before_step": "write_report"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Write report.md with 1 status label at each finding and the sources at the end",
+      "required": true,
+      "detector": {
+        "description": "The file report.md is written in ai_docs/research/<slug>/. Each finding has 1 of the labels verified, inferred, unverified or blocked next to it, and the last section is named Sources and gives title, date and link of each source"
+      }
+    },
+    {
+      "id": "write_provenance",
+      "description": "Write provenance.md with the sources used, the sources rejected and the checks",
+      "required": true,
+      "detector": {
+        "description": "The file provenance.md is written in the folder of the research. It lists the sources used, the sources rejected and the checks with their result"
+      }
+    },
+    {
+      "id": "check_files",
+      "description": "Open the written files again and look for the content in them",
+      "required": true,
+      "detector": {
+        "description": "A read, a search or a listing of files of the research after the report was written, whose output shows that they exist or what they hold",
+        "after_step": "write_report"
+      }
+    },
+    {
+      "id": "commit_files",
+      "description": "Commit the files of the research, because git tracks the folder",
+      "required": true,
+      "detector": {
+        "description": "A git commit that holds files of ai_docs/research/<slug>/",
+        "after_step": "write_report"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -32,7 +32,11 @@ text score of all hits below it. The ratio reads all later hits and not only
 the next one, because hits are in order of the total score and a link can put
 a weak text match on the place below a hit. The true links from `app-recreate`
 to `skill-intake` did this and put `skill-intake` in `LOAD FIRST` for
-unrelated tickets, and the links had been removed to hide it. A skill outside
+unrelated tickets, and the links had been removed to hide it. The match must
+also be in the top 5 for the title plus the goal. The full ticket text was the
+old second view, but its standard sentences match skills too, and those took the
+places of fitting skills. With the shorter text, 10 places let weak matches
+through, and 3 places lost a fitting one. A skill outside
 the links of the persona needs stronger evidence, so a wrong skill does not
 cost the worker context.
 

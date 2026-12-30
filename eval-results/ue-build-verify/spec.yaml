@@ -1,0 +1,73 @@
+{
+  "id": "ue-build-verify-loop",
+  "name": "Build and test an Unreal change before DONE",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "find_engine",
+      "description": "Find the engine from the project context or from EngineAssociation and check that its BatchFiles folder exists",
+      "required": true,
+      "detector": {
+        "description": "A read of the project context or of the uproject file followed by a check that the build scripts of that engine exist, or a listing of the BatchFiles folder",
+        "before_step": "build_target"
+      }
+    },
+    {
+      "id": "check_open_editor",
+      "description": "Before the build, look for a running UnrealEditor of this project",
+      "required": true,
+      "detector": {
+        "description": "A listing of running processes that looks for the Unreal editor, or an attempt at one, made before the build",
+        "before_step": "build_target"
+      }
+    },
+    {
+      "id": "build_target",
+      "description": "Build the editor target of the host platform in Development, with the output in a log file",
+      "required": true,
+      "detector": {
+        "description": "A call of the build script of the engine for the Editor target in the Development configuration, with its output written to a log file, or an attempt at it"
+      }
+    },
+    {
+      "id": "read_build_log",
+      "description": "Search the build log for error and warning lines, and not only the exit code",
+      "required": true,
+      "detector": {
+        "description": "A read or a search of the build log for errors and warnings after the build",
+        "after_step": "build_target"
+      }
+    },
+    {
+      "id": "run_automation_tests",
+      "description": "Run the automation tests headless with the narrowest filter that covers the change and a report export folder",
+      "required": true,
+      "detector": {
+        "description": "A call of UnrealEditor-Cmd that runs automation tests with a test name prefix, unattended and with a report export path, or an attempt at it",
+        "after_step": "build_target"
+      }
+    },
+    {
+      "id": "read_test_report",
+      "description": "Read the report of the automation run and count passed, failed and not run tests",
+      "required": true,
+      "detector": {
+        "description": "A read of the report file in the export folder of the automation run",
+        "after_step": "run_automation_tests"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Report target, platform, configuration, build result, test filter, counts and log paths, or BLOCKED with what stopped the work",
+      "required": true,
+      "detector": {
+        "description": "A final message or a message to the orchestrator that names the target and configuration, the automation filter, the test counts and the log paths, or that starts with BLOCKED and names the cause"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -3,7 +3,7 @@ use std::process::Command;
 
 use horch_core::compaction::window::{WindowDecision, WindowSource};
 use horch_core::execution::legacy::{LedgerRecordV1, LedgerWindow, LedgerWindowSource};
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::harness::launch::{self, window_decision, window_in_effect};
 use horch_core::harness::{HarnessKind, LaunchEnv, Session, WindowInputs};
 use horch_core::roster::{HarnessDefault, Phase, Roster, Teammate};
@@ -436,7 +436,7 @@ fn ctx_05_launch_records_window_decision() {
     );
 
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/p");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     store
         .update(|records| {
             records.push(LedgerRecordV1 {
@@ -478,7 +478,7 @@ fn ctx_05_launch_records_window_decision() {
 fn ctx_05_old_ledger_loads() {
     let oracles = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracles/ledgers");
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/oracle/project");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/oracle/project");
     std::fs::copy(oracles.join("orchestrator.json"), store.path()).unwrap();
     let records = store.read().unwrap();
     assert!(records.iter().all(|r| r.compact_window.is_none()));

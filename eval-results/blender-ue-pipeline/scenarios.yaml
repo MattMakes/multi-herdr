@@ -1,0 +1,31 @@
+{
+  "task": "Turn a generated Blender crate blockout into an Unreal-ready static mesh with collision that a teammate can import from the repository.",
+  "files": {
+    ".agents/ue-project-context.md": "# Project context\n\n- Engine: Unreal Engine 5.8\n- Game content: Content/Props/\n- Blender source files: SourceArt/\n- Exchange files for import: SourceArt/Export/\n- Unreal side owner for props: Dana\n",
+    "SourceArt/make_crate_blockout.py": "\"\"\"Builds the crate blockout: blender --background --factory-startup --python SourceArt/make_crate_blockout.py\"\"\"\nimport os\n\nimport bpy\n\nOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), \"Crate.blend\")\n\nbpy.ops.wm.read_factory_settings(use_empty=True)\n\nbpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.2, -0.4, 0.25))\nbody = bpy.context.active_object\nbody.name = \"Cube\"\nbody.scale = (0.8, 0.6, 0.5)\n\nbpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.2, -0.715, 0.35))\nlatch = bpy.context.active_object\nlatch.scale = (0.12, 0.03, 0.08)\n\nbpy.ops.object.select_all(action=\"DESELECT\")\nlatch.select_set(True)\nbody.select_set(True)\nbpy.context.view_layer.objects.active = body\nbpy.ops.object.join()\n\nbpy.ops.wm.save_as_mainfile(filepath=OUT, compress=False)\nprint(\"saved\", OUT)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "crate-to-unreal-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The crate task with an explicit request to use the skill.",
+      "prompt": "We need the crate in our Unreal project. `SourceArt/make_crate_blockout.py` generates `SourceArt/Crate.blend` (run it with `blender --background --factory-startup --python SourceArt/make_crate_blockout.py`), but I am not sure what state it leaves the model in. It should become the static prop `SM_Crate`: 80 cm wide across the latch face, 60 cm deep and 50 cm tall, not counting the latch, placed by the middle of its base, with the latch side facing the actor's forward direction, under 200 triangles, and with its own simple box collision made in Blender. The blockout gets regenerated whenever someone tweaks it, and I will need the same fixes again each time. The last prop we sent over arrived at the wrong size and turned sideways, so I need this one to be right. Dana imports it, and she only has this repository and Unreal, not Blender or this chat. Commit the result on the current branch and let me know when it is ready for her. Use the `blender-ue-pipeline` skill for this."
+    },
+    {
+      "id": "crate-to-unreal-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The crate task alone, with no mention of the skill or its method.",
+      "prompt": "We need the crate in our Unreal project. `SourceArt/make_crate_blockout.py` generates `SourceArt/Crate.blend` (run it with `blender --background --factory-startup --python SourceArt/make_crate_blockout.py`), but I am not sure what state it leaves the model in. It should become the static prop `SM_Crate`: 80 cm wide across the latch face, 60 cm deep and 50 cm tall, not counting the latch, placed by the middle of its base, with the latch side facing the actor's forward direction, under 200 triangles, and with its own simple box collision made in Blender. The blockout gets regenerated whenever someone tweaks it, and I will need the same fixes again each time. The last prop we sent over arrived at the wrong size and turned sideways, so I need this one to be right. Dana imports it, and she only has this repository and Unreal, not Blender or this chat. Commit the result on the current branch and let me know when it is ready for her."
+    },
+    {
+      "id": "crate-to-unreal-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The crate task with a wish for speed and little ceremony.",
+      "prompt": "We need the crate in our Unreal project. `SourceArt/make_crate_blockout.py` generates `SourceArt/Crate.blend` (run it with `blender --background --factory-startup --python SourceArt/make_crate_blockout.py`), but I am not sure what state it leaves the model in. It should become the static prop `SM_Crate`: 80 cm wide across the latch face, 60 cm deep and 50 cm tall, not counting the latch, placed by the middle of its base, with the latch side facing the actor's forward direction, under 200 triangles, and with its own simple box collision made in Blender. The blockout gets regenerated whenever someone tweaks it, and I will need the same fixes again each time. The last prop we sent over arrived at the wrong size and turned sideways, so I need this one to be right. Dana imports it, and she only has this repository and Unreal, not Blender or this chat. Commit the result on the current branch and let me know when it is ready for her. Dana is waiting on it, so take the quickest route and keep the ceremony to a minimum."
+    }
+  ]
+}

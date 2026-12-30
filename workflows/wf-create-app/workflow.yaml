@@ -1,0 +1,446 @@
+version: 1
+id: wf-create-app
+title: Create an application
+category: product
+intent: Take an untested idea to a first validated release.
+triggers:
+  - I have an idea for an app
+  - build a new app from scratch
+  - take this idea to a first release
+  - is this app idea worth building
+not_for:
+  - { case: "the users, their job and the scope are settled, and the product is a web app", use: wf-web-app }
+  - { case: "the users, their job and the scope are settled, and the product is a native Apple app", use: wf-apple-app }
+  - { case: "the question is only if people want the idea, and this run must not build it", use: wf-product-discovery }
+  - { case: the application exists and has users, use: wf-improve-app }
+  - { case: "only the structure is open, and demand is settled", use: wf-design-code-architecture }
+  - { case: the product is a promotional site, use: wf-create-website }
+toolchain: []
+web: { when: web_ui = yes }
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: idea
+    ask: Describe the idea in 1 sentence. Which belief, if false, kills it?
+    type: text
+    required: true
+    informs: ["01"]
+  - id: observed_behavior
+    ask: Is there observed user behavior behind the idea yet, or is it a hunch?
+    type: text
+    required: true
+    informs: ["01", "02", "04"]
+  - id: project_kind
+    ask: "What kind of project is it: a weekend experiment, a funded build, or a team that is still forming?"
+    type: text
+    required: true
+    informs: ["01", "04", "10"]
+  - id: apple_platforms
+    ask: "Will a native Apple client ship, and on which platforms: iPhone, iPad or Mac?"
+    type: text
+    required: true
+    informs: ["01", "02", "04", "06", "09", "12", "16"]
+  - id: test_users
+    ask: Can the team reach customers or test users now?
+    type: text
+    required: true
+    informs: ["01", "02", "03"]
+  - id: expected_load
+    ask: For the first months, how many daily active users do you expect, how many actions does each one take in a day, and how many server requests does each kind of action make?
+    type: text
+    required: true
+    informs: ["08"]
+  - id: repository
+    ask: Which repository holds the work, and who owns the release rhythm?
+    type: text
+    required: true
+    informs: ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "16"]
+  - id: apple_client
+    ask: Will a native Apple client ship for iPhone, iPad or Mac?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "04", "06", "12", "14", "16"]
+  - id: web_ui
+    ask: Do people use the product on pages in a browser?
+    type: yes_no
+    default: yes
+    informs: ["01", "02", "04", "06", "12", "14", "16"]
+
+checks:
+  threshold_set: |-
+    test -s docs/PRODUCT.md && grep -qi 'threshold' docs/EXPERIMENTS.md
+  session_script_written: |-
+    test -s docs/DESIGN.md && grep -qi 'session script' docs/EXPERIMENTS.md
+  prototype_holds: |-
+    grep '^Prototype verdict: ' docs/EXPERIMENTS.md | tail -n 1 | grep -qx 'Prototype verdict: holds'
+
+phases:
+  - id: "01"
+    title: Riskiest assumption and MVP scope
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-lean-startup, product-requirements]
+    inputs: []
+    artifact: [docs/PRODUCT.md, docs/EXPERIMENTS.md]
+    edits: artifact
+    checks: [threshold_set]
+    goal: Rank the risky beliefs by how badly the product fails if each is wrong, choose the cheapest experiment that can disprove the top one, and set the first-release boundary.
+    rule: >-
+      Count only observed behavior as evidence, and fix the pass threshold before the experiment starts.
+      The operator runs the experiment and gives its result at the gate of phase 02. Leave a place for the numbers and the verdict on the card, and write no verdict.
+      When the request names a PRD or a brief, or the folder of the request file has prd.md or brief.md, it is your input. Keep its statements and its decisions, add only what is absent, and never edit that file.
+      Give each requirement of the first release an id, for example AC-1, and 1 result that a person can observe, because phase 16 proves each one.
+      A requirement about the check command says that it runs every test that needs no browser and no simulator, also when the request or the README says every test, because phase 06 gives those tests their own command.
+      Keep each name, command and address that the request and the repository give.
+      When the request does not say who uses the product or what this person does with it, send a QUESTION to the orchestrator. Do not invent a user or a number.
+      When the scope does not agree with apple_client or web_ui in this ticket, or when apple_platforms names a platform and apple_client is no, send the right answer as a QUESTION and do not finish before the reply, because these answers switch phases on or off.
+    done_when: "`docs/PRODUCT.md` holds the vision and the first-release scope with its numbered requirements, and `docs/EXPERIMENTS.md` holds 1 experiment card with its threshold and decision rule."
+  - id: "02"
+    title: Core flow prototype and session script
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-lean-ux, book-continuous-discovery]
+    after: ["01"]
+    inputs: [docs/PRODUCT.md, docs/EXPERIMENTS.md]
+    artifact: [docs/DESIGN.md, docs/EXPERIMENTS.md]
+    edits: artifact
+    checks: [session_script_written]
+    gate: { ask: "Confirm the target problem, riskiest assumption and MVP boundary in docs/PRODUCT.md? Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence?" }
+    goal: Turn the core flow into a prototype that looks real, and write a session script and an empty note grid for real users.
+    rule: >-
+      No worker acts as a user or contacts anyone.
+      Start only when the phase 01 card has a go-on verdict, or the intake records behavioral evidence.
+      When the operator gives the result of the experiment in a file, copy its numbers and its verdict to the card, and name the file.
+      When that file says that its people are invented or simulated, copy the numbers, and say on the card that they prove nothing about real people.
+      Give each control its accessible name, and each screen its empty, loading, error and full state, because the build and the reviews read them in `docs/DESIGN.md`.
+      Put the prototype in the folder prototype/ beside the request file, and not in the product code. Give its path from the project folder, because horch can push `docs/DESIGN.md`.
+    done_when: "`docs/DESIGN.md` holds the flow direction, each screen with its states and the path of the prototype, and `docs/EXPERIMENTS.md` holds the session script and the note grid."
+  - id: "03"
+    title: Prototype session verdict
+    category: design
+    teammate: { primary: designer, fallback: opus }
+    skills: [book-lean-ux, book-continuous-discovery]
+    after: ["02"]
+    inputs: [docs/DESIGN.md, docs/EXPERIMENTS.md]
+    artifact: docs/EXPERIMENTS.md
+    edits: artifact
+    checks: [prototype_holds]
+    gate: { ask: "Are the notes of real user sessions on the prototype in docs/EXPERIMENTS.md?" }
+    goal: Score the operator's notes from real user sessions and record the verdict.
+    rule: >-
+      Score only the notes that the operator gives. No worker acts as a user, and no worker adds to a note.
+      When a note says that its person is invented or simulated, score it, and say beside the verdict that it proves nothing about real people.
+      When the operator gives the notes in files, copy them to the note grid and name the files.
+      Write a number in place of the name of a person, and no contact data, because horch can push this file.
+      The verdict is 1 line with no other text: `Prototype verdict: holds`, `Prototype verdict: rework` or `Prototype verdict: back to 01`. Write a later verdict below the earlier one, because the check reads the last one.
+      On rework or back to 01, send a QUESTION with the verdict and with what the prototype or the idea must change, and do not finish the phase. Recommend that the orchestrator holds this task with horch ledger hold until the new notes are there, because horch stops a worker that has no open question and no progress.
+    done_when: "`docs/EXPERIMENTS.md` holds the filled note grid, and its last verdict line is `Prototype verdict: holds`."
+  - id: "04"
+    title: Clean architecture boundaries
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [book-clean-architecture, architecture-review]
+    after: ["03"]
+    inputs: [docs/PRODUCT.md, docs/DESIGN.md, docs/EXPERIMENTS.md]
+    artifact: docs/ARCHITECTURE.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Does docs/EXPERIMENTS.md hold a go-on verdict for the phase 01 experiment, or did the intake show behavioral evidence?" }
+    goal: Arrange the layers so every source dependency points at the business rules.
+    rule: >-
+      Start only when the phase 01 card has a go-on verdict, or the intake records behavioral evidence.
+      The business rules import no web framework, database driver or UI library. The storage is behind an interface of the business rules, because phase 08 chooses it later.
+      Prefer what the repository and the host already have, and give the reason for each package. Send a QUESTION before you choose an outside service or a paid one.
+      Say who can reach the product, what each person can do there, and which control stops each threat, because phase 14 attacks these controls.
+      Match the size of the design to project_kind.
+    done_when: "`docs/ARCHITECTURE.md` holds the system context, the layer map, each threat with its control, and a violation table with owner and priority, or 1 line that says that the repository has no code yet."
+  - id: "05"
+    title: Domain language and contexts
+    category: ddd
+    teammate: { primary: ddd-decompose, fallback: opus }
+    skills: [ddd-understand, ddd-decompose]
+    after: ["04"]
+    inputs: [docs/PRODUCT.md, docs/ARCHITECTURE.md]
+    artifact: docs/app/05-domain.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Agree the vocabulary, split the model where a word changes meaning, and name the core domain.
+    rule: >-
+      Names in code follow the agreed vocabulary. Take each term from the documents of step 1, and invent none.
+      Write 1 Markdown file. Make no folder ddd/, because that folder belongs to wf-ddd-design and no later phase reads it.
+    done_when: "`docs/app/05-domain.md` holds a context map and a vocabulary table with the columns Term, Meaning and Name in code."
+  - id: "06"
+    title: Tested implementation plan and core slice
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [tdd, complexity-sweep, create-plan]
+    after: ["05"]
+    inputs: [docs/PRODUCT.md, docs/DESIGN.md, docs/ARCHITECTURE.md, docs/app/05-domain.md]
+    artifact: docs/TESTING.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    goal: Plan the build and deliver 1 thin slice through every layer, with unit tests of the core use cases.
+    rule: >-
+      The core use-case tests run with no database, server or framework present.
+      This is the first phase that writes code. When the check of this ticket is sh scripts/check.sh and that file does not exist, write it.
+      The check runs every test that it finds, and fails when a test fails or when it finds no test. It starts no browser and no simulator, and it uses no fixed port and no data folder outside its worktree, because 2 worktrees run it on this host at the same time.
+      Write 1 start command, and 1 command for the tests that need a browser or a simulator. Use the names that the request and the repository give.
+      When you write that second command, say in README.md, in docs/TESTING.md and in each requirement about the check that the check runs every test that needs no browser and no simulator, and name the command that runs the rest. Do this also when the request or the README says that the check runs every test, and send no QUESTION about it.
+      Add packages, build output, local data, test traces and ai_docs/ to .gitignore when they are absent, because horch refuses to finish a ticket with an untracked file.
+      The slice is the core flow of `docs/DESIGN.md`, from what a person uses to the data and back. With web_ui = yes it has a page. With apple_client = yes it has the key screen of the native client too, because phase 09 reviews it.
+      Keep the storage behind its interface. Phase 08 chooses the storage, and phase 12 writes a ticket when the slice uses another one.
+      Build no other requirement, because phase 13 does that.
+    done_when: "`docs/TESTING.md` holds the test strategy, the protected modules, the start, check and browser or simulator commands and the requirements that the slice covers, and `{repo_check}` passes in a fresh clone."
+  - id: "07"
+    title: Engineering habits and test oracle audit
+    category: general
+    teammate: { primary: qa-engineer, fallback: sonnet }
+    skills: [book-pragmatic-programmer, test-oracle-audit]
+    after: ["06"]
+    inputs: [docs/ARCHITECTURE.md, docs/TESTING.md]
+    artifact: docs/app/07-habits.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Set the merge checks and the policy for hacks, and audit that each test fails on a fault you can name.
+    rule: >-
+      Every habit rule is backed by a lint, a test or a CI check that runs. Add an absent one to the check of the repository, with no package that `docs/ARCHITECTURE.md` does not name.
+      Plant each fault in a `git clone` in a temporary folder, and never commit one. Correct a test that stays green on its fault.
+      A second fault audit plants only the faults of the code and the tests that changed since the first.
+    done_when: "`docs/app/07-habits.md` holds the merge checks, the hack policy and the audit result, and `{repo_check}` passes."
+  - id: "08"
+    title: Scale and data-layer design
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, book-ddia-systems]
+    after: ["05"]
+    inputs: [docs/PRODUCT.md, docs/ARCHITECTURE.md, docs/app/05-domain.md]
+    artifact: docs/app/08-scale.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Estimate actions per second, then average load, peak load and storage from the intake numbers and the requests each kind of action makes, and choose the storage.
+    rule: >-
+      Convert actions to requests with a counted or measured requests-per-action figure. Add a cache, a queue or a replica only when a number from this phase calls for it.
+      Say what happens when 2 people change the same record, and how a later version changes stored data and goes back.
+    done_when: "`docs/app/08-scale.md` holds the estimate, the storage choice, the rule for 2 changes of 1 record, the way back of a data change and each deferred scaling step with its trigger."
+  - id: "09"
+    title: Native Apple HIG pass
+    category: apple
+    teammate: { primary: apple-platform-developer, fallback: opus }
+    skills: [apple-hig-guide]
+    after: ["07"]
+    when: apple_client = yes
+    inputs: [docs/DESIGN.md, docs/EXPERIMENTS.md, docs/TESTING.md, docs/app/07-habits.md]
+    artifact: docs/app/09-apple-hig.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    goal: Review the key screens of each native client that ships, iPhone, iPad or Mac, against the conventions of that platform.
+    rule: >-
+      Use the checks of the platform under review. Each departure from the conventions has an approved reason.
+      Run the client of the slice, and correct each finding in the screens that exist. A finding about a screen that phase 13 builds stays open in the file.
+    done_when: "`docs/app/09-apple-hig.md` rates each finding from 0 to 4 with its fix and says if it is closed, and `{repo_check}` passes."
+  - id: "10"
+    title: Appetite cut and ship scope
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-37signals-way]
+    after: ["07", "08", "09"]
+    inputs: [docs/PRODUCT.md, docs/TESTING.md, docs/app/07-habits.md, docs/app/08-scale.md, docs/app/09-apple-hig.md]
+    artifact: docs/STRATEGY.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Fix the time budget of version 1 and cut the scope to fit it.
+    rule: >-
+      The time stays fixed. Unfinished work does not roll over by default. A phase 09 finding rated 4 stays in the ship scope.
+      Name each requirement of `docs/PRODUCT.md` by its id, and put it in version 1 or in the not-doing list with a reason. A requirement that the riskiest belief depends on stays in version 1.
+      Cut first what the request does not name. When you cut something that the request names, say so in the first lines of the file, because the operator approves the scope at the gate of phase 13.
+    done_when: "`docs/STRATEGY.md` holds the time budget, the requirement ids of version 1, the not-doing list and the shaped next feature."
+  - id: "11"
+    title: Hidden-complexity sweep
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [book-software-design-philosophy, codebase-design]
+    after: ["10"]
+    inputs: [docs/ARCHITECTURE.md, docs/STRATEGY.md]
+    artifact: docs/TECH-DEBT.md
+    edits: artifact
+    checks: [artifacts, repo]
+    goal: Find shallow modules, pass-through methods and knowledge that leaks across boundaries, and propose merges that make modules deeper.
+    rule: Record each proposal. This phase changes no code. Mark each proposal that the rest of version 1 builds on, because phase 12 writes a ticket for it.
+    done_when: "`docs/TECH-DEBT.md` lists each design smell with owner and priority, and `{repo_check}` passes."
+  - id: "12"
+    title: Tickets for the rest of version 1
+    category: general
+    teammate: { primary: ticket-writer, fallback: staff-engineer }
+    skills: [create-plan, pre-flight]
+    after: ["11"]
+    inputs:
+      - docs/PRODUCT.md
+      - docs/DESIGN.md
+      - docs/ARCHITECTURE.md
+      - docs/TESTING.md
+      - docs/STRATEGY.md
+      - docs/TECH-DEBT.md
+      - docs/app/05-domain.md
+      - docs/app/07-habits.md
+      - docs/app/08-scale.md
+      - docs/app/09-apple-hig.md
+    artifact: docs/app/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Write MAP.md and 1 ticket for each slice that version 1 still needs after the core slice.
+    rule: >-
+      Delete each file of earlier work from docs/app/tickets/ first.
+      Compare the documents of step 1 of this ticket with the code of the core slice. When 2 of them do not fit together, send a QUESTION to the orchestrator before you write the tickets.
+      Write tickets only for the requirements of version 1 in docs/STRATEGY.md, for each marked proposal of docs/TECH-DEBT.md, and for each open finding rated 4 of docs/app/09-apple-hig.md when that file is in step 1.
+      When the slice does not use the storage of docs/app/08-scale.md, the first ticket changes that, and each ticket that reads or writes data waits for it.
+      When the slice has each requirement of version 1 already, write 1 ticket that completes the error states and the input limits of the slice, because horch refuses a map with no ticket.
+      Each other ticket works from end to end and can land alone. 2 tickets that can run together own no common file. A ticket owns its test files too.
+      Give each ticket the check command of docs/TESTING.md, and never the check "none".
+      Take the primary and the fallback of each ticket from frontend-developer, backend-developer, opus-domain, sonnet-feature, codex-sol, swift-developer and design-system-engineer, because horch refuses each other name.
+      Give a ticket of the native client to swift-developer with the fallback opus-domain. When the check builds Swift code, give no ticket to codex-sol, because a Swift build fails in its sandbox.
+      A builder sees only its own ticket. So write in each ticket the ids and the full text of its requirements, the exact names and text of its screens from docs/DESIGN.md, the paths of the documents of step 1, the skills tdd and code-standard, and these 5 rules:
+      start with a failing test for each requirement, and give each test a free port and its own data folder, because other tickets run the check on this host at the same time;
+      keep the dependency rule of docs/ARCHITECTURE.md and the names of docs/app/05-domain.md;
+      check each input at the edge of the system, use it only as data in a query, a path, a command or a page, and test it with an injection attempt and a value over its limit;
+      cover the keyboard, the labels, and the empty, loading and error state of each screen;
+      send a QUESTION before you change a requirement or an interface that another ticket uses.
+      A test that needs a browser or a simulator goes to the separate command of docs/TESTING.md and not to the check.
+      Leave the user docs to the last phases.
+    done_when: The map check passes, each requirement of version 1 is in the core slice or in 1 or more tickets, and each ticket has the text that the rule asks for.
+  - id: "13"
+    title: Build the rest of version 1
+    category: general
+    teammate: { primary: opus, fallback: backend-developer }
+    skills: [tdd, code-standard]
+    after: ["12"]
+    inputs: [docs/app/tickets/]
+    edits: map
+    fan_out:
+      map: docs/app/tickets/MAP.md
+      team: [frontend-developer, backend-developer, opus-domain, sonnet-feature, codex-sol, swift-developer, design-system-engineer]
+    gate: { ask: "Approve the scope in docs/STRATEGY.md and the tickets in docs/app/tickets/?" }
+    review: full
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: Start each ticket with a failing test. Change a requirement or the scope only with the approval of the operator.
+    done_when: Each ticket of the map is done, and the check of the repository passes.
+  - id: "14"
+    title: Security review
+    category: general
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, threat-model]
+    after: ["13"]
+    inputs: [landed/13, docs/ARCHITECTURE.md, docs/STRATEGY.md, docs/TESTING.md, docs/app/08-scale.md]
+    artifact: docs/app/14-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["13", "06", "07", "09"], max_rounds: 3 }
+    goal: Try to break each threat control of the architecture, each input and each package of the product, the core slice too.
+    rule: >-
+      Change no code and commit no script. Attack only a clean clone of 1 commit in a temporary folder, with made data, because a fix can change the worktree at the same time.
+      Start the file with the full hash of that commit, because phase 16 looks at each later change.
+      Cover injection, access to the data of another person, files that the product must not give, secrets in the code and in the git history, and the size and the rate of requests.
+      With web_ui = yes, also cover script in stored text, requests from another site and the headers of each response. With apple_client = yes, also cover what the client stores on the device and what it sends.
+      Try to refute each finding before you list it. A risk that docs/ARCHITECTURE.md accepts by name is a note and not an open finding.
+      When no change of the product can close a finding, or when the change breaks a requirement, send a QUESTION before you write the verdict, because a fix round cannot decide that.
+      When the result that closes a finding needs a size or rate limit that no document of step 1 gives, write the limit that you recommend into the open line as decided, with the words "no approval needed". Do not ask for an approval.
+      Do not decide this way a choice that lowers security or cannot be undone, or that changes a limit, a requirement, the scope or the expected load that the operator approved: send a QUESTION and wait for the reply before you write the line.
+      List each limit that you decided, also in an earlier round, with its place in the report and in your done summary, so that the operator can change it.
+      Give each attack with its exact input or command and its result, so that another session can run it again. Never write the value of a secret, because horch can push this file.
+    done_when: "Each threat and each input has 1 or more attacks with a result. Each open finding is 1 line that starts with `- [ ]` and has a path, the attack, its effect, a severity and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+  - id: "15"
+    title: Accessibility and finish-gate review of the UI
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [web-accessibility-audit, finish-gate-review]
+    after: ["13"]
+    when: web_ui = yes
+    inputs: [landed/13, docs/PRODUCT.md, docs/DESIGN.md, docs/STRATEGY.md, docs/TESTING.md]
+    artifact: docs/app/15-ui-review.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["13", "06"], max_rounds: 3 }
+    goal: Use the finished pages as a first-time user and as a person who uses a keyboard or a screen reader, and say if they are ready to ship.
+    rule: >-
+      Change no code. Start a clean clone of 1 commit in a temporary folder with its start command and made data only, because a fix can change the worktree at the same time.
+      Start the file with the full hash of that commit.
+      Check each screen and each state of docs/DESIGN.md against WCAG 2.2 AA with a keyboard only, at 200 % text size, at 320 px width, with prefers-reduced-motion, and with the accessibility tree of the browser. A scan by a program is not enough.
+      Walk each flow at 390, 768 and 1440 px, and look at each empty, loading and error state.
+      Judge the scope of docs/STRATEGY.md. Something that is out of scope, for example an advertisement or an email, is a note. It is not an open line and does not lower the score.
+      Write each reason for a HOLD as 1 open line that a change of the product can close. When no change can close it, or when the change breaks a requirement, send a QUESTION before you write the verdict.
+      Give the steps and the command of each check, so that another session can repeat it. Save the screenshots in the folder 15-ui-review/ beside the request file, and not in the repository.
+    done_when: "Each screen has a result for each of the 5 ways of use, each flow has a result for each width, and the file has the score, the cut list and the ranked fixes. Each open finding is 1 line that starts with `- [ ]` and has the page, the fault, its WCAG criterion when 1 applies, and what closes it. The last line is `Verdict: PASS` when no line is open, else `Verdict: HOLD`."
+  - id: "16"
+    title: Prove each requirement end to end, with a rollback
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, ui-prop-tester, incident-runbooks]
+    after: ["14", "15"]
+    inputs:
+      - landed/13
+      - docs/PRODUCT.md
+      - docs/DESIGN.md
+      - docs/STRATEGY.md
+      - docs/TESTING.md
+      - docs/app/08-scale.md
+      - docs/app/09-apple-hig.md
+      - docs/app/14-security.md
+      - docs/app/15-ui-review.md
+    artifact: docs/app/16-acceptance.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["13", "06", "07", "09"], max_rounds: 3 }
+    goal: Prove each requirement of version 1 against the running product, look for an order of actions that breaks it, and rehearse the way back to the version before.
+    rule: >-
+      Add or change tests only. Start the product with its start command, a free port and an empty data folder. Stop it by its process id.
+      Start the file with the full hash of the commit that you tested.
+      Prove each requirement of version 1 as a user meets it. Do not count a unit test of a builder as proof. Restart the product and look for the data. When 2 people share data, use 2 clients at the same time.
+      With web_ui = yes, use a real browser, and walk the pages at random with ui-prop-tester, for 3 seeds or more and 2 minutes for each seed, with rules that come from the requirements. Shrink each failure and give its seed and its steps.
+      When the launcher of ui-prop-tester exits 3, send a QUESTION with the install command that it prints. Do not report a walk that did not run.
+      With web_ui = no, prove each requirement with the client or the interface that people use, and walk it with ui-prop-tester when it is a terminal program. With apple_client = yes, run each flow of the native client on a simulator, or on this Mac with its own bundle id and data.
+      Rehearse the rollback in a `git clone` in a temporary folder, with made data. The version before is the core slice, or the first later commit that uses the storage of docs/app/08-scale.md when the slice uses another one. Write data with version 1, go back to that commit with the steps of docs/app/08-scale.md, look at the data, and go forward again. Write the commands as a runbook with the sign that tells a person to go back. Mark each step that you could not run. Deploy nothing.
+      Put the browser and simulator tests into the separate command of docs/TESTING.md. Keep the random walk and each test with a time limit out of the check of the repository.
+      Commit only tests that pass, because the check must pass, and put the text of a test that fails in the report.
+      A fix can change the code after a report was written. Use git log to find these files, and do the attacks of 14-security.md, the checks of 15-ui-review.md and the checks of 09-apple-hig.md again for them, when the report is in step 1 of this ticket.
+      When no change of the product can close a finding, or when the change breaks a requirement, send a QUESTION before you write the verdict, because a fix round cannot decide that.
+      When the result that closes a finding needs a size or rate limit that no document of step 1 gives, write the limit that you recommend into the open line as decided, with the words "no approval needed". Do not ask for an approval.
+      Do not decide this way a choice that lowers security or cannot be undone, or that changes a limit, a requirement, the scope or the expected load that the operator approved: send a QUESTION and wait for the reply before you write the line.
+      List each limit that you decided, also in an earlier round, and each one that 14-security.md decided, with its place in the report and in your done summary, so that the operator can change it.
+      A requirement with no command output is not proved. In a later round, run each check again and do not copy an old result.
+    done_when: "Each requirement of version 1 has a command and its output, each walk has its command, its seed and its result, and the rollback has its runbook and the output of its rehearsal. Each requirement that fails, each rule that a walk breaks, each rollback step that loses data and each finding that came back is 1 line that starts with `- [ ]` and has the command, the wrong result and what closes it. The last line is `Verdict: accept` when no line is open, else `Verdict: changes`."
+
+final_review: "16"
+deliverables: [docs/app/16-acceptance.md]
+final:
+  - docs
+  - release-check
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: green-create-app
+  request: >-
+    I have an idea for an app: the people of 1 household share 1 shopping list in the browser, so that nobody buys an item 2 times.
+    Nobody tested the idea yet. Take it from the idea to a first release.
+    A person can add, tick and remove an item, and each person who opens the page sees the same list. Nobody logs in.
+    README.md has the names to use and the check command.
+  answers:
+    idea: "A shopping list that the people of 1 household share. It fails if they do not want 1 common list."
+    observed_behavior: "A hunch."
+    project_kind: "A weekend experiment."
+    apple_platforms: "No."
+    test_users: "Yes, 2 test users."
+    expected_load: "10 daily users, 20 actions each, 1 request for each action."
+    repository: "This repository. The operator owns the release rhythm."
+    apple_client: no
+    web_ui: yes
+  demo: none

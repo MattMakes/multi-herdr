@@ -22,7 +22,9 @@ work done.
   marked unlanded is no longer open, and a retry of a failed report must
   still find it open to report the same line.
 - A retry after a `done` that recorded its summary and then could not close
-  the pane only closes the pane.
+  the pane only closes the pane. Only the stored session record proves this. The
+  worker row of the task ledger does not, because `horch ledger done` writes it
+  before it queues the report.
 - Another process can close this pane first, once the record holds the
   summary. A pane that is gone counts as closed and `done` succeeds. When
   herdr does not answer, the pane may still be open: the remaining steps

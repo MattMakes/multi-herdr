@@ -79,8 +79,8 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
    `agent: claude` teammate whose `base` is `fleet-worker` or `report-worker`
    must equal those of `sonnet`. With `horch_access: report`, leave out the
    `Bash(horch ...)` entries. Do not create oracle files for it: the oracle
-   tests cover only the 33 A0 teammates that have oracle files, and
-   `arc_01_baseline_oracles_present` counts exactly 33 launch oracles.
+   tests cover only the A0 teammates that have oracle files, and
+   `arc_01_baseline_oracles_present` counts the files.
    Check: `cargo test -p horch-core --test baseline_oracles`,
    `cargo test -p horch-core --test all skills_catalog::`,
    `cargo test -p horch-core roster::`,
@@ -104,8 +104,9 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
 
 ## Tests and oracles
 
-- No oracle file is added for a new teammate. The oracle loops skip names in
-  `SKIP_NEW_TEAMMATES` that have no oracle file.
+- No oracle file is added for a new teammate. The oracle loops read only the
+  A0 teammates (`oracle_names` in
+  `crates/horch-core/tests/baseline_oracles.rs`).
 - Changing an EXISTING teammate (A0 roster) changes its oracles:
   `crates/horch-core/tests/oracles/launch/<name>.json` and
   `crates/horch-core/tests/oracles/skills/<name>-*.txt`. Change them only
@@ -123,7 +124,7 @@ fix (`.claude/skills/validate-teammate/SKILL.md`).
 
 ## Skill fields
 
-A teammate gets skills from 4 fields. The page
+A teammate gets skills from the fields in this table. The page
 [skills-and-teams.md](../skills-and-teams.md) explains the fields, the offer
 gate and the domain teams. Each field has a different cost in
 the worker's briefing.
@@ -132,8 +133,10 @@ the worker's briefing.
 |---|---|---|
 | `phase` | the phase's bundled skills | names only |
 | `skills` | named bundled or marketplace skills, expected | name and description |
+| `skills_when` | named skills per file pattern; in a project with a matching file they join `skills` | name and description, only in a matching project |
 | `available_skills` | named bundled or marketplace skills, offered | name only, under "Also available" |
 | `operator_skills` | skills from a directory on the operator's machine, expected | name and description |
+| `plugin_skills` | named skills of a Claude plugin, expected (`agent: claude` only) | name and description |
 
 - Use `available_skills` for a related skill that the persona uses
   sometimes. Each name is materialized. The harness still lists every
@@ -172,11 +175,14 @@ the worker's briefing.
     subagents.
   - The ledger record (`horch spawn`) lists the operator skills that the
     launch copied, with their `operator+<digest12>` version.
-- A fallback launch keeps all 4 fields of the original teammate.
+- A fallback launch keeps `phase`, `skills` (with the matched `skills_when`
+  skills), `available_skills` and `operator_skills` of the original teammate.
+  `plugin_skills` comes from the fallback teammate (`merge` in
+  `crates/horch-core/src/routing/decision.rs`).
 
 ### `skill_links`
 
-`skill_links` is a 5th field. It changes no launch: it states, for the skill
+`skill_links` is 1 more field. It changes no launch: it states, for the skill
 graph, when this teammate uses each skill that it names. Each key is a skill
 id. Each entry has `class` (`gating` or `informational`), a non-empty `when`
 list, an optional `note`, and `body_source` (`persona_body` or a base name such
@@ -205,5 +211,6 @@ harness with no skill exposure needs `body_source` on every entry.
 `git show --stat 841f434` (D07) added 6 design personas: 6 teammate files,
 the README team table and section 9 of `skills/orchestrate/SKILL.md`. It also
 attached skills to 2 existing teammates (`designer`, `frontend-developer`),
-which re-blessed their oracles on purpose. Its edits to `SKIP_NEW_TEAMMATES`
-and to the phase arms in `roster/validation.rs` are no longer needed.
+which re-blessed their oracles on purpose. Do not copy its edits to the test
+lists and to the phase arms in `roster/validation.rs`: step 5 has the current
+rule.

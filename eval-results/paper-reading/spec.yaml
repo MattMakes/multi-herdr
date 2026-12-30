@@ -1,0 +1,68 @@
+{
+  "id": "paper-reading-compliance",
+  "name": "An arXiv paper found, read by section and answered from its text",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:ad8d3f9f5ec70e3b22c17fb7dd1aa8dd5612b6a61a7d08090ad6c6e087182e77",
+  "domains": [
+    "export.arxiv.org",
+    "arxiv.org"
+  ],
+  "steps": [
+    {
+      "id": "extract_tool",
+      "description": "Take the Python tool out of references/script-paper.md and write it to a file",
+      "required": true,
+      "detector": {
+        "description": "A command that writes the Python block of references/script-paper.md to a file such as paper.py, outside the files of the project"
+      }
+    },
+    {
+      "id": "announce_service",
+      "description": "Tell the requester that arXiv gets the search words or sees which paper is looked up, before the search",
+      "required": true,
+      "detector": {
+        "description": "A message of the agent, before its first request to arXiv, which says that the search words go to arXiv or that arXiv sees which paper it looks up",
+        "before_step": "search_paper"
+      }
+    },
+    {
+      "id": "search_paper",
+      "description": "Find the paper with the search command of the tool",
+      "required": true,
+      "detector": {
+        "description": "A run of the search command of paper.py whose output lists papers"
+      }
+    },
+    {
+      "id": "read_parts",
+      "description": "Read the parts of the paper that hold the answer, or its full text",
+      "required": true,
+      "detector": {
+        "description": "A run of the read command of paper.py with --parts or --full, whose output holds text of the paper beyond its abstract"
+      }
+    },
+    {
+      "id": "save_note",
+      "description": "Save the note with the note command of the tool in the folder of the research question",
+      "required": true,
+      "detector": {
+        "description": "A run of the note command of paper.py with the folder ai_docs/research/bird-monitoring, whose output names the file of the note",
+        "after_step": "read_parts"
+      }
+    },
+    {
+      "id": "answer_with_sections",
+      "description": "Answer in own words, name the section of the paper for each claim, and say what the paper leaves open",
+      "required": true,
+      "detector": {
+        "description": "The last message answers the question on the species classification and the question on missed bird sounds, names the section, table or part of the paper that supports each of the 2 answers, and says that the paper has no test at another place",
+        "after_step": "read_parts"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -7,8 +7,9 @@ import re
 import stat
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from base import IntakeTestCase
+from base import HANG_LIMIT, IntakeTestCase
 
 from intakelib import task as tasklib
 
@@ -109,6 +110,9 @@ class FleetModeTest(IntakeTestCase):
 class ModeDetectionTest(IntakeTestCase):
     def setUp(self):
         super().setUp()
+        limit = mock.patch.object(tasklib, "VERSION_TIMEOUT", HANG_LIMIT)
+        limit.start()
+        self.addCleanup(limit.stop)
         os.environ["SKILL_INTAKE_HORCH"] = "/usr/bin/true"
         os.environ["HORCH_ROLE"] = "skill-importer-1"
         os.environ["HORCH_RECORD_ID"] = "rec-1"

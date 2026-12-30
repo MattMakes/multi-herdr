@@ -26,22 +26,29 @@ The rebuilt scene follows the seek contract of the `video-motion` skill. A chara
 
 Work in `motion-match/<scene-id>/`.
 
-Before you measure, choose the fidelity level and write it in `motion-match/<scene-id>/spec.md` (`references/motion-fidelity.md`, section "Choose the fidelity first"). Choose motion-faithful when the rebuild uses the project's own brand, copy or characters. This is the default. Choose pixel-faithful only when the operator asks for a close recreation of the picture.
+1. Choose the fidelity level. Then make the folders with the choice in `spec.md`, before any `ffmpeg` command:
 
-1. Probe it: `ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration -of json ref/clip.mp4`.
-2. Extract all frames at the target size for inspection:
+   ```sh
+   mkdir -p motion-match/<scene-id>/ref/all motion-match/<scene-id>/ref/keyframes
+   printf '%s\n' '- Target: <clip and time range>' '- Destination: <scene-id>, <stack>' \
+     '- Fidelity: <motion-faithful or pixel-faithful>' > motion-match/<scene-id>/spec.md
+   ```
+
+   Choose motion-faithful when the rebuild uses the project's own brand, copy or characters. This is the default. Choose pixel-faithful only when the operator asks for a close recreation of the picture. `references/motion-fidelity.md`, section "Choose the fidelity first", explains the 3 lines.
+2. Probe the reference: `ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration -of json ref/clip.mp4`.
+3. Extract all frames at the target size for inspection:
    `ffmpeg -i ref/clip.mp4 -vf "fps=<fps>,scale=<w>:<h>:flags=area" motion-match/<scene-id>/ref/all/f%05d.png`
-3. Find the keyframes, where the motion changes:
+4. Find the keyframes, where the motion changes:
    `ffmpeg -i ref/clip.mp4 -vf "select='gt(scene,0.08)',showinfo" -f null -` prints a `pts_time` for each change.
    Always add the first frame, the last frame, and the start and end of each visible move. Use 6-16 keyframes.
-4. Copy each keyframe to `ref/keyframes/k<NN>.png` in time order.
-5. Make `contact-sheet.png`: every keyframe in a grid, each labelled with its frame number, timestamp in seconds and `tau`.
-   - Warning: the local `ffmpeg` has no `drawtext` filter. Do not label tiles with `ffmpeg`.
+5. Copy each keyframe to `ref/keyframes/k<NN>.png` in time order.
+6. Make `contact-sheet.png`: every keyframe in a grid, each labelled with its frame number, timestamp in seconds and `tau`.
+   - Warning: do not label tiles with `ffmpeg`. Its `drawtext` filter depends on how `ffmpeg` was built. HTML text keeps the fonts and the style of the scenes.
    - Write `contact-sheet.html`: a CSS grid of `<img>` tiles with an HTML caption under each tile.
    - Capture it with headless Chrome: `horch browser run-exclusive -- "<chrome>" --headless=new --disable-features=MacAppCodeSignClone --screenshot=contact-sheet.png --window-size=1920,1080 file://$PWD/contact-sheet.html`.
    - `"<chrome>"` is `CHROME_PATH` when it is set. Else it is the path that `horch browser binary` prints. `horch browser binary` works on macOS and Linux: with no Chrome set in its config, it installs `chrome-headless-shell` with `npx` and prints its path. Without `horch`, set `CHROME_PATH`. On macOS the default is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. On Linux there is no default path: with no `CHROME_PATH` and no `horch`, stop and report the contact sheet as blocked.
    - `horch browser run-exclusive --` waits until no other dedicated Chrome runs on the machine. If `horch` is not on `PATH`, run the same command without that prefix.
-6. Write `motion-spec.json` (format below).
+7. Write `motion-spec.json` (format below).
 
 `tau` is normalized time in [0, 1]: `tau = t / duration_sec` of the clip. A rebuilt scene of a different length maps its times by the same `tau`.
 

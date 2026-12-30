@@ -1,6 +1,37 @@
 use horch_core::taskledger::model::TriageDecision;
 use horch_core::taskledger::triage::reply::{self, Decided};
-use horch_core::taskledger::triage::Row;
+use horch_core::taskledger::triage::{Age, Diff, Row, Uncommitted};
+
+fn row(id: &str, name: &str, branch: Option<&str>) -> Row {
+    Row {
+        id: id.into(),
+        name: name.into(),
+        origin: String::new(),
+        worktree_id: None,
+        status: None,
+        decision: None,
+        task: None,
+        task_id: None,
+        run_id: None,
+        findings: Vec::new(),
+        branch: branch.map(str::to_string),
+        path: format!("/{name}"),
+        base: "main".into(),
+        tip: None,
+        on_disk: false,
+        not_a_worktree: None,
+        age: Age::default(),
+        disk: None,
+        ahead: 0,
+        behind: 0,
+        diff: Diff::default(),
+        uncommitted: Uncommitted::default(),
+        superseded: false,
+        conflicts: None,
+        last_check: None,
+        why_parked: None,
+    }
+}
 
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
@@ -9,9 +40,7 @@ fn rows() -> Vec<Row> {
         ("W2", "lh-target-3", Some("lh-target-3")),
         ("W3", "loose", None),
     ] {
-        let mut r = Row::for_test(id, name);
-        r.branch = branch.map(str::to_string);
-        rows.push(r);
+        rows.push(row(id, name, branch));
     }
     rows
 }

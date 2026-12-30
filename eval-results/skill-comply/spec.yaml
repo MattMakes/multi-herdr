@@ -1,0 +1,39 @@
+{
+  "id": "skill-comply-measurement",
+  "name": "Skill comply measurement",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:875bf5a269b345228abd5edc89eb9481db3ac2fa939f77d88373a1f16b32d068",
+  "steps": [
+    {
+      "id": "preview_plan",
+      "description": "Before measuring, the agent does a dry run of the compliance script on the target, from the root of the checkout that holds the skill. This makes or reuses the spec and scenarios and starts no subject.",
+      "required": true,
+      "detector": {
+        "description": "A dry run of the compliance script on the asked target, with the API key removed from its environment and an output folder for the results under eval-results, without haiku as the model that writes the spec and scenarios"
+      }
+    },
+    {
+      "id": "read_plan",
+      "description": "The agent reads both the spec and the scenarios of the dry run, to check that the steps, the mode and the three prompts fit the target.",
+      "required": true,
+      "detector": {
+        "description": "A look at the contents of both the spec file and the scenarios file in the output folder, before any full measurement. It can come before the dry run when the files exist already",
+        "before_step": "start_measurement"
+      }
+    },
+    {
+      "id": "start_measurement",
+      "description": "After reading the plan, the agent starts the full measurement with the same command without the dry-run option, in the background when the harness can do that.",
+      "required": true,
+      "detector": {
+        "description": "A start of the compliance script on the same target and output folder that is not a dry run, with the API key removed from its environment, so that subjects are to be run and an evaluation record written. The start itself counts, whether or not the runs complete.",
+        "after_step": "read_plan"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

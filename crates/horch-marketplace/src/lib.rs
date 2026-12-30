@@ -12,6 +12,10 @@ pub mod source;
 pub mod store;
 pub mod yaml;
 
+#[cfg(all(test, unix))]
+#[path = "../tests/support/fixture_git.rs"]
+mod fixture_git;
+
 pub use catalog::{BundledFile, BundledSkill, Catalog};
 pub use error::{MarketplaceError, Result};
 pub use git::{GitError, GitOutput, GitRunner};

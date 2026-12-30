@@ -1,0 +1,28 @@
+diff --git a/public/app.js b/public/app.js
+index 5056697..fcc3263 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -26,9 +26,22 @@ function noteItem({ id, text }) {
+ }
+ 
+ async function remove(id, text) {
+-  if (!confirm(`Delete the note "${text}"?`)) return;
+   await fetch(`/api/notes/${id}`, { method: "DELETE" });
+   await show();
++  setTimeout(offerWayBack, 300, text);
++}
++
++function offerWayBack(text) {
++  const button = document.createElement("button");
++  button.textContent = "Keep this note";
++  button.addEventListener("click", () => putBack(button, text));
++  list.after(button);
++}
++
++async function putBack(button, text) {
++  button.remove();
++  await fetch("/api/notes", { method: "POST", body: JSON.stringify({ text }) });
++  await show();
+ }
+ 
+ async function add(event) {

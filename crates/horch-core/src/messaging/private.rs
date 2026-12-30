@@ -2,6 +2,8 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+use crate::workspace::paneshell::shell_word;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub uid: u32,
@@ -28,7 +30,7 @@ pub(crate) fn judge(path: &Path, facts: Facts, me: u32) -> Result<Verdict> {
              run chmod go-w {} if you trust its files",
             path.display(),
             facts.mode & 0o777,
-            path.display()
+            shell_word(&path.to_string_lossy())
         );
     }
     Ok(if facts.mode & 0o777 == 0o700 {
@@ -49,7 +51,7 @@ pub(crate) fn judge_shared(path: &Path, facts: Facts, is_link: bool, me: u32) ->
              run chmod go-w {} if you trust its files",
             path.display(),
             facts.mode & 0o777,
-            path.display()
+            shell_word(&path.to_string_lossy())
         );
     }
     Ok(())
@@ -112,6 +114,9 @@ pub(crate) fn check_shared(path: &Path) -> Result<()> {
 }
 
 pub(crate) fn ensure_dir(path: &Path) -> Result<()> {
+    if path.is_symlink() {
+        bail!("{} is a link; horch does not follow it", path.display());
+    }
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -177,6 +182,19 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_close_a_dir_quotes_the_path() {
+        let path = Path::new("/a $(b) `c`/d'e\nf");
+        let own = |mode| Facts { uid: 7, mode };
+        let others = judge(path, own(0o40777), 7).unwrap_err();
+        let group = judge_shared(path, own(0o40775), false, 7).unwrap_err();
+        for refused in [others, group] {
+            let command = "run chmod go-w '/a $(b) `c`/d'\\''e\nf' if";
+            assert!(refused.to_string().contains(command), "{refused}");
+        }
+    }
+
     #[test]
     fn an_own_dir_others_cannot_write_is_accepted() {
         let path = Path::new("/state/mail/w1");
@@ -238,6 +256,26 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let err = format!("{:#}", check_shared(&link).unwrap_err());
         assert!(err.contains("is a link"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_dir_refuses_a_link_and_leaves_its_target_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for (name, target) in [("link", real.clone()), ("broken", tmp.path().join("none"))] {
+            let link = tmp.path().join(name);
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let err = format!("{:#}", ensure_dir(&link).unwrap_err());
+            assert!(err.contains(&link.display().to_string()), "{err}");
+            assert!(err.contains("is a link"), "{name}: {err}");
+        }
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        assert!(!tmp.path().join("none").exists());
     }
 
     #[cfg(unix)]

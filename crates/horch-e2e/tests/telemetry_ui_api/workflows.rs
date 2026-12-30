@@ -1,0 +1,430 @@
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use super::*;
+
+const SAVE: &str = "/api/workflows/save";
+const DELETE: &str = "/api/workflows/delete";
+const LIMIT: usize = 64 * 1024;
+
+struct Desk {
+    h: Harness,
+    s: Served,
+}
+
+impl Desk {
+    fn open(name: &str) -> Desk {
+        let mut h = Harness::new(name);
+        h.set("HORCH_NOW", NOW);
+        h.set("HORCH_DATA_DIR", h.root.join("data").to_string_lossy());
+        h.set(
+            "HORCH_QUOTA_FILE",
+            fixtures().join("quota/all-ok.json").to_string_lossy(),
+        );
+        let s = serve(&h);
+        Desk { h, s }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.h.root.join("data/workflows")
+    }
+
+    fn files(&self) -> Vec<(String, String)> {
+        let Ok(entries) = std::fs::read_dir(self.folder()) else {
+            return Vec::new();
+        };
+        let mut files: Vec<(String, String)> = entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .map(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, std::fs::read_to_string(&path).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn save(&self, graph: &Value, revision: Option<&str>) -> Resp {
+        let body = json!({ "graph": graph, "revision": revision });
+        post(&self.s, SAVE, &body.to_string())
+    }
+
+    fn saved(&self, graph: &Value) -> Value {
+        let got = self.save(graph, None);
+        assert_eq!(got.status, 200, "{}", got.body);
+        got.json()
+    }
+
+    fn delete(&self, id: &str, revision: &str) -> Resp {
+        let body = json!({ "id": id, "revision": revision });
+        post(&self.s, DELETE, &body.to_string())
+    }
+}
+
+fn node(id: &str, skill: &str, teammate: &str) -> Value {
+    json!({ "id": id, "skill": skill, "teammate": teammate, "x": 120.5, "y": -80.0 })
+}
+
+fn graph() -> Value {
+    json!({
+        "version": 1,
+        "id": "",
+        "name": "Ship a feature",
+        "description": "Use it to build 1 feature.",
+        "nodes": [
+            node("n1", "tdd", "rust-developer"),
+            node("n2", "code-standard", "rust-developer"),
+        ],
+        "edges": [{ "from": "n1", "to": "n2" }],
+    })
+}
+
+fn with(mut graph: Value, key: &str, value: Value) -> Value {
+    graph[key] = value;
+    graph
+}
+
+fn assert_refused(got: &Resp, status: u16, words: &str) {
+    assert_eq!(got.status, status, "{words}: {}", got.body);
+    let error = got.json()["error"].as_str().unwrap_or_default().to_string();
+    assert!(error.contains(words), "{words}: {error}");
+}
+
+fn row<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
+    let rows = list["workflows"].as_array().unwrap();
+    rows.iter().find(|row| row["id"] == id)
+}
+
+#[test]
+fn a_saved_graph_comes_back_as_it_was_sent() {
+    let desk = Desk::open("twf-save");
+    let saved = desk.saved(&graph());
+    assert_eq!(saved["id"], "ship-a-feature");
+    assert_eq!(saved["problems"], json!([]));
+
+    let got = ok(&desk.s, "/api/workflows/ship-a-feature");
+    assert_eq!(got["graph"], with(graph(), "id", json!("ship-a-feature")));
+    assert_eq!(got["source"], "yours");
+    assert_eq!(got["revision"], saved["revision"]);
+    assert_eq!(got["problems"], json!([]));
+
+    let list = ok(&desk.s, "/api/workflows");
+    let expected = json!({
+        "id": "ship-a-feature", "name": "Ship a feature",
+        "description": "Use it to build 1 feature.", "source": "yours",
+        "nodes": 2, "skills": ["code-standard", "tdd"], "teammates": ["rust-developer"],
+        "problems": 0, "revision": saved["revision"],
+    });
+    assert_eq!(row(&list, "ship-a-feature"), Some(&expected));
+}
+
+#[test]
+fn an_old_revision_gets_409_and_the_newer_file_stays() {
+    let desk = Desk::open("twf-conflict");
+    let first = desk.saved(&graph());
+    let old = first["revision"].as_str().unwrap();
+    let mine = with(graph(), "id", first["id"].clone());
+    let renamed = with(mine.clone(), "name", json!("Ship it"));
+    let second = desk.save(&renamed, Some(old));
+    assert_eq!(second.status, 200, "{}", second.body);
+    let new = second.json()["revision"].as_str().unwrap().to_string();
+    let files = desk.files();
+
+    assert_refused(&desk.save(&mine, Some(old)), 409, "ship-a-feature");
+    assert_refused(&desk.delete("ship-a-feature", old), 409, "ship-a-feature");
+    assert_eq!(desk.files(), files);
+
+    assert_eq!(desk.delete("ship-a-feature", &new).status, 200);
+    assert_eq!(desk.files(), []);
+    assert_eq!(status_of(&desk.s, "/api/workflows/ship-a-feature"), 404);
+}
+
+#[test]
+fn a_draft_with_a_problem_is_saved_and_names_the_node() {
+    let desk = Desk::open("twf-draft");
+    let nodes = json!([node("n1", "no-such-skill", "rust-developer")]);
+    let draft = with(with(graph(), "nodes", nodes), "edges", json!([]));
+    let saved = desk.saved(&draft);
+    let problems = saved["problems"].as_array().unwrap();
+    assert_eq!(problems[0]["node"], "n1", "{saved}");
+    assert!(problems[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("no-such-skill"));
+    let list = ok(&desk.s, "/api/workflows");
+    let row = row(&list, "ship-a-feature").unwrap();
+    assert_eq!(row["problems"], problems.len());
+}
+
+#[test]
+fn a_skill_without_the_one_it_needs_gives_a_hint_and_no_problem() {
+    let desk = Desk::open("twf-hints");
+    let nodes = json!([node("n1", "asc-crash-triage", "rust-developer")]);
+    let saved = desk.saved(&with(with(graph(), "nodes", nodes), "edges", json!([])));
+    assert_eq!(saved["problems"], json!([]));
+    let hints = saved["hints"].as_array().unwrap();
+    assert_eq!(hints[0]["node"], "n1", "{saved}");
+    let text = hints[0]["text"].as_str().unwrap();
+    assert!(text.contains("asc-cli-usage"), "{text}");
+    let got = ok(&desk.s, "/api/workflows/ship-a-feature");
+    assert_eq!(got["hints"], saved["hints"]);
+}
+
+fn refused_headers(s: &Served) -> Vec<(&'static str, String)> {
+    let port = s.port;
+    let host = format!("Host: 127.0.0.1:{port}\r\n");
+    let origin = format!("Origin: http://127.0.0.1:{port}\r\n");
+    let token = format!("X-Horch-Token: {}\r\n", s.token);
+    let wrong_token = format!("X-Horch-Token: {}\r\n", "f".repeat(s.token.len()));
+    vec![
+        ("no token", format!("{host}{origin}")),
+        ("a wrong token", format!("{host}{origin}{wrong_token}")),
+        ("no origin", format!("{host}{token}")),
+        (
+            "a wrong origin",
+            format!("{host}Origin: http://evil.example:{port}\r\n{token}"),
+        ),
+        (
+            "a wrong host",
+            format!("Host: evil.example:{port}\r\n{origin}{token}"),
+        ),
+    ]
+}
+
+#[test]
+fn a_post_without_the_right_headers_gets_403_and_writes_nothing() {
+    let desk = Desk::open("twf-403");
+    let saved = desk.saved(&graph());
+    let files = desk.files();
+    let other = with(graph(), "name", json!("Another one"));
+    let bodies = [
+        (SAVE, json!({ "graph": other, "revision": null })),
+        (
+            DELETE,
+            json!({ "id": saved["id"], "revision": saved["revision"] }),
+        ),
+    ];
+    for (path, body) in bodies {
+        let body = body.to_string();
+        for (what, headers) in refused_headers(&desk.s) {
+            let raw = format!(
+                "POST {path} HTTP/1.1\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let got = exchange(desk.s.port, &raw);
+            assert_eq!(got.status, 403, "{path} with {what}: {}", got.body);
+            assert_eq!(desk.files(), files, "{path} with {what}");
+        }
+    }
+}
+
+#[test]
+fn a_body_over_the_limit_gets_413_and_writes_nothing() {
+    let desk = Desk::open("twf-413");
+    let big = with(graph(), "description", json!("x".repeat(LIMIT)));
+    assert_refused(&desk.save(&big, None), 413, "64 KiB");
+    let got = desk.delete(&"x".repeat(LIMIT), "r");
+    assert_refused(&got, 413, "64 KiB");
+    assert_eq!(desk.files(), []);
+}
+
+#[test]
+fn an_id_that_is_a_path_or_a_built_in_one_is_refused_and_writes_nothing() {
+    let desk = Desk::open("twf-ids");
+    let outside = desk.h.root.join("data/outside.json");
+    std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
+    std::fs::write(&outside, "keep").unwrap();
+    for id in [
+        "../outside",
+        "/etc/passwd",
+        "a/b",
+        "..",
+        "A",
+        "wf-new-feature",
+    ] {
+        let named = with(graph(), "id", json!(id));
+        for revision in [None, Some("r")] {
+            assert_refused(&desk.save(&named, revision), 400, id);
+        }
+    }
+    for id in ["../outside", "/etc/passwd", "a/b", ".."] {
+        assert_refused(&desk.delete(id, "r"), 400, id);
+        let got = get(desk.s.port, &format!("/api/workflows/{id}"));
+        assert_refused(&got, 400, id);
+    }
+    assert_refused(&desk.delete("wf-new-feature", "r"), 403, "built-in");
+    assert_refused(&desk.delete("not-there", "r"), 404, "not-there");
+    assert_eq!(desk.files(), []);
+    assert_eq!(std::fs::read_to_string(outside).unwrap(), "keep");
+}
+
+#[test]
+fn a_graph_of_a_wrong_form_is_refused_with_its_reason() {
+    let desk = Desk::open("twf-form");
+    let circle = json!([{ "from": "n1", "to": "n2" }, { "from": "n2", "to": "n1" }]);
+    let cases = [
+        (with(graph(), "edges", circle), "wait for each other"),
+        (with(graph(), "nodes", json!([])), "1 to 60 nodes"),
+        (with(graph(), "name", json!(" ")), "name"),
+        (with(graph(), "color", json!("red")), "color"),
+        (with(graph(), "name", json!("a\u{1b}[2Jb")), "control"),
+    ];
+    for (graph, words) in cases {
+        assert_refused(&desk.save(&graph, None), 400, words);
+    }
+    let got = post(&desk.s, SAVE, "not json");
+    assert_refused(&got, 400, "invalid request body");
+    assert_eq!(desk.files(), []);
+}
+
+#[test]
+fn text_with_markup_quotes_and_long_words_comes_back_as_data() {
+    let desk = Desk::open("twf-text");
+    let name = r#"<script>alert("1")</script> & 'x' $(id)"#;
+    let instructions = format!(
+        "<img src=x onerror=\"a\">\n\t`rm -rf`\n{}",
+        "w".repeat(3_000)
+    );
+    let mut odd = with(graph(), "name", json!(name));
+    odd["description"] = json!(format!("</script>{}", "d".repeat(400)));
+    odd["nodes"][0]["instructions"] = json!(instructions);
+    let saved = desk.saved(&odd);
+    let id = saved["id"].as_str().unwrap();
+    let got = get(desk.s.port, &format!("/api/workflows/{id}"));
+    assert!(!got.body.contains("\n\t"), "{}", got.body);
+    assert_eq!(got.json()["graph"], with(odd, "id", json!(id)));
+    let list = ok(&desk.s, "/api/workflows");
+    assert_eq!(row(&list, id).unwrap()["name"], name);
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_listed_with_its_problem_and_can_be_deleted() {
+    let desk = Desk::open("twf-broken");
+    std::fs::create_dir_all(desk.folder()).unwrap();
+    std::fs::write(desk.folder().join("broken.json"), "{").unwrap();
+    let list = ok(&desk.s, "/api/workflows");
+    assert_eq!(row(&list, "broken").unwrap()["problems"], 1);
+    let got = ok(&desk.s, "/api/workflows/broken");
+    assert_eq!(got["graph"], Value::Null);
+    let revision = got["revision"].as_str().unwrap();
+    assert_eq!(desk.delete("broken", revision).status, 200);
+    assert_eq!(desk.files(), []);
+}
+
+#[test]
+fn a_built_in_workflow_is_a_graph_without_positions() {
+    let desk = Desk::open("twf-builtin");
+    let list = ok(&desk.s, "/api/workflows");
+    let feature = row(&list, "wf-new-feature").expect("wf-new-feature");
+    assert_eq!(feature["source"], "built-in");
+    assert_eq!(feature["problems"], 0);
+    let got = ok(&desk.s, "/api/workflows/wf-new-feature");
+    assert_eq!(got["revision"], feature["revision"]);
+    let nodes = got["graph"]["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), feature["nodes"]);
+    let ids: Vec<&Value> = nodes.iter().map(|node| &node["id"]).collect();
+    for node in nodes {
+        assert!(node["title"].is_string(), "{node}");
+        assert_eq!(node["skills"][0], node["skill"]);
+        assert!(node.get("x").is_none() && node.get("y").is_none(), "{node}");
+    }
+    let edges = got["graph"]["edges"].as_array().unwrap();
+    assert!(!edges.is_empty());
+    for edge in edges {
+        assert!(ids.contains(&&edge["from"]) && ids.contains(&&edge["to"]));
+    }
+}
+
+#[test]
+fn the_parts_name_the_teammates_of_a_skill_and_each_makes_a_graph_without_a_problem() {
+    let desk = Desk::open("twf-parts");
+    let parts = ok(&desk.s, "/api/workflow-parts");
+    let skills = parts["skills"].as_array().unwrap();
+    let tdd = skills.iter().find(|s| s["id"] == "tdd").unwrap();
+    assert!(!tdd["description"].as_str().unwrap().is_empty());
+    assert!(tdd["category"].is_string());
+    let users = tdd["teammates"].as_array().unwrap();
+    assert!(users.contains(&json!("rust-developer")), "{users:?}");
+    let known: Vec<&Value> = parts["teammates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["id"])
+        .collect();
+    assert!(!known.contains(&&json!("orchestrator")));
+    let review = skills
+        .iter()
+        .flat_map(|s| s["teammates"].as_array().unwrap());
+    assert!(review.into_iter().all(|name| known.contains(&name)));
+    for (n, some) in known.chunks(50).enumerate() {
+        let nodes: Vec<Value> = some
+            .iter()
+            .enumerate()
+            .map(|(at, name)| node(&format!("n{at}"), "tdd", name.as_str().unwrap()))
+            .collect();
+        let every = with(
+            with(graph(), "nodes", json!(nodes)),
+            "name",
+            json!(format!("Team {n}")),
+        );
+        let saved = desk.saved(&with(every, "edges", json!([])));
+        assert_eq!(saved["problems"], json!([]));
+    }
+}
+
+fn searched_skills(desk: &Desk, words: &str, limit: usize) -> Vec<Value> {
+    let limit = limit.to_string();
+    let args = ["skills", "search", words, "--limit", &limit, "--json"];
+    let out = desk.h.run(&args);
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let skills = found["skills"].as_array().unwrap();
+    assert!(!skills.is_empty());
+    skills.iter().map(|hit| hit["id"].clone()).collect()
+}
+
+#[test]
+fn the_search_ranks_skills_and_teammates_and_says_why() {
+    let desk = Desk::open("twf-search");
+    let found = ok(
+        &desk.s,
+        "/api/workflow-parts/search?q=write+a+failing+test+first",
+    );
+    let hits = found["hits"].as_array().unwrap();
+    assert!((1..=20).contains(&hits.len()), "{}", hits.len());
+    let skills: Vec<&Value> = hits
+        .iter()
+        .take_while(|hit| hit["kind"] == "skill")
+        .map(|hit| &hit["id"])
+        .collect();
+    let of_the_command = searched_skills(&desk, "write a failing test first", skills.len());
+    assert_eq!(skills, of_the_command.iter().collect::<Vec<_>>());
+    assert!(hits.iter().any(|hit| hit["kind"] == "teammate"));
+    for hit in hits {
+        for key in ["id", "description", "why"] {
+            let text = hit[key].as_str().unwrap();
+            assert!(!text.is_empty(), "{key} in {hit}");
+        }
+    }
+    let nothing = ok(&desk.s, "/api/workflow-parts/search?q=");
+    assert_eq!(nothing["hits"], json!([]));
+    let missing = get(desk.s.port, "/api/workflow-parts/search");
+    assert_refused(&missing, 400, "missing q");
+    let bad = get(desk.s.port, "/api/workflow-parts/search?q=%zz");
+    assert_refused(&bad, 400, "invalid q");
+}
+
+#[test]
+fn the_skill_route_gives_the_type_the_target_and_the_reason_of_each_link() {
+    let desk = Desk::open("twf-links");
+    let skill = ok(&desk.s, "/api/skill-graph/skill/tdd");
+    let links = skill["outgoing"].as_array().unwrap();
+    assert!(!links.is_empty());
+    for link in links {
+        assert_eq!(link["from"], "tdd");
+        assert!(link["to"].is_string() && link["type"].is_string(), "{link}");
+        assert!(!link["reason"].as_str().unwrap().is_empty(), "{link}");
+        assert!(link["when"].is_array(), "{link}");
+    }
+}

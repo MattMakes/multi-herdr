@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn poll_until_gives_up_at_the_deadline_and_tests_once_more_first() {
         let mut calls = 0;
-        let started = Instant::now();
+        let started = test_clock();
         let done = poll_until(
             started + Duration::from_millis(60),
             Duration::from_millis(10),
@@ -512,8 +512,8 @@ mod tests {
             },
         );
         assert!(!done);
-        assert!(started.elapsed() >= Duration::from_millis(60));
-        assert!((2..=5).contains(&calls), "{calls} polls");
+        assert_eq!(now(), started + Duration::from_millis(60));
+        assert_eq!(calls, 5);
     }
 
     #[test]
@@ -726,9 +726,13 @@ exit 1
                 .status
                 .success()
         );
-        let host = crate::workspace::PaneHost::hc_app(crate::workspace::hc::HcApp::new(
-            &hc_bin, &app_bin, &sock,
-        ));
+        let env = crate::runtime::MapEnv::new("/")
+            .with("HC_TERMINAL_ID", "t9")
+            .with("HORCH_HC_BIN", &hc_bin.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app_bin.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy());
+        let ctx = crate::runtime::RuntimeContext::from_env(&env).unwrap();
+        let host = crate::workspace::PaneHost::of(&ctx);
         send_line(&host, "t1", "[sonnet-1] DONE: all green").unwrap();
 
         let blocked = send_line(&host, "t2", "[sonnet-1] DONE: blocked").unwrap_err();

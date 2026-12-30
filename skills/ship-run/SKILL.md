@@ -56,7 +56,7 @@ settled is permitted: its "Gotchas" say what is not done.
    - State `OPEN`: use this PR. When the argument `<base>` differs from
      `baseRefName`, run `gh pr edit <number> --base <base>`.
    - No PR exists: run `gh pr create --base <base> --head <branch> --title
-     "<fragment that names the change>" --body ""`. Step 6 writes the body.
+     '<fragment that names the change>' --body ""`. Step 6 writes the body.
    - State `MERGED` or `CLOSED`: stop and ask the operator.
    Check: `gh pr view <branch> --json state,baseRefName` says `OPEN` and the
    correct base.

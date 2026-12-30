@@ -19,6 +19,7 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::FileMode;
 use horch_core::taskledger::runs::Run;
 use horch_core::taskledger::{self, tasks};
+use horch_core::workspace::paneshell::shell_word;
 use horch_core::{clock, fsx};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -694,7 +695,8 @@ fn evaluate_check(stores: &Stores, slug: &str) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     bail!(
-        "the rules of run {slug} are not evaluated; run horch rules evaluate --run {slug} --apply"
+        "the rules of run {slug} are not evaluated; run horch rules evaluate --run {} --apply",
+        shell_word(slug)
     )
 }
 

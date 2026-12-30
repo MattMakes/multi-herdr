@@ -18,7 +18,7 @@ SKILL.md lists the most important rows. This file holds every row.
 | Removing a retired row broke many tests. | Tests use it as a fixture. | Keep the row. Remove it in a separate cleanup. |
 | Fixture or export rows were missing. | An imported module filtered a shared table on import. | Deep-copy the table before the import and restore it after. |
 | A second model gave different results from the same seed. | It replays a fixed draw order and a new factor took a draw. | Use the expected value of the new factor, not a new draw. |
-| A doc table tool cut sections, or changed the doc on each run. | The tool is not block-scoped or not idempotent. | Replace only a marked block. Restore with `git show HEAD:<file>`. |
+| A doc table tool cut sections, or changed the doc on each run. | The tool is not block-scoped or not idempotent. | Replace only a marked block. Restore with `git show 'HEAD:<file>'`. |
 | Sorting failed in Python 3. | Mixed key types in tuples. | Sort with `key=str`. |
 | Moving nodes between lists moved other nodes. | Layout derived from list order. | Keep the old layout slots. |
 | A slow generator looked stuck. | It runs a full simulation. | Send output to a file. Check the process list before you call it stuck. |

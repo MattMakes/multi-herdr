@@ -63,6 +63,10 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   assumption showed up late, as an open question in the spec or a review
   note. The idea-to-tickets steps start with a grill step, and closing a
   run says that a retro is available.
+- PRD before the interview (orchestrator and spec-writer briefings): the
+  operator asked for 1 skill that frames the product before it asks about
+  the design. Before this, no file held the problem, the users and the
+  evidence, so the spec writer had only the decisions.
 - Language rules in the retro (orchestrator briefing): the retro tests each
   language rule (design `ai_docs/plans/humanize-code/rules`, addendum 1).
 - Long content goes in a file (orchestrator and worker briefings): long
@@ -104,6 +108,11 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     rule about 3 checks.
   - 2 bullets gave the same order: fix every complexity finding, not only the
     displayed ones.
+- Error reports (worker briefing): the operator asked that a worker can hand an
+  error to a debugger and continue its own task. Before, a worker left its task
+  to fix the error or waited for an answer. The Codex rules get 1 allow rule
+  for `horch ledger debug`, which takes no check command
+  ([ADR 0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
 - Intake roles (report worker briefing):
   - The 5 shared intake roles carry `app-recreate` as well, because
     app-recreator spawns them for app recreation tasks.
@@ -119,3 +128,97 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
     nobody kept true. The briefing now names `ai_docs/plans/<slug>/spec.md`
     and `ai_docs/plans/<slug>/tickets/`, and says that a decision at the
     level of an ADR goes into the decision records of the project.
+- Gate with a default answer (orchestrator briefing): the question tool blocks
+  the turn, so the orchestrator reads no mail, and the tool still waits after
+  the default applied
+  ([ADR 0285](0285-operator-gate-with-default-answer-and-timeout.md)).
+- No early question about such a gate, and no advice against its default
+  (orchestrator briefing): in the first live run of `wf-bug-fix`
+  (2026-12-28), the orchestrator asked "Do you want me to skip the demo
+  video?" 2 times before the gate opened, and recommended no each time. The
+  workflow already sets the default, and the gate asks the question 1 time.
+- Request in a workflow plan (orchestrator briefing): ticket 01 of a
+  `wf-refactor` plan said "the area of the request" and nothing named the
+  area. `horch workflow plan --out` now refuses without `--request`.
+- A workflow before own tickets (orchestrator briefing): in the first live run
+  of `wf-rust-feature` (2026-12-28), the orchestrator wrote 2 tickets and did
+  not run `horch workflow list`, because the briefing named it only for "a
+  multi-phase journey". In another run it looked, and decided well that a
+  1-line bug needs no workflow, so a request for 1 ticket is an exception.
+- Parked worktree with no steward (orchestrator briefing): in the same run,
+  the briefing named a steward that did not run and forbade the triage, and
+  `horch ledger status` said to use the triage. The run could not settle. Now
+  the orchestrator gives the operator the path and the command.
+- Profile of a workflow run (orchestrator briefing): in the same run, phase 03
+  asked for a full review and got none, because the default profile `light`
+  has no `code-sweep` step and the briefing forbade `--verify`.
+  `horch workflow plan --out` now prints the line that makes the run. A
+  profile that the operator chose stays, and the output names the phases that
+  then get no review.
+- Answer of a gate, word for word (orchestrator briefing): an operator can
+  approve only a part, such as "only F1 and F3". The claim did not show that
+  answer, so a worker could do more than the operator approved. `add-map --into`
+  now refuses a gated ticket without `--answer`
+  ([ADR 0286](0286-fan-out-phases-expand-with-add-map-into.md)).
+- Text in a shell command (worker, orchestrator and report briefing): 112
+  files of `skills/`, `teammates/` and `workflows/` had a command that took
+  text from a document, a request or a file name with no single quotes. The
+  shell read a part of that text as its own syntax. The commands now have
+  single quotes, and `command_templates.rs` checks them. A worker also writes
+  commands that no file has, so the rule is in the 3 base files.
+- Reason of a ticket beside the phases (orchestrator briefing): in a run of
+  `wf-create-website` (2026-12-29), the orchestrator added a ticket for 4
+  review findings and stated the reason only in `## Goal`. The run could not
+  be read later for why the plan grew. Such a ticket now states why in
+  `## Context`.
+- A file change with no Edit tool (worker briefing): 8 teammates deny `Edit`
+  and keep `Write`, and the briefing told every worker to use the Edit tool.
+  On 2026-12-28, 3 live fires stopped for this: such a worker ran `sed -i`
+  and `git commit` in 1 command, and auto mode denied it. The briefing now
+  names the Write tool for that case, and `git commit` runs alone.
+  `golden_prompts.rs` checks the sentence for each such teammate.
+- Who answers a gate (orchestrator briefing): in the first live runs of
+  `wf-improve-website` and `wf-improve-app` (2026-12-28), the orchestrator
+  released gate 01 with text from the request and did not ask, and horch
+  recorded it as the answer of the operator. An approval or a choice now
+  needs the operator. A gate that asks for facts can take the words of the
+  request, marked "From the request:", so that a reader sees where the answer
+  came from.
+- No skipped phase and no own answer (orchestrator briefing): in the first
+  live run of `wf-improve-code-quality` (2026-12-28), the orchestrator planned
+  with `--skip 07,08` by its own decision and told the operator afterwards. It
+  also wrote "Not known" for the 7 questions of the workflow. 2 guides of
+  workflows offered `--skip` to the orchestrator. The briefing now has it ask
+  the operator, skip only on request, and read such a text as a choice of the
+  operator. A complete phase is still left out of a new plan of the same
+  workflow.
+- How to ask for a missing answer (orchestrator briefing): in the second
+  live run of `wf-remove-technical-debt` (2026-12-28), the orchestrator asked
+  with its own labels and added a question of its own. Its message named no
+  question of the workflow, so the run got no answer. It now asks with the key
+  and the ask text of each question, and puts nothing else in that message.
+- `claude -p` as a measured subject (worker briefing): the skill
+  `skill-comply` measures if an agent follows a skill, and its script starts
+  `claude -p` for that. The briefing forbids subagents, so a worker with such
+  a ticket had 2 rules that disagree. The exception covers only the script. A
+  worker still never starts `claude -p` itself.
+- Request to a local address (worker briefing): in a live workflow run
+  (2026-12-29), a worker started its test app on the port in `PORT` and sent
+  `POST`, `GET` and `DELETE` requests to the default port in the README of the
+  app. A program of the operator listened there and answered them.
+- Safeguard stop (worker and orchestrator briefings): in a live workflow run
+  (2026-12-29), a safeguard stopped a reviewer. The watchdog queued the task
+  again, and a 2nd worker started the same review and was stopped too. horch
+  then moved the task to its fallback teammate. What happens after a
+  safeguard stop is a decision of the operator.
+- When to ask a gate (orchestrator briefing): in 2 of 2 live runs of
+  `wf-create-app` (2026-12-29), the orchestrator asked for the go-on verdict of
+  phase 04 while phase 03 still ran, in its own words. The question matched no
+  gate, so both runs failed. A gate is now asked only when horch reports that
+  it waits, in the words of the gate.
+- Workflow list before 1 ticket (orchestrator briefing): the briefing told the
+  orchestrator to read the workflow list only for a request that needs more
+  than 1 ticket. In measured runs (2026-12-29) of requests that a workflow
+  fits, 17 of 30 runs went the right way. With this sentence, and 1 line in
+  each of 3 skills, 27 of 30 did. The list is now read also before the
+  orchestrator decides for 1 ticket or for an answer of its own.

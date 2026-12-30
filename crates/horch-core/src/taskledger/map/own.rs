@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use super::{field_block, ticket_facts, version_of, TicketFacts, TICKET_VERSION};
 use crate::taskledger::contention::god_files::GodFileJudgement;
 use crate::taskledger::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
+use crate::taskledger::model::WorkKind;
 use crate::taskledger::util::paths_overlap;
 
 const MAX_GROUP_NAME: usize = 40;
@@ -35,10 +36,11 @@ pub fn parse_worktree_line(line: &str) -> Result<WorktreeOverride, String> {
     match without_ticks(field_value(line)) {
         "isolated" => Ok(WorktreeOverride::Isolated),
         "shared" => Ok(WorktreeOverride::Shared),
+        "none" => Ok(WorktreeOverride::NoWorktree),
         name if is_group_name(name) => Ok(WorktreeOverride::Group(name.to_string())),
         other => Err(format!(
-            "Worktree '{other}' is not isolated, shared or a group name; a group name has 1 to \
-             {MAX_GROUP_NAME} characters from a-z, 0-9 and -, and does not start with -"
+            "Worktree '{other}' is not isolated, shared, none or a group name; a group name has \
+             1 to {MAX_GROUP_NAME} characters from a-z, 0-9 and -, and does not start with -"
         )),
     }
 }
@@ -145,8 +147,16 @@ fn validate_breaks_down_entries(facts: &TicketFacts, project: &ProjectLayout) ->
 }
 
 fn validate_worktree_override(facts: &TicketFacts, declares_break_down: bool) -> Option<String> {
-    let Some(WorktreeOverride::Group(name)) = &facts.worktree_override else {
-        return None;
+    let name = match &facts.worktree_override {
+        Some(WorktreeOverride::Group(name)) => name,
+        Some(WorktreeOverride::NoWorktree) if facts.kind != Some(WorkKind::Report) => {
+            return Some(
+                "Worktree is none, but only a ticket with Kind: report can work without a \
+                 worktree; write isolated, or leave the line out"
+                    .to_string(),
+            );
+        }
+        _ => return None,
     };
     if declares_break_down {
         return Some(format!(

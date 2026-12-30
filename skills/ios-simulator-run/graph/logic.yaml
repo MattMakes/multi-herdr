@@ -1,15 +1,16 @@
 schema_version: 1
 skill: ios-simulator-run
-source_digest: "sha256:c96f2577c2aed1cff5106fe9f12adc04bbbdd4d9fdd9094d026eccb007b25722"
+source_digest: "sha256:470a4c24ba8b8812f809e8d4cda9bf4915c7e5da3170f27b088a80c44932b4bc"
 kind: procedure
 category: apple
 intent: >-
-  Build, launch and inspect an iOS app on a booted simulator through the
-  MobileBuildMCP server (formerly XcodeBuildMCP 2.7.1), and fall back to
-  xcrun simctl when the server or its ui-automation workflow is missing. The
-  body also covers UI interaction by elementRef (snapshot, tap, type,
-  gesture, batch), runtime log capture, the build-failure stop rule and
-  troubleshooting for a stale elementRef or a wrong app.
+  Build, launch and inspect an iOS app on a simulator that the worker makes and
+  deletes itself, through the MobileBuildMCP server (formerly XcodeBuildMCP
+  2.7.1), and fall back to xcrun simctl when the server or its ui-automation
+  workflow is missing. The body also covers UI interaction by elementRef
+  (snapshot, tap, type, gesture, batch), runtime log capture, the
+  build-failure stop rule and troubleshooting for a stale elementRef or a
+  wrong app.
 triggers:
   - phrase: "run an iOS app on a simulator"
     when: "the task needs the app built and launched on a simulator"
@@ -27,10 +28,14 @@ triggers:
     when: "the task needs observed runtime behavior of an iOS app"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "no simulator is booted"
-    when: "the simulator list shows no Booted device"
+  - phrase: "make a simulator of your own"
+    when: "other workers or the operator can use the simulators that are already there"
     depth: 1
-    source: {file: SKILL.md, section: 1) Get a booted simulator}
+    source: {file: SKILL.md, section: 1) Make your own simulator}
+  - phrase: "delete the simulator you made"
+    when: "the run ends or fails and a simulator that the worker made still exists"
+    depth: 1
+    source: {file: SKILL.md, section: Clean up}
   - phrase: "MobileBuildMCP server is not connected"
     when: "the simulator tools are missing from the tool list"
     depth: 1
@@ -72,27 +77,28 @@ skill_links:
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Have a booted simulator and session defaults set."
+    goal: "Have a booted simulator of your own and session defaults set."
     entry_conditions: ["the task needs an iOS app on a simulator"]
-    exit_conditions: ["a simulator is Booted and session defaults hold project, scheme and simulatorId"]
+    exit_conditions: ["your simulator is Booted and session defaults hold project, scheme and simulatorId"]
     steps:
-      - id: list-simulators
-        when: "the task starts"
-        do: "List simulators with list_sims or xcrun simctl list devices available and pick a Booted one."
-        check: "the list names a simulator with state Booted, or none is booted"
-        source: {file: SKILL.md, section: 1) Get a booted simulator}
-      - id: boot-simulator
-        when: "no simulator is Booted"
-        do: "Boot the device the task names, else a recent iPhone on the newest runtime, with boot_sim or xcrun simctl boot then bootstatus -b. Never erase or delete a simulator."
-        check: "the simulator state is Booted"
-        needs: [list-simulators]
+      - id: create-simulator
+        when: "the task and the operator name no present simulator"
+        do: "Pick an installed runtime and a device type, run xcrun simctl create with your task or worker id in the name, and write the printed UDID in a file. Never install a runtime. Never use a present simulator that nobody named, also when it is Booted."
+        check: "xcrun simctl list devices shows the new name with the UDID in the file"
         optional: true
-        source: {file: SKILL.md, section: 1) Get a booted simulator}
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1) Make your own simulator}
+      - id: boot-simulator
+        when: "the UDID is known"
+        do: "Run xcrun simctl boot with the UDID, then bootstatus -b. Use this UDID in every later command, never the word booted."
+        check: "the state of this UDID is Booted"
+        needs: [create-simulator]
+        source: {file: SKILL.md, section: 1) Make your own simulator}
       - id: set-session-defaults
-        when: "a Booted simulator exists"
-        do: "Call session_set_defaults once with projectPath or workspacePath, scheme and simulatorId."
+        when: "your simulator is Booted"
+        do: "Call session_set_defaults once with projectPath or workspacePath, scheme and the UDID as simulatorId."
         check: "the session defaults hold the project, scheme and simulatorId"
-        needs: [list-simulators]
+        needs: [boot-simulator]
         source: {file: SKILL.md, section: 2) Set session defaults}
   - id: build-run
     type: ACT
@@ -196,13 +202,21 @@ scenes:
         source: {file: SKILL.md, section: iOS Simulator Run}
   - id: finalize
     type: FINALIZE
-    goal: "Report what was observed."
+    goal: "Delete the simulator you made and report what was observed."
     entry_conditions: ["the run is finished or stopped"]
-    exit_conditions: ["the report holds the commands, the observed results and any failure"]
+    exit_conditions: ["the simulator you made is deleted, and the report holds the commands, the observed results and any failure"]
     steps:
+      - id: delete-own-simulator
+        when: "the run is finished or failed, and you made a simulator"
+        do: "Stop each log stream, save the cited screenshots and log lines, then run xcrun simctl shutdown and xcrun simctl delete with the UDID you made. Never erase, delete or shut down another simulator."
+        check: "xcrun simctl list devices does not show your UDID, and every other simulator is still there"
+        needs: [create-simulator]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Clean up}
       - id: report-observations
         when: "the run is finished or stopped"
-        do: "Stop each log stream; leave the simulator and app running unless the task says to stop them; report the simulator, scheme and bundle id, build and launch result, UI steps, observations with screenshot paths and log lines, each fallback and the exact error for any step that did not work; do not state runtime behavior that was not observed."
+        do: "Report the simulator and whether you deleted it, the scheme and bundle id, build and launch result, UI steps, observations with screenshot paths and log lines, each fallback and the exact error for any step that did not work; do not state runtime behavior that was not observed."
         check: "the report holds every listed part and only observed behavior, and no stream started by the run is still running"
         needs: [confirm-launch]
         report_skip_reason: true

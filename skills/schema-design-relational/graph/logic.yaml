@@ -1,6 +1,6 @@
 schema_version: 1
 skill: schema-design-relational
-source_digest: "sha256:7103f094ff8cec161fcd6ad624ea3fca14a152ce34ad1424f7545e5a0df5b815"
+source_digest: "sha256:8bd54ce4610fdf2e861cf29bd660104778aa059430fcb7cb28f27ce9788d9553"
 kind: workflow
 category: backend
 intent: >-
@@ -15,6 +15,10 @@ intent: >-
   from interview answers to DDL. A fleet worker with no person answers
   from the brief and the code and sends open questions to the orchestrator.
 triggers:
+  - phrase: "entity relationship diagram or ERD"
+    when: "a new model starts from a sketch"
+    depth: 1
+    source: {file: references/today-and-tomorrow.md}
   - phrase: "new data model or schema for a relational database"
     when: "the task designs tables for PostgreSQL, MySQL or a similar engine"
     depth: 0

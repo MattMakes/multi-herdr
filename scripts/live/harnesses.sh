@@ -68,6 +68,8 @@ json_get() { python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t
 
 if ! command -v agy >/dev/null 2>&1; then
   skip agy "agy is not installed (curl -fsSL https://antigravity.google/cli/install.sh | bash)"
+elif grep -q "sign in" <<<"$(clean 60 agy models 2>&1 || true)"; then
+  skip agy "agy has no login: run agy once and finish the Google sign-in"
 else
   AGY_VERSION="$(agy --version 2>&1 | head -1)"
   pass agy-version "$AGY_VERSION"
@@ -297,6 +299,25 @@ elif out="$(within 30 pi --version 2>&1)"; then
 else
   fail pi-version "pi --version failed: $(head -1 <<<"$out"); add the HORCH_PI_BIN wrapper (U-30 Q1)"
 fi
+
+for h in claude codex agy pi; do
+  if ! command -v "$h" >/dev/null 2>&1; then
+    skip "$h" "not installed"
+  elif bash "$ROOT/scripts/live/hooks-$h.sh" --strict; then
+    pass "hooks-$h" "each step of scripts/live/hooks-$h.sh passed"
+  else
+    fail "hooks-$h" "a step of scripts/live/hooks-$h.sh failed; read its lines above"
+  fi
+done
+for h in opencode prime; do
+  bin="$h"
+  if [ "$h" = prime ]; then bin=prime-agent; fi
+  if command -v "$bin" >/dev/null 2>&1; then
+    skip "hooks-$h" "no native hooks; only the ledger events run there"
+  else
+    skip "$h" "not installed"
+  fi
+done
 
 rm -rf "$SCR/agyhome"
 exit $((FAILS > 0))

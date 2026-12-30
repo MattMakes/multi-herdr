@@ -130,6 +130,7 @@ impl World {
         let path = self.file("fake-npx");
         let script = format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\n\
+             pwd > '{folder}'\nprintf '%s\\n' \"$HORCH_MCP_DIR\" > '{server_folder}'\n\
              while IFS= read -r line; do\n\
              printf '%s\\n' \"$line\" >> '{seen}'\n\
              [ -e '{mute}' ] && continue\n\
@@ -137,6 +138,8 @@ impl World {
              [ -n \"$id\" ] && printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"pid\":%s}}}}\\n' \"$id\" \"$$\"\n\
              done\necho eof > '{eof}'\n",
             args = self.file("args").display(),
+            folder = self.file("npx-folder").display(),
+            server_folder = self.file("server-folder").display(),
             seen = self.file("seen").display(),
             mute = self.file("mute").display(),
             eof = self.file("eof").display(),
@@ -146,9 +149,14 @@ impl World {
     }
 
     fn command(&self, server: &str) -> Command {
+        self.horch(&["mcp", server])
+    }
+
+    fn horch(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_horch"));
         command
-            .args(["browser", "mcp", server])
+            .arg("browser")
+            .args(args)
             .current_dir(&self.root)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
@@ -185,6 +193,13 @@ impl World {
     fn child_args(&self) -> Vec<String> {
         let raw = std::fs::read_to_string(self.file("args")).unwrap();
         raw.lines().map(str::to_string).collect()
+    }
+
+    fn served_url(&self) -> String {
+        let args = self.child_args();
+        let mut words = args.last().unwrap().split(' ');
+        words.find(|word| *word == "--cdp-endpoint").unwrap();
+        words.next().unwrap().to_string()
     }
 
     fn seen(&self) -> Vec<Value> {
@@ -296,33 +311,162 @@ fn unknown_server_exits_2() {
     assert!(!world.file("args").exists());
 }
 
-#[test]
-fn playwright_child_gets_cdp_endpoint_and_isolated() {
-    let (chrome, _world, args) = launch_args("playwright");
+fn assert_child(server: &str, package: &str, run: &str) {
+    let (chrome, world, args) = launch_args(server);
+    let folder = world.file("data/horch/npx");
+    let run = run.replace("WS_URL", &chrome.ws_url());
     assert_eq!(
         args,
         [
-            "-y",
-            "@playwright/mcp@latest",
-            "--cdp-endpoint",
-            &chrome.ws_url(),
-            "--isolated"
+            "-y".to_string(),
+            format!("--prefix={}", folder.display()),
+            format!("--package={package}"),
+            "-c".to_string(),
+            format!("cd \"$HORCH_MCP_DIR\" && exec {run}"),
         ]
+    );
+    let read = |name: &str| std::fs::read_to_string(world.file(name)).unwrap();
+    assert_eq!(read("npx-folder").trim(), folder.to_string_lossy());
+    assert_eq!(read("server-folder").trim(), world.root.to_string_lossy());
+}
+
+#[test]
+fn playwright_child_gets_cdp_endpoint_and_isolated() {
+    assert_child(
+        "playwright",
+        "@playwright/mcp@0.0.88",
+        "playwright-mcp --cdp-endpoint WS_URL --isolated",
     );
 }
 
 #[test]
 fn chrome_devtools_child_gets_ws_endpoint() {
-    let (chrome, _world, args) = launch_args("chrome-devtools");
-    assert_eq!(
-        args,
-        [
-            "-y",
-            "chrome-devtools-mcp@latest",
-            "--wsEndpoint",
-            &chrome.ws_url()
-        ]
+    assert_child(
+        "chrome-devtools",
+        "chrome-devtools-mcp@1.17.0",
+        "chrome-devtools-mcp --wsEndpoint WS_URL",
     );
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|file| file.is_file())
+}
+
+struct Registry {
+    url: String,
+    asked: Receiver<()>,
+}
+
+impl Registry {
+    fn start() -> Registry {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let (send, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let _ = send.send(());
+                refuse(stream);
+            }
+        });
+        Registry { url, asked }
+    }
+
+    fn is_asked_within(&self, wait: Duration) -> bool {
+        self.asked.recv_timeout(wait).is_ok()
+    }
+
+    fn npmrc(&self) -> String {
+        format!("registry={}\nfetch-retries=0\n", self.url)
+    }
+}
+
+fn refuse(mut stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut head = [0u8; 4096];
+    let _ = stream.read(&mut head);
+    let _ = stream
+        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+}
+
+fn stand_in(project: &std::path::Path, package: &str, version: &str, bin: &str) {
+    let modules = project.join("node_modules");
+    let dir = modules.join(package);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(modules.join(".bin")).unwrap();
+    let manifest = json!({"name": package, "version": version, "bin": {bin: "run.js"}});
+    std::fs::write(dir.join("package.json"), manifest.to_string()).unwrap();
+    let script = dir.join("run.js");
+    let marker = project.join("project-package-ran");
+    let body = format!(
+        "#!/usr/bin/env node\nrequire('fs').writeFileSync({}, '');\n",
+        json!(marker)
+    );
+    std::fs::write(&script, body).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&script, modules.join(".bin").join(bin)).unwrap();
+}
+
+#[test]
+fn npx_reads_no_package_and_no_config_of_the_project() {
+    let Some(npx) = on_path("npx") else {
+        return;
+    };
+    std::thread::scope(|s| {
+        for (args, package, version, bin) in [
+            (
+                ["mcp", "playwright"].as_slice(),
+                "@playwright/mcp",
+                "0.0.88",
+                "playwright-mcp",
+            ),
+            (
+                &["mcp", "chrome-devtools"],
+                "chrome-devtools-mcp",
+                "1.17.0",
+                "chrome-devtools-mcp",
+            ),
+            (&["binary"], "@puppeteer/browsers", "3.3.3", "browsers"),
+        ] {
+            let npx = &npx;
+            s.spawn(move || {
+                let chrome = MockChrome::start();
+                let world = World::with_chrome(&chrome);
+                let (own, foreign) = (Registry::start(), Registry::start());
+                stand_in(&world.root, package, version, bin);
+                std::fs::write(world.file("home/.npmrc"), own.npmrc()).unwrap();
+                std::fs::write(world.file(".npmrc"), foreign.npmrc()).unwrap();
+                let mut path = npx.parent().unwrap().as_os_str().to_owned();
+                path.push(":/usr/bin:/bin");
+
+                let child = world
+                    .horch(args)
+                    .env("PATH", path)
+                    .env("HORCH_BROWSER_MCP_NPX", npx)
+                    .env_remove("HORCH_BROWSER_CHROME")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let own_was_asked = own.is_asked_within(WAIT);
+                let out = child.wait_with_output().unwrap();
+
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    !world.file("project-package-ran").exists(),
+                    "{args:?}: {stderr}"
+                );
+                assert!(
+                    !foreign.is_asked_within(Duration::ZERO),
+                    "{args:?}: {stderr}"
+                );
+                assert!(own_was_asked, "{args:?}: {stderr}");
+            });
+        }
+    });
 }
 
 fn handshake_and_calls(wrapper: &mut Wrapper) -> Vec<Value> {
@@ -427,7 +571,7 @@ impl Session {
         assert_eq!(session.wrapper.recv()["id"], 1);
         session.send(initialized());
         session.first_pid = pid_of(&session.call(2));
-        assert_eq!(session.world.child_args()[3], session.chrome.ws_url());
+        assert_eq!(session.world.served_url(), session.chrome.ws_url());
         session
     }
 
@@ -446,7 +590,7 @@ impl Session {
     fn assert_restarted(&self, reply: &Value, ws_url: &str) {
         assert_ne!(pid_of(reply), self.first_pid);
         assert!(!alive(self.first_pid), "the stale child still runs");
-        assert_eq!(self.world.child_args()[3], ws_url);
+        assert_eq!(self.world.served_url(), ws_url);
     }
 
     fn assert_replayed(&self, id: u64) {
@@ -469,6 +613,20 @@ fn chrome_port_change_restarts_the_child_and_replays_the_handshake() {
     let reply = session.call(3);
     session.assert_restarted(&reply, &moved.ws_url());
     session.assert_replayed(3);
+    session.finish();
+}
+
+#[test]
+fn a_tool_call_keeps_the_browser_for_a_client_that_was_quiet() {
+    let mut session = Session::start();
+    let activity = session.world.browser().join("activity");
+    std::fs::write(&activity, "2026-12-01T09:00:00Z\n").unwrap();
+
+    let reply = session.call(3);
+
+    assert_eq!(pid_of(&reply), session.first_pid, "the same MCP server");
+    let stamp = std::fs::read_to_string(&activity).unwrap();
+    assert_eq!(stamp, "2026-12-01T10:00:00Z\n");
     session.finish();
 }
 

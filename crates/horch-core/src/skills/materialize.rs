@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 
 use super::activation::{ResolvedSkillRef, SkillActivationPlan};
 use super::catalog::{CatalogEntry, CatalogSource, SkillCatalog};
@@ -108,6 +109,8 @@ fn copy_verified(entry: &CatalogEntry, from: &Path, target: &Path) -> Result<()>
         };
         bail!("{msg}");
     }
+    horch_marketplace::fsx::refuse_copy_into_itself(from, target, "HORCH_STATE_DIR")
+        .map_err(|e| anyhow!("skill '{}': {e}", entry.id))?;
     copy_tree(from, target)?;
     let actual = horch_marketplace::integrity::tree_digest(target)
         .map_err(|e| anyhow!("skill '{}': {e}", entry.id))?;
@@ -154,7 +157,9 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 fn copy_item(item: std::fs::DirEntry, to: &Path) -> Result<()> {
     let kind = item.file_type()?;
     let target = to.join(item.file_name());
-    if kind.is_dir() {
+    if is_python_cache(&item.path(), kind.is_dir())? {
+        Ok(())
+    } else if kind.is_dir() {
         copy_tree(&item.path(), &target)
     } else if kind.is_file() {
         std::fs::copy(item.path(), &target)
@@ -168,5 +173,44 @@ fn copy_item(item: std::fs::DirEntry, to: &Path) -> Result<()> {
 impl Drop for MaterializedSkills {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roster::{OperatorSkills, Teammate};
+    use crate::skills::SkillResolution;
+
+    #[test]
+    fn a_state_folder_inside_an_operator_skill_is_refused_and_nothing_is_copied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let skill = tmp.path().join("mine");
+        std::fs::create_dir(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: mine\ndescription: Probe skill.\n---\nBody.\n",
+        )
+        .unwrap();
+        let teammate = Teammate {
+            name: "probe".into(),
+            operator_skills: Some(OperatorSkills {
+                dir: tmp.path().display().to_string(),
+                names: vec!["mine".into()],
+            }),
+            ..Teammate::default()
+        };
+        let bundled = SkillCatalog::bundled().unwrap();
+        let resolution = SkillResolution::read(bundled, Some(&teammate), None, |_| Ok(())).unwrap();
+        let plan = resolution.plan(&teammate).unwrap();
+        let state = skill.join("state");
+
+        let err = MaterializedSkills::materialize(&plan, &resolution.into_catalog(), &state, "run")
+            .unwrap_err()
+            .to_string();
+
+        assert!(err.starts_with("skill 'mine': "), "{err}");
+        assert!(err.contains("HORCH_STATE_DIR"), "{err}");
+        assert!(!state.join("skill-bundles/run").exists());
     }
 }

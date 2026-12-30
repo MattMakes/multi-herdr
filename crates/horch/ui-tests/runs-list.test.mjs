@@ -22,6 +22,7 @@ function countingApi(list, board) {
     runsList: countCall.bind(null, calls, answers, 'runsList'),
     runBoard: countCall.bind(null, calls, answers, 'runBoard'),
     runTask: () => Promise.reject(new Error('no task')),
+    runWorkflow: () => Promise.resolve({ workflows: [], nodes: [], edges: [] }),
     agents: noRows
   };
   return { api, calls, answers };
@@ -233,4 +234,63 @@ test('a live refresh that ends after a scope switch does not paint the board of 
   await refresh;
   assert.match(view.render(undefined, ctx), /project scope board/);
   assert.doesNotMatch(view.render(undefined, ctx), /old scope board/);
+});
+
+const RUN_START = fixture('board-active.json').run.started_at;
+const SPEND = { data_starts_at: '2026-11-01T00:00:00Z', totals: { cost_usd: 4006.12, events: 900, unpriced_events: 0 } };
+const replyWith = extra => () => Promise.resolve({ ...SPEND, ...extra });
+const refuseCost = () => Promise.reject(new Error('HTTP 503'));
+const totalsOf = (cost, events, unpriced) => ({ totals: { cost_usd: cost, events, unpriced_events: unpriced } });
+
+async function costShown(breakdown, query = '?view=runs') {
+  const { api } = countingApi(realList, realBoard);
+  const calls = [];
+  const view = createRunsView();
+  const ctx = contextOf({ ...api, breakdown: params => calls.push(params) && breakdown() }, query);
+  const markup = assertCleanRender(view.render.bind(null, await view.load(ctx), ctx));
+  return { calls, cost: markup.match(/<p class="rb-cost">[\s\S]*?<\/p>/)[0].replace(/<[^>]*>/g, ''), markup };
+}
+
+test('a run shows its total since its start at list price and links to Explore', async () => {
+  const { calls, cost, markup } = await costShown(replyWith({}));
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].from, calls[0].filter], [RUN_START, ['run:run-board-demo']]);
+  assert.match(cost, /^\$4,006\.12 at list price\. This is not a bill: the fleet runs on a subscription\./);
+  assert.doesNotMatch(cost, /without a price|before/);
+  assert.match(markup, new RegExp(`data-action="run-cost" data-run="run-board-demo" data-from="${RUN_START}" data-to=""`));
+});
+
+test('the cost of a replayed run ends at the replayed time', async () => {
+  const { calls, markup } = await costShown(replyWith({}),'?view=runs&as_of=2026-12-01T12:00:00Z');
+  assert.equal(calls[0].to, '2026-12-01T12:00:00Z');
+  assert.match(markup, /data-action="run-cost"[^>]* data-to="2026-12-01T12:00:00Z"/);
+});
+
+test('the cost of a run marks the events without a price', async () => {
+  const { cost } = await costShown(replyWith(totalsOf(12.5, 40, 3)));
+  assert.match(cost, /^\$12\.50\* at list price/);
+  assert.match(cost, /\* 3 events without a price are not in this total\./);
+});
+
+test('a run whose events all have no price shows no 0 cost', async () => {
+  const { cost } = await costShown(replyWith(totalsOf(0, 3, 3)));
+  assert.equal(cost.includes('$'), false);
+  assert.match(cost, /3 events without a price/);
+});
+
+test('a run without events says that no cost is recorded', async () => {
+  const { cost, markup } = await costShown(replyWith(totalsOf(0, 0, 0)));
+  assert.equal(cost, 'No cost is recorded for this run.');
+  assert.doesNotMatch(markup, /data-action="run-cost"/);
+});
+
+test('the cost says from which day it counts when the records start after the run', async () => {
+  const { cost } = await costShown(replyWith({ data_starts_at: '2026-12-03T00:00:00Z' }));
+  assert.match(cost, /The records start on 2026-12-03, after the start of the run\./);
+});
+
+test('a failed cost request keeps the board and says so', async () => {
+  const { cost, markup } = await costShown(refuseCost);
+  assert.equal(cost, 'Could not read the cost of this run: HTTP 503');
+  assert.match(markup, /class="rb-counts"/);
 });

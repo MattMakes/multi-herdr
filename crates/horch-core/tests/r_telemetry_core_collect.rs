@@ -4,14 +4,14 @@ use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use common::*;
 use horch_core::clock;
 use horch_core::routing::quota::{PoolReading, QuotaFile, Window, POOL_CLAUDE};
-use horch_core::telemetry::collect::{Collector, Probing, TIDY_EVERY_MIN};
+use horch_core::telemetry::collect::{Collector, TIDY_EVERY_MIN};
 
 fn now() -> DateTime<Utc> {
     clock::parse("2026-09-28T18:00:00Z").unwrap()
 }
 
 fn collector(w: &World) -> Collector {
-    Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap()
+    open_collector(&w.state, w.loc.clone(), now())
 }
 
 fn ledger(w: &World, file: &str, records: &[(&str, &str, &str, &str)]) {
@@ -135,4 +135,56 @@ fn live_rows_show_working_records_and_hide_finished_ones_with_no_recent_event() 
             ("zeta", true, "z task"),
         ]
     );
+}
+
+fn quota_path(w: &World) -> std::path::PathBuf {
+    horch_core::telemetry::dir(&w.state).join("quota.json")
+}
+
+fn set_aside(w: &World) -> Vec<Vec<u8>> {
+    let files = std::fs::read_dir(horch_core::telemetry::dir(&w.state)).unwrap();
+    files
+        .map(|f| f.unwrap())
+        .filter(|f| {
+            f.file_name()
+                .to_string_lossy()
+                .starts_with("quota.damaged-")
+        })
+        .map(|f| std::fs::read(f.path()).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_damaged_quota_file_is_set_aside_before_a_new_one_is_written() {
+    let w = world(Part::Whole);
+    let mut c = collector(&w);
+    for damaged in [&b"{\"schema\": 1, \"pools\": {"[..], &[0xff, 0xfe][..]] {
+        std::fs::write(quota_path(&w), damaged).unwrap();
+        c.tick(now()).unwrap();
+        c.tick(now()).unwrap();
+        assert!(set_aside(&w).contains(&damaged.to_vec()));
+        QuotaFile::read(&quota_path(&w)).unwrap();
+    }
+    assert_eq!(set_aside(&w).len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quota_file_that_cannot_be_read_stays_and_the_tick_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world(Part::Whole);
+    collector(&w).tick(now()).unwrap();
+    let path = quota_path(&w);
+    let before = std::fs::read(&path).unwrap();
+    let mode = |mode| {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o000);
+
+    let ticked = collector(&w).tick(now());
+
+    mode(0o600);
+    ticked.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(set_aside(&w).is_empty());
 }

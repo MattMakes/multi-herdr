@@ -54,12 +54,12 @@ Make 1 `48 kHz` mono PCM file for each scene with non-empty `narration`.
 Use the first engine that is installed, in this order:
 
 1. `piper` with a voice model already on disk:
-   `echo "<text>" | piper --model <voice.onnx> --output_file /tmp/vo.wav`
+   `echo '<text>' | piper --model <voice.onnx> --output_file /tmp/vo.wav`
 2. `kokoro` with weights already on disk.
 3. macOS `say`. It is always present and deterministic for a given voice:
 
 ```bash
-say -v Samantha -o /tmp/vo-s01-hook.aiff "Stop debugging flaky tests by hand."
+say -v Samantha -o /tmp/vo-s01-hook.aiff 'Stop debugging flaky tests by hand.'
 ffmpeg -hide_banner -v error -y -i /tmp/vo-s01-hook.aiff -ar 48000 -ac 1 \
   -c:a pcm_s16le audio/vo-s01-hook.wav
 ```
@@ -162,7 +162,8 @@ Steps 3b, 4 and 4b are in `references/sync-sfx-music.md`, 1 section each:
    `scene.start_sec + narration.lead_in_sec` (default `0.15 s`).
 2. Duck the music under the voice by `8-12 dB` with
    `sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250` (attack
-   `30 ms`, release `250 ms`). Volume automation with `volume` and `enable` is
+   `30 ms`, release `250 ms`). Pad both inputs and trim the output, as in the
+   reference, or a random part of the end is lost. Volume automation with `volume` and `enable` is
    the alternative. Also write the ducked bed alone to `audio/bed.wav` for the
    effect margin check.
 3. Mix voice, ducked music and SFX with `amix ... normalize=0` into

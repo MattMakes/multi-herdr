@@ -10,7 +10,7 @@ use horch_core::execution::{
     ExecutionPlan, ExecutionStatus, LaunchStage, ReportTarget, SpawnRequest, TilingMode,
 };
 use horch_core::ids::{ExecutionId, SessionId};
-use horch_core::messaging::brief::SCHEMA;
+use horch_core::messaging::brief::{Brief, SCHEMA};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::roster::{Phase, Roster};
 use horch_core::routing::policy::{BalanceMode, Policy};
@@ -38,14 +38,16 @@ fn world_with(extra: &[(&str, &str)]) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let mut env = MapEnv::new(&project)
-        .with(
-            "HORCH_STATE_DIR",
-            &tmp.path().join("state").to_string_lossy(),
-        )
-        .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
-        .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
-        .with_exe("/opt/horch/bin/horch");
+    let mut env = MapEnv {
+        exe: Some("/opt/horch/bin/horch".into()),
+        ..MapEnv::new(&project)
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
+    };
     for (key, value) in extra {
         env = env.with(key, value);
     }
@@ -278,9 +280,11 @@ fn a_resume_whose_record_vanished_is_refused() {
 
 #[test]
 fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
+    let ledger_dir = tempfile::tempdir().unwrap();
+    let ledger_db = ledger_dir.path().join("horch.db");
     let w = world_with(&[
         ("HORCH_TEAMMATES_DIR", "/roster"),
-        ("HORCH_LEDGER_DB", "/ledger/horch.db"),
+        ("HORCH_LEDGER_DB", &ledger_db.to_string_lossy()),
         ("HORCH_CLAUDE_BIN", "/bin/claude-x"),
         ("HORCH_CODEX_BIN", "/bin/codex-x"),
         ("HORCH_PI_BIN", "/bin/pi-x"),
@@ -304,7 +308,8 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
     };
     service.spawn(plan, Some("sonnet-9")).unwrap();
 
-    let brief = w.mailbox.read_brief("sonnet-9").unwrap();
+    let record = w.store.read().unwrap().remove(0);
+    let brief = w.mailbox.recorded_brief(&record).unwrap();
     let state = w._tmp.path().join("state");
     let project = w.ctx.paths.project().unwrap();
     let same_resolved = serde_json::to_value(&brief.resolved).unwrap()
@@ -353,7 +358,7 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
         ("worker_id", brief.worker_id.as_deref() == Some("worker-7")),
         (
             "ledger_db",
-            brief.ledger_db.as_deref() == Some("/ledger/horch.db"),
+            brief.ledger_db.as_deref().map(Path::new) == Some(&ledger_db),
         ),
         ("controller", brief.controller.as_deref() == Some("ctl-1")),
         ("backend", brief.backend == Backend::Hc),
@@ -363,8 +368,11 @@ fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
         lost.is_empty(),
         "the written brief lost or changed: {lost:?}"
     );
+    assert_every_field_has_a_row(&brief, &rows);
+}
 
-    let written = serde_json::to_value(&brief).unwrap();
+fn assert_every_field_has_a_row(brief: &Brief, rows: &[(&str, bool)]) {
+    let written = serde_json::to_value(brief).unwrap();
     let unchecked: Vec<&String> = written
         .as_object()
         .unwrap()

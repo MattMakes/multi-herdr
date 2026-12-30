@@ -26,9 +26,9 @@ and do not ask anyone to send you a key.
 | Location | How | Watch for |
 |---|---|---|
 | This folder | Run in place | Edits are visible to anyone using the folder |
-| New git branch | `git switch -c <name>` after the restore point exists | State files show as untracked. Make no commits. |
+| New git branch | `git switch -c <name>` after the restore point exists | Commit no project file, only the research folder |
 | Virtual environment | `python3 -m venv --system-site-packages <folder>`, placed in the restore folder | Isolates packages, not files |
-| Docker container (recommended) | The command below, with an image that is already local | The scorer sees only the folder that you mount |
+| Docker container (recommended) | The skill `isolated-experiment-runs`, with an image that is already local | The scorer sees only the folder that you mount |
 | Modal | The scoring command calls the `modal` client | Costs money, so it is behind the paid gate |
 | RunPod | Create one machine with `runpodctl`, then work over `ssh` | Costs money until it is removed, so it is behind the paid gate |
 
@@ -36,36 +36,19 @@ This skill installs and fetches nothing, and it never adds a package to the syst
 Python. If a package or an image is missing, name it and ask the requester to
 provide it or to pick another location.
 
-### The container command
+### The score in a container
 
-Put this command in the runner in place of `./approved-benchmark`:
+Type no `docker run` command yourself. The skill `isolated-experiment-runs` scans the
+project for secrets, prints each container command and stops the container at the time
+limit. If it is not in your bundle, read it with
+`horch skills read isolated-experiment-runs`.
 
-```sh
-docker run --rm --pull never --name metric-loop-<slug> \
-  --network none \
-  --cap-drop ALL --security-opt no-new-privileges=true \
-  --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m \
-  --memory 4g --memory-swap 4g --cpus 2 --pids-limit 256 \
-  --user "$(id -u):$(id -g)" --env HOME=/tmp \
-  --env HTTP_PROXY= --env http_proxy= --env HTTPS_PROXY= --env https_proxy= \
-  --env FTP_PROXY= --env ftp_proxy= --env NO_PROXY= --env no_proxy= \
-  --env ALL_PROXY= --env all_proxy= \
-  --mount "type=bind,source=<absolute project folder>,target=/work,readonly" \
-  --workdir /work \
-  <image>@sha256:<digest> <scoring command>
-```
-
-- Mount only the folder that the scorer needs. Never mount the home folder, a folder
-  above it, or the Docker socket. If the folder holds a `.env` file, a key or another
-  secret, mount a smaller folder or ask the requester to move the secret.
-- Pass a variable only as `--env NAME=value`, and only one that the requester named.
-  `--env NAME` without a value copies the value from the host. The empty proxy
-  variables stop Docker from adding the ones in its own settings.
-- A scorer that writes files writes them to `/tmp`. A network, a GPU or a higher limit
-  needs a yes.
-- Killing the runner does not stop the container. After a timeout, run
-  `docker stop metric-loop-<slug>`. If `docker run` failed because the name is in use,
-  that container is not yours: leave it alone and pick another name.
+1. Do its steps 1 to 5 before the baseline, with `loop` as the experiment name.
+2. Create 1 idle container for the whole loop, as its `references/repeated-runs.md`
+   says.
+3. Take the function `run_benchmark` from the section "As the scoring command of a
+   loop" of that page, and put it in the runner in place of the one there.
+4. Remove the container when the loop ends, before the report.
 
 Advice when a hosted option is on the table:
 
@@ -115,7 +98,8 @@ Limits
   A failure is a crash, a timeout or an unreadable score.
   A scored attempt that loses is not a failure.
 
-Files I will create: experiment-loop.sh (runner), experiment-loop.jsonl (log), experiment-loop.md (notes)
+Files I will create: experiment-loop.sh (runner), experiment-loop.jsonl (log), experiment-loop.md (notes),
+                     best.patch (the kept change; the project files go back to the restore point)
 Restore folder:      ai_docs/research/<slug>/experiments/restore/
 How I roll back:     I copy touched files before each attempt, and put those
                      copies back if the attempt does not win.

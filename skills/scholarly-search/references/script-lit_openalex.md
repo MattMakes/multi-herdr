@@ -27,7 +27,9 @@ NAME_SEARCH = {
 }
 USAGE = "openalex_usage"
 LONGEST_SEARCH = 1500
-SEARCH_SETTINGS = ("work_type", "venue", "sort")
+DEEPEST = 10000
+KEYWORD_SETTINGS = ("sort", "search_in", "page")
+SEARCH_SETTINGS = ("work_type", "venue", *KEYWORD_SETTINGS)
 SETTINGS = ("year_from", "year_to", "open_access_only", "max_records", "works_sample",
 	*SEARCH_SETTINGS)
 WORK_TYPES = ("article", "book", "book-chapter", "book-review", "conference-abstract",
@@ -108,16 +110,27 @@ def read_request(text):
 
 def refuse_stray_settings(command, settings):
 	stray = [name for name in SEARCH_SETTINGS if name in settings]
-	if command == CITATIONS and stray == ["sort"]:
+	if command == CITATIONS and set(stray) <= {"sort", "page"}:
 		return
 	if stray and command not in (None, KEYWORDS):
 		raise lit.InputError(f"{command} does not take {', '.join(stray)}. Only a search for "
-			f"works does, and {CITATIONS} takes sort.")
+			f"works does, and {CITATIONS} takes sort and page.")
 
 def read_cap(settings, limit):
 	if "max_records" in settings:
 		return lit.whole(settings["max_records"], "max_records", 1, 50)
 	return lit.bounded(limit)
+
+def read_page(settings, cap):
+	"""Return the page number. OpenAlex refuses a page past its first 10000 works."""
+	page = settings.get("page", "1")
+	if not re.fullmatch(r"[1-9][0-9]{0,8}", page):
+		raise lit.InputError("page must be a whole number, and the first page is 1.")
+	last = DEEPEST // cap
+	if int(page) > last:
+		raise lit.InputError(f"OpenAlex gives only the first {DEEPEST} works of a search. With "
+			f"{cap} records on a page, the last page is {last}. Split the search by year.")
+	return int(page)
 
 def read_abstract(index):
 	"""Put the words of an inverted index back in order."""
@@ -236,6 +249,20 @@ def listing(call, path, params, mode, record, cap, notes=(), **extra):
 	return call.result("openalex", mode, found, total=total, notes=notes,
 		truncated=total > len(found), **extra)
 
+def work_pages(call, params, mode, cap, page, **extra):
+	"""List 1 page of works, and name the next page when there is one."""
+	result = listing(call, "/works", [*params, ("select", WORK_FIELDS),
+		("page", page if page > 1 else None)], mode, work_record, cap, **extra)
+	result["truncated"] = result["total"] > page * cap
+	reachable = page < DEEPEST // cap
+	result["next_page"] = page + 1 if result["truncated"] and reachable else None
+	if result["truncated"] and not reachable:
+		result["notes"].append(f"OpenAlex gives only the first {DEEPEST} works of a search. "
+			"Split the search by year to get the others.")
+	if page > 1 and not result["returned"]:
+		result["notes"].append(f"Page {page} is past the last page of this search.")
+	return result
+
 def venue_ident(call, text):
 	"""Return the S identifier of a venue filter. OpenAlex filters by it in both searches."""
 	step = venue_step(text)
@@ -274,14 +301,24 @@ def read_order(words, settings, flag):
 		raise lit.InputError("The order relevance needs search words.")
 	return order
 
+def word_filter(words, settings):
+	"""Return the filter for a search in title and abstract, or None for the full text."""
+	if "search_in" not in settings:
+		return None
+	if settings["search_in"].lower() != "title_abstract":
+		raise lit.InputError("search_in can only be title_abstract.")
+	if not words:
+		raise lit.InputError("search_in needs search words.")
+	return "title_and_abstract.search:" + lit.squeeze(re.sub(r"[,|!]", " ", words))
+
 def keyword_search(call, words, settings, cap, flag):
-	order = read_order(words, settings, flag)
-	filters = work_filters(call, settings)
+	order, page = read_order(words, settings, flag), read_page(settings, cap)
+	narrow = word_filter(words, settings)
+	filters = ",".join(filter(None, [work_filters(call, settings), narrow])) or None
 	if not words and not filters:
 		raise lit.InputError(f"{KEYWORDS} needs {NEEDS[KEYWORDS]}.")
-	return listing(call, "/works", [("search", words or None), ("filter", filters),
-		("sort", ORDERS[order]), ("select", WORK_FIELDS)], "work-search", work_record, cap,
-		sort=order)
+	return work_pages(call, [("search", None if narrow else words or None), ("filter", filters),
+		("sort", ORDERS[order])], "work-search", cap, page, sort=order)
 
 def find_entity(call, path, params=()):
 	"""Load 1 work, author or venue. Return None when there is none."""
@@ -336,11 +373,11 @@ def unknown(what, argument):
 def absent(call, mode, what, argument):
 	return call.result("openalex", mode, [], notes=[unknown(what, argument)])
 
-def about_work(call, command, argument, cap, order):
+def about_work(call, command, argument, cap, order, page):
 	"""Run a command that needs 1 work."""
 	mode, describe = {
 		"openalex_get_work": ("work", get_work),
-		CITATIONS: ("citations", partial(citations, order=order)),
+		CITATIONS: ("citations", partial(citations, order=order, page=page)),
 		"openalex_references": ("references", references),
 	}[command]
 	ident = read_ident(argument) or ""
@@ -355,10 +392,10 @@ def get_work(call, work, cap):
 	return call.result("openalex", "work",
 		[{**work_record(work, ALL_AUTHORS), "referenced_works": cited_ids(work)}])
 
-def citations(call, work, cap, order):
+def citations(call, work, cap, order, page):
 	ident = short(work["id"])
-	return listing(call, "/works", [("filter", f"cites:{ident}"), ("sort", ORDERS[order]),
-		("select", WORK_FIELDS)], "citations", work_record, cap, cited_work=ident, sort=order)
+	return work_pages(call, [("filter", f"cites:{ident}"), ("sort", ORDERS[order])], "citations",
+		cap, page, cited_work=ident, sort=order)
 
 def references(call, work, cap):
 	ids = cited_ids(work)
@@ -405,8 +442,9 @@ def usage(call):
 	host = lit.SERVICES["openalex"].host
 	if not call.client.keys[host]:
 		return call.result("openalex", "usage", [], notes=[
-			f"The setting {lit.KEYS[host].variable} is empty. OpenAlex reports an allowance "
-			"only for a key, so no request was sent."])
+			f"The setting {lit.KEYS[host].variable} is empty. This command needs a key, so no "
+			"request was sent. Without a key, each OpenAlex search shows budget_left_usd in "
+			"provenance.requests."])
 	limits = lit.dig(call.get_json("openalex", "/rate-limit"), "rate_limit")
 	if not isinstance(limits, dict):
 		raise call.unreadable("openalex", "it holds no allowance")
@@ -420,8 +458,10 @@ def usage(call):
 
 def topic(call, words, settings, limit, notes=()):
 	"""Search by meaning. The filters of the keyword search can narrow it."""
-	if "sort" in settings:
-		raise lit.InputError(f"A search by meaning has 1 fixed order. Use {KEYWORDS} with sort=.")
+	stray = [name for name in KEYWORD_SETTINGS if name in settings]
+	if stray:
+		raise lit.InputError(f"A search by meaning has 1 fixed order and 1 page. For "
+			f"{', '.join(stray)}, use {KEYWORDS}.")
 	params = [("search.semantic", words), ("filter", work_filters(call, settings)),
 		("select", WORK_FIELDS)]
 	return listing(call, "/works", params, "semantic-search", work_record,
@@ -450,6 +490,8 @@ def run(call, text, limit, sort=None):
 		return get_author(call, argument, settings)
 	if command == "openalex_venue_info":
 		return venue(call, argument, cap)
-	order = read_order("", settings, sort) if command == CITATIONS else None
-	return about_work(call, command, argument, cap, order)
+	cites = command == CITATIONS
+	order = read_order("", settings, sort) if cites else None
+	page = read_page(settings, cap) if cites else None
+	return about_work(call, command, argument, cap, order, page)
 ```

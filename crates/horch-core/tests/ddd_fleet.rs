@@ -166,7 +166,7 @@ fn ddd_orchestrate_belongs_to_the_orchestrators_only() {
     }
     let mut opus = roster.require("opus").unwrap().clone();
     opus.skills.push("ddd-orchestrate".into());
-    roster.insert_for_test(opus);
+    crate::common::insert_teammate(&mut roster, opus);
     let problems = roster.check();
     assert!(
         problems

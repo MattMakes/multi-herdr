@@ -67,7 +67,12 @@ function recordCall(calls, name, params, signal) {
 }
 
 const recorder = (calls, name) => recordCall.bind(null, calls, name);
-const fakeApi = calls => ({ series: recorder(calls, 'series'), breakdown: recorder(calls, 'breakdown'), invocations: recorder(calls, 'invocations') });
+const WORKFLOWS = { workflows: [
+  { id: 'ship', name: `Ship ${HOSTILE}`, source: 'yours', skills: ['tdd'], teammates: ['opus'] },
+  { id: 'other', name: 'Other', source: 'yours', skills: ['check'], teammates: ['idle-mate'] },
+  { id: 'wf-bug-fix', name: 'Fix a bug', source: 'built-in', skills: ['tdd'], teammates: ['opus'] }
+] };
+const fakeApi = calls => ({ workflows: async () => WORKFLOWS, series: recorder(calls, 'series'), breakdown: recorder(calls, 'breakdown'), invocations: recorder(calls, 'invocations') });
 const pusher = list => (...values) => list.push(values);
 
 function fakeContext(overrides = {}) {
@@ -298,7 +303,8 @@ test('the drawer shows 6 tiles and every section', () => {
 test('the drawer puts the filter action in the header and follows the answer-first order', () => {
   const markup = teammate.render(DRAWER_DATA, fakeContext());
   const head = markup.slice(0, markup.indexOf('drawer-stats'));
-  assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button><button data-close="drawer">/);
+  assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button>[\s\S]*<button data-close="drawer">/);
+  assert.match(head, /data-action="openGraph" data-teammate="opus"/);
   const order = DRAWER_ORDER.map(text => markup.indexOf(text));
   assert.deepEqual(order, ascending(order));
 });
@@ -386,4 +392,18 @@ test('a median of 60 minutes or more shows as a duration', () => {
   assert.equal(medianText(1864.9), '1d 7h');
   assert.equal(medianText(95), '1h 35m');
   assert.equal(medianText(null), '—');
+});
+
+const idOf = item => item.id;
+const refuseBusy = () => Promise.reject(new Error('busy'));
+
+test('the drawer lists only the named workflows of the operator that use the teammate', async () => {
+  const { uses } = await teammate.load('opus', fakeContext(), new AbortController().signal);
+  assert.deepEqual(uses.map(idOf), ['ship']);
+});
+
+test('the drawer still loads when the workflows cannot be read', async () => {
+  const ctx = fakeContext();
+  ctx.api.workflows = refuseBusy;
+  assert.equal((await teammate.load('opus', ctx, new AbortController().signal)).uses, null);
 });

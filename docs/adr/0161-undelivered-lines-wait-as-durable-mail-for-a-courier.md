@@ -38,6 +38,30 @@ delivered twice (#67, #177).
   pending. A message enqueued while this courier was deciding to exit found
   the lock held, so its own courier exited at once. Without the second look
   that mail would wait for the next courier.
+- A courier keeps its lock only while it can reach a pane or the relay. When it
+  reaches none, it releases the lock, waits 1 poll and takes the lock again. If
+  another courier has the lock then, it ends. So a courier that can never
+  deliver (its process has no access to the pane host) does not stop one that
+  can, and a courier still outlives an outage of the pane host.
+- A new courier tries for 10 s to get the lock, because the holder can be a
+  courier that releases it after its round.
+- Mail can pass from 1 courier to another during an outage. So a courier that
+  redelivered a line leaves a marker in `redelivered/` beside `pending/`
+  (`Mail::mark_redelivered`), and the next courier sends only the digest for
+  that mail.
+- A push that failed leaves a marker in `missed/` beside `pending/`
+  (`Mail::mark_missed`). The supervisor of each worker (`mail::watch_missed`,
+  started in `PaneWorker::launch`) looks for marked mail every 5 s, and 1 last
+  time when its agent has ended. It starts 1 courier for each new marked mail
+  when no courier has the lock. At the last look it starts one also when the
+  lock is held, because the holder can be a courier that cannot deliver.
+  Pending mail with no marker starts nothing: its push can still run, and a
+  courier would then deliver the line a second time.
+- Each round, before it reads or writes anything, the courier compares the
+  lock file it holds with the file at that path (`fsx::FileAtPath`, device and
+  inode). When the path is gone or holds another file, its state folder was
+  deleted or replaced, and the courier ends with exit 0. An error that is not
+  "not found" does not end it. The watchdog does the same with its ledger file.
 - `taskledger_watch::pass` shares 1 push budget across every wake of a
   watchdog pass (#67, #177). An orchestrator pane that is not ready cannot
   stall the pass. Undelivered wakes stay queued and the courier delivers

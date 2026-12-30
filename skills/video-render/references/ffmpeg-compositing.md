@@ -1,6 +1,6 @@
 # ffmpeg compositing and publish reference
 
-Commands for Steps 3 and 4 of the video-render skill. `scripts/assemble_master.mjs`
+Commands for Steps 3 and 5 of the video-render skill. `scripts/assemble_master.mjs`
 runs Sections 2 to 6 for you. Read them to understand or debug its filter
 graph. Every command runs from the video project directory. The example film is `60 fps`, `1920x1080`,
 3 scenes:
@@ -14,8 +14,9 @@ graph. Every command runs from the video project directory. The example film is 
 `meta.duration_sec` is `13.00`, so the master has `780` frames.
 
 The local `ffmpeg` has `overlay`, `xfade`, `concat`, `loudnorm` and `ebur128`.
-It has no `drawtext`, `subtitles` or `ass`. All text arrives as Chrome-rendered
-PNG frames.
+All text arrives as Chrome-rendered PNG frames, not through `drawtext`,
+`subtitles` or `ass`: those filters depend on how `ffmpeg` was built, and HTML
+text keeps the fonts and the style of the scenes.
 
 ## 1. Frame arithmetic
 
@@ -193,7 +194,8 @@ Notes:
   (`encoded-gates.md`, section "Audio length"). That pad closes only the
   rounding gap. A `mix.wav` shorter than `meta.duration_sec` by more than 1
   frame is an audio defect. Send it back to video-audio. Do not pad it to hide
-  the gap.
+  the gap: `assemble_master.mjs` exits `1` on it. `--pad-mix` is for a film that
+  ends in silence on purpose.
 - Do not run `loudnorm` on the master. `audio/mix.wav` is already mastered to
   `-14 LUFS` and `-1.0 dBTP`. AAC encoding can raise the true peak by up to
   `+4 dB` with native `aac`. The scripts prefer macOS `aac_at`. Check the

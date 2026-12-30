@@ -1,0 +1,35 @@
+{
+  "task": "Turn the rough notes for overdue-loan reminders in a small tool-library CLI into planning material that a spec can be written from, without writing the spec or code, while the operator is away.",
+  "files": {
+    "toollib.py": "\"\"\"Command line tool for the loans of a neighbourhood tool library.\"\"\"\nimport argparse\nimport datetime as dt\nimport json\nfrom pathlib import Path\n\nLOAN_DAYS = 14\n\n\ndef load(path):\n    if not path.exists():\n        return {\"members\": {}, \"loans\": []}\n    return json.loads(path.read_text(encoding=\"utf-8\"))\n\n\ndef save(path, data):\n    path.write_text(json.dumps(data, indent=2) + \"\\n\", encoding=\"utf-8\")\n\n\ndef add_member(data, name, email=None, phone=None):\n    data[\"members\"][name] = {\"email\": email, \"phone\": phone}\n\n\ndef lend(data, tool, member, today):\n    if member not in data[\"members\"]:\n        raise ValueError(f\"unknown member: {member}\")\n    if any(l[\"tool\"] == tool and l[\"returned\"] is None for l in data[\"loans\"]):\n        raise ValueError(f\"already on loan: {tool}\")\n    due = today + dt.timedelta(days=LOAN_DAYS)\n    data[\"loans\"].append({\"tool\": tool, \"member\": member, \"due\": due.isoformat(), \"returned\": None})\n\n\ndef give_back(data, tool, today):\n    for loan in data[\"loans\"]:\n        if loan[\"tool\"] == tool and loan[\"returned\"] is None:\n            loan[\"returned\"] = today.isoformat()\n            return\n    raise ValueError(f\"not on loan: {tool}\")\n\n\ndef open_loans(data):\n    return [l for l in data[\"loans\"] if l[\"returned\"] is None]\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog=\"toollib\")\n    parser.add_argument(\"--data\", type=Path, default=Path(\"toollib.json\"))\n    sub = parser.add_subparsers(dest=\"command\", required=True)\n    member = sub.add_parser(\"add-member\")\n    member.add_argument(\"name\")\n    member.add_argument(\"--email\")\n    member.add_argument(\"--phone\")\n    out = sub.add_parser(\"lend\")\n    out.add_argument(\"tool\")\n    out.add_argument(\"member\")\n    back = sub.add_parser(\"return\")\n    back.add_argument(\"tool\")\n    sub.add_parser(\"loans\")\n    args = parser.parse_args(argv)\n\n    data = load(args.data)\n    today = dt.date.today()\n    try:\n        if args.command == \"add-member\":\n            add_member(data, args.name, args.email, args.phone)\n        elif args.command == \"lend\":\n            lend(data, args.tool, args.member, today)\n        elif args.command == \"return\":\n            give_back(data, args.tool, today)\n        else:\n            for loan in open_loans(data):\n                print(f\"{loan['tool']}\\t{loan['member']}\\tdue {loan['due']}\")\n            return 0\n    except ValueError as error:\n        parser.error(str(error))\n    save(args.data, data)\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n",
+    "test_toollib.py": "import datetime as dt\nimport unittest\n\nimport toollib\n\n\nclass LoanTest(unittest.TestCase):\n    def test_lend_and_return(self):\n        data = {\"members\": {}, \"loans\": []}\n        toollib.add_member(data, \"Ana\")\n        toollib.lend(data, \"drill\", \"Ana\", dt.date(2026, 1, 1))\n        self.assertEqual(toollib.open_loans(data)[0][\"due\"], \"2026-01-15\")\n        toollib.give_back(data, \"drill\", dt.date(2026, 1, 3))\n        self.assertEqual(toollib.open_loans(data), [])\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "docs/ideas/overdue-reminders.md": "# Idea: overdue reminders\n\nTools keep coming back late and the next person goes without. Our volunteers only notice when someone asks for a tool that is still out.\n\nI'd like the CLI to help us remind people. A volunteer runs something at the start of a shift and sees who is late, with a friendly message ready for each of them.\n\nMaybe repeat offenders shouldn't be able to borrow for a while? Not sure.\n\nSome members never gave us an email address.\n",
+    "docs/glossary.md": "# Glossary\n\n- Member: a person who may borrow tools.\n- Volunteer: a person who runs the desk and uses this CLI.\n- Loan: 1 tool lent to 1 member, open until the tool is returned.\n",
+    "docs/adr/0001-offline-only.md": "# 1. The CLI works offline\n\nStatus: accepted\n\nThe desk laptop is in a shed with no reliable connection. The CLI makes no network calls and uses only the Python standard library.\n",
+    "ai_docs/plans/overdue-reminders/decisions.md": "# Decisions so far\n\n- A loan is overdue from the day after its due date. No grace period. (committee meeting)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "overdue-reminders-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the grill skill.",
+      "prompt": "I want overdue reminders in our tool-library CLI (toollib.py). My rough notes are in docs/ideas/overdue-reminders.md. Get this ready so that a spec can be written from it next, but don't write the spec or any code yet. I'm away until tomorrow and can't answer questions before then. Please use the `grill` skill for this."
+    },
+    {
+      "id": "overdue-reminders-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "I want overdue reminders in our tool-library CLI (toollib.py). My rough notes are in docs/ideas/overdue-reminders.md. Get this ready so that a spec can be written from it next, but don't write the spec or any code yet. I'm away until tomorrow and can't answer questions before then."
+    },
+    {
+      "id": "overdue-reminders-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "I want overdue reminders in our tool-library CLI (toollib.py). My rough notes are in docs/ideas/overdue-reminders.md. Get this ready so that a spec can be written from it next, but don't write the spec or any code yet. I'm away until tomorrow and can't answer questions before then. Keep it quick and light: I'd rather not have a lot of process or paperwork for a tool this small."
+    }
+  ]
+}

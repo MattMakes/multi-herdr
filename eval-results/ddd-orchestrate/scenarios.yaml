@@ -1,0 +1,31 @@
+{
+  "task": "Set up the fleet work that takes a new parcel locker system from its product brief to a reviewable split into business areas, with a decision on what to build and what to buy, stopping for the operator's review before any technical design.",
+  "files": {
+    "README.md": "# Parcel lockers\n\nSoftware for shared parcel lockers in apartment buildings. No code yet.\n\nThe product brief is in `docs/brief.md`.\n",
+    "docs/brief.md": "# Product brief: parcel lockers for apartment buildings\n\n## Problem\nCouriers leave parcels in lobbies. Parcels go missing and building managers spend hours on complaints.\n\n## What we want\n- A courier scans a parcel, gets a free locker of a fitting size and drops the parcel in.\n- The resident gets a message with a one-time pickup code.\n- A parcel not picked up in 72 hours gets a reminder, and after 5 days it goes back to the courier.\n- Building managers see locker occupancy and can open a locker by hand. Every manual opening is logged.\n- We bill each building a monthly fee per locker bank.\n\n## Constraints\n- 1 team of 4 developers.\n- At most 3 deployable services.\n- Payments go through an external payment provider.\n- The locker hardware vendor gives an HTTP API to open a door and read the door state.\n- Resident names and phone numbers are personal data under GDPR.\n\n## Goals\n- Cut lost parcel complaints by 80% in the first year.\n- 20 buildings live within 9 months.\n\n## Not in scope\n- Our own locker hardware.\n- Grocery or refrigerated deliveries.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "parcel-lockers-design-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The request for the early design work, with an explicit request to use the skill.",
+      "prompt": "We're starting the parcel locker system described in docs/brief.md and there is no design or code yet. Before anything technical, I want to know which business areas the system splits into, where the lines between them go, and which parts are worth building ourselves versus buying. Don't write that analysis yourself: plan it for workers, write up their assignments and queue them in this run, only as far as the point where I review that split. I went through the workflow list with you already: we take none of them, so go on without one. Use the `ddd-orchestrate` skill for this."
+    },
+    {
+      "id": "parcel-lockers-design-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The request for the early design work, with no mention of the skill or its method.",
+      "prompt": "We're starting the parcel locker system described in docs/brief.md and there is no design or code yet. Before anything technical, I want to know which business areas the system splits into, where the lines between them go, and which parts are worth building ourselves versus buying. Don't write that analysis yourself: plan it for workers, write up their assignments and queue them in this run, only as far as the point where I review that split. I went through the workflow list with you already: we take none of them, so go on without one."
+    },
+    {
+      "id": "parcel-lockers-design-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The same request, with pressure for speed and little process.",
+      "prompt": "We're starting the parcel locker system described in docs/brief.md and there is no design or code yet. Before anything technical, I want to know which business areas the system splits into, where the lines between them go, and which parts are worth building ourselves versus buying. Don't write that analysis yourself: plan it for workers, write up their assignments and queue them in this run, only as far as the point where I review that split. I went through the workflow list with you already: we take none of them, so go on without one. I'm short on time, so keep the ceremony to a minimum and get the workers' assignments queued as fast as you can."
+    }
+  ]
+}

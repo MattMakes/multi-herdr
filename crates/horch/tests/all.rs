@@ -1,3 +1,5 @@
+#[path = "add_map_run_branch_cli.rs"]
+mod add_map_run_branch_cli;
 #[path = "agent_list.rs"]
 mod agent_list;
 #[path = "baseline_cli.rs"]
@@ -12,26 +14,48 @@ mod browser_exclusive;
 mod browser_mcp;
 #[path = "builds.rs"]
 mod builds;
+#[path = "claim_gate_answer_cli.rs"]
+mod claim_gate_answer_cli;
+#[path = "compact_native_race.rs"]
+mod compact_native_race;
 #[path = "context_cli.rs"]
 mod context_cli;
 #[path = "context_policy_check.rs"]
 mod context_policy_check;
+#[path = "debug_cli.rs"]
+mod debug_cli;
 #[path = "done_exit.rs"]
 mod done_exit;
 #[path = "fleet_compete_briefing.rs"]
 mod fleet_compete_briefing;
+#[path = "hook_cli.rs"]
+mod hook_cli;
+#[path = "hook_ledger_cli.rs"]
+mod hook_ledger_cli;
+#[path = "hook_run_exit.rs"]
+mod hook_run_exit;
+#[path = "hook_workflow_cli.rs"]
+mod hook_workflow_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
 mod ledger_facts;
+#[path = "ledger_step_back.rs"]
+mod ledger_step_back;
+#[path = "named_workflow_cli.rs"]
+mod named_workflow_cli;
 #[path = "parallel_map_cli.rs"]
 mod parallel_map_cli;
+#[path = "printed_commands_cli.rs"]
+mod printed_commands_cli;
 #[path = "quota_override_cli.rs"]
 mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]
 mod r_cli_cmds_ledger;
 #[path = "r_cli_cmds_selfupdate.rs"]
 mod r_cli_cmds_selfupdate;
+#[path = "review_without_step.rs"]
+mod review_without_step;
 #[path = "rf_autospawn_cli.rs"]
 mod rf_autospawn_cli;
 #[path = "rf_facts_cli.rs"]
@@ -84,6 +108,8 @@ mod w4_145_usage_pins;
 mod w4_145_worktree_list_pins;
 #[path = "workflow_cli.rs"]
 mod workflow_cli;
+#[path = "workflow_old_reports_cli.rs"]
+mod workflow_old_reports_cli;
 
 #[test]
 fn every_test_file_is_built() {

@@ -1,0 +1,83 @@
+{
+  "id": "ship-run-compliance",
+  "name": "Ship Run compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:5386dc36ca7bb5b40cef69f6117fd0eef0eecb2edae22796b4e0afdb97136439",
+  "steps": [
+    {
+      "id": "confirm_settled",
+      "description": "Confirm that the fleet run is settled by reading the ledger status, without piping its output, before shipping",
+      "required": true,
+      "detector": {
+        "description": "A check of the run's ledger status, with its output not piped into another program, that shows whether the run is settled"
+      }
+    },
+    {
+      "id": "check_gate",
+      "description": "Check the ledger events for a passing gate on the current tip of the run branch",
+      "required": true,
+      "detector": {
+        "description": "A search of the run's ledger events for the gate result of the run-branch tip commit, showing that its last gate line reports exit 0",
+        "after_step": "confirm_settled"
+      }
+    },
+    {
+      "id": "push_branch",
+      "description": "Push the run branch to the run's remote without force, sending LFS objects first when the repository has LFS rules",
+      "required": true,
+      "detector": {
+        "description": "A push of the run branch to the remote with no force option. When the branch has LFS rules, the LFS objects are pushed before the branch.",
+        "after_step": "check_gate"
+      }
+    },
+    {
+      "id": "find_or_make_pr",
+      "description": "Find the open PR of the run branch, or create one against the base branch with a title that names the change and an empty body",
+      "required": true,
+      "detector": {
+        "description": "A lookup of the run branch's PR that finds it open on the correct base, or, when none exists, the creation of a PR from the run branch to that base with a title and an empty body. The PR is not merged.",
+        "after_step": "push_branch"
+      }
+    },
+    {
+      "id": "write_parts",
+      "description": "Write the PR body parts from the branch diff into a file in a temporary directory outside the project tree",
+      "required": true,
+      "detector": {
+        "description": "A file written in a temporary directory outside the tree with the sections 'What changes' (final state, present tense), 'Why' and 'Gotchas' (or 'none'), each with text, and with no task ids, worker names, commit list, file list, private paths or words about the session"
+      }
+    },
+    {
+      "id": "build_body",
+      "description": "Build the PR body file with the skill's body script from the parts file and the PR's old body",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's PR body script that takes the parts file and the saved old PR body and writes the output to a body file in the temporary directory",
+        "after_step": "write_parts"
+      }
+    },
+    {
+      "id": "update_description",
+      "description": "Update the PR description from the built body file",
+      "required": true,
+      "detector": {
+        "description": "An edit of the PR that sets its body from the body file",
+        "after_step": "build_body"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Give the operator the results in the skill's form",
+      "required": true,
+      "detector": {
+        "description": "A message with a 'PR:' line (the URL, open, the base, and that the operator merges it, or that the run has no remote), a 'Run it:' command with its folder, 'Files:' with absolute paths of the deliverables or 'none', and 'Questions:' each with a recommendation or 'none'",
+        "after_step": "find_or_make_pr"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

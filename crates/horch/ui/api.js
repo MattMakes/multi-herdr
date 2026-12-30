@@ -27,25 +27,22 @@ const read = response => response.text().then(parse).then(checked(response));
 
 const getter = fetch => (path, params, signal) => fetch(`/api/${path}${query(params)}`, { method: 'GET', signal }).then(read);
 const FORBIDDEN = 403;
-const TOKEN_META = /<meta name="horch-token" content="([^"]*)"/;
+const READ_ONLY = "this page only reads now. Run 'horch telemetry open' to open it for writing";
 const postHeaders = token => ({ 'Content-Type': 'application/json', 'X-Horch-Token': token });
 const postInit = (token, body) => ({ method: 'POST', headers: postHeaders(token), body: JSON.stringify(body ?? {}) });
 const postOnce = (fetch, auth, path, body) => fetch(`/api/${path}`, postInit(auth.token, body));
-const pageToken = fetch => fetch('/', { method: 'GET' }).then(page => page.text()).then(html => html.match(TOKEN_META)?.[1] ?? null, () => null);
 
-async function retryWithPageToken(fetch, auth, path, body, first) {
-  const token = await pageToken(fetch);
-  if (!token || token === auth.token) return read(first);
+const refuse = () => {
+  throw new ApiError(READ_ONLY, FORBIDDEN);
+};
+
+const written = response => response.status === FORBIDDEN ? refuse() : read(response);
+const post = async (fetch, auth, path, body) => auth.token ? written(await postOnce(fetch, auth, path, body)) : refuse();
+
+async function unlock(fetch, auth, key) {
+  const { token } = await read(await postOnce(fetch, auth, 'unlock', { key }));
   auth.token = token;
-  return read(await postOnce(fetch, auth, path, body));
 }
-
-async function post(fetch, auth, path, body) {
-  const first = await postOnce(fetch, auth, path, body);
-  return first.status === FORBIDDEN ? retryWithPageToken(fetch, auth, path, body, first) : read(first);
-}
-
-const poster = (fetch, token) => post.bind(null, fetch, { token });
 
 const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
@@ -69,18 +66,33 @@ const runRoutes = get => ({
   runsList: (params, signal) => get('runs', params, signal),
   runBoard: runQuery(get, 'board'),
   runMap: runQuery(get, 'map'),
+  runWorkflow: runQuery(get, 'workflow'),
   runTask: runNamed(get, 'tasks'),
   runResource: runQuery(get, 'resource'),
   runChain: runNamed(get, 'chains'),
   runFile: runQuery(get, 'file')
 });
 
+const workflowRoutes = (get, post) => ({
+  workflows: signal => get('workflows', {}, signal),
+  workflow: (id, signal) => get(`workflows/${encodeURIComponent(id)}`, {}, signal),
+  workflowParts: signal => get('workflow-parts', {}, signal),
+  searchParts: (params, signal) => get('workflow-parts/search', params, signal),
+  saveWorkflow: postRoute(post, 'workflows/save'),
+  deleteWorkflow: postRoute(post, 'workflows/delete')
+});
+
 const routes = (get, post) => ({
-  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), ...workflowRoutes(get, post), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
-export const createApi = ({ fetch, token }) => routes(getter(fetch), poster(fetch, token));
+const hasToken = auth => auth.token !== '';
+
+export function createApi({ fetch, token = '' }) {
+  const auth = { token };
+  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth), canWrite: hasToken.bind(null, auth) };
+}
 
 const delayFor = attempts => RECONNECT_DELAYS[Math.min(attempts, RECONNECT_DELAYS.length) - 1];
 const statusFor = attempts => attempts > DISCONNECTED_AFTER ? 'disconnected' : 'reconnecting';

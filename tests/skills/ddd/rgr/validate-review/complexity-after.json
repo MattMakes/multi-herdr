@@ -5,7 +5,7 @@
     "status": "analysed"
   },
   "strict_area": {
-    "command": "node /Users/matthewscott/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none skills/ddd-orchestrate/scripts/lib/validate.mjs skills/ddd-orchestrate/scripts/lib/review.mjs",
+    "command": "node ~/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none skills/ddd-orchestrate/scripts/lib/validate.mjs skills/ddd-orchestrate/scripts/lib/review.mjs",
     "thresholds": "strict defaults (no --config, run from a folder without .static-analysisrc)",
     "count": "violations; functions are distinct (file, function, line)",
     "before": {

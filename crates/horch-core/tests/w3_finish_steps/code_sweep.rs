@@ -20,7 +20,7 @@ fn reviews_in(w: &World, files: &[&str]) {
 fn code_sweep_without_a_change_or_a_skill() {
     let mut w = sweep_world();
     let id = w.claimed("opus", |_| {});
-    finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     let r = w.finish(&id);
     assert_eq!(step(&r, "code-sweep").status, "not_applicable");
     assert_eq!(note(&r, "code-sweep"), "the branch changes no file");

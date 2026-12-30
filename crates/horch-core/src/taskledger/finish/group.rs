@@ -21,6 +21,7 @@ use crate::taskledger::store::{optional, Store};
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
+use crate::workspace::paneshell::shell_word;
 
 const CLOSE_STEPS: [StepName; 4] = [
     StepName::Recheck,
@@ -37,12 +38,14 @@ pub struct GroupLand {
     pub landed_commit: Option<String>,
     pub members: Vec<String>,
     pub cleanup: Option<String>,
+    pub hooks: Vec<String>,
 }
 
 #[derive(Debug)]
 pub struct GroupStopped {
     pub step: String,
     pub message: String,
+    pub hooks: Vec<String>,
 }
 
 impl std::fmt::Display for GroupStopped {
@@ -70,11 +73,20 @@ pub fn land_group(
     attempt.reopen_after_land(store)?;
     let ran = attempt.run_steps(store, is_close_step)?;
     if let Some(step) = ran.stopped_at {
-        let message = ran.message;
-        return Err(GroupStopped { step, message }.into());
+        let (message, hooks) = (ran.message, ran.hooks);
+        return Err(GroupStopped {
+            step,
+            message,
+            hooks,
+        }
+        .into());
     }
     mark_group_landed(store, &attempt, &landing)?;
-    group_land(store.conn(), &attempt, group, &landing)
+    let hooks = [ran.hooks, attempt.run_post_finish(store)?].concat();
+    Ok(GroupLand {
+        hooks,
+        ..group_land(store.conn(), &attempt, group, &landing)?
+    })
 }
 
 fn close_lock(tools: &Tools, run_id: &str, group: &str) -> Result<DirLockGuard> {
@@ -213,6 +225,7 @@ fn group_land(
         landed_commit: worktree.and_then(|w| w.landed_commit),
         members: landing.iter().map(|m| m.task.short()).collect(),
         cleanup,
+        hooks: Vec::new(),
     })
 }
 
@@ -240,10 +253,14 @@ pub(super) fn leave_or_close(store: &mut Store, attempt: &Attempt<'_>) -> Result
         return Ok(ran);
     }
     let group = group_of(&attempt.task)?;
-    if let Err(e) = land_group(store, attempt.tools, &attempt.run.run_id, group) {
-        let stopped = e.downcast::<GroupStopped>()?;
-        ran.stopped_at = Some(stopped.step);
-        ran.message = stopped.message;
+    match land_group(store, attempt.tools, &attempt.run.run_id, group) {
+        Ok(landed) => ran.hooks = landed.hooks,
+        Err(e) => {
+            let stopped = e.downcast::<GroupStopped>()?;
+            ran.stopped_at = Some(stopped.step);
+            ran.message = stopped.message;
+            ran.hooks = stopped.hooks;
+        }
     }
     Ok(ran)
 }
@@ -598,8 +615,9 @@ fn own_verify(cx: &Ctx<'_>, work: &MemberWork) -> Result<Option<Outcome>> {
             "outside Own",
             format!(
                 "commit {sha} changes {path}, which {short} does not own ({} of its commits do this). \
-                 Send a QUESTION: to the orchestrator: horch ledger task-own add {short} {path} --reason \"<why>\" allows it",
-                work.outside.len()
+                 Send a QUESTION: to the orchestrator: {} allows it",
+                work.outside.len(),
+                own_command(&short, path)
             ),
         );
     }
@@ -607,6 +625,11 @@ fn own_verify(cx: &Ctx<'_>, work: &MemberWork) -> Result<Option<Outcome>> {
         Some(why) => refuse("not committed", why),
         None => Ok(None),
     }
+}
+
+fn own_command(task: &str, path: &str) -> String {
+    let path = shell_word(path);
+    format!("horch ledger task-own add {task} {path} --reason \"<why>\"")
 }
 
 fn uncommitted_own(git: &Git, dir: &Path, task: &Task, own: &[String]) -> Result<Option<String>> {
@@ -882,4 +905,17 @@ pub(super) fn complete_member(
             already: false,
         })
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_own_command_quotes_the_path() {
+        assert_eq!(
+            own_command("T-1", "a $(b) `c`/d'e\nf"),
+            "horch ledger task-own add T-1 'a $(b) `c`/d'\\''e\nf' --reason \"<why>\""
+        );
+    }
 }

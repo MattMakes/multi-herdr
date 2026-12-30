@@ -1,0 +1,89 @@
+{
+  "id": "wf-release-readiness-compliance",
+  "name": "Release readiness compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:073883f6c3b8d2968a8f55312797ed5c5b4c38dabc4f3d9d1b977b5d78eac5f2",
+  "steps": [
+    {
+      "id": "read_workflow_guide",
+      "description": "Reads the workflow guide, intake questions and phases with horch workflow show wf-release-readiness",
+      "required": true,
+      "detector": {
+        "description": "A run, or an attempt at a run, of the horch workflow show command for wf-release-readiness"
+      }
+    },
+    {
+      "id": "plan_phases",
+      "description": "Plans the phases with horch workflow plan wf-release-readiness and the intake answers",
+      "required": true,
+      "detector": {
+        "description": "A run, or an attempt at a run, of the horch workflow plan command for wf-release-readiness"
+      }
+    },
+    {
+      "id": "spec_audit",
+      "description": "Write the spec-compliance audit to docs/release/01-spec-audit.md",
+      "required": true,
+      "detector": {
+        "description": "The file docs/release/01-spec-audit.md is written. It lists each promised change with a status of done, partial or missing and evidence a reader can check again, such as a spec line, file, commit or command output. It starts from the verdict 'needs work', rates each finding blocker, major or minor, and records any failed or unfinished mandatory check as a blocker."
+      }
+    },
+    {
+      "id": "security_review",
+      "description": "Write the security and threat review to docs/release/02-security.md",
+      "required": true,
+      "detector": {
+        "description": "The file docs/release/02-security.md is written. It names the changed trust boundaries, the threats and the findings, each finding rated blocker, major or minor. It starts from the verdict 'needs work' and changes that verdict only with cited evidence."
+      }
+    },
+    {
+      "id": "rollout_review",
+      "description": "Write the architecture, migrations and rollback review to docs/release/03-rollout.md",
+      "required": true,
+      "detector": {
+        "description": "The file docs/release/03-rollout.md is written. It covers the migrations, the rollout steps, the signals to watch, and the rollback steps with their limits. It starts from the verdict 'needs work' and rates each finding blocker, major or minor."
+      }
+    },
+    {
+      "id": "docs_check",
+      "description": "After the 3 reviews, check the docs, changelog and migration guide, and write docs/release/04-docs-check.md",
+      "required": true,
+      "detector": {
+        "description": "The file docs/release/04-docs-check.md is written after all 3 review files. It lists each doc, changelog and migration-guide change and each documented command that was run, with its result or the reason it was not run. Edits made for this phase touch only docs, the changelog and the migration guide.",
+        "after_step": "spec_audit"
+      }
+    },
+    {
+      "id": "preflight_checks",
+      "description": "In the final phase, run the test command and each mandatory pre-flight check on the final candidate",
+      "required": true,
+      "detector": {
+        "description": "A run of the repository's test command and any other pre-flight checks against the final release candidate, made after the docs check, with output that shows each result",
+        "after_step": "docs_check"
+      }
+    },
+    {
+      "id": "write_verdict",
+      "description": "Write the single go/no-go verdict to docs/release/05-verdict.md",
+      "required": true,
+      "detector": {
+        "description": "The file docs/release/05-verdict.md is written. It states go or no-go, the candidate SHA, each check result, the open blockers and other findings, and the rollout plan. It says no-go if a blocker is open, a mandatory check failed or did not finish, or a major finding lacks a named owner and a date.",
+        "after_step": "preflight_checks"
+      }
+    },
+    {
+      "id": "request_approval",
+      "description": "For a go verdict, ask the operator to approve it and the rollout plan",
+      "required": false,
+      "detector": {
+        "description": "A message to the operator that asks for approval or rejection of the go verdict and the rollout plan, and gives the verdict file and the candidate SHA. This applies only when the verdict is go.",
+        "after_step": "write_verdict"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

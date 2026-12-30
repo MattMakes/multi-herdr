@@ -4,7 +4,7 @@ Read this before you start a batch of headless runs, and before you report done.
 
 1. Give every run an end of its own: a frame limit, `quit()`, `--quit-after <frames>`, or a
    hard alarm. On macOS there is no `timeout` command (exit 127), so use
-   `perl -e 'alarm N; exec @ARGV' godot ...` or `gtimeout`. The run wrapper in [script-godot-run.md](script-godot-run.md) does this; copy the block into a file.
+   `perl -e 'alarm N; exec @ARGV' godot ...` or `gtimeout`. The run wrapper `scripts/godot-run.sh` does this ([usage](script-godot-run.md)).
 2. Pick the alarm from a timed smoke run, and keep it shorter than your shell's call limit.
    Split long batches, for example 2 or 3 seeds per call.
 3. Put the alarm on the Godot command only. A wait for a free slot or a lock outside the alarm
@@ -28,6 +28,6 @@ Read this before you start a batch of headless runs, and before you report done.
     marker, or run it in the foreground.
 12. In zsh, a variable that holds several flags does not split. Use an array or a shell
     function.
-13. Before you report done, list Godot processes with `godot-procs.sh <worktree path>`. Copy the block in [script-godot-procs.md](script-godot-procs.md) into a file.
+13. Before you report done, list Godot processes with `scripts/godot-procs.sh <worktree path>` ([usage](script-godot-procs.md)).
     Match the binary and the path, not the text of your own command. Stop only your own
     processes. Report the others. Never start or stop the player's game.

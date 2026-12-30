@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::git::Git;
-use super::model::{FindingStatus, TaskStatus, WorkerStatus, WorktreeStatus};
+use super::model::{FindingStatus, RunStatus, TaskStatus, WorkerStatus, WorktreeStatus};
 use super::sql_words::{self, word};
 use super::store::optional;
 use crate::vcs::outside_root;
@@ -41,6 +41,7 @@ pub struct Row {
     pub base: String,
     pub tip: Option<String>,
     pub on_disk: bool,
+    pub not_a_worktree: Option<String>,
     pub age: Age,
     pub disk: Option<Disk>,
     pub ahead: usize,
@@ -68,6 +69,7 @@ struct LedgerRow {
     task_id: Option<String>,
     task: Option<(i64, String, String, Option<String>)>,
     run_id: Option<String>,
+    run_status: Option<String>,
 }
 
 pub const SETTLED: [WorktreeStatus; 3] = [
@@ -80,9 +82,10 @@ fn ledger_rows(conn: &Connection) -> Result<Vec<LedgerRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT w.worktree_id, w.path, w.branch, w.base, w.status, w.decision, w.created_at,
                 w.cleaned_at, w.reason, w.worker_id, w.task_id, t.seq, t.title, t.status, t.summary,
-                COALESCE(t.run_id, m.run_id), w.repo_root
+                COALESCE(t.run_id, m.run_id), w.repo_root, r.status
          FROM worktrees w LEFT JOIN tasks t ON t.task_id = w.task_id
          LEFT JOIN worktree_modes m ON m.worktree_id = w.worktree_id
+         LEFT JOIN runs r ON r.run_id = COALESCE(t.run_id, m.run_id)
          WHERE w.status NOT IN ({settled})",
         settled = sql_words::list(&SETTLED)
     ))?;
@@ -107,6 +110,7 @@ fn ledger_rows(conn: &Connection) -> Result<Vec<LedgerRow>> {
                 },
                 run_id: r.get(15)?,
                 repo_root: r.get(16)?,
+                run_status: r.get(17)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -148,6 +152,10 @@ fn task_pending(row: &LedgerRow) -> bool {
     })
 }
 
+fn belongs_to_an_open_run(row: &LedgerRow) -> bool {
+    row.task.is_none() && row.run_status.as_deref() == Some(RunStatus::Active.as_str())
+}
+
 fn nothing_left(git: &Git, root: &Path, row: &LedgerRow) -> bool {
     !Path::new(&row.path).exists()
         && (row.cleaned_at.is_some()
@@ -165,7 +173,7 @@ fn is_parked(conn: &Connection, git: &Git, root: &Path, row: &LedgerRow) -> Resu
     ) {
         return Ok(true);
     }
-    Ok(!task_pending(row) && !held_by_live_worker(conn, row)?)
+    Ok(!task_pending(row) && !belongs_to_an_open_run(row) && !held_by_live_worker(conn, row)?)
 }
 
 pub fn name_of(root: &Path, path: &Path) -> String {
@@ -321,14 +329,6 @@ fn folder_row_of(conn: &Connection, root: &Path, l: &Listed, base: &str) -> Resu
 }
 
 impl Row {
-    #[doc(hidden)]
-    pub fn for_test(id: &str, name: &str) -> Row {
-        let mut row = Row::blank(Path::new("/"), &format!("/{name}"), "main");
-        row.id = id.to_string();
-        row.name = name.to_string();
-        row
-    }
-
     fn blank(root: &Path, path: &str, base: &str) -> Row {
         Row {
             id: String::new(),
@@ -346,6 +346,7 @@ impl Row {
             base: base.to_string(),
             tip: None,
             on_disk: Path::new(path).exists(),
+            not_a_worktree: None,
             age: Age::default(),
             disk: None,
             ahead: 0,
@@ -445,6 +446,42 @@ pub fn render(rows: &[Row]) -> String {
 }
 
 fn render_row(r: &Row) -> String {
+    let mut out = match &r.not_a_worktree {
+        Some(why) => plain_folder_lines(r, why),
+        None => worktree_lines(r),
+    };
+    for (label, value) in [
+        ("task", &r.task),
+        ("last check", &r.last_check),
+        ("why parked", &r.why_parked),
+        ("decided before", &r.decision),
+    ] {
+        if let Some(v) = value {
+            out.push_str(&format!("    {label}: {v}\n"));
+        }
+    }
+    out
+}
+
+fn name_and_status(r: &Row) -> String {
+    let status = r
+        .status
+        .as_deref()
+        .map(|s| format!(" {s}"))
+        .unwrap_or_default();
+    format!("{} {} [{}{status}]", r.id, r.name, r.origin)
+}
+
+fn plain_folder_lines(r: &Row, why: &str) -> String {
+    let bytes = r.disk.as_ref().map_or(0, |d| d.bytes);
+    format!(
+        "{} not a worktree: {why}\n    disk {}\n",
+        name_and_status(r),
+        human_bytes(bytes)
+    )
+}
+
+fn worktree_lines(r: &Row) -> String {
     let disk = r
         .disk
         .as_ref()
@@ -457,12 +494,9 @@ fn render_row(r: &Row) -> String {
         })
         .unwrap_or_else(|| "not on disk".into());
     let u = &r.uncommitted;
-    let mut out = format!(
-        "{} {} [{}{}] branch {} base {}\n    {} ahead, {} behind; {} files +{} -{} ({}); uncommitted: {} modified, {} staged, {} untracked{}\n    disk {disk}; {}; conflicts {}; last commit {}\n",
-        r.id,
-        r.name,
-        r.origin,
-        r.status.as_deref().map(|s| format!(" {s}")).unwrap_or_default(),
+    format!(
+        "{} branch {} base {}\n    {} ahead, {} behind; {} files +{} -{} ({}); uncommitted: {} modified, {} staged, {} untracked{}\n    disk {disk}; {}; conflicts {}; last commit {}\n",
+        name_and_status(r),
         r.branch.as_deref().unwrap_or("(detached)"),
         r.base,
         r.ahead,
@@ -482,16 +516,5 @@ fn render_row(r: &Row) -> String {
         if r.superseded { "superseded" } else { "not in base" },
         r.conflicts.map(|c| c.to_string()).unwrap_or_else(|| "unknown".into()),
         r.age.last_commit_at.as_deref().unwrap_or("none"),
-    );
-    for (label, value) in [
-        ("task", &r.task),
-        ("last check", &r.last_check),
-        ("why parked", &r.why_parked),
-        ("decided before", &r.decision),
-    ] {
-        if let Some(v) = value {
-            out.push_str(&format!("    {label}: {v}\n"));
-        }
-    }
-    out
+    )
 }

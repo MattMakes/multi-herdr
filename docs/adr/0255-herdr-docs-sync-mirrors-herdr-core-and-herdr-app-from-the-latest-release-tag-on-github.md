@@ -32,8 +32,8 @@ must read what the installed binary does.
   `herdr-docs/app/`.
 - `herdr-docs/README.md` is written by the tool and names the tag of each
   repository. It is the answer to "which version does the mirror describe".
-- The prune walks every folder under `herdr-docs/` and compares whole
-  relative paths. It reads the type of an entry without following a
+- The prune removes files only at the top level of `herdr-docs/` and under
+  `tui/`, `core/` and `app/`, and compares whole relative paths. It reads the type of an entry without following a
   symbolic link, so a link in the folder cannot lead it to a file outside. The first run after this change removed the pages that the
   old layout kept at the top level.
 - The requests carry no token. GitHub allows 60 API requests an hour

@@ -21,16 +21,23 @@ the fast-forward and the push.
 runs code that the worker wrote. So for a Codex worker the check command runs
 in a shell inside the `codex sandbox` of its pane, writable only in the
 worktree and the state dir, not with the operator's full rights. A check that
-writes outside fails, and the file is never made. The same check of a Claude
-worker runs unsandboxed, because its host already allows it.
+writes outside fails, and the file is never made. The tools of the complexity
+sweep read and build the same code, so they run in the same sandbox. The check
+of a Claude worker without a sandbox runs unsandboxed, because its host already
+allows it. The check of a sandboxed Claude pane is in
+[ADR 0275](0275-a-sandboxed-claude-pane-writes-the-ledger-through-its-parent.md).
 
 ## Consequences
 
+- Only the commit that the check saw lands. A new commit, an uncommitted edit or
+  an untracked file stops the land, because an edit that does not land can let
+  the check pass.
 - A land that stops after its rebase puts the branch back at its head before
-  the land (`land::undo_rebase`). The tree that the steps before land judged
-  stays, so the next finish starts no new review round. A task that is no
-  longer this worker's keeps its branch as it is: another worker can use the
-  worktree now.
+  the land (`land::put_back`). The tree that the steps before land judged
+  stays, so the next finish starts no new review round. A finish can run
+  detached while the worker edits, so the branch stays on its rebase when a
+  commit or an edit came in between. A task that is no longer this worker's
+  keeps its branch as it is: another worker can use the worktree now.
 - A rebase conflict aborts the rebase. When the target is an ancestor of the
   branch head already, nothing is rebased: a rebase would flatten the merge
   commits of the branch, and a fast-forward lands them as they are.
@@ -49,15 +56,31 @@ worker runs unsandboxed, because its host already allows it.
   pane's TMPDIR. Only the shell gets it: `codex sandbox` reads its own
   `TMPDIR` for the profile's read-only tmpdir entry, so a pane TMPDIR on
   `codex` makes that dir read-only for the check.
+- The sandbox comes from the arguments of horch only. Each command gets its own
+  empty `CODEX_HOME`, so Codex reads no settings of the operator, the project or
+  the branch.
+- A check gets few variables, because all variables of horch would include
+  tokens. A check that needs another one sets it in its command. The operator's
+  own setting for inherited variables does not apply: the same check would then
+  pass on 1 host and fail on another.
+- A check has the network of the pane, only through the proxy of Codex. On Linux
+  a test that opens its own Unix socket fails there, and the message of the
+  check names this cause.
 - Reviewers write into `<project>/.horch/reviews`, which ignores itself in
   git. A Codex sandbox may write its working tree, not the ledger's evidence
   folder.
 - The code-sweep reviewer is of the other vendor: a Codex reviewer for
   Claude-built work, a Claude reviewer for Codex-built work.
 - A round whose every reviewer reported stands: its findings cannot be rolled
-  again. `finish --rereview` makes the next code-sweep a new round, also for
-  the same tree, only when a review of the current round was cancelled or
-  ended without its findings file.
+  again. `finish --rereview` reviews the same round again only when a review of
+  it was cancelled or ended without a report that horch can read, and only a
+  small number of times. Then the orchestrator gets a QUESTION.
+- A tree counts as reviewed only when every review of its round is done and its
+  report can be read. If not, the next round starts from the tree before it, so
+  no change goes without a review.
+- After a rebase, the code-sweep replays the last reviewed tree onto the new
+  base. So a round shows no change of another task, and a rebase without a new
+  change keeps the round.
 - A new round cancels the old round and queues every new review task in 1
   transaction. The state file is written after it commits, so it never names
   a task that a failed commit dropped.

@@ -22,6 +22,7 @@ use horch_core::taskledger::model::{Actor, ReviewMode, StepName, WorkKind};
 use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, NewTask};
 use horch_core::taskledger::workers::{self, NewWorker};
+use horch_core::taskledger::worktree_ops;
 use horch_core::taskledger::Store;
 
 const RUN_BRANCH: &str = "fleet/r1";
@@ -126,6 +127,7 @@ impl World {
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
             broker: None,
+            hooks: None,
         };
         World {
             tmp,
@@ -158,7 +160,8 @@ impl World {
             t.land_check = check.map(Into::into);
             t.check_none = check.is_none();
         });
-        let wt = finish::worktree_new(&mut self.store, &self.tools.git, &w, "feat").unwrap();
+        let wt =
+            finish::worktree_new_in(&mut self.store, &self.tools.git, &w, "feat", None).unwrap();
         let path = PathBuf::from(&wt.path);
         commit(&path, file, "work\n");
         (w, path)
@@ -237,7 +240,7 @@ d="$(dirname "$0")/ghstate"
 n=$(ls "$d/calls" | wc -l | tr -d ' ')
 printf '%s\0' "$@" > "$d/calls/$n"
 case "$1 $2" in
-"pr create") printf 'Creating pull request\nhttps://github.com/o/r/pull/7\n';;
+"pr create") cat "$9" > "$d/created"; printf 'Creating pull request\nhttps://github.com/o/r/pull/7\n';;
 "pr view") cat "$d/view.json";;
 "pr edit") cat "$5" > "$d/edited";;
 esac
@@ -323,7 +326,7 @@ fn finish_refuses_a_review_task_and_a_task_without_its_worktree() {
         e.to_string(),
         "T-1 has no worktree. Make it with horch ledger worktree new <name>, work and commit there, then run finish"
     );
-    finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     commit(&PathBuf::from(w.worktree().path), "feature.txt", "x\n");
     w.finish(&id);
     let run = w.run.clone();
@@ -563,6 +566,74 @@ fn fu_a15_a_report_with_check_none_and_no_worktree_finishes_without_touching_the
     assert!(gh_calls(&state).is_empty(), "{:?}", gh_calls(&state));
 }
 
+fn report_without_a_worktree(check: &str) -> impl FnOnce(&mut NewTask) + '_ {
+    move |t| {
+        t.land_check = Some(check.into());
+        t.work_kind = Some(WorkKind::Report);
+        t.ticket_snapshot = Some(format!(
+            "# 01: R\n\n<!-- horch-ticket: 1 -->\n**Kind:** report\n**Check:** `{check}`\n\
+             **Worktree:** none\n"
+        ));
+    }
+}
+
+#[test]
+fn a_report_with_worktree_none_runs_its_check_in_the_main_checkout() {
+    let mut w = World::new(&ALL_STEPS, true);
+    let state = fake_gh(&w);
+    let id = w.claimed(
+        "opus",
+        report_without_a_worktree("test -f ai_docs/report.md"),
+    );
+    let red = w.finish(&id);
+    assert_eq!(red.stopped_at.as_deref(), Some("check"), "{red:?}");
+
+    std::fs::create_dir_all(w.root.join("ai_docs")).unwrap();
+    std::fs::write(w.root.join("ai_docs/report.md"), "findings\n").unwrap();
+    std::fs::write(w.root.join("README.md"), "work of the operator\n").unwrap();
+    let green = w.finish(&id);
+
+    assert!(green.complete, "{green:?}");
+    assert_eq!(step(&green, "check").status, "passed");
+    for s in green.steps.iter().filter(|s| s.name != "check") {
+        assert_eq!(s.status, "not_applicable", "{s:?}");
+    }
+    assert_eq!(w.rev(RUN_BRANCH), w.base, "the run branch did not move");
+    assert!(gh_calls(&state).is_empty(), "{:?}", gh_calls(&state));
+}
+
+#[test]
+fn a_report_with_worktree_none_gets_no_worktree() {
+    let mut w = World::new(&[StepName::Check], false);
+    let id = w.claimed("opus", report_without_a_worktree("true"));
+    for from in [None, Some("main")] {
+        let git = &w.tools.git;
+        let made = worktree_ops::create(&mut w.store, git, &id, "feat", from, false, None);
+        let why = made.unwrap_err().to_string();
+        assert!(why.contains("Worktree: none"), "{why}");
+    }
+    assert!(!w.root.join(".worktrees").exists());
+}
+
+#[test]
+fn a_spawn_makes_no_worktree_for_a_report_with_worktree_none() {
+    let mut w = World::new(&[StepName::Check], false);
+    let mut t = NewTask::work("report", "t.md", "opus");
+    report_without_a_worktree("true")(&mut t);
+    let run = w.run.clone();
+    let reserved = w.store.immediate(|tx| {
+        tasks::add(tx, &run, &t, Actor::Orchestrator)?;
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "opus".into(),
+            ..Default::default()
+        };
+        let worker = workers::insert(tx, &new)?;
+        tasks::reserve_for_worktree(tx, &worker)
+    });
+    assert!(reserved.unwrap().is_none());
+}
+
 #[test]
 fn fu_a15_a_feature_with_check_none_still_needs_a_worktree() {
     let mut w = World::new(&[StepName::Check, StepName::Land], false);
@@ -575,7 +646,7 @@ fn fu_a15_a_feature_with_check_none_still_needs_a_worktree() {
 fn fu_a15_a_report_with_a_committed_worktree_lands_as_usual() {
     let mut w = World::new(&[StepName::Check, StepName::Land], false);
     let id = w.claimed("opus", report);
-    let wt = finish::worktree_new(&mut w.store, &w.tools.git, &id, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.tools.git, &id, "feat", None).unwrap();
     let head = commit(Path::new(&wt.path), "report.md", "findings\n");
     let r = w.finish(&id);
     assert!(r.complete, "{r:?}");

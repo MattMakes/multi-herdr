@@ -23,6 +23,7 @@ fn cargo_home_values(
                 model: "gpt-6.2-sol",
                 workdir,
                 shell_env,
+                hook_spec: None,
             },
         )
         .unwrap();
@@ -50,7 +51,8 @@ fn grs_17_codex_launch_provides_writable_cargo_home_or_rule() {
         &MapEnv::new("/")
             .with("HOME", &home.to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("PATH", "/nonexistent"),
+            .with("PATH", "/nonexistent")
+            .with("HORCH_CODEX_BIN", "/nonexistent/codex"),
     )
     .unwrap();
     let roster = Roster::builtin().unwrap();

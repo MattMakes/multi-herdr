@@ -15,6 +15,7 @@ use self::types::{
 
 use crate::taskledger::contention::ledger_history::load_project_window;
 use crate::taskledger::facts::{TaskFacts, WaitSpan};
+use crate::workflows::plan::RunGraph;
 
 pub mod checkin;
 pub mod dives;
@@ -142,6 +143,13 @@ fn last_activity(snapshot: &RunSnapshot) -> DateTime<Utc> {
 
 fn stale_days(snapshot: &RunSnapshot, now: DateTime<Utc>) -> u64 {
     u64::try_from((now - last_activity(snapshot)).num_days()).unwrap_or(0)
+}
+
+pub fn query_run_graph(conn: &Connection, run: &str) -> Result<RunGraph> {
+    let row = loader::find_run(conn, run)?.ok_or_else(|| RunBoardMiss::NoRun {
+        run: run.to_string(),
+    })?;
+    RunGraph::of_run(conn, &row.run_id)
 }
 
 pub fn query_run_board(conn: &Connection, run: &str, params: &BoardParams) -> Result<RunBoard> {

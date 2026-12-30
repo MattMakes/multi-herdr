@@ -288,7 +288,7 @@ fn g57_compacting_orchestrator_types_its_command_card() {
 }
 
 fn compacting_orchestrator_world() -> (Harness, horch_core::execution::store::ExecutionStore) {
-    use horch_core::execution::store::ExecutionStore;
+    use horch_core::execution::store::{ExecutionStore, STATE_DB};
     let mut h = Harness::new("g57-compact").with_git();
     h.set("HORCH_WORKSPACE_ID", "w1");
     h.set("HORCH_NO_WAKE", "1");
@@ -324,7 +324,11 @@ fn compacting_orchestrator_world() -> (Harness, horch_core::execution::store::Ex
     let mailbox = horch_core::messaging::mailbox::Mailbox::under(&h.state, "w1");
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     std::fs::write(mailbox.dir().join("orchestrator.id"), "w1:p1").unwrap();
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     ledger
         .start(horch_core::execution::legacy::Record {
             record_id: "r-orchestrator".into(),

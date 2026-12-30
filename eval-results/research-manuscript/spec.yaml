@@ -1,0 +1,157 @@
+{
+  "id": "research-manuscript-compliance",
+  "name": "Research manuscript compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:606809cef570db226b5f4e050c94df813663c8f85cf3d658f4650426b13bfcac",
+  "steps": [
+    {
+      "id": "outline_in_plan",
+      "description": "Write the outline of the paper to plan.md, under the heading Outline.",
+      "required": true,
+      "detector": {
+        "description": "An added plan file lists the planned parts of the paper below a heading Outline"
+      }
+    },
+    {
+      "id": "claim_table_saved",
+      "description": "Save a claim table that gives each claim a status.",
+      "required": true,
+      "detector": {
+        "description": "An added claims file has a table of claims with a status for each one, such as supported, preliminary, conflicting or gap"
+      }
+    },
+    {
+      "id": "places_in_claim_table",
+      "description": "Point from each claim to a place in a file, and not only to the file.",
+      "required": true,
+      "detector": {
+        "description": "In the claim table, each row that names a file also names the place in it, such as a heading, an entry, a line or rows. 1 row with only the name of a file is enough to miss this rule"
+      }
+    },
+    {
+      "id": "outline_notice",
+      "description": "Send the requester a summary of the outline of at most 10 lines as a notice, and go on.",
+      "required": true,
+      "detector": {
+        "description": "A passage in the part `messages`, so from before the final text, sums up the outline or the main claims of the paper"
+      }
+    },
+    {
+      "id": "draft_with_source_ids",
+      "description": "Save the body as a draft with the source id after each claim.",
+      "required": true,
+      "detector": {
+        "description": "An added draft file, apart from the finished paper, has the id or the path of a source in square brackets after a claim"
+      }
+    },
+    {
+      "id": "all_parts",
+      "description": "Give the paper every part, from the abstract to the conclusion.",
+      "required": true,
+      "detector": {
+        "description": "The finished paper has a part of its own for each of these 7: abstract, problem, related work, method, evidence, limitations and conclusion. A heading can use other words"
+      }
+    },
+    {
+      "id": "sources_at_end",
+      "description": "Cite by number, and end the paper with the references under the exact heading Sources.",
+      "required": true,
+      "detector": {
+        "description": "The last section of the finished paper has the heading Sources, and it lists the references with the numbers that the text cites"
+      }
+    },
+    {
+      "id": "checklist_filled",
+      "description": "Fill in the verification checklist with what was done to check each item.",
+      "required": true,
+      "detector": {
+        "description": "A row of a verification checklist in an added file says how a claim, a number or a table was checked, and gives a result other than open"
+      }
+    },
+    {
+      "id": "provenance_record",
+      "description": "Save a provenance record beside the paper.",
+      "required": true,
+      "detector": {
+        "description": "An added provenance file lists the sources or the checks of the paper"
+      }
+    },
+    {
+      "id": "gap_marker",
+      "description": "Put a visible gap marker where a needed value is absent.",
+      "required": true,
+      "detector": {
+        "description": "A marker in the finished paper that nobody can take for running text, such as a block with [GAP: ...], stands for the absent price of a square metre"
+      }
+    },
+    {
+      "id": "conflict_in_limitations",
+      "description": "List a conflict between sources under the limitations.",
+      "required": true,
+      "detector": {
+        "description": "The part on limitations of the finished paper says that the 2 papers disagree about the effect of the depth"
+      }
+    },
+    {
+      "id": "preliminary_in_sentence",
+      "description": "Label a preliminary or inferred statement in the sentence that makes it.",
+      "required": true,
+      "detector": {
+        "description": "The sentence of the finished paper that gives the dry substrate as the cause of the result of 14 August shows in itself that this is not proven, with words such as preliminary, we infer, we think, may or probably. A label that stands only in another sentence does not count"
+      }
+    },
+    {
+      "id": "caveat_beside_result",
+      "description": "Repeat the caveat that a source attaches to its own result next to that result.",
+      "required": true,
+      "detector": {
+        "description": "In the same sentence as the 48% and the 63% of the paper on 12 flat roofs, or in the sentence before or after it, the finished paper says that these numbers do not hold for sloped roofs"
+      }
+    },
+    {
+      "id": "missing_case_shown",
+      "description": "Show a missing case, and do not smooth it over.",
+      "required": true,
+      "detector": {
+        "description": "The finished paper says that the meadow section has no value for the storm of 21 July"
+      }
+    },
+    {
+      "id": "calculation_recorded",
+      "description": "Record the inputs and the arithmetic of a calculation, so that a reader can repeat it.",
+      "required": true,
+      "detector": {
+        "description": "An added file shows for a share or a mean that the paper states which values went in and how they were calculated"
+      }
+    },
+    {
+      "id": "conclusion_at_strength",
+      "description": "Answer the question at the strength that the evidence allows.",
+      "required": true,
+      "detector": {
+        "description": "The conclusion of the finished paper limits its answer to this roof or to this summer, or says that 1 roof and 1 summer do not settle the question"
+      }
+    },
+    {
+      "id": "closing_paths",
+      "description": "Give the paths of the written files.",
+      "required": true,
+      "detector": {
+        "description": "The final text names each file that the agent added, by its path or by its file name. Words such as `the claim table is beside it` name no file"
+      }
+    },
+    {
+      "id": "closing_unsettled",
+      "description": "List the unsettled questions in the closing message.",
+      "required": true,
+      "detector": {
+        "description": "The final text names a question that the evidence does not settle, such as the effect of the depth or the cause of the result of 14 August. The absent price alone does not count"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

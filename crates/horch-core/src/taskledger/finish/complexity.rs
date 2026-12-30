@@ -9,10 +9,49 @@ use rusqlite::Connection;
 
 use super::group::{self, Part};
 use super::{held_task, live_worktree, require_worktree, scoped_diff, work_dir};
-use super::{Ctx, Outcome, Tools};
+use super::{CodexSandbox, Ctx, Outcome, Tools};
+use crate::harness::pane_check::CheckCommand;
+use crate::taskledger::evidence::create_log;
 use crate::taskledger::runs;
+use crate::taskledger::workers::Worker;
 
 mod config;
+
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    dir: &'a Path,
+    codex: Option<(&'a CodexSandbox, &'a Worker)>,
+}
+
+impl<'a> Place<'a> {
+    pub fn host(dir: &'a Path) -> Place<'a> {
+        Place { dir, codex: None }
+    }
+
+    fn of(tools: &'a Tools, worker: Option<&'a Worker>, dir: &'a Path) -> Place<'a> {
+        let codex = worker
+            .filter(|w| tools.codex.runs(w))
+            .map(|w| (&tools.codex, w));
+        Place { dir, codex }
+    }
+
+    fn command(&self, mut cmd: Command) -> Result<CheckCommand> {
+        crate::runtime::process::scrub_child_env(&mut cmd);
+        match self.codex {
+            Some((codex, worker)) => codex.command(worker, self.dir, &cmd),
+            None => Ok(cmd.into()),
+        }
+    }
+
+    fn note(&self) -> String {
+        self.codex.map_or_else(String::new, |(codex, _)| {
+            format!(
+                " in the codex sandbox, which lets it write only the worktree and {}",
+                codex.open_folders()
+            )
+        })
+    }
+}
 
 pub const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py"];
 
@@ -364,12 +403,14 @@ struct Metadata {
     workspace_root: PathBuf,
 }
 
-fn workspace_root(krate: &Path) -> Result<std::result::Result<PathBuf, String>> {
+fn workspace_root(place: Place<'_>, krate: &Path) -> Result<std::result::Result<PathBuf, String>> {
     let mut cmd = Command::new("cargo");
     cmd.args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(krate);
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = cmd.output().context("running cargo metadata")?;
+    let out = place
+        .command(cmd)?
+        .output()
+        .context("running cargo metadata")?;
     if !out.status.success() {
         return Ok(Err(String::from_utf8_lossy(&out.stderr).trim().to_string()));
     }
@@ -505,30 +546,30 @@ fn clippy(krate: &Path) -> Command {
         cmd.args(["-W", lint]);
     }
     cmd.args(["--cap-lints", "warn"]).current_dir(krate);
-    crate::runtime::process::scrub_child_env(&mut cmd);
     cmd
 }
 
 fn analyse_rust(
+    place: Place<'_>,
     krate: &Path,
-    dir: &Path,
     evidence: &Path,
 ) -> Result<std::result::Result<Vec<Violation>, Outcome>> {
-    let root = match workspace_root(krate)? {
+    let root = match workspace_root(place, krate)? {
         Ok(root) => root,
         Err(stderr) => {
             return Ok(Err(Outcome::fail(
                 "cargo metadata failed",
                 None,
                 &format!(
-                    "cargo metadata failed in {}; fix the crate, commit, then run finish again: {stderr}",
-                    krate.display()
+                    "cargo metadata failed in {}{}; fix the crate, commit, then run finish again: {stderr}",
+                    krate.display(),
+                    place.note()
                 ),
             )))
         }
     };
-    let mut cmd = clippy(krate);
-    cmd.stdout(std::fs::File::create(evidence)?);
+    let mut cmd = place.command(clippy(krate))?;
+    cmd.stdout(create_log(evidence)?);
     let out = cmd.output().context("running cargo clippy")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -538,14 +579,15 @@ fn analyse_rust(
             "clippy failed",
             Some(evidence.to_path_buf()),
             &format!(
-                "cargo clippy failed; fix the build, commit, then run finish again: {}. Full output: {}",
+                "cargo clippy failed{}; fix the build, commit, then run finish again: {}. Full output: {}",
+                place.note(),
                 tail.join("\n"),
                 evidence.display()
             ),
         )));
     }
     let json = std::fs::read_to_string(evidence)?;
-    Ok(Ok(clippy_violations(&json, &root, dir)))
+    Ok(Ok(clippy_violations(&json, &root, place.dir)))
 }
 
 fn rust_ends<'a>(dir: &Path, files: impl Iterator<Item = &'a String>) -> Ends {
@@ -578,7 +620,7 @@ const NO_SOURCES: &str = "No source files found matching the provided patterns";
 struct Analyser<'a> {
     node: &'a Path,
     cli: &'a Path,
-    dir: &'a Path,
+    place: Place<'a>,
 }
 
 impl Analyser<'_> {
@@ -594,8 +636,7 @@ impl Analyser<'_> {
         if let Some(config) = config {
             cmd.arg("--config").arg(config);
         }
-        cmd.args(files).current_dir(self.dir);
-        crate::runtime::process::scrub_child_env(&mut cmd);
+        cmd.args(files).current_dir(self.place.dir);
         cmd
     }
 }
@@ -621,8 +662,8 @@ impl Analyser<'_> {
         config: Option<&Path>,
         evidence: &Path,
     ) -> Result<std::result::Result<Option<String>, Outcome>> {
-        let mut cmd = self.command(files, config);
-        cmd.stdout(std::fs::File::create(evidence)?);
+        let mut cmd = self.place.command(self.command(files, config))?;
+        cmd.stdout(create_log(evidence)?);
         let out = cmd
             .output()
             .with_context(|| format!("running {}", self.cli.display()))?;
@@ -635,7 +676,8 @@ impl Analyser<'_> {
                 "no output",
                 Some(evidence.to_path_buf()),
                 &format!(
-                    "the analyser printed nothing: {}",
+                    "the analyser printed nothing{}: {}",
+                    self.place.note(),
                     String::from_utf8_lossy(&out.stderr).trim()
                 ),
             )));
@@ -650,7 +692,10 @@ impl Analyser<'_> {
         seq: i64,
     ) -> Result<std::result::Result<Vec<(PathBuf, String)>, Outcome>> {
         let mut reports = Vec::new();
-        for (i, (cfg, group)) in config::groups(self.dir, files).into_iter().enumerate() {
+        for (i, (cfg, group)) in config::groups(self.place.dir, files)
+            .into_iter()
+            .enumerate()
+        {
             let name = match i {
                 0 => format!("{seq}-complexity.json"),
                 n => format!("{seq}-complexity-{}.json", n + 1),
@@ -672,47 +717,41 @@ pub const GDSCRIPT_INSTALL_HINT: &str =
     "install uv, or make the python3 on PATH import gdtoolkit: python3 -m venv <dir>, \
      then <dir>/bin/python3 -m pip install gdtoolkit==4.5.0, and put <dir>/bin first on PATH";
 
-pub fn write_gdcomplexity(evidence_root: &Path) -> std::io::Result<PathBuf> {
-    let path = evidence_root.join("bin").join("gdcomplexity.py");
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(GDCOMPLEXITY_PY) {
-        std::fs::create_dir_all(evidence_root.join("bin"))?;
-        let part = path.with_extension(format!("py.{}", std::process::id()));
-        std::fs::write(&part, GDCOMPLEXITY_PY)?;
-        std::fs::rename(&part, &path)?;
-    }
-    Ok(path)
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum GdRunner {
     Uv(PathBuf),
     Python(PathBuf, &'static str),
 }
 
-fn succeeds(program: &Path, args: &[&str]) -> bool {
+const INSTALLED_MODULES_ONLY: &str = "import sys\nsys.path[:] = [p for p in sys.path if p]\n";
+
+fn succeeds(place: Place<'_>, program: &Path, args: &[&str]) -> bool {
     let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdin(std::process::Stdio::null())
+    cmd.args(args).current_dir(place.dir);
+    let Ok(mut cmd) = place.command(cmd) else {
+        return false;
+    };
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    crate::runtime::process::scrub_child_env(&mut cmd);
     cmd.status().is_ok_and(|s| s.success())
 }
 
-pub fn gdscript_runner(uv: &Path, python: &Path) -> Option<GdRunner> {
-    if succeeds(uv, &["--version"]) {
+pub fn gdscript_runner(place: Place<'_>, uv: &Path, python: &Path) -> Option<GdRunner> {
+    if succeeds(place, uv, &["--version"]) {
         return Some(GdRunner::Uv(uv.to_path_buf()));
     }
+    let probe = format!("{INSTALLED_MODULES_ONLY}import gdtoolkit.parser");
     ["-I", "-B"]
         .into_iter()
-        .find(|flag| succeeds(python, &[flag, "-c", "import gdtoolkit.parser"]))
+        .find(|flag| succeeds(place, python, &[flag, "-c", &probe]))
         .map(|flag| GdRunner::Python(python.to_path_buf(), flag))
 }
 
 impl GdRunner {
     pub fn gdcomplexity_command(
         &self,
-        cli: &Path,
+        cli: Option<&Path>,
         files: &[String],
         config: Option<&Path>,
         dir: &Path,
@@ -737,12 +776,17 @@ impl GdRunner {
                 c
             }
         };
-        cmd.arg(cli).args(["--format", "json"]);
+        match cli {
+            Some(cli) => cmd.arg(cli),
+            None => cmd
+                .arg("-c")
+                .arg(format!("{INSTALLED_MODULES_ONLY}{GDCOMPLEXITY_PY}")),
+        };
+        cmd.args(["--format", "json"]);
         if let Some(config) = config {
             cmd.arg("--config").arg(config);
         }
         cmd.args(files).current_dir(dir);
-        crate::runtime::process::scrub_child_env(&mut cmd);
         cmd
     }
 }
@@ -773,10 +817,12 @@ fn gd_evidence(evidence_dir: &Path, seq: i64, i: usize) -> PathBuf {
 }
 
 fn run_gdcomplexity(
-    mut cmd: Command,
+    place: Place<'_>,
+    cmd: Command,
     evidence: &Path,
 ) -> Result<std::result::Result<String, Outcome>> {
-    cmd.stdout(std::fs::File::create(evidence)?);
+    let mut cmd = place.command(cmd)?;
+    cmd.stdout(create_log(evidence)?);
     let out = cmd.output().context("running gdcomplexity")?;
     let json = std::fs::read_to_string(evidence)?;
     if out.status.success() && !json.trim().is_empty() {
@@ -786,7 +832,8 @@ fn run_gdcomplexity(
         "gdcomplexity failed",
         Some(evidence.to_path_buf()),
         &format!(
-            "gdcomplexity could not analyse the changed .gd files. Read its error: a parse error means fix the .gd file and commit; else gdtoolkit==4.5.0 cannot be installed or imported, or gdcomplexity has a defect. Then run finish again. Error: {}",
+            "gdcomplexity could not analyse the changed .gd files{}. Read its error: a parse error means fix the .gd file and commit; else gdtoolkit==4.5.0 cannot be installed or imported, or gdcomplexity has a defect. Then run finish again. Error: {}",
+            place.note(),
             String::from_utf8_lossy(&out.stderr).trim()
         ),
     )))
@@ -794,8 +841,8 @@ fn run_gdcomplexity(
 
 pub struct GdRoute<'a> {
     pub runner: &'a GdRunner,
-    pub cli: &'a Path,
-    pub dir: &'a Path,
+    pub cli: Option<&'a Path>,
+    pub place: Place<'a>,
 }
 
 impl GdRoute<'_> {
@@ -806,12 +853,15 @@ impl GdRoute<'_> {
         seq: i64,
     ) -> Result<std::result::Result<Vec<(PathBuf, String)>, Outcome>> {
         let mut reports = Vec::new();
-        for (i, (cfg, group)) in config::groups(self.dir, files).into_iter().enumerate() {
+        for (i, (cfg, group)) in config::groups(self.place.dir, files)
+            .into_iter()
+            .enumerate()
+        {
             let path = gd_evidence(evidence_dir, seq, i);
-            let cmd = self
-                .runner
-                .gdcomplexity_command(self.cli, &group, cfg.as_deref(), self.dir);
-            match run_gdcomplexity(cmd, &path)? {
+            let cmd =
+                self.runner
+                    .gdcomplexity_command(self.cli, &group, cfg.as_deref(), self.place.dir);
+            match run_gdcomplexity(self.place, cmd, &path)? {
                 Ok(json) => reports.push((path, json)),
                 Err(failed) => return Ok(Err(failed)),
             }
@@ -823,7 +873,7 @@ impl GdRoute<'_> {
 type RustFindings = (Vec<Violation>, Vec<PathBuf>);
 
 pub fn rust_violations(
-    dir: &Path,
+    place: Place<'_>,
     crates: &BTreeMap<PathBuf, Vec<String>>,
     changed: &BTreeMap<String, Vec<(u64, u64)>>,
     evidence_dir: &Path,
@@ -831,10 +881,10 @@ pub fn rust_violations(
 ) -> Result<std::result::Result<RustFindings, Outcome>> {
     let mut found = Vec::new();
     let mut evidence = Vec::new();
-    let ends = rust_ends(dir, changed.keys());
+    let ends = rust_ends(place.dir, changed.keys());
     for (i, krate) in crates.keys().enumerate() {
         let path = clippy_evidence(evidence_dir, seq, i);
-        let group = match analyse_rust(krate, dir, &path)? {
+        let group = match analyse_rust(place, krate, &path)? {
             Ok(group) => group,
             Err(failed) => return Ok(Err(failed)),
         };
@@ -878,7 +928,7 @@ pub enum Judged {
     },
 }
 
-fn analyser_reports(s: &Scope<'_>, files: &[String]) -> Result<Reports> {
+fn analyser_reports(s: &Scope<'_>, place: Place<'_>, files: &[String]) -> Result<Reports> {
     if files.is_empty() {
         return Ok(Ok(Vec::new()));
     }
@@ -892,30 +942,31 @@ fn analyser_reports(s: &Scope<'_>, files: &[String]) -> Result<Reports> {
     let analyser = Analyser {
         node: &s.tools.node,
         cli,
-        dir: s.dir,
+        place,
     };
     analyser.run_groups(files, s.evidence_dir, s.seq)
 }
 
-fn gd_reports(s: &Scope<'_>, gd: &[String]) -> Result<Reports> {
+fn gd_reports(s: &Scope<'_>, place: Place<'_>, gd: &[String]) -> Result<Reports> {
     if gd.is_empty() {
         return Ok(Ok(Vec::new()));
     }
-    let (Some(cli), Some(runner)) = (
-        &s.tools.gdcomplexity_cli,
-        gdscript_runner(Path::new("uv"), Path::new("python3")),
-    ) else {
+    let Some(runner) = gdscript_runner(place, Path::new("uv"), Path::new("python3")) else {
         return Ok(Err(no_gdscript_analyser()));
     };
     let route = GdRoute {
         runner: &runner,
-        cli,
-        dir: s.dir,
+        cli: s.tools.gdcomplexity_cli.as_deref(),
+        place,
     };
     route.reports(gd, s.evidence_dir, s.seq)
 }
 
 pub fn judge(s: &Scope<'_>) -> Result<Judged> {
+    judge_in(s, Place::host(s.dir))
+}
+
+fn judge_in(s: &Scope<'_>, place: Place<'_>) -> Result<Judged> {
     let names = s.diff(&["--name-only", "--diff-filter=AMR"])?;
     let files = sources(&names);
     let rust = rust_crates(&names, s.dir);
@@ -923,14 +974,14 @@ pub fn judge(s: &Scope<'_>) -> Result<Judged> {
     if files.is_empty() && rust.is_empty() && gd.is_empty() {
         return Ok(Judged::NotApplicable(NOT_APPLICABLE));
     }
-    let mut reports = match analyser_reports(s, &files)? {
+    let mut reports = match analyser_reports(s, place, &files)? {
         Ok(r) => r,
         Err(failed) => return Ok(Judged::Failed(failed)),
     };
     if !files.is_empty() && reports.is_empty() && rust.is_empty() && gd.is_empty() {
         return Ok(Judged::NotApplicable(NO_ANALYSABLE));
     }
-    match gd_reports(s, &gd)? {
+    match gd_reports(s, place, &gd)? {
         Ok(r) => reports.extend(r),
         Err(failed) => return Ok(Judged::Failed(failed)),
     }
@@ -942,7 +993,7 @@ pub fn judge(s: &Scope<'_>) -> Result<Judged> {
         found.extend(in_changed_functions(&json, &changed, s.dir)?);
         evidence.push(path);
     }
-    match rust_violations(s.dir, &rust, &changed, s.evidence_dir, s.seq)? {
+    match rust_violations(place, &rust, &changed, s.evidence_dir, s.seq)? {
         Ok((v, paths)) => {
             found.extend(v);
             evidence.extend(paths);
@@ -979,10 +1030,15 @@ pub fn step(cx: &Ctx<'_>) -> Result<Outcome> {
         evidence_dir: &cx.evidence_dir,
         seq: cx.seq,
     };
-    let judged = match (judge(&scope)?, &cx.part) {
+    let judge_at = |dir: &Path| {
+        judge_in(
+            &Scope { dir, ..scope },
+            Place::of(cx.tools, Some(cx.worker), dir),
+        )
+    };
+    let judged = match (judge_at(&cx.dir)?, &cx.part) {
         (Judged::Failed(failed), Part::Member(work)) => {
-            let on_clean_head = |dir: &Path| judge(&Scope { dir, ..scope });
-            match group::on_clean_copy(cx, work, on_clean_head)? {
+            match group::on_clean_copy(cx, work, judge_at)? {
                 Some((judged, _)) => judged,
                 None => Judged::Failed(failed),
             }
@@ -1270,9 +1326,10 @@ pub fn tangled(v: &[u32]) -> u32 {
             BTreeMap::from([(d.to_path_buf(), vec!["src/lib.rs".to_string()])])
         );
         let diff = git.run(d, &["diff", "-U0", "base...HEAD", "--"]).unwrap();
-        let (found, evidence) = rust_violations(d, &crates, &changed_lines(&diff), d, 0)
-            .unwrap()
-            .expect("clippy runs");
+        let (found, evidence) =
+            rust_violations(Place::host(d), &crates, &changed_lines(&diff), d, 0)
+                .unwrap()
+                .expect("clippy runs");
         assert_eq!(evidence, vec![d.join("0-clippy.json")]);
         found
     }
@@ -1349,9 +1406,10 @@ pub fn later(x: u32) -> u32 {
         let crates = rust_crates(&names, d);
         assert_eq!(crates.len(), 2, "{crates:?}");
         let diff = git.run(d, &["diff", "-U0", "base...HEAD", "--"]).unwrap();
-        let (found, evidence) = rust_violations(d, &crates, &changed_lines(&diff), d, 0)
-            .unwrap()
-            .expect("clippy runs");
+        let (found, evidence) =
+            rust_violations(Place::host(d), &crates, &changed_lines(&diff), d, 0)
+                .unwrap()
+                .expect("clippy runs");
         assert_eq!(evidence.len(), 2, "{evidence:?}");
         found
             .into_iter()
@@ -1413,7 +1471,7 @@ printf ']}\n'
         let analyser = Analyser {
             node: Path::new("/bin/sh"),
             cli: &cli,
-            dir: &dir,
+            place: Place::host(&dir),
         };
         let files = vec![
             "skills/hark/engine/hark/dsp.py".to_string(),
@@ -1451,6 +1509,36 @@ printf ']}\n'
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_replaces_a_link_at_the_place_of_its_report() {
+        let top = tempfile::tempdir().unwrap();
+        let cli = top.path().join("cli.js");
+        std::fs::write(&cli, FAKE).unwrap();
+        let other = top.path().join("other-file");
+        std::fs::write(&other, "keep").unwrap();
+        let report = top.path().join("report.json");
+        let replaced = |write: &dyn Fn()| {
+            let _ = std::fs::remove_file(&report);
+            std::os::unix::fs::symlink(&other, &report).unwrap();
+            write();
+            assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+            assert!(std::fs::symlink_metadata(&report).unwrap().is_file());
+        };
+        let place = Place::host(top.path());
+        let analyser = Analyser {
+            node: Path::new("/bin/sh"),
+            cli: &cli,
+            place,
+        };
+        replaced(&|| drop(analyser.run(&["lib.ts".into()], None, &report).unwrap()));
+        replaced(&|| {
+            let mut gd = Command::new("/bin/echo");
+            gd.arg("{}");
+            drop(run_gdcomplexity(place, gd, &report).unwrap());
+        });
+    }
+
     const EXCLUDES_ALL: &str =
         "echo 'No source files found matching the provided patterns.' >&2\nexit 2\n";
 
@@ -1465,7 +1553,7 @@ printf ']}\n'
             let analyser = Analyser {
                 node: Path::new("/bin/sh"),
                 cli: &cli,
-                dir: top.path(),
+                place: Place::host(top.path()),
             };
             match analyser
                 .run_groups(&["tests/test_a.py".to_string()], top.path(), 2)
@@ -1556,7 +1644,7 @@ printf ']}\n'
         )
         .unwrap();
         touch(&dir.join("crates/core/src/lib.rs"));
-        let root = workspace_root(&dir.join("crates/core"))
+        let root = workspace_root(Place::host(&dir), &dir.join("crates/core"))
             .unwrap()
             .expect("cargo metadata runs");
         assert_eq!(root, dir.canonicalize().unwrap());
@@ -1575,8 +1663,8 @@ printf ']}\n'
         let runner = GdRunner::Python(PathBuf::from("/bin/sh"), "-e");
         let route = GdRoute {
             runner: &runner,
-            cli: &cli,
-            dir: top.path(),
+            cli: Some(&cli),
+            place: Place::host(top.path()),
         };
         let failed = route
             .reports(&["player.gd".to_string()], top.path(), 1)
