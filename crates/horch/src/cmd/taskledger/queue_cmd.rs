@@ -5,18 +5,20 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::ThisComputer;
 use horch_core::runtime::{ProcessEnv, RuntimeContext};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::map::{self, workflow_fields::silent_reviewer};
+use horch_core::taskledger::map::{self, runs_on, workflow_fields::silent_reviewer};
 use horch_core::taskledger::model::{
     Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
     WorktreeMode,
 };
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
+use horch_core::taskledger::status::unshown_approvals;
 use horch_core::taskledger::stop;
 use horch_core::taskledger::tasks::{self, EmptyWorktreeRemoval, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
@@ -25,7 +27,7 @@ use horch_core::workspace::paneshell::shell_word;
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
-use super::map_cmd::{selector, LandedTicket, RunBranchCopy};
+use super::map_cmd::{selector, this_computer, LandedTicket, RunBranchCopy};
 use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
@@ -358,6 +360,8 @@ pub(super) fn refresh_cmd(
         true => Some(LandedTicket::read(ctx, &r, &queued)?),
         false => None,
     };
+    let computer = this_computer(ctx);
+    ThisComputer::force(&computer);
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let t = match &landed {
@@ -368,6 +372,13 @@ pub(super) fn refresh_cmd(
             t.task_file.as_deref(),
             t.ticket_snapshot.as_deref(),
             &roster,
+        )?;
+        refuse_bad_choice(
+            (t.task_file.as_deref(), t.ticket_snapshot.as_deref()),
+            t.primary_persona.as_deref().unwrap_or_default(),
+            t.fallback_persona.as_deref(),
+            &roster,
+            &computer,
         )?;
         record_ticket(tx, &r, &t, landed.as_ref().map(|landed| &landed.copy))?;
         Ok(t)
@@ -382,6 +393,7 @@ pub(super) fn refresh_cmd(
         &sha[..sha.len().min(12)],
         t.title
     ));
+    note_unshown_approvals(std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -588,6 +600,24 @@ fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roste
     }
 }
 
+fn refuse_bad_choice(
+    (file, text): (Option<&str>, Option<&str>),
+    primary: &str,
+    fallback: Option<&str>,
+    roster: &Roster,
+    computer: &ThisComputer,
+) -> Result<()> {
+    let (Some(file), Some(text)) = (file, text) else {
+        return Ok(());
+    };
+    let of_the_ticket = map::ticket_facts(text).fallback;
+    let fallback = fallback.or(of_the_ticket.as_deref());
+    match runs_on::problem(text, primary, fallback, roster, computer) {
+        Some((line, problem)) => bail!("{file}:{line}: {problem}"),
+        None => Ok(()),
+    }
+}
+
 fn resolve_check(
     flag: Option<String>,
     ticket_none: bool,
@@ -615,6 +645,13 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         new.ticket_snapshot.as_deref(),
         &roster,
     )?;
+    refuse_bad_choice(
+        (Some(&new.task_file), new.ticket_snapshot.as_deref()),
+        &new.primary,
+        new.fallback.as_deref(),
+        &roster,
+        &this_computer(ctx),
+    )?;
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
     if let Some(secs) = check_timeout {
@@ -630,8 +667,15 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         t.claimable_by.as_deref().unwrap_or("?"),
         t.title
     ));
+    note_unshown_approvals(std::slice::from_ref(&t));
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn note_unshown_approvals(queued: &[tasks::Task]) {
+    if let Some(note) = unshown_approvals(queued) {
+        output::println(&note);
+    }
 }
 
 pub(super) fn warn_missing_reviews(run: &Run, queued: &[tasks::Task]) {
@@ -678,6 +722,13 @@ pub(super) fn queue_one_off_in(
         new.ticket_snapshot.as_deref(),
         &roster,
     )?;
+    refuse_bad_choice(
+        (Some(&new.task_file), new.ticket_snapshot.as_deref()),
+        &new.primary,
+        new.fallback.as_deref(),
+        &roster,
+        &this_computer(ctx),
+    )?;
     refuse_superseding_without_a_run(store, &root, &workspace, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
     let selector = selector(ctx, &root)?;
@@ -692,6 +743,7 @@ pub(super) fn queue_one_off_in(
     let shortlist = one_off_shortlist(&selector, &new);
     output::println(&shortlist.line(&t.short()));
     record_shortlist(ctx, store, &t, &shortlist.hits);
+    note_unshown_approvals(std::slice::from_ref(&t));
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(

@@ -182,6 +182,14 @@ pub(super) fn queue(
         .unwrap()
 }
 
+pub(in crate::taskledger) fn ticket_that_runs_on(runs_on: &str) -> Option<String> {
+    Some(format!(
+        "# 01: A\n\n<!-- horch-ticket: 1 -->\n\
+         **Persona:** primary `dev`, fallback `dev` · **Parallel:** yes\n\
+         **Runs on:** {runs_on}\n**Kind:** docs\n**Own:** `docs/a.md`\n"
+    ))
+}
+
 pub(super) fn hire(store: &mut Store, run: &Run, persona: &str) -> String {
     let new = NewWorker {
         run_id: run.run_id.clone(),

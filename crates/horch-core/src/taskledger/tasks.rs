@@ -13,7 +13,7 @@ use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
 use super::contention::grouping::WorktreeOverride;
-use super::map;
+use super::map::{self, runs_on::RunsOn};
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, Origin, ProgressSource, ReviewMode, SkillStepReport,
     SkillStepStatus, TaskKind, TaskStatus, WorkKind, WorktreeMode, MAX_TASK_SKILLS,
@@ -23,6 +23,7 @@ use super::sql_words;
 use super::store::optional;
 use super::util::{self, About};
 use super::workers;
+use crate::routing::runs_on::RunChoice;
 use crate::skill_graph::Category;
 
 pub(crate) use board::waits_on;
@@ -33,8 +34,8 @@ pub use change::{
     requeue_by_operator, set_check, Requeue,
 };
 pub use claim::{
-    claim, handoff, reserve_for_group, reserve_for_worktree, skills_to_claim, ClaimOutcome,
-    Claimed, PriorAttempt,
+    claim, handoff, reserve_for_choice, reserve_for_group, reserve_for_worktree, skills_to_claim,
+    ClaimOutcome, Claimed, PriorAttempt,
 };
 pub use gate::{GateAnswer, GateSpec};
 pub use plan::{plan_workers, spawn_refusal, PersonaPlan};
@@ -93,6 +94,40 @@ impl Task {
 
     pub fn status(&self) -> Result<TaskStatus> {
         TaskStatus::parse(&self.status)
+    }
+
+    pub fn run_choice(&self) -> RunChoice {
+        let runs_on = self.runs_on();
+        match self.is_on_fallback() {
+            true => runs_on.fallback,
+            false => runs_on.primary,
+        }
+    }
+
+    pub fn is_on_fallback(&self) -> bool {
+        self.fallback_reason.is_some() && self.claimable_by == self.fallback_persona
+    }
+
+    pub fn has_unused_fallback(&self) -> bool {
+        let runs_on = self.runs_on();
+        self.fallback_persona.is_some()
+            && !self.is_on_fallback()
+            && (self.fallback_persona != self.claimable_by || runs_on.primary != runs_on.fallback)
+    }
+
+    pub(super) fn approved_models(&self) -> Vec<String> {
+        let RunsOn { primary, fallback } = self.runs_on();
+        let mut models: Vec<String> = [primary, fallback]
+            .into_iter()
+            .filter(|choice| choice.is_approved)
+            .filter_map(|choice| choice.model)
+            .collect();
+        models.dedup();
+        models
+    }
+
+    fn runs_on(&self) -> RunsOn {
+        runs_on_of(self.ticket_snapshot.as_deref())
     }
 
     pub fn is_review(&self) -> bool {
@@ -607,6 +642,10 @@ fn queued_events(
     Ok(out)
 }
 
+fn runs_on_of(ticket: Option<&str>) -> RunsOn {
+    map::runs_on::read(ticket.unwrap_or_default())
+}
+
 fn validate(new: &NewTask) -> Result<()> {
     if new.title.trim().is_empty() {
         bail!("a task needs a title");
@@ -617,8 +656,13 @@ fn validate(new: &NewTask) -> Result<()> {
     if new.primary.trim().is_empty() {
         bail!("a task needs a primary persona");
     }
-    if new.fallback.as_deref() == Some(new.primary.as_str()) {
-        bail!("the fallback persona is the primary persona");
+    let runs_on = runs_on_of(new.ticket_snapshot.as_deref());
+    if new.fallback.as_deref() == Some(new.primary.as_str()) && runs_on.primary == runs_on.fallback
+    {
+        bail!(
+            "the fallback persona is the primary persona; name another persona, or give the \
+             fallback another harness, model or effort in the field Runs on"
+        );
     }
     if new.skills.len() > MAX_TASK_SKILLS {
         bail!(
@@ -835,4 +879,4 @@ pub fn record_skill_step(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -161,6 +161,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0238](0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md) Contention rules live in 1 module, and god-file evidence never refuses a map
 - [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
 - [0248](0248-a-task-changes-its-persona-after-2-failed-attempts-and-a-requeue-after-them-needs-a-change.md) A task changes its persona after 2 failed attempts, and a requeue after them needs a change
+- [0301](0301-a-ticket-says-what-its-teammates-run-on.md) A ticket says what its teammates run on
 - [0083](0083-a-watchdog-is-replaced-only-when-its-binary-changed-and-reads-the-on-screen-timer.md) A watchdog is replaced only when its binary changed, and it reads the agent's on-screen timer to see a long turn
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
 - [0281](0281-a-safeguard-stop-is-held-for-the-operator.md) A safeguard stop is held for the operator

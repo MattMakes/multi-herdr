@@ -8,6 +8,7 @@ use rusqlite::{params, Connection};
 use super::evidence;
 use super::finish;
 use super::git::Git;
+use super::map::runs_on::RunsOn;
 use super::map::{self, TicketFacts, TICKET_VERSION};
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, ReviewMode, TaskKind, TaskStatus, WorkKind,
@@ -297,12 +298,12 @@ impl<'a> Round<'a> {
         );
         fix.task_file = ONE_OFF_TICKET.to_string();
         fix.own = own.into_iter().collect();
-        fix.ticket_snapshot = Some(self.fix_ticket(&fix, &facts_of(model).reviewers));
+        fix.ticket_snapshot = Some(self.fix_ticket(&fix, &facts_of(model)));
         fix.gate = question.map(GateSpec::from);
         tasks::add(self.conn, &self.run, &fix, Actor::Horch)
     }
 
-    fn fix_ticket(&self, fix: &NewTask, reviewers: &[String]) -> String {
+    fn fix_ticket(&self, fix: &NewTask, model: &TicketFacts) -> String {
         let findings: Vec<&str> = findings(&self.report.text).collect();
         format!(
             "# {title}\n\n{fields}\n\n## Goal\n\n\
@@ -312,7 +313,7 @@ impl<'a> Round<'a> {
              ## Open findings\n\n{findings}\n\n\
              ## Done when\n\nEach finding is closed, and the Check passes.\n",
             title = fix.title,
-            fields = field_block(fix, reviewers).join("\n"),
+            fields = field_block(fix, model).join("\n"),
             review = self.review.short(),
             report = self.copy.display(),
             findings = findings.join("\n"),
@@ -409,7 +410,7 @@ fn like(conn: &Connection, task: &Task) -> Result<NewTask> {
     })
 }
 
-fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
+fn field_block(new: &NewTask, model: &TicketFacts) -> Vec<String> {
     let ticked = |items: &[String]| format!("`{}`", items.join("`, `"));
     let list = |name: &str, items: &[String]| {
         (!items.is_empty()).then(|| format!("**{name}:** {}", ticked(items)))
@@ -435,6 +436,7 @@ fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
             fallback.map_or(String::new(), |f| format!(", fallback `{f}`")),
             if new.parallel { "yes" } else { "no" }
         )),
+        (model.runs_on != RunsOn::default()).then(|| model.runs_on.to_string()),
         new.work_kind.map(|kind| format!("**Kind:** {kind}")),
         new.category
             .map(|category| format!("**Category:** {}", category.as_str())),
@@ -446,7 +448,7 @@ fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
         new.phase
             .as_ref()
             .map(|phase| format!("**Phase:** `{phase}`")),
-        list("Reviewers", reviewers),
+        list("Reviewers", &model.reviewers),
     ]
     .into_iter()
     .flatten()
@@ -770,6 +772,27 @@ mod tests {
         assert_eq!(fix.phase.as_deref(), Some("wf-a/04"));
         let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
         assert_eq!(own, ["film/", "src/a.rs"]);
+    }
+
+    #[test]
+    fn the_fix_runs_on_what_the_ticket_of_the_fix_phase_names() {
+        let mut w = World::empty();
+        let runs_on = "**Runs on:** primary harness `codex` model `sol`, fallback model `sonnet`";
+        w.add("build", |new| {
+            new.fallback = Some("dev".into());
+            new.phase = Some("wf-a/04".into());
+            new.ticket_snapshot = Some(ticket(runs_on));
+        });
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.ticket_snapshot = Some(ticket("**Phase:** `wf-a/09`\n**Loop:** fix `04` · max 3"));
+        });
+        w.review("T-2", &changes(1)).unwrap();
+        let fix = w.task("T-3");
+        assert_eq!(fix.run_choice().model.as_deref(), Some("sol"));
+        let text = fix.ticket_snapshot.unwrap();
+        assert_eq!(text.lines().find(|l| l.contains("Runs on")), Some(runs_on));
     }
 
     #[test]

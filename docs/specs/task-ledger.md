@@ -629,6 +629,12 @@ Older migrations hold 2 more tables:
    with no `--run` joins only the active run of its own workspace. A run
    with no `workspace_id` (made outside herdr by an older horch) needs
    `--run <slug>`. A `--resume` spawn inside a run claims too.
+   When the next task of the persona has a choice in `Runs on`
+   ([ticket-format.md](ticket-format.md)), the spawn sets
+   `workers.target_task_id` to it and starts with that harness, model and
+   effort. A worker claims only a task with the choice that it started with.
+   A resumed worker keeps what it ran with, and with `--replaces` it takes
+   the task of the old worker whatever its choice is.
 4. Quota: `horch quota` and a REFUSED/NOTE line from spawn are warnings.
    The orchestrator tells the operator that a pool is low, then goes on
    unless the operator says stop. If the primary truly cannot start (the
@@ -836,8 +842,9 @@ applies. Else the first rule that matches decides:
 1. The task has the run's `max_attempts` failed attempts: it is held (5.7).
 2. The persona in `claimable_by` has fewer than 2 of them: the same persona
    tries again.
-3. The task has a fallback persona that is not in `claimable_by`: it moves
-   there. `fallback_reason` and the `fallback` event, with the actor `horch`,
+3. The task has an unused fallback: another persona, or the same persona with
+   another choice in the field `Runs on` of the ticket. It moves there, and
+   the attempts before the move do not count in rule 2. `fallback_reason` and the `fallback` event, with the actor `horch`,
    name the end of each attempt.
 4. Otherwise it is held.
 
